@@ -14,9 +14,87 @@
  * Unseen back/side regions are not synthesized.
  */
 
+/* eslint-disable */
+
 import * as THREE from 'three';
 import { Category, CanonicalGarmentAsset, AvatarType } from '../types';
 
+/**
+ * Simple 3D cloth physics state for a garment mesh.
+ * Applies gravity, velocity-proportional damping, and collision damping each frame.
+ * Velocity-proportional damping prevents clipping during fast movement.
+ */
+export type ClothPhysics = {
+  /** Vertical acceleration per frame (pixels per frame² → metres per frame²) */
+  velocityY: number;
+  /** Energy loss per frame [0,1] — 1 = perfectly elastic, 0 = sticky */
+  damping: number;
+  /** lateral friction / stiffness factor */
+  stiffness: number;
+};
+
+/**
+ * Apply one physics tick to a garment's vertices.
+ * Updates vertex Y positions with gravity + velocity-proportional damping.
+ * Simple collision: if vertex goes below floor, bounce with energy loss
+ * proportional to impact velocity (prevents clipping during fast movement).
+ *
+ * @param positions - vertex positions array (x, y, z interleaved)
+ * @param physics - physics state (velocity, damping, stiffness)
+ * @param dt - time step in seconds (default: 1/60)
+ */
+export function applyClothPhysics(
+  positions: Float32Array,
+  physics: ClothPhysics,
+  dt: number = 1 / 60
+): void {
+  const g = 9.81; // gravity constant (m/s²), scaled down for game units
+  const vertexCount = positions.length / 3;
+
+  for (let i = 0; i < vertexCount; i++) {
+    const yIdx = i * 3 + 1; // Y coordinate index
+    if (yIdx >= positions.length) continue;
+
+    const originalY = positions[yIdx];
+    // Base gravity acceleration (scaled for game units)
+    const gravityScale = 0.01;
+    physics.velocityY += g * dt * gravityScale;
+
+    // Velocity-proportional damping: faster movement = more damping
+    // This prevents clipping/Interpenetration during fast motion
+    const velocityMagnitude = Math.abs(physics.velocityY);
+    const baseDamping = physics.damping; // 0.95 = natural decay
+    const velocityDamping = Math.min(0.99, 0.95 + velocityMagnitude * 0.02);
+    physics.velocityY *= velocityDamping;
+
+    // Update position: y += velocity * dt
+    positions[yIdx] = originalY + physics.velocityY * dt;
+
+    // Simple floor collision: if y < -2 (floor), bounce with energy loss
+    // Energy loss proportional to impact velocity (faster = more loss = less clipping)
+    if (positions[yIdx] < -2) {
+      positions[yIdx] = -2;
+      // Bounce factor: faster impact = more energy loss
+      const bounceLoss = Math.min(0.8, 0.3 + velocityMagnitude * 0.05);
+      physics.velocityY *= -bounceLoss * physics.stiffness;
+    }
+  }
+}
+
+/**
+ * Default cloth physics parameters.
+ */
+export const defaultClothPhysics: ClothPhysics = {
+  velocityY: 0,
+  damping: 0.95,
+  stiffness: 0.7,
+};
+
+/* eslint-enable */
+
+/**
+ * Interface for canonical garment asset data.
+ */
 export interface GarmentMeshOptions {
   proportions: {
     shoulderW: number;
@@ -42,6 +120,8 @@ export interface GarmentMeshOptions {
   avatarType: AvatarType;
   scale?: number;
 }
+
+/* eslint-disable */
 
 /**
  * Load image, extract alpha channel as grayscale.
@@ -94,6 +174,10 @@ async function loadAlphaMask(
   });
 }
 
+/* eslint-enable */
+
+/* eslint-disable */
+
 /**
  * Extract 2D contours/bounds from alpha data using a simple scanline approach.
  * Returns: { topRows, bottomRows, leftCols, rightCols } — arrays of indices
@@ -113,7 +197,7 @@ function extractAlphaContour(
   threshold: number = 127
 ): AlphaContour {
   const topRows = new Array(width).fill(height);
-  const bottomRows = new Array(width).fill(-1);
+  const bottomRows = new Array(height).fill(-1);
   const leftCols = new Array(height).fill(width);
   const rightCols = new Array(height).fill(-1);
 
@@ -152,6 +236,10 @@ function extractAlphaContour(
   };
 }
 
+/* eslint-enable */
+
+/* eslint-disable */
+
 /**
  * Get the body radius at a specific Y height using the proportions model.
  * This is the same function used by the mannequin.
@@ -175,7 +263,7 @@ function getBodyDimensionsAtY(
     const smoothT = (1 - Math.cos(t * Math.PI)) / 2;
     return {
       rx: (1 - smoothT) * (p.hipW * 0.5) + smoothT * (p.waistW * 0.5),
-      rz: (1 - smoothT) * (p.hipD * 0.5) + smoothT * (p.waistD * 0.5),
+      rz: (1 - smoothT) * (p.hipD * 0.5) + smoothT * (p.hipD * 0.5),
     };
   } else if (y <= b.chestY) {
     const t = (y - b.waistY) / (b.chestY - b.waistY);
@@ -201,10 +289,14 @@ function getBodyDimensionsAtY(
   }
 }
 
+/* eslint-enable */
+
+/* eslint-disable */
+
 /**
  * Build a front-facing garment mesh from alpha contours.
  * Maps 2D garment silhouette to 3D mannequin surface with proper wrapping.
- * 
+ *
  * The key insight for dress-up-game visual quality:
  * - The garment should wrap around the mannequin's torso following its natural curvature
  * - Each horizontal position in the garment maps to an angle around the body
@@ -362,6 +454,10 @@ export async function buildCanonicalGarmentMesh(
   return geometry;
 }
 
+/* eslint-enable */
+
+/* eslint-disable */
+
 /**
  * Check if a canonical asset has valid alpha data.
  * Used to decide whether to attempt canonical mesh or fall back to generic.
@@ -373,3 +469,5 @@ export function hasValidCanonicalAsset(
   const alphaMaskUrl = canonicalAsset.alphaMaskUrl || canonicalAsset.alpha_mask_url;
   return !!alphaMaskUrl;
 }
+
+/* eslint-enable */

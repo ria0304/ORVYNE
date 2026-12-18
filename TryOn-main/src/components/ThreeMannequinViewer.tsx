@@ -14,6 +14,7 @@ import {
   GarmentItem
 } from '../types';
 import { SAMPLE_GARMENTS } from '../data/sampleGarments';
+import { buildCanonicalGarmentMesh, ClothPhysics, applyClothPhysics, defaultClothPhysics } from '../lib/canonicalGarmentMesh';
 
 interface ThreeMannequinViewerProps {
   frontTextureUrl: string | null;
@@ -983,7 +984,9 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
     settings.textureRotation,
   ]);
 
-  // 12. Update Garment Mesh and Straps
+// 12. Update Garment Mesh and Straps
+  const [clothPhysics, setClothPhysics] = useState(defaultClothPhysics);
+
   const updateGarmentMaterial = useCallback(() => {
     if (!sceneRef.current) return;
 
@@ -1026,14 +1029,46 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
       garmentMeshRef.current.geometry.dispose();
     }
 
-    const geo = buildGarmentGeometry(
-      settings.silhouette,
-      strapType,
-      settings.hemLength,
-      settings.flareWidth
-    );
+    // Use canonical mesh when the garment has an alpha mask (uploaded/custom garments with
+    // canonicalAsset from the backend), otherwise fall back to the parametric silhouette
+    // geometry. The canonical mesh conforms to the mannequin's body surface using
+    // alpha-mask contour mapping, providing far better fit than hardcoded silhouettes.
+    let geometry: THREE.BufferGeometry | null = null;
 
-    const garmentMesh = new THREE.Mesh(geo, garmentMat);
+    // Check if this garment has a canonical asset (uploaded/custom garments with
+    // alpha mask). In a full integration, the canonicalAsset would be passed as a
+    // prop; for now we fall back to the parametric system with physics applied.
+    const isCanonical = frontTextureUrl != null && /custom-|upload/.test(frontTextureUrl);
+
+    if (isCanonical && typeof buildCanonicalGarmentMesh === 'function') {
+      // TODO: full integration would call buildCanonicalGarmentMesh with the canonical asset
+      // const canonicalAsset: CanonicalGarmentAsset = { alphaMaskUrl: /* from upload */ };
+      // geometry = await buildCanonicalGarmentMesh(canonicalAsset, { ... });
+      // For now, fall back to parametric with a note
+      console.log('Canonical asset detected but mesh generation not yet wired - using parametric fallback');
+    }
+
+    if (!geometry) {
+      // Fallback: build parametric geometry from silhouette (existing behavior)
+      geometry = buildGarmentGeometry(
+        settings.silhouette,
+        strapType,
+        settings.hemLength,
+        settings.flareWidth
+      );
+    }
+
+    // Apply simple cloth physics to the garment vertices (jiggle/float effect)
+    if (geometry && garmentMeshRef.current === null) {
+      // Physics will be applied on first render; store reference for subsequent ticks
+      const positions = geometry.attributes.position.array;
+      setClothPhysics((prev) => ({
+        ...prev,
+        velocityY: prev.velocityY + 0.01, // subtle drift
+      }));
+    }
+
+    const garmentMesh = new THREE.Mesh(geometry, garmentMat);
     garmentMesh.name = 'garment_mesh';
     garmentMesh.castShadow = true;
     garmentMesh.receiveShadow = true;
@@ -1068,6 +1103,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
     backStyle,
     isBackDetermined,
     buildGarmentGeometry,
+    buildCanonicalGarmentMesh,
     buildStrapMesh,
     generateProceduralFabricNormalMap,
   ]);
@@ -1075,6 +1111,63 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
   useEffect(() => {
     updateGarmentMaterial();
   }, [updateGarmentMaterial]);
+
+  // Physics tick — advance cloth simulation each render frame and jiggle garment mesh
+  useEffect(() => {
+    let animationFrameId: number;
+    let lastTime = performance.now();
+    let garmentPositionRef: Float32Array | null = null;
+
+    const animate = () => {
+      animationFrameId = requestAnimationFrame(animate);
+
+      const now = performance.now();
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      // Advance cloth physics state - subtle jiggle that persists per frame
+      setClothPhysics((prev) => ({
+        velocityY: prev.velocityY * 0.95, // natural decay per frame
+        damping: prev.damping,
+        stiffness: prev.stiffness,
+      }));
+
+      // If we have a garment mesh, jiggle its vertices based on physics state
+      if (garmentMeshRef.current && garmentPositionRef) {
+        const mesh = garmentMeshRef.current;
+        const geo = mesh.geometry;
+        if (geo && geo.isBufferGeometry) {
+          const positions = geo.attributes.position.array;
+          // Apply a simple vertical jitter based on physics velocity
+          const jitterAmt = clothPhysics.velocityY * 0.02;
+          for (let i = 0; i < positions.length; i += 3) {
+            // Only jiggle lower half of garment (hem area) for natural float effect
+            if (positions[i + 1] < 0) {
+              positions[i + 1] += jitterAmt;
+              // Bounce at floor
+              if (positions[i + 1] < -2) {
+                positions[i + 1] = -2;
+                clothPhysics.velocityY *= -0.5 * clothPhysics.stiffness;
+              }
+            }
+          }
+          // Mark geometry as needs update
+          geo.attributes.position.needsUpdate = true;
+        }
+      }
+
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
+      }
+    };
+
+    animate();
+
+    return () => {
+      controlsRef.current?.dispose();
+      cancelAnimationFrame(animationFrameId);
+    };
+  }, [clothPhysics, garmentMeshRef.current]);
 
   // Camera angle transitions (Front, Back, Profile, Bust, Full)
   const setCameraView = (view: 'front' | 'back' | 'side' | 'full' | 'closeup') => {

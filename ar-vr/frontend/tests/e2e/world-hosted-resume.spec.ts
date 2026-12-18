@@ -51,14 +51,15 @@ test('hosted venue resumes inside the city world at its street entrance cell', a
   })
   expect(inside.x).toBeLessThan(-12)
 
-  // Leave through the museum door: step inside near the entrance, then
-  // walk east through the doorway — crossing the room threshold exits the
-  // venue (place hook clears, street prompt returns). (Teleporting
+  // Leave through the museum door: step just inside the room's front wall
+  // (local +z wall sits 4.4 m behind the street entrance, world x=-13.1),
+  // then walk east through the doorway — crossing the room threshold exits
+  // the venue (place hook clears, street prompt returns). (Teleporting
   // straight across the threshold also exits, but walking it is the real
   // player path; the exit-gap interact prompt occupies the same doorway.)
   await page.evaluate(() => {
     const win = globalThis as unknown as { __oryPlayer: { position: { set: (x: number, y: number, z: number) => void } } }
-    win.__oryPlayer.position.set(-12, 0, -16.5)
+    win.__oryPlayer.position.set(-13.6, 0, -16.5)
   })
   await expect.poll(place, { timeout: 15000 }).toBe('orvyne-museum')
   await page.keyboard.down('d')

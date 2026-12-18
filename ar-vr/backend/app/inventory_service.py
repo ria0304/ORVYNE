@@ -233,6 +233,55 @@ def record_mall_purchase(
     return rows
 
 
+def record_velaris_design_purchase(
+    db: Any,
+    user_id: str,
+    design: Dict[str, Any],
+    req: Dict[str, Any],
+) -> database.OwnedItems:
+    """Mirror a VELARIS design generation into the unified owned_items table.
+
+    Called after a successful design generate; does not commit. The design's
+    spec (type/metal/stone/shape/carat) becomes the item's appearance/metadata,
+    and the source is recorded as ``velaris`` so ownership gates can distinguish
+    it from mall or catalogue purchases.
+    """
+    spec = design.get("spec") if isinstance(design.get("spec"), dict) else {}
+    jewelry_type = str(spec.get("type") or req.get("jewelry_type") or "ring").lower()
+    gemstone = str(spec.get("stone") or req.get("gemstone") or "diamond").lower()
+    metal = str(spec.get("metal") or req.get("metal") or "yellow gold").lower()
+    carat = float(spec.get("carat") or req.get("carat") or 1.0)
+
+    item_id = f"velaris:{jewelry_type}"
+
+    # Use a deterministic transaction key so replaying the same generation
+    # never creates a duplicate row.
+    transaction_id = f"velaris-design:{user_id}:{design.get('id') or 'unknown'}"
+
+    payload = {
+        "item_id": f"velaris:{jewelry_type}",
+        "source": "velaris",
+        "kind": "jewellery",
+        "name": f"VELARIS {jewelry_type.title()}",
+        "appearance": {
+            "metal": metal,
+            "gemstone": gemstone,
+            "carat": carat,
+            "shape": str(spec.get("shape") or "round"),
+        },
+        "details": {
+            "jewelry_type": jewelry_type,
+            "gemstone": gemstone,
+            "metal": metal,
+            "carat": carat,
+            "design_id": design.get("id"),
+            "design_name": design.get("name"),
+        },
+        "transaction_id": transaction_id,
+    }
+    return grant(db, user_id, commit=False, **payload)
+
+
 def transfer_mall_item(
     db: Any,
     sender_id: str,

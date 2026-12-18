@@ -32,7 +32,9 @@ test('24 personas, day-cycle behaviour is distinct, state-driven and persisted',
     const s = await r.json()
     seen.push(`${s.schedule.activity}|${s.shop_open}|${s.dialogue}`)
     expect(s.llm_used).toBe(false)
-    expect(s.world_signals.source).toBe('neutral-default')
+    // Echoes may already hold district trends from other residents; either
+    // the neutral fallback or the live provider is honest deterministic input.
+    expect(['neutral-default', 'echoes-district-trends']).toContain(s.world_signals.source)
   }
   // distinct schedule states across the day, shop honestly closed at 23h
   expect(seen[0]).toContain('open_shop')

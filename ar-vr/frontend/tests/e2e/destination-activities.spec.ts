@@ -127,18 +127,19 @@ test('sports climb: turning to fresh holds completes the climb', async ({ page, 
   await visitDestination(page, 'Sports Complex')
   await standAtStation(page, 'sports-complex', 'sports-complex:climb-the-wall')
 
-  const setYaw = (yaw: number) => page.evaluate((y: number) => {
+  const setYaw = (yaw: number) => page.evaluate((y: number) => new Promise<void>(resolve => {
     ;(globalThis as unknown as Hooks).__oryPlayer.yaw = y
-  }, yaw)
+    // Wait for world frames to dispatch the new store yaw, then clear the
+    // 600 ms grip cooldown even when the render loop is loaded.
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 700)))
+  }), yaw)
 
   await pressE(page) // begin
   await expect(page.locator('.ory-luna-speech p')).toContainText('Starting Climb the wall', { timeout: 15000 })
   await pressE(page) // first grip
   await setYaw(1.2)
-  await page.waitForTimeout(1500) // grip cooldown + store-yaw dispatch settle
   await pressE(page) // new hold after turning
   await setYaw(2.4)
-  await page.waitForTimeout(1500)
   await pressE(page) // third hold -> complete
   await expectCompleted(request, token, 'sports-complex:climb-the-wall')
 })

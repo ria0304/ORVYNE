@@ -52,7 +52,9 @@ test('a peer reconnects after losing its presence socket and movement resumes', 
 
   let blockReconnect = false
   let connections = 0
-  let dropFirst: (() => void) | null = null
+  // React StrictMode mounts effects twice in dev, so the first socket is
+  // replaced by a second one; drop the latest live socket, not the first.
+  let dropActive: (() => void) | null = null
   await bobContext.routeWebSocket(/\/api\/world\/presence/, ws => {
     connections += 1
     if (blockReconnect) {
@@ -60,7 +62,7 @@ test('a peer reconnects after losing its presence socket and movement resumes', 
       return
     }
     ws.connectToServer()
-    if (connections === 1) dropFirst = () => { void ws.close({ code: 1012, reason: 'simulated drop' }) }
+    dropActive = () => { void ws.close({ code: 1012, reason: 'simulated drop' }) }
   })
 
   try {
@@ -77,12 +79,12 @@ test('a peer reconnects after losing its presence socket and movement resumes', 
       const rigs = await remoteRigPositions(alice)
       return rigs.some(rig => Math.hypot(rig.x - 0.8, rig.z + 2.2) < 2.5)
     }, { timeout: 30000 }).toBe(true)
-    expect(dropFirst).not.toBeNull()
+    expect(dropActive).not.toBeNull()
 
     // Simulate losing the socket; the next reconnect attempt also fails while
     // offline, so Alice's scene drops the stale rig.
     blockReconnect = true
-    dropFirst!()
+    dropActive!()
     await expect.poll(async () => {
       const rigs = await remoteRigPositions(alice)
       return rigs.filter(rig => Math.hypot(rig.x - 0.8, rig.z + 2.2) < 3).length

@@ -823,14 +823,14 @@ class PresenceHub:
         return activity
 
     def _stored_activity_for_user(self, user_id: str, scope: str) -> Optional[SharedActivity]:
-    if self._store is None:
-        return None
-    try:
-        records = self._store.list_activities(scope)
-    except Exception as e:
-        logger.warning("Failed to list activities for scope %s: %s", scope, e)
-        return None
-    for record in records:
+        if self._store is None:
+            return None
+        try:
+            records = self._store.list_activities(scope)
+        except Exception as e:
+            logger.warning("Failed to list activities for scope %s: %s", scope, e)
+            return None
+        for record in records:
             if user_id in (record.get("participants") or {}):
                 return self._load_activity(str(record.get("activity_id") or ""))
         return None

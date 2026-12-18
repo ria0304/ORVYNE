@@ -359,6 +359,19 @@ def test_batisse_room_edits_mutate_project_geometry():
         assert connected.status_code == 200, connected.text
         assert connected.json()["opening"]["type"] == "door"
         assert saved["floors"][0]["openings"]
+        # The doorway also lands in the gateway home model the player lives in.
+        assert connected.json()["home"]["mirrored"] is True
+        db = database.get_db_session()
+        try:
+            home_row = db.query(database.HomeBuildState).filter_by(user_id=user_id).first()
+            home_openings = [
+                opening
+                for plan_floor in (home_row.plan or {}).get("floors", [])
+                for opening in (plan_floor.get("openings") or [])
+            ]
+            assert any(o.get("source") == "batisse" and o.get("type") == "door" for o in home_openings)
+        finally:
+            db.close()
 
         deleted = client.delete(f"/api/batisse/rooms/{new_room_id}", headers=h)
         assert deleted.status_code == 200 and deleted.json()["deleted"] is True

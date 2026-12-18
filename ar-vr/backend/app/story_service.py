@@ -176,6 +176,51 @@ STORIES: tuple[Dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        # Ambient story: objectives are advanced by the world itself (where you
+        # are, what hour it is, what you carry, who knows you) instead of by a
+        # manual "advance" tap. See check_ambient below.
+        "story_id": "lantern-watch",
+        "title": "The Lantern Watch",
+        "kind": "ambient",
+        "location_id": "orvyne-museum",
+        "summary": "Small cues around the city - a place, an hour, something you carry, someone who knows you - open a quiet evening story.",
+        "chapters": (
+            {
+                "chapter_id": "dusk",
+                "title": "Dusk at the museum",
+                "objectives": (
+                    {
+                        "objective_id": "museum-evening", "label": "Be at the ORVYNE Museum in the evening",
+                        "activity": "ambient", "target": "orvyne-museum",
+                        "when": {"location": "orvyne-museum", "time": "evening"},
+                    },
+                ),
+            },
+            {
+                "chapter_id": "carry",
+                "title": "Carry the record",
+                "objectives": (
+                    {
+                        "objective_id": "carry-ledger-keepsake", "label": "Carry your Harbour Ledger keepsake",
+                        "activity": "ambient", "target": "harbour keepsake",
+                        "when": {"item": "story-keepsake:harbour-ledger"},
+                    },
+                ),
+            },
+            {
+                "chapter_id": "company",
+                "title": "A familiar face",
+                "objectives": (
+                    {
+                        "objective_id": "greet-ines", "label": "Get to know Ines at the boutique",
+                        "activity": "ambient", "target": "ines",
+                        "when": {"relationship": {"npc_id": "ines", "min_level": 1}},
+                    },
+                ),
+            },
+        ),
+    },
 )
 
 _STORY_INDEX = {story["story_id"]: story for story in STORIES}
@@ -574,6 +619,138 @@ def advance_for_activity(
     for story_id, objective_id, _objective, _progress in matches:
         try:
             advanced.append(advance(db, user_id, story_id, objective_id, {"source": "activity", "activity": activity}))
+        except StoryError:
+            continue
+    return advanced
+
+
+# ── Ambient story triggers ──────────────────────────────────────────────
+# An objective with `activity: "ambient"` and a `when` block advances by the
+# world itself instead of a manual call. Supported conditions:
+#   location: a destination id the player is currently inside
+#   time: "morning" | "afternoon" | "evening" | "night" (server clock)
+#   item: identity text matched against owned items (keepsakes, garments…)
+#   relationship: {"npc_id": optional, "min_level": 1..5}
+# All declared conditions must hold; the server derives each one from its own
+# records, so a client can nudge the check but cannot assert the facts.
+
+TIME_PERIODS = {
+    "morning": (5, 12),
+    "afternoon": (12, 17),
+    "evening": (17, 22),
+    "night": (22, 5),
+}
+
+
+def time_period(hour: int) -> str:
+    """Map an hour of day to the world's named period (night wraps midnight)."""
+    value = int(hour) % 24
+    for name, (start, end) in TIME_PERIODS.items():
+        if start <= end:
+            if start <= value < end:
+                return name
+        elif value >= start or value < end:
+            return name
+    return "night"
+
+
+def _owned_item_matches(db: Session, user_id: str, wanted: Any) -> bool:
+    text = str(wanted or "").strip()
+    if not text:
+        return True
+    wanted_tokens = _meaningful_tokens(text)
+    rows = db.query(database.OwnedItems).filter_by(user_id=user_id).all()
+    for row in rows:
+        if text == str(row.item_id or ""):
+            return True
+        haystack = _tokens(f"{row.item_id or ''} {row.name or ''}")
+        if wanted_tokens and wanted_tokens.issubset(haystack):
+            return True
+    return False
+
+
+def _relationship_level(db: Session, user_id: str, npc_id: Any) -> int:
+    from .npc_friendship import level_for_points
+
+    query = db.query(database.NpcFriendship).filter_by(user_id=user_id)
+    if npc_id:
+        query = query.filter_by(npc_id=str(npc_id))
+    return max((level_for_points(int(row.points or 0)) for row in query.all()), default=0)
+
+
+def _active_location_ids(db: Session, user_id: str) -> set[str]:
+    rows = (
+        db.query(database.WorldDestinationSessions)
+        .filter_by(user_id=user_id, phase="active")
+        .all()
+    )
+    return {str(row.destination_id) for row in rows}
+
+
+def ambient_conditions_met(
+    db: Session,
+    user_id: str,
+    when: Any,
+    *,
+    location_ids: Optional[List[str]] = None,
+    hour: Optional[int] = None,
+) -> bool:
+    """True when every declared ambient condition holds right now."""
+    if not isinstance(when, dict) or not when:
+        return False
+    locations = {str(value) for value in (location_ids or [])} | _active_location_ids(db, user_id)
+    if "location" in when:
+        wanted = str(when.get("location") or "")
+        if not wanted or wanted not in locations:
+            return False
+    if "time" in when:
+        wanted = str(when.get("time") or "").lower()
+        current = time_period(hour if hour is not None else datetime.now().hour)
+        if wanted and wanted != current:
+            return False
+    if "item" in when:
+        if not _owned_item_matches(db, user_id, when.get("item")):
+            return False
+    if "relationship" in when:
+        spec = when.get("relationship") or {}
+        if isinstance(spec, dict):
+            needed = int(spec.get("min_level") or 0)
+            if _relationship_level(db, user_id, spec.get("npc_id")) < needed:
+                return False
+    return True
+
+
+def check_ambient(
+    db: Session,
+    user_id: str,
+    *,
+    location_ids: Optional[List[str]] = None,
+    hour: Optional[int] = None,
+) -> list[Dict[str, Any]]:
+    """Advance every active ambient objective whose conditions now hold.
+
+    Called on destination entry and from the ambient-check endpoint. Returns
+    the updated progress payloads (empty when nothing triggered).
+    """
+    rows = db.query(database.StoryProgress).filter_by(user_id=user_id, status="active").all()
+    ready: list[tuple[str, str]] = []
+    for row in rows:
+        story = _STORY_INDEX.get(row.story_id)
+        if story is None:
+            continue
+        objectives = _objectives(story)
+        index = int(row.objective_index or 0)
+        if index >= len(objectives):
+            continue
+        objective = objectives[index]
+        if objective.get("activity") != "ambient":
+            continue
+        if ambient_conditions_met(db, user_id, objective.get("when"), location_ids=location_ids, hour=hour):
+            ready.append((story["story_id"], objective["objective_id"]))
+    advanced: list[Dict[str, Any]] = []
+    for story_id, objective_id in ready:
+        try:
+            advanced.append(advance(db, user_id, story_id, objective_id, {"source": "ambient"}))
         except StoryError:
             continue
     return advanced

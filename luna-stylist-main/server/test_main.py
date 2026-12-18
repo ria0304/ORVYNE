@@ -26,7 +26,7 @@ def _wya_stub(calls, responses=None, rejected_tokens=()):
 def test_chat_rejects_missing_token_before_provider_use(monkeypatch):
     called = False
 
-    async def fake_llm(message, items):
+    async def fake_llm(message, items, **kwargs):
         nonlocal called
         called = True
         return "should not run"
@@ -67,7 +67,7 @@ def test_chat_uses_authorization_header_when_body_token_absent(monkeypatch):
     monkeypatch.setattr(main, "classify_intent", lambda message: "general")
     monkeypatch.setattr(main, "get_instant_reply", lambda message: None)
 
-    async def fake_llm(message, items):
+    async def fake_llm(message, items, **kwargs):
         assert items == [{"name": "Trusted item"}]
         return "trusted reply"
 
@@ -87,7 +87,7 @@ def test_chat_uses_authorization_header_when_body_token_absent(monkeypatch):
 def test_chat_uses_server_fetched_wardrobe_instead_of_client_items(monkeypatch):
     calls = []
 
-    async def fake_llm(message, items):
+    async def fake_llm(message, items, **kwargs):
         assert items == [{"name": "Trusted item"}]
         return "trusted reply"
 

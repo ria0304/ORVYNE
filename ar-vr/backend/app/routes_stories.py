@@ -62,6 +62,18 @@ async def story_advance(story_id: str, body: StoryAdvanceBody, auth_user_id: str
         db.close()
 
 
+@router.post("/api/stories/ambient/check", tags=["stories"], summary="Advance ambient story objectives whose conditions now hold")
+async def stories_ambient_check(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Let the world nudge ambient stories: location, hour, owned items and
+    relationships are all resolved server-side from the player's own records.
+    """
+    db = database.get_db_session()
+    try:
+        return {"advanced": story_service.check_ambient(db, auth_user_id)}
+    finally:
+        db.close()
+
+
 @router.post("/api/stories/{story_id}/reset", tags=["stories"], summary="Reset a story so it can be replayed")
 async def story_reset(story_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()

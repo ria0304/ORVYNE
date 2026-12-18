@@ -187,7 +187,7 @@ function disposeObject(root: THREE.Object3D) {
   })
   materials.forEach(material => {
     for (const key of MATERIAL_TEXTURE_KEYS) {
-      const texture = (material as any)[key] as THREE.Texture | null | undefined
+      const texture = (material as THREE.Material & Record<string, THREE.Texture | null | undefined>)[key]
       if (texture) textures.add(texture)
     }
   })
@@ -667,8 +667,13 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
             if (!item.isMesh) return
             item.castShadow = true
             item.receiveShadow = true
+            // Stamp the garment layer so layered GLB pieces join the same
+            // separation pass as parametric ones (they previously arrived
+            // after the synchronous pass and clipped into lower layers).
+            item.userData.layer = layer
           })
           addOutfitPart(sceneRoot)
+          separateLayeredClothMeshes()
         })
       } else if (hasImage) {
         void loadTexture(piece.image_url!).then((textureResult) => {
@@ -682,6 +687,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           texMaterial.map = texture
           texMaterial.needsUpdate = true
           for (const part of buildGarmentMeshes(kind, texMaterial, layer, piece.slot, { fabric: piece.fabric, easeMetres: (piece.easeMetres ?? 0) + easeForBuild(build) })) addOutfitPart(part)
+          separateLayeredClothMeshes()
         })
       } else {
         // No image or asset: layer-aware kind-based geometry with solid colour.

@@ -39,6 +39,40 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
         run: PYTHONPATH=backend python3 -m pytest -q
 
+  # Every sub-project's own test suite, so no service ships untested.
+  # Suites verified locally on 2026-12-18: WYA 76, VELARIS 53, TryOn 126,
+  # Luna Stylist 12 passing.
+  subproject-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: wya
+            workdir: WYA-Whats-Your-Aesthetic-main
+          - name: velaris
+            workdir: Velaris-From-Inspiration-to-Jewellery-Design-main
+          - name: tryon
+            workdir: TryOn-main/backend
+          - name: luna-stylist
+            workdir: luna-stylist-main/server
+    name: subproject-tests (${{ matrix.name }})
+    defaults:
+      run:
+        working-directory: ${{ matrix.workdir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.workdir }}/requirements.txt
+      - name: Install ${{ matrix.name }} dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run ${{ matrix.name }} tests
+        run: python -m pytest -q
+
   frontend-checks:
     runs-on: ubuntu-latest
     defaults:

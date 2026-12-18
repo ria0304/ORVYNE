@@ -148,7 +148,7 @@ function garmentBody(kind: GarmentKind, cloth: THREE.MeshStandardMaterial, fabri
     const outer = kind === 'outer'
     const w = outer ? 0.5 : 0.4, h = outer ? 0.78 : 0.58
     const mat = new THREE.MeshStandardMaterial({ color: cloth.color, roughness })
-    ;(mat as any).sheen = fabricSheen(fabric)
+    ;(mat as THREE.MeshStandardMaterial & { sheen?: number }).sheen = fabricSheen(fabric)
     g.add(box(w, h, outer ? 0.09 : 0.06, mat, 0, top - h / 2, 0))
     for (const s of [-1, 1]) {
       const sl = outer ? 0.55 : 0.2
@@ -217,7 +217,7 @@ function attachGarmentModel(
     const kind = garmentKind(item.category) || 'top'
     const colorNum = fabric ? undefined : 0x9aa3b2
     const cloth = new THREE.MeshStandardMaterial({ roughness: fabricRoughness(fabric), color: colorNum, side: THREE.DoubleSide })
-    ;(cloth as any).sheen = fabricSheen(fabric)
+    ;(cloth as THREE.MeshStandardMaterial & { sheen?: number }).sheen = fabricSheen(fabric)
     const body = garmentBody(kind as GarmentKind, cloth, fabric)
     body.scale.multiplyScalar(height / 0.82)
     body.position.y = -height / 2
@@ -381,7 +381,7 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
     const kind = garmentKind(item.category)
     const fabric = item.fabric ?? item.representation?.fabric
     const cloth = new THREE.MeshStandardMaterial({ color: colorFromName(item.color), roughness: fabricRoughness(fabric), side: THREE.DoubleSide })
-    ;(cloth as any).sheen = fabricSheen(fabric)
+    ;(cloth as THREE.MeshStandardMaterial & { sheen?: number }).sheen = fabricSheen(fabric)
     const node = new THREE.Group()
     const display = new THREE.Group()
     node.add(hanger(metal, kind === 'dress' || kind === 'top' || kind === 'outer' ? 0.42 : 0.34))

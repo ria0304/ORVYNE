@@ -1399,7 +1399,18 @@ async def batisse_create_room(body: RoomCreateBody, auth_user_id: str = Depends(
     floor.setdefault("rooms", []).append(room)
     saved = await _batisse_save_geometry(project_id, geometry)
     _f, saved_room = _batisse_find_room(saved, room_id)
-    return {"success": True, "room_id": room_id, "room": saved_room or room}
+    # Mirror the edit into the playable home model so the player sees it in
+    # their house, not only in the plan viewer. Best-effort by design.
+    try:
+        from . import home_build
+        home_mirror = home_build.mirror_batisse_room(
+            auth_user_id, room_id=room_id, label=str((saved_room or room).get("name") or room_id),
+            polygon=(saved_room or room).get("polygon"), floor_id=str(floor.get("id") or ""),
+        )
+    except Exception as exc:
+        logger.warning("Home mirror failed for BATISSE room create %s: %s", room_id, exc)
+        home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
+    return {"success": True, "room_id": room_id, "room": saved_room or room, "home": home_mirror}
 
 
 @app.delete("/api/batisse/rooms/{room_id}", tags=["batisse"], summary="Remove a room from the linked plan")
@@ -1433,7 +1444,13 @@ async def batisse_delete_room(room_id: str, auth_user_id: str = Depends(get_curr
         kept_openings.append(opening)
     floor["openings"] = kept_openings
     await _batisse_save_geometry(project_id, geometry)
-    return {"success": True, "room_id": room_id, "deleted": True, "pruned_openings": pruned_openings}
+    try:
+        from . import home_build
+        home_mirror = home_build.forget_batisse_room(auth_user_id, room_id)
+    except Exception as exc:
+        logger.warning("Home mirror failed for BATISSE room delete %s: %s", room_id, exc)
+        home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
+    return {"success": True, "room_id": room_id, "deleted": True, "pruned_openings": pruned_openings, "home": home_mirror}
 
 
 @app.put("/api/batisse/rooms/{room_id}/dimensions", tags=["batisse"], summary="Resize a room (polygon or width/depth scaling)")
@@ -1460,7 +1477,17 @@ async def batisse_update_room_dimensions(room_id: str, body: RoomDimensionsBody,
         room["polygon"] = [[cx + (x - cx) * fx, cz + (y - cz) * fz] for x, y in points]
     saved = await _batisse_save_geometry(project_id, geometry)
     _f, saved_room = _batisse_find_room(saved, room_id)
-    return {"success": True, "room_id": room_id, "room": saved_room}
+    try:
+        from . import home_build
+        home_mirror = home_build.mirror_batisse_room(
+            auth_user_id, room_id=room_id,
+            label=str((saved_room or room).get("name") or room_id),
+            polygon=(saved_room or room).get("polygon"),
+        )
+    except Exception as exc:
+        logger.warning("Home mirror failed for BATISSE room resize %s: %s", room_id, exc)
+        home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
+    return {"success": True, "room_id": room_id, "room": saved_room, "home": home_mirror}
 
 
 @app.post("/api/batisse/rooms/connect", tags=["batisse"], summary="Open a doorway between two rooms")
@@ -1497,7 +1524,32 @@ async def batisse_connect_rooms(body: RoomConnectBody, auth_user_id: str = Depen
             if candidate.get("id") == opening["id"]:
                 saved_opening = candidate
                 break
-    return {"success": True, "opening": saved_opening, "room_a_id": room_a_id, "room_b_id": room_b_id}
+    # The doorway must exist in the home the player lives in, not just the
+    # linked plan: record it as a floor opening on the gateway home model.
+    # Plan extents normalise the position into the playable 10x8 plan.
+    xs: list[float] = []
+    zs: list[float] = []
+    for plan_floor in geometry.get("floors", []):
+        for plan_room in plan_floor.get("rooms", []):
+            for point in plan_room.get("polygon") or []:
+                if isinstance(point, (list, tuple)) and len(point) == 2:
+                    try:
+                        xs.append(float(point[0]))
+                        zs.append(float(point[1]))
+                    except (TypeError, ValueError):
+                        continue
+    source_bounds = (min(xs), min(zs), max(xs), max(zs)) if xs and zs else None
+    try:
+        from . import home_build
+        home_mirror = home_build.mirror_batisse_opening(
+            auth_user_id, opening=saved_opening,
+            floor_id=str((floor_a or {}).get("id") or ""),
+            source_bounds=source_bounds,
+        )
+    except Exception as exc:
+        logger.warning("Home mirror failed for BATISSE doorway %s: %s", opening["id"], exc)
+        home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
+    return {"success": True, "opening": saved_opening, "room_a_id": room_a_id, "room_b_id": room_b_id, "home": home_mirror}
 
 
 # ── Navigation (persisted per user in player_state) ───────────────────────────

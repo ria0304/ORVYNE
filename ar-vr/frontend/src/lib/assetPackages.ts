@@ -28,9 +28,26 @@ export interface LicensedPack {
   textures: string[]
 }
 
+/** Public-domain pack: no licence file needed, CC0 dedication recorded by name. */
+export interface Cc0Pack {
+  pack: string
+  licence: string
+  models: LicensedPackModel[]
+}
+
+export type AssetPack = LicensedPack | Cc0Pack
+
 export interface AssetManifest {
   generatedBy?: string
-  packs: LicensedPack[]
+  packs: AssetPack[]
+}
+
+function isLicensedPack(pack: AssetPack): pack is LicensedPack {
+  return 'licenceFile' in pack && Boolean(pack.licenceFile)
+}
+
+function isCc0Pack(pack: AssetPack): pack is Cc0Pack {
+  return !('licenceFile' in pack) || !pack.licenceFile
 }
 
 export const ASSET_MANIFEST: AssetManifest = manifestData as AssetManifest
@@ -40,14 +57,21 @@ export const PACK_BASE_URL = 'assets-incoming'
 
 /** Packs allowed to ship: licence file present (checker enforces; re-checked). */
 export function licensedPacks(manifest: AssetManifest = ASSET_MANIFEST): LicensedPack[] {
-  return (manifest.packs ?? []).filter(pack => Boolean(pack.licenceFile))
+  return (manifest.packs ?? []).filter(isLicensedPack)
 }
 
+/** CC0-licensed packs (no licence file needed, public domain). */
+export function cc0Packs(manifest: AssetManifest = ASSET_MANIFEST): Cc0Pack[] {
+  return (manifest.packs ?? []).filter(isCc0Pack)
+}
+
+/** Whether any real assets (licensed or CC0) are present. */
 export function shouldUseRealAssets(manifest: AssetManifest = ASSET_MANIFEST): boolean {
   return licensedPacks(manifest).some(pack => pack.models.length > 0 || pack.hdri.length > 0)
+    || cc0Packs(manifest).some(pack => pack.models.length > 0)
 }
 
-export function packAssetUrl(pack: LicensedPack, file: string): string {
+export function packAssetUrl(pack: { pack: string }, file: string): string {
   return `${PACK_BASE_URL}/${pack.pack}/${file}`
 }
 

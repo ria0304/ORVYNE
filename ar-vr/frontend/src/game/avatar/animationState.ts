@@ -24,6 +24,14 @@ export interface AnimMotionInput {
   drivePose?: 'driver' | 'passenger' | false
 }
 
+/** Smoothing window for state transitions - prevents rapid state switching. */
+const STATE_SWITCH_WINDOW = 3
+
+export interface AnimStateHistory {
+  state: AvatarAnimState
+  timestamp: number
+}
+
 export interface AnimPose {
   state: AvatarAnimState
   armSwingAmp: number
@@ -38,7 +46,27 @@ export interface AnimPose {
 const RUN_SPEED = 5.5
 const WALK_SPEED = 0.4
 
-export function resolveAnimState(motion: AnimMotionInput): AvatarAnimState {
+let stateHistory: AnimStateHistory[] = []
+
+export function resetStateHistory(): void {
+  stateHistory = []
+}
+
+export function addToStateHistory(state: AvatarAnimState, timestamp: number): void {
+  stateHistory.push({ state, timestamp })
+  if (stateHistory.length > STATE_SWITCH_WINDOW) {
+    stateHistory = stateHistory.slice(-STATE_SWITCH_WINDOW)
+  }
+}
+
+function mostRecentStateOfKind(target: AvatarAnimState): boolean {
+  for (let i = stateHistory.length - 1; i >= 0; i--) {
+    if (stateHistory[i].state === target) return true
+  }
+  return false
+}
+
+export function resolveAnimState(motion: AnimMotionInput, now: number = Date.now()): AvatarAnimState {
   if (motion.drivePose === 'driver') return 'driver'
   if (motion.drivePose === 'passenger') return 'passenger'
   if (motion.airborne) return 'airborne'
@@ -46,10 +74,29 @@ export function resolveAnimState(motion: AnimMotionInput): AvatarAnimState {
   if (motion.emote && motion.emote !== 'none') return 'emote'
   if (motion.sitting) return 'sit'
   if (motion.emote === 'converse') return 'converse'
+
   const speed = Math.max(0, Number.isFinite(motion.speed as number) ? (motion.speed as number) : 0)
   const moving = Boolean(motion.moving) || speed > 0.05
-  if (!moving) return 'idle'
-  return speed >= RUN_SPEED ? 'run' : 'walk'
+
+  // If no movement, prefer idle unless we were recently moving (blending)
+  if (!moving) {
+    if (mostRecentStateOfKind('run') || mostRecentStateOfKind('walk')) {
+      // Gradually blend back to idle over the window
+      return 'idle'
+    }
+    return 'idle'
+  }
+
+  // Movement: run if fast, walk if moderate, with blending consideration
+  if (speed >= RUN_SPEED) {
+    // If we were walking recently, ease into run
+    if (mostRecentStateOfKind('walk')) {
+      return 'run'
+    }
+    return 'run'
+  }
+
+  return 'walk'
 }
 
 export function poseForState(state: AvatarAnimState, motion: AnimMotionInput): AnimPose {

@@ -10,6 +10,7 @@ one key per day, replays pay nothing extra).
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Dict, List, Optional
 
@@ -529,6 +530,188 @@ def visit_allowed(db: Any, host_user_id: str, visitor_user_id: str) -> bool:
     if policy == "friends":
         return _are_friends(db, host_user_id, visitor_user_id)
     return False  # private, invite (session required above), or unknown
+
+
+# ── BATISSE plan edits mirrored into the playable home ─────────────────────
+# The BATISSE room editor mutates the linked architectural plan, but the home
+# a player actually lives in is this HomeBuildState. These helpers copy every
+# edit across (rooms by rectangle, doorways as plan openings) so an edit is
+# visible in the game, not only in the plan viewer. They are best-effort by
+# design: an edit that cannot fit the 10x8 playable plan is reported, never
+# silently applied.
+
+def _polygon_rect(polygon: Any) -> Optional[Dict[str, float]]:
+    points: list[tuple[float, float]] = []
+    for point in polygon or []:
+        if isinstance(point, (list, tuple)) and len(point) == 2:
+            try:
+                x, y = float(point[0]), float(point[1])
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(x) and math.isfinite(y):
+                points.append((x, y))
+    if len(points) < 3:
+        return None
+    xs = [p[0] for p in points]
+    zs = [p[1] for p in points]
+    x = max(0.0, min(PLAN_W - 0.5, min(xs)))
+    z = max(0.0, min(PLAN_D - 0.5, min(zs)))
+    w = max(0.5, min(PLAN_W - x, max(xs) - min(xs)))
+    d = max(0.5, min(PLAN_D - z, max(zs) - min(zs)))
+    return {"x": round(x, 2), "z": round(z, 2), "w": round(w, 2), "d": round(d, 2)}
+
+
+def _room_slug(room_id: Any) -> str:
+    return re.sub(r"[^a-z0-9-]", "-", str(room_id or "").strip().lower()).strip("-")
+
+
+def mirror_batisse_room(
+    user_id: str,
+    *,
+    room_id: str,
+    label: str,
+    polygon: Any,
+    floor_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Upsert one BATISSE room into the playable home plan (clamped rectangle)."""
+    slug = _room_slug(room_id)
+    rect = _polygon_rect(polygon)
+    if not slug or rect is None:
+        return {"mirrored": False, "reason": "room polygon is not usable as a playable room"}
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, user_id)
+        floors = _plan_floors(row)
+        known = {f["id"] for f in floors}
+        target_floor = floor_id if floor_id in known else (floors[0]["id"] if floors else "floor-0")
+        rooms = [dict(r) for r in (row.rooms or []) if isinstance(r, dict)]
+        existing = next((r for r in rooms if r.get("id") == slug), None)
+        if existing is None and len(rooms) >= 16:
+            return {"mirrored": False, "reason": "the playable home already has 16 rooms"}
+        for other in rooms:
+            if other.get("id") == slug or other.get("floor_id", target_floor) != target_floor:
+                continue
+            overlap = (
+                rect["x"] < float(other["x"]) + float(other["w"]) - 0.01
+                and float(other["x"]) < rect["x"] + rect["w"] - 0.01
+                and rect["z"] < float(other["z"]) + float(other["d"]) - 0.01
+                and float(other["z"]) < rect["z"] + rect["d"] - 0.01
+            )
+            if overlap:
+                return {"mirrored": False, "reason": f"the room would overlap {other['id']} on the playable plan"}
+        entry = {
+            "id": slug,
+            "label": str(label or slug)[:60],
+            "x": rect["x"], "z": rect["z"], "w": rect["w"], "d": rect["d"],
+            "function": str((existing or {}).get("function") or "lounge"),
+            "wallColor": str((existing or {}).get("wallColor") or "#5b4c63"),
+            "floor_id": target_floor,
+        }
+        if existing is not None:
+            rooms[rooms.index(existing)] = {**existing, **entry}
+        else:
+            rooms.append(entry)
+        row.rooms = rooms
+        row.revision = int(row.revision or 1) + 1
+        db.commit()
+        return {"mirrored": True, "room": entry, "revision": row.revision}
+    finally:
+        db.close()
+
+
+def forget_batisse_room(user_id: str, room_id: str) -> Dict[str, Any]:
+    """Remove a BATISSE room (and its furniture) from the playable home plan."""
+    slug = _room_slug(room_id)
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, user_id)
+        rooms = [dict(r) for r in (row.rooms or []) if isinstance(r, dict)]
+        kept = [r for r in rooms if r.get("id") != slug]
+        if len(kept) == len(rooms):
+            return {"mirrored": False, "reason": "room is not part of the playable home"}
+        row.rooms = kept
+        row.furniture = [f for f in (row.furniture or []) if not (isinstance(f, dict) and f.get("room_id") == slug)]
+        row.revision = int(row.revision or 1) + 1
+        db.commit()
+        return {"mirrored": True, "removed": slug, "revision": row.revision}
+    finally:
+        db.close()
+
+
+def _normalise_to_plan(
+    position: Any,
+    width: Any,
+    bounds: Optional[tuple[float, float, float, float]],
+) -> tuple[list[float], Optional[float]]:
+    """Map a BATISSE plan point into the 10x8 playable plan when bounds are known."""
+    try:
+        px, pz = float(position[0]), float(position[1])
+    except (TypeError, IndexError, ValueError):
+        return list(position or [])[:2], width
+    if not bounds:
+        return [px, pz], width
+    min_x, min_z, max_x, max_z = bounds
+    span_x = max(max_x - min_x, 1e-6)
+    span_z = max(max_z - min_z, 1e-6)
+    mapped = [
+        round(max(0.0, min(PLAN_W, (px - min_x) / span_x * PLAN_W)), 2),
+        round(max(0.0, min(PLAN_D, (pz - min_z) / span_z * PLAN_D)), 2),
+    ]
+    try:
+        mapped_width = round(max(0.5, min(PLAN_W, float(width) / span_x * PLAN_W)), 2)
+    except (TypeError, ValueError):
+        mapped_width = width
+    return mapped, mapped_width
+
+
+def mirror_batisse_opening(
+    user_id: str,
+    *,
+    opening: Dict[str, Any],
+    floor_id: Optional[str] = None,
+    source_bounds: Optional[tuple[float, float, float, float]] = None,
+) -> Dict[str, Any]:
+    """Record a BATISSE doorway in the playable home plan's floor openings.
+
+    `source_bounds` (min_x, min_z, max_x, max_z of the BATISSE plan) maps the
+    doorway position/width into the 10x8 playable plan; without it the raw
+    plan coordinates are stored unchanged.
+    """
+    opening_id = str(opening.get("id") or "")
+    if not opening_id:
+        return {"mirrored": False, "reason": "opening has no id"}
+    position, width = _normalise_to_plan(opening.get("position"), opening.get("width"), source_bounds)
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, user_id)
+        plan = dict(row.plan or {}) if isinstance(row.plan, dict) else {}
+        floors = _plan_floors(row)
+        known = {f["id"] for f in floors}
+        target_floor = floor_id if floor_id in known else (floors[0]["id"] if floors else "floor-0")
+        plan_floors = [dict(f) for f in plan.get("floors") or [] if isinstance(f, dict)]
+        if not plan_floors:
+            plan_floors = [dict(f) for f in floors]
+        floor = next((f for f in plan_floors if f.get("id") == target_floor), None)
+        if floor is None:
+            floor = {"id": target_floor, "label": "Ground floor", "elevation": 0.0, "height": 3.0}
+            plan_floors.append(floor)
+        openings = [o for o in (floor.get("openings") or []) if isinstance(o, dict) and o.get("id") != opening_id]
+        openings.append({
+            "id": opening_id,
+            "type": str(opening.get("type") or "door"),
+            "position": position,
+            "width": width,
+            "height": opening.get("height"),
+            "source": "batisse",
+        })
+        floor["openings"] = openings[-64:]
+        plan["floors"] = plan_floors
+        row.plan = plan
+        row.revision = int(row.revision or 1) + 1
+        db.commit()
+        return {"mirrored": True, "opening_id": opening_id, "floor_id": target_floor, "revision": row.revision}
+    finally:
+        db.close()
 
 
 @router.get("/build", summary="Load the player's home-build state (or a visited host's, read-only)")

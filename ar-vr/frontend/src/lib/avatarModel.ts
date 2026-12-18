@@ -287,8 +287,8 @@ export async function reconstructAvatarPhoto(
   })
   const spec = normalizeAvatarModel(result?.model_spec)
   const fidelity = result?.fidelity && typeof result.fidelity === 'object' ? result.fidelity as Record<string, unknown> : undefined
-  const warnings = Array.isArray((fidelity as any)?.warnings)
-    ? ((fidelity as any).warnings as unknown[]).filter((w): w is string => typeof w === 'string') : []
+  const warnings = Array.isArray(fidelity?.warnings)
+    ? (fidelity.warnings as unknown[]).filter((w): w is string => typeof w === 'string') : []
   return {
     available: result?.available === true,
     status: String(result?.status ?? 'unknown'),

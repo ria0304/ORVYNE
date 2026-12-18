@@ -7,8 +7,18 @@ from typing import Any, Optional
 import httpx
 import os
 from intent import classify_intent
-from smart_reply import get_instant_reply, get_llm_reply as _get_llm_reply
-from .luna_context import build_luna_context
+from smart_reply import get_instant_reply, get_llm_reply
+from luna_context import build_luna_context
+
+try:  # optional: only importable when deployed alongside the ORVYNE gateway
+    import database
+except ImportError:  # standalone deployment: no persistence layer
+    database = None
+
+try:  # optional: autonomy speech helpers ship with the ORVYNE gateway
+    from luna_autonomy import context_speech
+except ImportError:  # standalone deployment: no autonomy speech
+    context_speech = None
 
 app = FastAPI(title="Luna API", version="1.0.0", root_path="/luna-api")
 
@@ -153,9 +163,10 @@ async def login(body: LoginRequest):
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: Request, body: ChatRequest):
     token = _request_token(request, body.token)
-    await authenticate(token)
+    auth_user_id = await authenticate(token)
 
     intent = classify_intent(body.message)
+    ctx_dict: dict = {}
 
     if intent == "outfit_suggestion":
         data = await call_wya("POST", "/outfits/generate", token, json={"prompt": body.message})
@@ -180,22 +191,24 @@ async def chat(request: Request, body: ChatRequest):
             data = None
             reply = instant
         else:
-            db = database.get_db_session()
+            db = database.get_db_session() if database is not None else None
             wya_token = token  # token is already authenticated
             ctx = await build_luna_context(auth_user_id, db, wya_token=wya_token)
             ctx_dict = ctx.to_dict()
 
-            # Fetch conversation history from LunaMessage
-            hist = db.query(database.LunaMessage).filter_by(user_id=auth_user_id).order_by(database.LunaMessage.id.desc()).limit(8).all()
-            history = [
-                {"role": h.role, "content": h.text[:1000]}
-                for h in reversed(hist)
-                if h.role in ("user", "assistant")
-            ]
+            # Fetch conversation history from LunaMessage (gateway persistence only)
+            history = []
+            if db is not None:
+                hist = db.query(database.LunaMessage).filter_by(user_id=auth_user_id).order_by(database.LunaMessage.id.desc()).limit(8).all()
+                history = [
+                    {"role": h.role, "content": h.text[:1000]}
+                    for h in reversed(hist)
+                    if h.role in ("user", "assistant")
+                ]
 
             # Extract key fields from context for behaviour/speech
             world_ctx = ctx_dict.get("world", {}) or {}
-            activity = str(world_ctx.get("activity") or ctx.get("activity") or "on_foot")
+            activity = str(world_ctx.get("activity") or ctx_dict.get("activity") or "on_foot")
             location = str(world_ctx.get("room") or world_ctx.get("location") or "lane")
             driving = activity == "driving"
 
@@ -204,16 +217,16 @@ async def chat(request: Request, body: ChatRequest):
                 mode = "ride"
                 reason = "Luna rides along while you drive; she waits at the parked spot on exit."
             elif activity in ("shopping", "venue", "home_visit"):
-                mode = "follow_interior" if ctx.get("same_place") else "wait_at_threshold"
+                mode = "follow_interior" if ctx_dict.get("same_place") else "wait_at_threshold"
                 reason = "Luna follows indoors when she is in the same place, otherwise waits at the threshold."
                 if mode == "wait_at_threshold":
                     reason = "Luna waits at the door/threshold until you are back in her place."
             elif activity == "home":
-                dist = float(ctx.get("distance") or 0)
+                dist = float(ctx_dict.get("distance") or 0)
                 mode = "follow" if dist > 1.2 else "stay"
                 reason = "At home Luna stays near you and comes closer when you move away."
             else:
-                dist = float(ctx.get("distance") or 0)
+                dist = float(ctx_dict.get("distance") or 0)
                 mode = "approach" if dist > 4.0 else "follow"
                 reason = "Luna follows at shoulder distance and approaches when far behind."
 
@@ -222,65 +235,77 @@ async def chat(request: Request, body: ChatRequest):
             npc_interactions = core_ctx.get("npc_interactions", []) or []
             remote_players = core_ctx.get("remote_players", []) or []  # may be populated by presence
 
-            # Check for eligible proactive suggestions from real state
-            db = database.get_db_session()
-            from .luna_proactive import get_proactive_config, COOLDOWN_SECONDS, _recently_delivered, _category_enabled
-            from dataclasses import dataclass
-
-            @dataclass
-            class _FakeContext:
-                jewellery: any
-                activity: any
-                wardrobe: any
-
-            fake = _FakeContext(
-                jewellery=ctx_dict.get("jewellery", {}),
-                activity=core_ctx.get("activity", {}),
-                wardrobe=ctx_dict.get("wardrobe", {}),
-            )
-            config = get_proactive_config(db, auth_user_id)
-
+            # Check for eligible proactive suggestions from real state.
+            # The proactive engine lives in the ORVYNE gateway; skip it cleanly
+            # in a standalone deployment.
             suggestion_texts: list[str] = []
+            proactive_api = None
+            if db is not None:
+                try:
+                    from luna_proactive import (
+                        get_proactive_config, COOLDOWN_SECONDS,
+                        _recently_delivered, _category_enabled,
+                    )
+                except ImportError:
+                    proactive_api = None
+                else:
+                    proactive_api = (get_proactive_config, COOLDOWN_SECONDS, _recently_delivered, _category_enabled)
+            if proactive_api is not None:
+                get_proactive_config, COOLDOWN_SECONDS, _recently_delivered, _category_enabled = proactive_api
+                from dataclasses import dataclass
 
-            # unfinished_design: user has saved jewellery design with no recent activity
-            if _category_enabled(config, "unfinished_design"):
-                j = fake.jewellery
-                value = j.value if isinstance(j, object) and hasattr(j, "value") else None
-                designs = (value or {}).get("saved_designs", []) if isinstance(value, dict) else []
-                if designs and not _recently_delivered(db, auth_user_id, "unfinished_design", COOLDOWN_SECONDS["unfinished_design"]):
-                    suggestion_texts.append(f"You have {len(designs)} saved jewellery design(s). Would you like to resume one?")
+                @dataclass
+                class _FakeContext:
+                    jewellery: Any
+                    activity: Any
+                    wardrobe: Any
 
-            # completed_craft: a crafting job is ready
-            if _category_enabled(config, "completed_craft"):
-                a = fake.activity
-                val = a.value if isinstance(a, object) and hasattr(a, "value") else None
-                crafting = val.get("crafting", []) if isinstance(val, dict) else []
-                ready = [c for c in crafting if c.get("status") == "ready"]
-                if ready and not _recently_delivered(db, auth_user_id, "completed_craft", COOLDOWN_SECONDS["completed_craft"]):
-                    recipe = ready[0].get("recipe") if isinstance(ready[0], dict) else "item"
-                    suggestion_texts.append(f"A crafting job ({recipe}) is ready to collect.")
+                fake = _FakeContext(
+                    jewellery=ctx_dict.get("jewellery", {}),
+                    activity=core_ctx.get("activity", {}),
+                    wardrobe=ctx_dict.get("wardrobe", {}),
+                )
+                config = get_proactive_config(db, auth_user_id)
 
-            # saved_outfit: a saved outfit may suit the current room/activity
-            if _category_enabled(config, "saved_outfit"):
-                w = fake.wardrobe
-                val = w.value if isinstance(w, object) and hasattr(w, "value") else None
-                outfits = (val or {}).get("saved_outfits", []) if isinstance(val, dict) else []
-                if outfits and not _recently_delivered(db, auth_user_id, "saved_outfit", COOLDOWN_SECONDS["saved_outfit"]):
-                    suggestion_texts.append(f"You have {len(outfits)} saved outfit(s). Would you like to see one?")
+                # unfinished_design: user has saved jewellery design with no recent activity
+                if _category_enabled(config, "unfinished_design"):
+                    j = fake.jewellery
+                    value = j.value if isinstance(j, object) and hasattr(j, "value") else None
+                    designs = (value or {}).get("saved_designs", []) if isinstance(value, dict) else []
+                    if designs and not _recently_delivered(db, auth_user_id, "unfinished_design", COOLDOWN_SECONDS["unfinished_design"]):
+                        suggestion_texts.append(f"You have {len(designs)} saved jewellery design(s). Would you like to resume one?")
 
-            # returned_to_room: player returned to a room (check if we have recent room context)
-            # venue_entry/check would need more context; simplified check for now
+                # completed_craft: a crafting job is ready
+                if _category_enabled(config, "completed_craft"):
+                    a = fake.activity
+                    val = a.value if isinstance(a, object) and hasattr(a, "value") else None
+                    crafting = val.get("crafting", []) if isinstance(val, dict) else []
+                    ready = [c for c in crafting if c.get("status") == "ready"]
+                    if ready and not _recently_delivered(db, auth_user_id, "completed_craft", COOLDOWN_SECONDS["completed_craft"]):
+                        recipe = ready[0].get("recipe") if isinstance(ready[0], dict) else "item"
+                        suggestion_texts.append(f"A crafting job ({recipe}) is ready to collect.")
 
-            # unfinished_objective: crafting jobs in progress
-            if _category_enabled(config, "unfinished_objective"):
-                a = fake.activity
-                val = a.value if isinstance(a, object) and hasattr(a, "value") else None
-                crafting = val.get("crafting", []) if isinstance(val, dict) else []
-                running = [c for c in crafting if c.get("status") == "running"]
-                if running and not _recently_delivered(db, auth_user_id, "unfinished_objective", COOLDOWN_SECONDS["unfinished_objective"]):
-                    suggestion_texts.append(f"You have {len(running)} crafting job(s) in progress. Would you like to check on them?")
+                # saved_outfit: a saved outfit may suit the current room/activity
+                if _category_enabled(config, "saved_outfit"):
+                    w = fake.wardrobe
+                    val = w.value if isinstance(w, object) and hasattr(w, "value") else None
+                    outfits = (val or {}).get("saved_outfits", []) if isinstance(val, dict) else []
+                    if outfits and not _recently_delivered(db, auth_user_id, "saved_outfit", COOLDOWN_SECONDS["saved_outfit"]):
+                        suggestion_texts.append(f"You have {len(outfits)} saved outfit(s). Would you like to see one?")
 
-            db.close()
+                # returned_to_room / venue_entry need more room context; not checked here.
+
+                # unfinished_objective: crafting jobs in progress
+                if _category_enabled(config, "unfinished_objective"):
+                    a = fake.activity
+                    val = a.value if isinstance(a, object) and hasattr(a, "value") else None
+                    crafting = val.get("crafting", []) if isinstance(val, dict) else []
+                    running = [c for c in crafting if c.get("status") == "running"]
+                    if running and not _recently_delivered(db, auth_user_id, "unfinished_objective", COOLDOWN_SECONDS["unfinished_objective"]):
+                        suggestion_texts.append(f"You have {len(running)} crafting job(s) in progress. Would you like to check on them?")
+
+            if db is not None:
+                db.close()
 
             # Build a flat dict that context_speech expects
             speech_ctx = {
@@ -290,31 +315,30 @@ async def chat(request: Request, body: ChatRequest):
                 "place_name": world_ctx.get("room") or world_ctx.get("location"),
             }
             speech = context_speech(speech_ctx, known_facts={
-                "mission_title": ctx.get("active_missions", [{}])[0].get("title") if ctx.get("active_missions") else None,
+                "mission_title": ctx_dict.get("active_missions", [{}])[0].get("title") if ctx_dict.get("active_missions") else None,
                 "npc_interactions": npc_interactions,
                 "remote_players": remote_players[:3],  # limit to 3 nearby players
-            })
+            }) if context_speech is not None else ""
 
-            # Integrate proactive suggestions into the reply
-            if suggestion_texts:
-                # Pick the most relevant suggestion and prepend it
-                primary = suggestion_texts[0]
-                if not speech.startswith(primary):
-                    reply = f"{primary} {speech}" if speech else f"{primary} {reply}"
-                else:
-                    reply = speech
-            elif speech and speech != "I don't know where we are right now — my context feed is empty.":
-                reply = speech
-            else:
-                reply = await _get_llm_reply(body.message, context=ctx_dict, history=history)
+            # Server-fetched wardrobe: the LLM never receives client-sent items.
+            try:
+                wardrobe_items = await call_wya("GET", "/wardrobe", token)
+            except HTTPException:
+                wardrobe_items = []
+            if not isinstance(wardrobe_items, list):
+                wardrobe_items = []
 
-            # Build the reply: prefer speech grounded in real state, fall back to LLM
+            # Build the reply: grounded speech first, then proactive
+            # suggestions, then the LLM with server-fetched wardrobe.
             if speech and speech != "I don't know where we are right now — my context feed is empty.":
                 reply = speech
+            elif suggestion_texts:
+                reply = suggestion_texts[0]
             else:
-                reply = await _get_llm_reply(body.message, context=ctx_dict, history=history)
+                reply = await get_llm_reply(body.message, wardrobe_items, history=history, context=ctx_dict)
 
-            db.close()
+            if db is not None:
+                db.close()
 
     # Surface service availability and workflow status in the reply data
     data = {

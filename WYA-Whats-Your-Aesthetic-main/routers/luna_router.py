@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import sys
 from pathlib import Path
@@ -124,6 +125,27 @@ def _save_turn(user_id: str, message: str, response: str, intent: str) -> None:
         save_conversation(conn, user_id, message, response[:2000], intent)
     finally:
         conn.close()
+
+
+@router.get("/status", response_model=Dict[str, Any])
+async def handle_luna_status():
+    """Report whether the live language-model provider is actually ready.
+
+    Booleans only - never the key itself. `ready` is the honest answer to
+    "can Luna hold a live conversation in this deployment right now?".
+    """
+    key_configured = bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+    helper_loaded = get_llm_reply is not None
+    return {
+        "provider": "openrouter",
+        "llm_helper_loaded": helper_loaded,
+        "provider_key_configured": key_configured,
+        "ready": helper_loaded and key_configured,
+        "blocker": None if helper_loaded and key_configured else (
+            "Luna live provider is not provisioned: "
+            + ("OPENROUTER_API_KEY is missing" if not key_configured else "the language-model helper failed to import")
+        ),
+    }
 
 
 @router.get("/history", response_model=Dict[str, Any])

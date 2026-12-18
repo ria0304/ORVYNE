@@ -13,6 +13,7 @@ import { createAvatar, type AvatarEmote, type AvatarOutfitPiece, type AvatarPres
 import { garmentKind } from '../../../lib/garment'
 import { surfaceAt, type FootstepSurface } from '../footsteps'
 import { lookAngles } from '../characterLife'
+import { addToStateHistory, type AvatarAnimState } from '../../../game/avatar/animationState'
 import type { AvatarProps } from '../../avatar/types'
 import type { Look } from '../../state/types'
 import type { SeatSpot } from '../scene'
@@ -75,6 +76,7 @@ export class PlayerController {
   private prevFootZ: number
   private stepAcc = 0
   private turnAccum = 0
+  private currentAnimState: AvatarAnimState = 'idle'
 
   constructor(scene: THREE.Scene, private readonly deps: PlayerControllerDeps) {
     this.player = createPlayer(deps.spawn)
@@ -251,6 +253,21 @@ export class PlayerController {
       : ctx.mode === 'title'
         ? 0.3
         : ctx.dt > 0 ? this.turnAccum / ctx.dt : 0
+    // Determine current animation state from motion input for blending history
+    const moving = ctx.moving || (ctx.sprint ? 7 : 4) > 0.05
+    let newState: AvatarAnimState
+    const emote = this.currentEmote(ctx.elapsed)
+    if (ctx.driving) newState = 'driver'
+    else if (emote !== 'none') newState = 'emote'
+    else if (ctx.sitting) newState = 'sit'
+    else if (moving) newState = (ctx.sprint ? 7 : 4) >= 5.5 ? 'run' : 'walk'
+    else newState = 'idle'
+    // Only add to history if state changed
+    if (newState !== this.currentAnimState) {
+      this.currentAnimState = newState
+      const now = ctx.elapsed
+      addToStateHistory(newState, now)
+    }
     this.avatar.animate(ctx.dt, {
       moving: ctx.moving, speed: ctx.sprint ? 7 : 4, onGround: player.onGround,
       crouching: player.crouching && !ctx.driving, sitting: Boolean(ctx.sitting),

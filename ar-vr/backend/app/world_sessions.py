@@ -502,6 +502,12 @@ def session_enter(request: Request, response: Response, body: SessionEnterBody, 
                 story_service.advance_for_activity(db, user_id, "attend", venue_id=body.destination_id)
             except Exception:
                 pass
+            try:
+                # Ambient objectives (location/time/item/relationship) also
+                # check on entry: arriving somewhere can be the whole trigger.
+                story_service.check_ambient(db, user_id, location_ids=[body.destination_id])
+            except Exception:
+                pass
             db.commit()
         except Exception:
             db.rollback()

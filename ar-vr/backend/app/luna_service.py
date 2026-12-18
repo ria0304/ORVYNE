@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
@@ -8,6 +9,24 @@ from fastapi import HTTPException
 from . import luna_local_replies
 
 LUNA_INTENTS = ("outfit-help", "gap-analysis", "conversation")
+
+# The live provider is the WYA Luna router, whose language-model call needs an
+# OpenRouter key in the WYA process environment. The gateway reports readiness
+# from the same variable when the deployment shares env, with an explicit
+# LUNA_LIVE_PROVISIONED override for split deployments. Never a secret value.
+PROVIDER_KEY_ENV = "OPENROUTER_API_KEY"
+
+
+def provisioning_state() -> Dict[str, Any]:
+    key_present = bool(os.getenv(PROVIDER_KEY_ENV, "").strip())
+    override = os.getenv("LUNA_LIVE_PROVISIONED", "").strip().lower()
+    if override in {"1", "true", "yes"}:
+        provisioned = True
+    elif override in {"0", "false", "no"}:
+        provisioned = False
+    else:
+        provisioned = key_present
+    return {"provisioned": provisioned, "provider_key_env": PROVIDER_KEY_ENV}
 
 _MOCK_FIXTURES: Dict[str, Dict[str, Any]] = {
     "outfit-help": {
@@ -29,7 +48,7 @@ _MOCK_FIXTURES: Dict[str, Dict[str, Any]] = {
 
 
 def capabilities(mode: str, provider: str) -> Dict[str, Any]:
-    return {
+    payload: Dict[str, Any] = {
         "mode": mode,
         "provider": provider if mode == "live" else "fixture",
         "source": "wya-luna-router" if mode == "live" else "mock-fixture",
@@ -38,6 +57,15 @@ def capabilities(mode: str, provider: str) -> Dict[str, Any]:
         "conversation_history": True,
         "authenticated": True,
     }
+    if mode == "live":
+        state = provisioning_state()
+        payload.update(state)
+        if not state["provisioned"]:
+            payload["blocker"] = (
+                "Luna live provider is not provisioned: set OPENROUTER_API_KEY for the WYA "
+                "service (or LUNA_LIVE_PROVISIONED=1 when it is configured elsewhere)."
+            )
+    return payload
 
 
 def resolve_intent(message: str, requested: Optional[str] = None) -> str:

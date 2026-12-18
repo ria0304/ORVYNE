@@ -16,6 +16,7 @@ import {
   unionBounds, venuePlacement, venueWorldBounds, yawFacing,
   type DestinationSite,
 } from '../destinations'
+import { applyBuildingInstancing, neighbourhoodBuildingInstancedMesh } from '../buildingInstancing'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../../lib/venues3d'
 import { buildFacade, destroyFacadeGroup } from '../district'
 
@@ -134,6 +135,11 @@ export class WorldStreaming {
       }
     })
     this.vehicleColliders = layout.colliders
+    // Instanced neighbourhood buildings: single mesh for all 24 sites,
+    // reducing draw calls from individual venue shells.
+    neighbourhoodBuildingInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    applyBuildingInstancing()
+    deps.scene.add(neighbourhoodBuildingInstancedMesh)
   }
 
   get guidedActive(): boolean { return this.guidedMove !== null }

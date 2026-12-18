@@ -169,7 +169,7 @@ export class GameRuntime {
 
   /** Reset the per-activity minigame state for a bespoke destination activity. */
   private initBespokeActivity(activity: DestinationActivity): void {
-    if (activity.destinationId === 'botanical-gardens') {
+    if (activity.id === 'botanical-gardens:walk-the-glasshouse') {
       this.initGardenPlants()
       this.lastGardenAttemptAt = 0
     } else if (activity.id === 'food-markets:cook-at-the-counter') {
@@ -407,7 +407,7 @@ export class GameRuntime {
     let quality: ActionQuality = 'hit'
     let note: string | null = null
 
-    if (activity.destinationId === 'botanical-gardens') {
+    if (activity.id === 'botanical-gardens:walk-the-glasshouse') {
       if (now - this.lastGardenAttemptAt < 800) {
         this.luna('Give the soil a moment — tending lands once at a time.')
         return state
@@ -455,8 +455,9 @@ export class GameRuntime {
         return state
       }
       this.lastWheelAttemptAt = now
-      // 20 s revolution; the gondola is at the platform for phase 0.42–0.58.
-      const phase = (now % 20000) / 20000
+      // A gondola reaches the boarding platform every 8 s and stays in the
+      // boarding window for phase 0.42–0.58, so the 30 s activity is winnable.
+      const phase = (now % 8000) / 8000
       quality = phase >= 0.42 && phase <= 0.58 ? 'hit' : 'miss'
       note = quality === 'hit' ? 'Boarded as the gondola swept past!' : null
     } else if (activity.id === 'sports-complex:climb-the-wall') {
@@ -1649,7 +1650,7 @@ export class GameRuntime {
       }
       this.lastSkillAttemptAt = 0
       this.beginDestinationActivity(activity)
-      const hint = activity.destinationId === 'botanical-gardens'
+      const hint = activity.id === 'botanical-gardens:walk-the-glasshouse'
         ? 'Press E to water a plant, wait for it to grow, water again, then harvest it ready.'
         : activity.id === 'food-markets:cook-at-the-counter'
           ? 'Press E in the first half of each step window to complete the drink order.'

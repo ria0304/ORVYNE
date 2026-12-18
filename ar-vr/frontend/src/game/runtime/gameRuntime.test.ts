@@ -574,21 +574,25 @@ describe('bespoke destination activity mechanics', () => {
     }
   })
 
-  it('wheel: boarding only counts while the gondola is at the platform', () => {
+  it('wheel: boarding only counts in the platform window and completes in time', () => {
     const { runtime } = makeRuntime()
-    let now = 209_000 // phase 0.45 of the 20 s revolution: gondola at platform
+    let now = 208_000 // start of an 8 s gondola cycle
     const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
     try {
       const activity = byId('theme-parks:ride-the-wheel')
       runtime.beginDestinationActivity(activity)
-      now = 209_500
+      now = 211_600 // phase 0.45: gondola at the platform
       expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(1)
-      now = 219_500 // phase 0.975: gondola at the top, boarding misses
+      now = 214_800 // phase 0.60: gondola has left, boarding misses
       const missed = runtime.actDestinationActivity(activity.id)
       expect(missed?.progress).toBe(1)
       expect(missed?.attempts).toBe(2)
-      now = 229_500
+      now = 219_600 // next gondola at the platform
       expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(2)
+      now = 227_600
+      const done = runtime.actDestinationActivity(activity.id)
+      expect(done?.status).toBe('completed')
+      expect(done?.progress).toBe(activity.goal)
     } finally {
       spy.mockRestore()
       runtime.dispose()

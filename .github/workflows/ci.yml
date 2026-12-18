@@ -45,8 +45,8 @@ jobs:
           python -m mypy backend/app --ignore-missing-imports --follow-imports=skip \
             --python-version 3.12 --no-error-summary > mypy.out || true
           errors=$(grep -c ' error: ' mypy.out || true)
-          echo "mypy errors: $errors (allowed baseline: 300)"
-          test "$errors" -le 300
+          echo "mypy errors: $errors (allowed baseline: 250)"
+          test "$errors" -le 250
       - name: Run gateway pytest suite with coverage
         env:
           ORVYNE_ENV: test
@@ -253,22 +253,24 @@ jobs:
           python3 scripts/dev_services.py start --services gateway,batisse
       - name: Run Playwright smoke suite (pull requests and pushes)
         if: github.event_name != 'schedule'
+        working-directory: ar-vr/frontend
         env:
           ORVYNE_ENV: development
           INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
           ORVYNE_E2E_REUSE_GATEWAY: "1"
           E2E_GATEWAY: http://127.0.0.1:8001
           E2E_BASE_URL: http://127.0.0.1:5173
-        run: npx playwright test --config=frontend/playwright.smoke.config.ts --retries=1
+        run: npx playwright test --config=playwright.smoke.config.ts --retries=1
       - name: Run full Playwright suite (nightly)
         if: github.event_name == 'schedule'
+        working-directory: ar-vr/frontend
         env:
           ORVYNE_ENV: development
           INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
           ORVYNE_E2E_REUSE_GATEWAY: "1"
           E2E_GATEWAY: http://127.0.0.1:8001
           E2E_BASE_URL: http://127.0.0.1:5173
-        run: npx playwright test --config=frontend/playwright.config.ts --retries=1
+        run: npx playwright test --config=playwright.config.ts --retries=1
       - name: Dump service logs on failure
         if: failure()
         run: |

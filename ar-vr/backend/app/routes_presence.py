@@ -1,28 +1,33 @@
 """Real-time world presence WebSocket extracted from main.py."""
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any, Dict
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from . import appearance_service, database, presence
-from .auth import user_id_from_token
+from . import appearance_service, config, creation_studio, database, presence, presence_store
+from .auth import get_current_user, user_id_from_token
+from .gateway_helpers import _record_activity, _require_admin
+from .routes_social import _are_friends
 from .routes_social import _active_home_visit_session, _home_visit_allowed, _is_blocked, _is_muted
 
 from fastapi import APIRouter
 
 router = APIRouter()
 
+logger = logging.getLogger(__name__)
+
 # ── Real-time world presence ──────────────────────────────────────────────────
 
 @router.get("/api/presence/status", tags=["meta"], summary="Presence transport and connection metrics (admin)")
-def presence_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def presence_status(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Aggregate presence health. No user identifiers or broker credentials are returned."""
     _require_admin(auth_user_id)
     hub = presence.get_presence_hub()
-    bridge = getattr(app.state, "presence_bridge", None)
+    bridge = getattr(request.app.state, "presence_bridge", None)
     return {
         "hub": hub.metrics(),
         "store": presence_store.presence_store_status(),

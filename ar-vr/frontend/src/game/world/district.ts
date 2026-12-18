@@ -510,15 +510,15 @@ export function buildDistrict(
 
   // Backdrop buildings fill the remaining frontage.
   const backdrops: BackdropSpec[] = []
-  let seed = 100
+  const seed = 100
   // North Avenue's frontages are fully taken by the five cultural/venue
   // facades (10.4 m wide every 12 m), so no backdrop infill stands there —
   // a solid backdrop between facades would poke through the active venue's
   // front wall. The rest of the Studio Green frontage stays open plaza.
   // Avenue south-end caps: turning buildings closing each avenue, set back
   // (front line z=13.5) so they clear the z=2 venues' lots (width to z=12).
-  backdrops.push({ centre: { x: 48, z: 16 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7, seed: seed++ })
-  backdrops.push({ centre: { x: -48, z: 16 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7.5, seed: seed++ })
+  backdrops.push({ centre: { x: 48, z: 16 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7, seed: seed })
+  backdrops.push({ centre: { x: -48, z: 16 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7.5, seed: seed + 1 })
   const backdropCulls: DistrictResult['backdropCulls'] = []
   for (const spec of backdrops) {
     const g = buildBackdrop(backdropGroup, spec, colliders, opts.litWindowMaterial)

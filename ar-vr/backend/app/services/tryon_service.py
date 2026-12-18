@@ -22,6 +22,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..downstream_tokens import downstream_headers
+
 # TryOn backend base URL
 from ..config import (  # configured via config in production
     BATISSE_BASE_URL,
@@ -108,7 +110,7 @@ class TryOnService:
         extension = _GARMENT_CONTENT_TYPES[content_type]
         response = await self.client.post(
             f"{self.base_url}/api/uploads/garment",
-            headers={"X-User-Id": tryon_user_id},
+            headers={"X-User-Id": tryon_user_id, **downstream_headers(tryon_user_id, "tryon")},
             files={"file": (f"gateway-garment{extension}", raw, content_type)},
         )
         response.raise_for_status()
@@ -194,7 +196,7 @@ class TryOnService:
         async def post(value: str) -> httpx.Response:
             return await self.client.post(
                 f"{self.base_url}/api/tryon",
-                headers={"X-User-Id": tryon_user_id},
+                headers={"X-User-Id": tryon_user_id, **downstream_headers(tryon_user_id, "tryon")},
                 json={"avatar": avatar, "garmentImageUrl": value, "category": category},
             )
 

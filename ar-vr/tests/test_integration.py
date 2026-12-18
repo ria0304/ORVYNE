@@ -13,7 +13,8 @@ from types import SimpleNamespace
 
 import jwt as _jwt
 from app import config as _config
-from app.main import _parse_complete_look_saved, app
+from app.main import app
+from app.routes_integration import _parse_complete_look_saved
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 

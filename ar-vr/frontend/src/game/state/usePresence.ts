@@ -276,7 +276,6 @@ export function usePresence(input: {
     let disposed = false
     let socket: WebSocket | null = null
     let retryTimer: number | undefined
-    let updateTimer: number | undefined
     let backoff = 1000
     let lastSent: PresencePosition | null = null
     let lastAvatarSignature: string | null = null
@@ -377,7 +376,7 @@ export function usePresence(input: {
       lastAvatarSignature = signature
       send(buildPresenceUpdate(pos, { ...selfRef.current, room }))
     }
-    updateTimer = globalThis.setInterval(tick, UPDATE_MS)
+    const updateTimer = globalThis.setInterval(tick, UPDATE_MS)
     connect()
 
     return () => {

@@ -9,93 +9,41 @@ layer coordinates API communication without merging databases or business logic.
 
 from __future__ import annotations
 
-import base64
-import binascii
-import hashlib
-import json
 import logging
 import math
-import os
 import time
-import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
-import httpx
 from fastapi import (
-    Depends,
     FastAPI,
-    File,
-    Form,
-    Header,
-    HTTPException,
-    Query,
     Request,
-    UploadFile,
-    WebSocket,
-    WebSocketDisconnect,
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import JSONResponse, Response
 from slowapi.middleware import SlowAPIMiddleware
-from sqlalchemy import func, text
 
 from . import (
     album_service,
-    appearance_service,
-    avatar_generation,
-    avatar_reconstruction,
-    avatar_store,
     careers,
-    commission_service,
     communities,
     config,
-    crafting_service,
     creation_studio,
     database,
-    experience_ai,
     feature_flags,
-    harmony_service,
-    home_generation,
-    home_glb_export,
-    inventory_service,
-    luna_briefing,
-    luna_companion,
-    luna_context,
-    luna_memory,
-    luna_reminders,
-    luna_tools,
-    mall,
-    npc_dialogue,
     presence,
     presence_store,
-    progression_service,
     story_service,
-    vehicle_sessions,
-    velaris_catalogue,
     world_objects,
     world_sessions,
 )
-from . import capabilities as capabilities_mod
 from . import capsule as capsule_router
 from . import game as game_router
-from . import luna_proactive as luna_proactive_mod
 from . import metrics as metrics_mod
 from . import style_features as style_router
-from .auth import get_current_user, get_wya_token, user_id_from_token
 from .auth import router as auth_router
-from .gateway_helpers import (
-    _activity_dedupe,
-    _advance_story_for_activity,
-    _raise_mall_error,
-    _record_activity,
-    _require_admin,
-    downstream_error,
-)
-from .rate_limiter import client_key, init_rate_limiter, limiter
+from .rate_limiter import client_key, init_rate_limiter
 from .request_context import (
     REQUEST_ID_HEADER,
     client_ip_var,
@@ -105,53 +53,7 @@ from .request_context import (
     sanitize_request_id,
     set_request_id,
 )
-from .schemas import (
-    COMPLETE_LOOK_VERSION,
-    AvatarAdjustBody,
-    AvatarConsentBody,
-    AvatarGenerateBody,
-    AvatarModelBody,
-    AvatarOutfitBody,
-    AvatarOutfitResponse,
-    AvatarProfileBody,
-    AvatarReconstructBody,
-    CaptureSaveBody,
-    CommissionClaimBody,
-    CompleteLookEnvelope,
-    CompleteLookItem,
-    CompleteLookListResponse,
-    CompleteLookSaveBody,
-    CraftActionBody,
-    CraftingStationSyncBody,
-    CraftStartBody,
-    DesignCollectionPayload,
-    DesignCollectionSaveBody,
-    ExperienceAIBody,
-    HarmonyRecomputeBody,
-    IntegrationHealth,
-    InventoryStateBody,
-    LunaCompanionUpdate,
-    MallPurchaseBody,
-    MemoryCreateBody,
-    MemoryOptOutBody,
-    MemoryUpdateBody,
-    ProactiveConfigBody,
-    ReminderCreateBody,
-    ResourceCollectBody,
-    ResourceSyncBody,
-    RoomFunctionAssignmentBody,
-    TitleUpdateBody,
-    ToolExecuteBody,
-    VehicleSessionBody,
-    VenueVisitBody,
-    WorldStateBody,
-    reject_glb_data_uri,
-)
 from .services import batisse_service, garment_geometry, tryon_service, velaris_service, wya_service  # noqa: F401
-from .services.batisse_service import get_batisse_service
-from .services.tryon_service import get_tryon_service
-from .services.velaris_service import get_velaris_service
-from .services.wya_service import get_wya_service
 
 logger = logging.getLogger(__name__)
 
@@ -364,25 +266,10 @@ from . import routes_crafting, routes_inventory_state, routes_mall
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)
 app.include_router(routes_crafting.router)
-from .routes_inventory_state import _normalize_inventory_slots, _normalize_visited_rooms  # used by collections
-from .routes_luna import _post_wya_luna_chat  # used by Luna history mirroring
-from .routes_room import (  # world-state map helpers owned by the room router
-    _bool_map,
-    _npc_destinations,
-    _vehicle_state_payload,
-    _venue_npc_state,
-    _world_row,
-)
 from .routes_social import (  # helpers owned by the social router, used by presence/collections
-    _active_home_visit_session,
-    _are_friends,
-    _home_visit_allowed,
     _is_blocked,
     _is_muted,
-    _require_visit_context,
-    _resolve_home_owner,
 )
-from .routes_wardrobe import _wya_call  # used by Luna outfit upload
 
 
 def _json_safe(value: Any) -> Any:

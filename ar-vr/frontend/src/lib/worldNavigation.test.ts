@@ -57,7 +57,8 @@ describe('unified home and district navigation', () => {
       const layer = createNpcLayer([presence], district.navigationColliders, home.rooms, home.portals, {}, district.navigation)
       try {
         const npc = layer.group.getObjectByName('npc-district-walker') as THREE.Group
-        let prior = npc.position.clone(), maxStep = 0
+        const prior = npc.position.clone()
+        let maxStep = 0
         for (let frame = 0; frame < 1200 && layer.navigationState(presence.npc_id) !== 'idle'; frame++) {
           layer.update(0.1, frame / 10)
           maxStep = Math.max(maxStep, npc.position.distanceTo(prior))

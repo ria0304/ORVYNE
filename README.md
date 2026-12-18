@@ -415,11 +415,13 @@ There is no automated deployment for ORVYNE as a whole yet; image publishing and
 - **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction is an optional upgrade over the operational avatar.
 - **Partial multiplayer.** Presence is DB/transports over the outbox (Redis optional); not every scene syncs movement seamlessly.
 - **External model features.** VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades over operational local paths.
+- **Performance and mobile are unverified.** There is no recorded frame-rate, draw-call or asset-size baseline on mid-range hardware, and no real-device phone pass. The browser build is desktop-verified only; treat "it runs" as different from "it is a game" until those measurements exist.
 
 ---
 
 ## Roadmap
 
+- Measure and enforce performance budgets (frame rate, draw calls, asset sizes) on mid-range hardware and phones, then fix what misses.
 - Deepen city life: shopper/staff routines crossing venues, richer lots and skyline dressing.
 - Deepen NPC routines and conversations; give Luna more object/NPC-specific actions in every location.
 - Improve photo-derived avatar reconstruction and garment fit.

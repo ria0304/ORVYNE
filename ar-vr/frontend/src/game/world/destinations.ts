@@ -254,7 +254,7 @@ export function makeDynamicSite(
   category: DestinationCategory,
   slotIndex?: number,
 ): DestinationSite {
-  let slot = DYNAMIC_SLOTS[0]
+  let slot: (typeof DYNAMIC_SLOTS)[number]
   if (slotIndex != null && Number.isFinite(slotIndex) && slotIndex >= 0) {
     slot = DYNAMIC_SLOTS[Math.floor(slotIndex) % DYNAMIC_SLOTS.length]
   } else {

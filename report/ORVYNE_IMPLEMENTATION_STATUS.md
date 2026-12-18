@@ -14,7 +14,7 @@
 | Targeted E2E | Flaky / red at entry | 7 targeted specs: **5 passed, 2 failed** (`game-destinations`, `game-venue-presence` stall at UI create-account → title) |
 | Full E2E suite | Not verified | Only targeted runs recorded; the full suite is not run on every change |
 | Redis presence transport | Unverified locally | Database outbox is the verified transport; the Redis adapter runs only where a broker exists (CI provisions one) |
-| Subproject suites | Green at last check | WYA 76, VELARIS 53, TryOn 126, Luna Stylist 12, BATISSE backend in the CI matrix |
+| Subproject suites | Green at last check | WYA 76, VELARIS 53, TryOn 126, Luna Stylist 12; BATISSE backend in the CI matrix and BATISSE frontend in its own CI job |
 | Mobile / physical devices | Not tested | No device-lab or phone runs recorded |
 | Performance budgets | Specified, not proven | Budget specs exist, but no mid-range-hardware frame-rate, draw-call or asset-size baseline is recorded |
 | Deployment / CD | Not implemented | No image publishing or staged deploy exists |
@@ -27,8 +27,8 @@ The product intent is one continuous personal world, not a SaaS dashboard or a m
 
 1. **Performance on mid-range hardware** — frame-rate budgets, draw calls, GPU/CPU cost and asset sizes measured on a representative phone and laptop, with regressions tracked.
 2. **Mobile testing** — touch controls, small-screen layout, orientation, and thermal/battery behaviour on real devices.
-3. **Entry-path stability** — the UI register → title stall is the current E2E blocker; fix it at the source rather than raising timeouts.
-4. **Full-suite confidence** — a nightly full E2E run, with a smaller smoke suite on every pull request.
+3. **Entry-path stability** — the UI register → title stall is the current E2E blocker. The harness now pre-warms services and waits on the register response plus hydration instead of a fixed 20 s timeout; a clean full run is still needed to call it fixed.
+4. **Full-suite confidence** — CI now runs a smoke suite on pull requests and the full E2E suite nightly; the nightly has not yet been observed green.
 
 Feature work is secondary to those gates until they are green.
 

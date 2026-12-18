@@ -383,14 +383,16 @@ Test status, coverage notes and known failures are recorded in
 
 **CI is live; CD is planned.**
 
-Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Triggers on every push and pull request to `main`.
+Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Triggers on every push and pull request to `main`, plus a nightly scheduled run.
 
 | Job | Runs in | What it checks |
 |---|---|---|
-| `backend-tests` | `ar-vr/` | Gateway pytest (with a real Redis service for the presence contract suites) |
+| `backend-tests` | `ar-vr/` | Gateway pytest with coverage (80% floor) against a real Redis service, plus Ruff, mypy ratchet, Bandit and pip-audit |
+| `subproject-tests` | each service | WYA, VELARIS, TryOn, BATISSE backend and Luna Stylist suites |
 | `frontend-checks` | `ar-vr/frontend/` | `tsc`, unit tests, production build |
-| `docker-build-and-smoke` | `ar-vr/` | Docker build, compose stack, gateway health |
-| `playwright-e2e` | `ar-vr/` | Browser E2E against locally started services |
+| `batisse-frontend-checks` | `batisse/frontend/` | `tsc`, unit tests, production build |
+| `docker-compose-validate`, `docker-build-and-smoke` | `ar-vr/` | Compose config, image builds, stack health |
+| `playwright-e2e` | `ar-vr/` | Smoke browser journeys on PRs; the full E2E suite nightly |
 
 There is no automated deployment for ORVYNE as a whole yet; image publishing and staged deploys are planned work.
 

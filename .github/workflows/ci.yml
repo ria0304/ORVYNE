@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Full Playwright suite runs nightly; pull requests run the smoke subset.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
 
 jobs:
   backend-tests:
@@ -29,15 +33,40 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install gateway dependencies
-        run: python -m pip install -r backend/requirements.txt
-      - name: Run gateway pytest suite
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: 'Lint (blocking: syntax, undefined names, runtime errors)'
+        run: python -m ruff check backend/app --select E9,F63,F7,F82
+      - name: Lint report (advisory while the existing baseline is burned down)
+        continue-on-error: true
+        run: python -m ruff check backend/app --output-format concise
+      - name: Type-check (ratchet against the existing baseline)
+        run: |
+          # Existing annotations carry known debt; this gate stops it growing.
+          python -m mypy backend/app --ignore-missing-imports --follow-imports=skip \
+            --python-version 3.12 --no-error-summary > mypy.out || true
+          errors=$(grep -c ' error: ' mypy.out || true)
+          echo "mypy errors: $errors (allowed baseline: 300)"
+          test "$errors" -le 300
+      - name: Run gateway pytest suite with coverage
         env:
           ORVYNE_ENV: test
           INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
           # Real-broker verification: the Redis presence/activity contract +
           # two-process multiprocess suite run against the service above.
           REDIS_URL: redis://localhost:6379/0
-        run: PYTHONPATH=backend python3 -m pytest -q
+        run: |
+          PYTHONPATH=backend python3 -m pytest -q \
+            --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=80
+      - name: Upload gateway coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-coverage
+          path: ar-vr/coverage.xml
+          if-no-files-found: warn
+      - name: Security scan (bandit)
+        run: python -m bandit -q -r backend/app -ll
+      - name: Dependency audit (pip-audit)
+        run: python -m pip_audit -r backend/requirements.txt --progress-spinner off
       - name: Check shared contract is current
         run: |
           python3 scripts/export_openapi.py
@@ -100,6 +129,27 @@ jobs:
       - name: Production build
         run: npm run build
 
+  batisse-frontend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: batisse/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: batisse/frontend/package-lock.json
+      - name: Install BATISSE frontend dependencies
+        run: npm ci
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
   docker-compose-validate:
     runs-on: ubuntu-latest
     defaults:
@@ -132,7 +182,7 @@ jobs:
           context: ./ar-vr/backend
           push: false
           tags: orvyne/gateway:ci
-      - name: Build and push frontend image
+      - name: Build frontend image
         uses: docker/build-push-action@v5
         with:
           # ar-vr/ context so the image sees shared/mall_products.json.
@@ -201,7 +251,17 @@ jobs:
           # Downstream WYA/TryOn/VELARIS are not installed in this job, so
           # starting them (--all) fails service startup before any test runs.
           python3 scripts/dev_services.py start --services gateway,batisse
-      - name: Run Playwright E2E suite with one retry
+      - name: Run Playwright smoke suite (pull requests and pushes)
+        if: github.event_name != 'schedule'
+        env:
+          ORVYNE_ENV: development
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+          ORVYNE_E2E_REUSE_GATEWAY: "1"
+          E2E_GATEWAY: http://127.0.0.1:8001
+          E2E_BASE_URL: http://127.0.0.1:5173
+        run: npx playwright test --config=frontend/playwright.smoke.config.ts --retries=1
+      - name: Run full Playwright suite (nightly)
+        if: github.event_name == 'schedule'
         env:
           ORVYNE_ENV: development
           INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars

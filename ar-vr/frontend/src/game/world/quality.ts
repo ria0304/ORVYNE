@@ -101,7 +101,7 @@ export const GRADE_SHADER = {
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
     void main() {
-      vec3 col = texture2D(tDiffuse, vUv);
+      vec3 col = texture2D(tDiffuse, vUv).rgb;
       vec2 d = vUv - 0.5;
       float vig = smoothstep(0.85, 0.12, sqrt(dot(d, d)));
       col *= mix(1.0 - uVignette, 1.0, vig);

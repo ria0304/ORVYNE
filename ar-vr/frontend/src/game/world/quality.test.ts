@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  exposureForDaylight, loadQualityTier, resolveQuality, saveQualityTier, type QualityTier,
+  GRADE_SHADER, exposureForDaylight, loadQualityTier, resolveQuality, saveQualityTier, type QualityTier,
 } from './quality'
 
 describe('quality tiers (F2.5)', () => {
@@ -33,6 +33,11 @@ describe('quality tiers (F2.5)', () => {
   it('never exceeds the device pixel ratio', () => {
     expect(resolveQuality('high', 1.25, false).pixelRatioCap).toBe(1.25)
     expect(resolveQuality('medium', 1, false).pixelRatioCap).toBe(1)
+  })
+
+  it('grade shader samples the texture as vec3 for its vec3 colour target', () => {
+    expect(GRADE_SHADER.fragmentShader).toContain('texture2D(tDiffuse, vUv).rgb')
+    expect(GRADE_SHADER.fragmentShader).not.toMatch(/vec3 col = texture2D\([^)]*\)\s*;/)
   })
 
   it('persisted tier round-trips and defaults to auto when storage is absent', () => {

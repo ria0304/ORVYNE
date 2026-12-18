@@ -8,14 +8,16 @@ WORKDIR /app
 
 RUN useradd --create-home --shell /usr/sbin/nologin appuser
 
-COPY requirements.txt /app/requirements.txt
+COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-COPY app /app/app
+COPY backend/app /app/app
 # Migrations: production schema is Alembic-managed (no create_all), so the
 # alembic config and versions must ship with the runtime image.
-COPY alembic /app/alembic
-COPY alembic.ini /app/alembic.ini
+COPY backend/alembic /app/alembic
+COPY backend/alembic.ini /app/alembic.ini
+# Shared catalogue: app/mall.py resolves parents[2]/shared in both layouts.
+COPY shared /shared
 
 RUN mkdir -p /app/data && chown -R appuser:appuser /app
 

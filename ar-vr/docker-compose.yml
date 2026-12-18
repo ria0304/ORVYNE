@@ -26,7 +26,10 @@ services:
 
   gateway:
     build:
-      context: ./backend
+      # ar-vr/ context: the gateway reads shared/mall_products.json, which
+      # must be inside the build context (the image places it at /shared).
+      context: .
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:

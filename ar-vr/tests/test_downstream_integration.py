@@ -54,7 +54,7 @@ def test_wya_wardrobe_contract_requires_item_fields():
 
 def test_gateway_wardrobe_propagates_stored_wya_token_and_item_shape():
     items = [{"item_id": "item-1", "name": "Linen shirt", "category": "Top", "image_url": "/static/shirt.png"}]
-    with patch("app.main.get_wya_token", return_value="stored-wya-token") as token_lookup, patch(
+    with patch("app.routes_wardrobe.get_wya_token", return_value="stored-wya-token") as token_lookup, patch(
         "app.services.wya_service.WYAService.get_wardrobe", new_callable=AsyncMock, return_value=items
     ) as browse:
         response = _client().post("/api/wardrobe/browse")
@@ -105,7 +105,7 @@ def test_gateway_tryon_rejects_blank_garment_url():
 
 
 def test_gateway_tryon_maps_malformed_preview_to_502():
-    with patch("app.main.get_tryon_user_id", new_callable=AsyncMock, return_value="guest-1"), patch(
+    with patch("app.routes_tryon.get_tryon_user_id", new_callable=AsyncMock, return_value="guest-1"), patch(
         "app.services.tryon_service.TryOnService.generate_tryon",
         new_callable=AsyncMock,
         side_effect=ValueError("TryOn preview response has no url"),

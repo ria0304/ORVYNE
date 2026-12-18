@@ -205,7 +205,7 @@ async def update_wardrobe_item(
             fields.append("sustainability_score = ?"); values.append(sustainability_score)
 
         if fields:
-            sql = f"UPDATE wardrobe_items SET {', '.join(fields)} WHERE item_id = ? AND user_id = ?"
+            sql = f"UPDATE wardrobe_items SET {', '.join(fields)} WHERE item_id = ? AND user_id = ?"  # noqa: S608 - column names come from an allowlist; values are parameterised
             values += [item_id, user.user_id]
             cursor = conn.execute(sql, tuple(values))
             if cursor.rowcount == 0:

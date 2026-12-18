@@ -53,7 +53,7 @@ async def save_outfit(data: OutfitCreate, user: UserProfile = Depends(get_curren
     if not items and data.item_ids:
         placeholders = ",".join("?" for _ in data.item_ids)
         rows = conn.execute(
-            f"SELECT item_id, name, category, color, image_url FROM wardrobe_items WHERE user_id = ? AND item_id IN ({placeholders})",
+            f"SELECT item_id, name, category, color, image_url FROM wardrobe_items WHERE user_id = ? AND item_id IN ({placeholders})",  # noqa: S608 - values are parameterised; placeholders are "?" only
             (user.user_id, *data.item_ids),
         ).fetchall()
         by_id = {row["item_id"]: dict(row) for row in rows}

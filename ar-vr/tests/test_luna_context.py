@@ -158,7 +158,7 @@ def test_legacy_world_context_includes_saved_looks_and_equipped_colours(monkeypa
     """The live (WYA-facing) Luna payload carries saved looks + equipped colours."""
     import json
 
-    from app.main import _luna_world_context
+    from app.routes_luna import _luna_world_context
 
     db = _db_session(monkeypatch, tmp_path)
     try:

@@ -33,8 +33,6 @@ ignore = [
     "S101",    # assert is used for tests and internal invariants
     "S104",    # 0.0.0.0 binding is intentional in containers
     "S311",    # non-cryptographic random is fine for game/style sampling
-    "S324",    # SHA1/MD5 used for stable IDs only, not security
-    "S608",    # parameterised SQL flagged as a false positive
     "RUF001",  # ambiguous unicode (arrows, dashes) is intentional in copy
     "RUF002",
     "RUF003",

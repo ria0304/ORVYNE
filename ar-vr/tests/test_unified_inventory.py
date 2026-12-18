@@ -96,7 +96,7 @@ def test_assert_gateway_ownership_blocks_unowned_and_allows_owned(db_session):
 
 
 def test_wardrobe_projection_uses_unified_record_then_legacy_fallback(db_session):
-    from app.main import _mall_owned_wardrobe_items
+    from app.routes_wardrobe import _mall_owned_wardrobe_items
 
     product = _product()
     db_session.add(database.MallWallets(

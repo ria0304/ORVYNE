@@ -7,7 +7,7 @@ numpy==2.4.4
 pillow==12.1.1
 requests>=2.31.0
 rembg==2.0.83
-mediapipe==0.10.13
+mediapipe==0.10.35
 opencv-python-headless==4.13.0.92
 scipy==1.17.1
 scikit-learn==1.8.0

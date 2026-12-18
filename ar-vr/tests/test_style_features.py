@@ -521,14 +521,14 @@ def test_style_activity_unlocks_codex_achievements(client):
 
 
 def test_thrift_purchase_appears_in_wardrobe(client, monkeypatch):
-    app_main = __import__("app.main", fromlist=["main"])
+    from app import routes_wardrobe as wardrobe_module
 
     class FakeWya:
         async def get_wardrobe(self, token):
             return []
 
-    monkeypatch.setattr(app_main, "get_wya_service", lambda: FakeWya(), raising=True)
-    monkeypatch.setattr(app_main, "get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr(wardrobe_module, "get_wya_service", lambda: FakeWya(), raising=True)
+    monkeypatch.setattr(wardrobe_module, "get_wya_token", lambda uid: "tok", raising=True)
 
     user = "style-thrift-wardrobe"
     market_day = 5

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from app import auth, config, database, main
+from app import auth, config, database, routes_mall, routes_wardrobe
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -166,8 +166,8 @@ class FakeWya:
 @pytest.fixture
 def fake_wya(monkeypatch):
     fake = FakeWya()
-    monkeypatch.setattr(main, "get_wya_service", lambda: fake, raising=True)
-    monkeypatch.setattr(main, "get_wya_token", lambda user_id: "fake-wya-token", raising=True)
+    monkeypatch.setattr(routes_mall, "get_wya_service", lambda: fake, raising=True)
+    monkeypatch.setattr(routes_wardrobe, "get_wya_token", lambda user_id: "fake-wya-token", raising=True)
     return fake
 
 

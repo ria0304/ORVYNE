@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from app import auth, config, database, main
+from app import auth, config, database, routes_wardrobe
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -203,8 +203,8 @@ def test_wardrobe_representation_round_trip(isolated_client, monkeypatch):
                 {"item_id": "shoes-1", "category": "shoes", "color": "black"},
             ]
 
-    monkeypatch.setattr(main, "get_wya_token", lambda _user: "wya-token", raising=True)
-    monkeypatch.setattr(main, "get_wya_service", lambda: FakeWya(), raising=True)
+    monkeypatch.setattr(routes_wardrobe, "get_wya_token", lambda _user: "wya-token", raising=True)
+    monkeypatch.setattr(routes_wardrobe, "get_wya_service", lambda: FakeWya(), raising=True)
 
     synced = client.post("/api/wardrobe/3d/sync", headers=headers(user))
     assert synced.status_code == 200, synced.text

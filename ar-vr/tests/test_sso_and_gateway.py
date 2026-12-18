@@ -333,7 +333,7 @@ def test_batisse_room_edits_mutate_project_geometry():
             saved.update(_copy.deepcopy(new_geometry))
             return {"geometry": _copy.deepcopy(new_geometry)}
 
-    with patch("app.main.get_batisse_service", lambda: _FakeBatisse()):
+    with patch("app.routes_batisse.get_batisse_service", lambda: _FakeBatisse()):
         created = client.post("/api/batisse/rooms", headers=h, json={
             "name": "Study", "room_type": "bedroom",
             "polygon": [[5, 0], [9, 0], [9, 3], [5, 3]],
@@ -597,7 +597,7 @@ def test_scale_from_longest_wall_uses_the_longest_wall():
         h = _auth(r.json()["access_token"])
         assert client.post("/api/batisse/scale-from-longest-wall", headers=h, json={"length": 9}).status_code == 404  # no home yet
         uid = jwt.decode(r.json()["access_token"], options={"verify_signature": False})["sub"]
-        from app.main import _link_project
+        from app.routes_batisse import _link_project
         _link_project(uid, 4242)
         with patch("app.services.batisse_service.BatisseService.get_geometry", get_geometry), \
              patch("app.services.batisse_service.BatisseService.set_scale_reference", set_scale):

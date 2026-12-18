@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from app import auth, config, database, main, rate_limiter
+from app import auth, config, database, rate_limiter, routes_tryon
 from app.main import app
 from auth_support import ensure_account
 from fastapi import Request
@@ -57,11 +57,11 @@ def test_tryon_garment_url_validator_rejects_path_traversal():
         "data:text/javascript;base64,YWxlcnQoMSk=",
     ):
         with pytest.raises(ValueError):
-            main.validate_tryon_garment_url(bad)
-    assert main.validate_tryon_garment_url("/static/uploads/shirt_1.png") == "/static/uploads/shirt_1.png"
-    assert main.validate_tryon_garment_url("https://example.test/jeans.png") == "https://example.test/jeans.png"
+            routes_tryon.validate_tryon_garment_url(bad)
+    assert routes_tryon.validate_tryon_garment_url("/static/uploads/shirt_1.png") == "/static/uploads/shirt_1.png"
+    assert routes_tryon.validate_tryon_garment_url("https://example.test/jeans.png") == "https://example.test/jeans.png"
     data_url = "data:image/png;base64,iVBORw0KGgo="
-    assert main.validate_tryon_garment_url(data_url) == data_url
+    assert routes_tryon.validate_tryon_garment_url(data_url) == data_url
 
 
 def test_tryon_generate_rejects_traversal_before_calling_downstream(isolated_client, monkeypatch):
@@ -71,8 +71,8 @@ def test_tryon_generate_rejects_traversal_before_calling_downstream(isolated_cli
         calls.append(url)
         return {"url": "/static/tryon_results/fake.png"}
 
-    monkeypatch.setattr(main, "get_tryon_user_id", lambda _user: "guest-1", raising=True)
-    monkeypatch.setattr(main, "get_tryon_service", lambda: type("Svc", (), {"generate_tryon": fake_generate})(), raising=True)
+    monkeypatch.setattr(routes_tryon, "get_tryon_user_id", lambda _user: "guest-1", raising=True)
+    monkeypatch.setattr(routes_tryon, "get_tryon_service", lambda: type("Svc", (), {"generate_tryon": fake_generate})(), raising=True)
 
     response = isolated_client.post(
         "/api/tryon/generate",

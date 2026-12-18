@@ -32,7 +32,11 @@ from . import config
 
 logger = logging.getLogger(__name__)
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+_HERE = Path(__file__).resolve()
+# Monorepo checkout: <repo>/ar-vr/backend/app -> parents[3] is the repo root.
+# Gateway image: /app/app has no repo root above it; fall back to the filesystem
+# root so optional downstream assets resolve as absent instead of raising.
+REPO_ROOT = _HERE.parents[3] if len(_HERE.parents) > 3 else _HERE.parents[-1]
 VELARIS_ROOT = REPO_ROOT / "Velaris-From-Inspiration-to-Jewellery-Design-main"
 WYA_ROOT = REPO_ROOT / "WYA-Whats-Your-Aesthetic-main"
 

@@ -14,7 +14,15 @@ AR_VR_ROOT = REPO_ROOT / "ar-vr"
 SCRIPTS_DIR = AR_VR_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from dev_services import ServiceManager, ServiceSpec, default_services, free_port, parse_env, port_in_use
+from dev_services import (
+    ServiceManager,
+    ServiceSpec,
+    default_services,
+    free_port,
+    health_is_ready,
+    parse_env,
+    port_in_use,
+)
 
 
 class HealthHandler(BaseHTTPRequestHandler):
@@ -95,6 +103,27 @@ def test_default_services_have_stable_ports_and_boundaries():
             "velaris": "/api/health",
         }.items()
     )
+
+
+def test_gateway_readiness_ignores_unreachable_downstream_services():
+    specs = {spec.name: spec for spec in default_services(REPO_ROOT)}
+    probe = {
+        "reachable": True,
+        "status": 200,
+        "json": {
+            "status": "down",
+            "gateway": "ok",
+            "database": "ok",
+            "services": {"batisse": "unreachable", "wya": "unreachable"},
+        },
+    }
+    # The gateway process itself is up and its database answers: optional
+    # downstream services must not keep it from being considered ready.
+    assert health_is_ready(specs["gateway"], probe) is True
+    # A downstream service's own health still has to be ok.
+    assert health_is_ready(specs["batisse"], probe) is False
+    # A broken database is never ready, even with an ok gateway status.
+    assert health_is_ready(specs["gateway"], {**probe, "json": {**probe["json"], "database": "unavailable"}}) is False
 
 
 def test_validate_accepts_documented_environment():

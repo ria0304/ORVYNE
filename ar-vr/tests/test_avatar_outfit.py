@@ -198,7 +198,7 @@ def test_garment_model_url_safety_direct():
     function's control flow: model_url is None when filename is absent, and
     the code path attempts to set model_url when a filename is supplied.
     """
-    from app.main import _garment_representation
+    from app.routes_wardrobe import _garment_representation
 
     # Minimal row/stub that the function can access without a running server.
     class _Row:

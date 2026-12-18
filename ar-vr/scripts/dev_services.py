@@ -26,6 +26,11 @@ HOST = "127.0.0.1"
 
 
 HEALTHY_STATUS_VALUES = frozenset({"ok", "ready", "healthy"})
+# A gateway whose own process and database are healthy is ready even when
+# optional downstream services are unreachable: /api/health reports that as
+# "degraded" or "down" in the overall status. Downstream reachability is a
+# runtime detail, not a startup gate.
+READY_STATUS_VALUES = HEALTHY_STATUS_VALUES | frozenset({"degraded", "down"})
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,7 @@ class ServiceSpec:
     required: bool
     description: str
     health_kind: str = "api"
+    ready_statuses: frozenset[str] = HEALTHY_STATUS_VALUES
 
     def as_dict(self, repo_root: Path) -> dict[str, Any]:
         return {
@@ -67,7 +73,7 @@ def health_is_ready(spec: ServiceSpec, probe: Mapping[str, Any]) -> bool:
         return False
     seen = False
     if "status" in health:
-        if not isinstance(health["status"], str) or health["status"].strip().lower() not in HEALTHY_STATUS_VALUES:
+        if not isinstance(health["status"], str) or health["status"].strip().lower() not in spec.ready_statuses:
             return False
         seen = True
     if "ready" in health:
@@ -81,6 +87,10 @@ def health_is_ready(spec: ServiceSpec, probe: Mapping[str, Any]) -> bool:
     if "gateway" in health:
         gateway = health["gateway"]
         if not isinstance(gateway, str) or gateway.strip().lower() not in HEALTHY_STATUS_VALUES:
+            return False
+    if "database" in health:
+        database = health["database"]
+        if not isinstance(database, str) or database.strip().lower() not in HEALTHY_STATUS_VALUES:
             return False
     return seen
 
@@ -102,6 +112,7 @@ def default_services(repo_root: Path | None = None) -> tuple[ServiceSpec, ...]:
             entrypoint="app/main.py",
             required=True,
             description="ORVYNE integration gateway",
+            ready_statuses=READY_STATUS_VALUES,
         ),
         ServiceSpec(
             name="batisse",

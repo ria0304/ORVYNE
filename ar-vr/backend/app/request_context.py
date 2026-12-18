@@ -130,17 +130,27 @@ def configure_logging(level: int | str | None = None) -> None:
     if getattr(root, "_orvyne_configured", False):
         return
     resolved_level = level if level is not None else os.getenv("ORVYNE_LOG_LEVEL", "INFO").upper()
-    handler = logging.StreamHandler(sys.stderr)
-    handler.addFilter(RequestContextFilter())
+    formatter: logging.Formatter
     if _log_format() == "json":
-        handler.setFormatter(JsonLogFormatter())
+        formatter = JsonLogFormatter()
     else:
-        handler.setFormatter(
-            logging.Formatter(
-                "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s",
-                datefmt="%Y-%m-%dT%H:%M:%S",
-            )
+        formatter = logging.Formatter(
+            "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s",
+            datefmt="%Y-%m-%dT%H:%M:%S",
         )
-    root.addHandler(handler)
+    existing = root.handlers
+    if existing:
+        # Do not duplicate uvicorn/pytest handlers: stamp their records with the
+        # request id and only replace their format when explicitly requested.
+        explicit_format = bool(os.getenv("ORVYNE_LOG_FORMAT", "").strip())
+        for handler in existing:
+            handler.addFilter(RequestContextFilter())
+            if explicit_format:
+                handler.setFormatter(formatter)
+    else:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.addFilter(RequestContextFilter())
+        handler.setFormatter(formatter)
+        root.addHandler(handler)
     root.setLevel(resolved_level)
     root._orvyne_configured = True  # type: ignore[attr-defined]

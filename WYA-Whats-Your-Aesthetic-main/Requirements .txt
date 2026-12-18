@@ -17,7 +17,7 @@ numpy>=1.26.0
 # ── Computer vision ────────────────────────────────────────────────
 opencv-python-headless>=4.8.0.74   # `import cv2` (headless = works on servers)
 Pillow>=10.3.0                     # `from PIL import Image`
-scikit-learn>=1.4.0                # KMeans colour clustering
+scikit-learn>=1.10.0                # KMeans colour clustering
 # ── Push notifications ─────────────────────────────────────────────
 pywebpush>=2.0.0
 # ── AWS (SageMaker inference + S3) ────────────────────────────────

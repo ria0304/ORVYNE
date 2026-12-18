@@ -160,7 +160,7 @@ def schedule_at(archetype: str, hour: float, event: Optional[str] = None) -> Dic
     # Apply variance to each schedule entry's start hour
     shifted: List[tuple] = []
     for start, activity, place in base:
-        shifted_start = start + variance
+        shifted_start = start + shift
         shifted.append((shifted_start, activity, place))
 
     # Pick the entry whose (shifted) start hour is closest to but not past h
@@ -205,49 +205,26 @@ def _row(db: Any, user_id: str, npc_id: str) -> Any:
     return row
 
 
-def _crowd_density(npc_id: str) -> float:
+def _crowd_density(db: Any, user_id: str, npc_id: str) -> float:
     """Return a crowd density score [0.0, 1.0] for the given NPC.
 
-    Counts other NPCs that are in the same archetype group and same schedule
-    segment, normalised by the maximum possible (archetype group size).
-    This is a cosmetic hint — it does not physically displace NPCs but can
-    influence mood/energy or dialogue choice.
+    Counts other NPCs that are in the same archetype group and whose persisted
+    goal progress is close to this NPC's.  This is a cosmetic hint only.
     """
-    from . import database as db_mod
-
-    # Load the target NPC's row to get its archetype
-    target_row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=None, npc_id=npc_id).first()
-    if not target_row:
+    target_persona = persona(npc_id)
+    target_row = db.query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=npc_id).first()
+    if not target_persona or target_row is None:
         return 0.0
-
-    archetype = target_row.archetype
-
-    # Count NPCs in the same archetype group
-    group_members: List[str] = []
-    for nid in ["ines", "mara", "theo", "jun", "suki", "petra", "omar", "bea",
-                "otto", "rhea", "lumi", "orin", "mia", "sora", "noor", "juno",
-                "cafe-keeper-ana", "market-vesa", "atelier-ivo", "plaza-nyx",
-                "garden-remy", "boutique-sana", "venue-tomas", "market-lena"]:
-        row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=None, npc_id=nid).first()
-        if not row or row.archetype != archetype:
-            continue
-        group_members.append(nid)
-
-    group_count = len(group_members)
-    if group_count == 0:
+    archetype = target_persona["archetype"]
+    group_ids = [p["id"] for p in personas() if p["archetype"] == archetype and p["id"] != npc_id]
+    if not group_ids:
         return 0.0
-
-    # Count how many in the same group are on a similar schedule segment
-    shared = 0
-    for nid in group_members:
-        row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=None, npc_id=nid).first()
-        if not row:
-            continue
-        # Same schedule segment heuristic: same goal_progress tier
-        if abs(row.goal_progress - target_row.goal_progress) < 0.3:
-            shared += 1
-
-    return min(1.0, shared / group_count)
+    rows = db.query(database.NpcDepthState).filter(
+        database.NpcDepthState.user_id == user_id,
+        database.NpcDepthState.npc_id.in_(group_ids),
+    ).all()
+    shared = sum(1 for row in rows if abs(float(row.goal_progress) - float(target_row.goal_progress)) < 0.3)
+    return min(1.0, shared / len(group_ids))
 
 
 
@@ -276,30 +253,34 @@ def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals:
 
 
 def _neighbor_positions(db: Any, user_id: str, npc_id: str, limit: int = 3) -> List[Dict[str, Any]]:
-    """Return nearby NPC positions (id, archetype, place, distance estimate) for crowd-awareness."""
-    from . import database as db_mod
-    target_row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=npc_id).first()
-    if not target_row:
+    """Return persisted peer rows as a lightweight crowd-awareness hint.
+
+    Only NPCs with saved state for this player are included; no world
+    coordinates are invented.
+    """
+    target_row = db.query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=npc_id).first()
+    if target_row is None:
         return []
-    # Build a simple distance estimate from shared last_seen_day and goal_progress
-    # In a full implementation this would use world coordinates; here we use heuristic.
     result: List[Dict[str, Any]] = []
-    all_npcs = [p["id"] for p in personas() if p["id"] != npc_id]
-    for other in all_npcs[:limit]:
-        other_row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=other).first()
-        if not other_row:
+    for other_persona in personas():
+        other = other_persona["id"]
+        if other == npc_id:
             continue
-        # Heuristic distance: same goal progress + same schedule segment = closer
+        other_row = db.query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=other).first()
+        if other_row is None:
+            continue
         same_schedule = (
-            target_row.goal_progress == other_row.goal_progress
-            and target_row.interactions == other_row.interactions
+            abs(float(target_row.goal_progress) - float(other_row.goal_progress)) < 0.3
+            and int(target_row.interactions) == int(other_row.interactions)
         )
         result.append({
             "id": other,
-            "archetype": other_row.archetype if hasattr(other_row, "archetype") else "unknown",
-            "place_estimate": other_row.goal_progress if hasattr(other_row, "goal_progress") else 0,
+            "archetype": other_persona["archetype"],
+            "place_estimate": float(other_row.goal_progress),
             "distance_estimate": "following" if same_schedule else "nearby",
         })
+        if len(result) >= limit:
+            break
     return result
 
 

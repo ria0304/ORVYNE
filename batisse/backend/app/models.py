@@ -65,7 +65,7 @@ class FurnitureAsset(Base):
     __tablename__ = "furniture_assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    owner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True, comment="Asset owner ID; null means service-owned"
+    owner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True, comment="Asset owner ID; null means service-owned")
     name: Mapped[str] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(40), default="other")
     description: Mapped[str] = mapped_column(Text, default="")

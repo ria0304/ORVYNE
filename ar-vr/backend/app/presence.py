@@ -342,6 +342,9 @@ def validate_presence_access(user_id: str, scope: str) -> bool:
     if scope.startswith("studio:"):
         return _studio_access(user_id, scope)
     return False
+
+
+def sanitize_update(raw: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(raw, dict):
         return None
     position = raw.get("position")

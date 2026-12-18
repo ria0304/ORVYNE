@@ -67,6 +67,26 @@ def test_place_furniture_and_style_home_persist(monkeypatch, tmp_path):
         db.close()
 
 
+def test_place_furniture_requires_crafted_workbench_ownership(monkeypatch, tmp_path):
+    from app import inventory_service
+
+    db = _db(monkeypatch, tmp_path)
+    try:
+        args = {"kind": "workbench", "room_id": "living", "x": 2, "z": 2}
+        blocked = _confirmed("place_furniture", "u", db, args)
+        assert blocked.ok is False
+        assert "Craft it first" in (blocked.error or "")
+
+        inventory_service.record_craft_item(
+            db, "u", "workbench", transaction_id="test-luna-craft-bench", commit=True,
+        )
+        placed = _confirmed("place_furniture", "u", db, args)
+        assert placed.ok is True, placed.error
+        assert placed.data["furniture"][0]["kind"] == "workbench"
+    finally:
+        db.close()
+
+
 def test_buy_item_uses_orvyne_credits_and_shop_reads_wallet(monkeypatch, tmp_path):
     db = _db(monkeypatch, tmp_path)
     try:

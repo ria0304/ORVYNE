@@ -50,6 +50,58 @@ _ROSTER = [
 ]
 
 
+def _schedule_variance(archetype: str, hour: float, event: Optional[str] = None) -> Optional[float]:
+    """Return an optional hour-shift for the given archetype at the given hour,
+    driven by an optional event (e.g. "delivery", "restock_early", "customer_arrival").
+    A positive value shifts the schedule later; negative shifts it earlier.
+    Returns None when no shift applies.
+    """
+    # ------------------------------------------------------------------
+    # Shopkeeper: event-driven shifts
+    # ------------------------------------------------------------------
+    if archetype == "shopkeeper":
+        if event == "delivery":
+            # early restock shift: move restock from 18 → 16
+            return -2.0
+        if event == "delivery_late":
+            # delayed restock shift: move restock from 18 → 20
+            return 2.0
+        # customer arrival can shift serve_customers earlier/later
+        if event == "customer_arrival":
+            h = max(0.0, min(23.99, float(hour)))
+            if 9 <= h < 12:
+                return -1.0  # serve customers early
+            if 14 <= h < 17:
+                return 1.0   # serve customers late
+        return None
+
+    # ------------------------------------------------------------------
+    # Shopper: event-driven shifts
+    # ------------------------------------------------------------------
+    if archetype == "shopper":
+        if event == "purchase":
+            # after a purchase, the shopper may relax earlier
+            return -1.0
+        if event == "return_home":
+            # after carrying bags home, wind down early
+            return -2.0
+        return None
+
+    # ------------------------------------------------------------------
+    # Socialiser: event-driven shifts
+    # ------------------------------------------------------------------
+    if archetype == "socialiser":
+        if event == "gathering_start":
+            # gathering begins earlier
+            return -1.0
+        if event == "gathering_end":
+            # gathering ends later
+            return 1.0
+        return None
+
+    return None
+
+
 def _seed(*parts: Any) -> int:
     h = hashlib.sha256("|".join(str(p) for p in parts).encode()).digest()
     return int.from_bytes(h[:4], "big")
@@ -99,14 +151,29 @@ _SCHEDULES: Dict[str, List[tuple]] = {
 }
 
 
-def schedule_at(archetype: str, hour: float) -> Dict[str, Any]:
+def schedule_at(archetype: str, hour: float, event: Optional[str] = None) -> Dict[str, Any]:
     h = max(0.0, min(23.99, float(hour)))
-    current = _SCHEDULES[archetype][0]
-    for start, activity, place in _SCHEDULES[archetype]:
-        if h >= start:
-            current = (start, activity, place)
+    variance = _schedule_variance(archetype, hour, event)
+    shift = (variance or 0.0)
+
+    base = _SCHEDULES[archetype]
+    # Apply variance to each schedule entry's start hour
+    shifted: List[tuple] = []
+    for start, activity, place in base:
+        shifted_start = start + variance
+        shifted.append((shifted_start, activity, place))
+
+    # Pick the entry whose (shifted) start hour is closest to but not past h
+    current = shifted[0]
+    for s, activity, place in shifted:
+        if h >= s and s >= current[0]:
+            current = (s, activity, place)
+
     start, activity, place = current
-    nxt = min([s for s, _, _ in _SCHEDULES[archetype] if s > h] + [24])
+    # next change hour: the next shifted start after current, or 24
+    next_hours = [s for s, _, _ in shifted if s > start] + [24]
+    nxt = min(next_hours)
+
     return {"activity": activity, "place": place, "segment_start": start, "next_change_hour": nxt}
 
 
@@ -138,6 +205,52 @@ def _row(db: Any, user_id: str, npc_id: str) -> Any:
     return row
 
 
+def _crowd_density(npc_id: str) -> float:
+    """Return a crowd density score [0.0, 1.0] for the given NPC.
+
+    Counts other NPCs that are in the same archetype group and same schedule
+    segment, normalised by the maximum possible (archetype group size).
+    This is a cosmetic hint — it does not physically displace NPCs but can
+    influence mood/energy or dialogue choice.
+    """
+    from . import database as db_mod
+
+    # Load the target NPC's row to get its archetype
+    target_row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=None, npc_id=npc_id).first()
+    if not target_row:
+        return 0.0
+
+    archetype = target_row.archetype
+
+    # Count NPCs in the same archetype group
+    group_members: List[str] = []
+    for nid in ["ines", "mara", "theo", "jun", "suki", "petra", "omar", "bea",
+                "otto", "rhea", "lumi", "orin", "mia", "sora", "noor", "juno",
+                "cafe-keeper-ana", "market-vesa", "atelier-ivo", "plaza-nyx",
+                "garden-remy", "boutique-sana", "venue-tomas", "market-lena"]:
+        row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=None, npc_id=nid).first()
+        if not row or row.archetype != archetype:
+            continue
+        group_members.append(nid)
+
+    group_count = len(group_members)
+    if group_count == 0:
+        return 0.0
+
+    # Count how many in the same group are on a similar schedule segment
+    shared = 0
+    for nid in group_members:
+        row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=None, npc_id=nid).first()
+        if not row:
+            continue
+        # Same schedule segment heuristic: same goal_progress tier
+        if abs(row.goal_progress - target_row.goal_progress) < 0.3:
+            shared += 1
+
+    return min(1.0, shared / group_count)
+
+
+
 def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals: Dict[str, Any]) -> Dict[str, Any]:
     """Mood/energy from real inputs only: clock, weather, signals, affinity."""
     energy = 0.6
@@ -162,6 +275,45 @@ def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals:
     return {"mood": max(0.0, min(1.0, mood)), "energy": max(0.0, min(1.0, energy))}
 
 
+def _neighbor_positions(db: Any, user_id: str, npc_id: str, limit: int = 3) -> List[Dict[str, Any]]:
+    """Return nearby NPC positions (id, archetype, place, distance estimate) for crowd-awareness."""
+    from . import database as db_mod
+    target_row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=npc_id).first()
+    if not target_row:
+        return []
+    # Build a simple distance estimate from shared last_seen_day and goal_progress
+    # In a full implementation this would use world coordinates; here we use heuristic.
+    result: List[Dict[str, Any]] = []
+    all_npcs = [p["id"] for p in personas() if p["id"] != npc_id]
+    for other in all_npcs[:limit]:
+        other_row = db_mod.db_query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=other).first()
+        if not other_row:
+            continue
+        # Heuristic distance: same goal progress + same schedule segment = closer
+        same_schedule = (
+            target_row.goal_progress == other_row.goal_progress
+            and target_row.interactions == other_row.interactions
+        )
+        result.append({
+            "id": other,
+            "archetype": other_row.archetype if hasattr(other_row, "archetype") else "unknown",
+            "place_estimate": other_row.goal_progress if hasattr(other_row, "goal_progress") else 0,
+            "distance_estimate": "following" if same_schedule else "nearby",
+        })
+    return result
+
+
+def _collision_course(npc_a: Dict[str, Any], npc_b: Dict[str, Any], tolerance: float = 0.3) -> bool:
+    """Heuristic: two NPCs are on a collision course if they share the same
+    schedule segment and are both heading to the same place type."""
+    a_place = npc_a.get("place_estimate", 0)
+    b_place = npc_b.get("place_estimate", 0)
+    a_sched_segment = npc_a.get("distance_estimate", "") == "following"
+    b_sched_segment = npc_b.get("distance_estimate", "") == "following"
+    # Same place type AND both on schedule = potential collision
+    return a_place == b_place and a_sched_segment and b_sched_segment
+
+
 def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, weather: str = "clear",
                   district: str = "lane") -> Dict[str, Any]:
     p = persona(npc_id)
@@ -172,6 +324,7 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
     sched = schedule_at(p["archetype"], hour)
     mn = mood_need(p, row, hour, weather, signals)
     shop_open = 1 if (p["archetype"] == "shopkeeper" and sched["activity"] in ("open_shop", "serve_customers")) else 0
+    neighbor_info = _neighbor_positions(db, user_id, npc_id)
     return {
         "npc_id": npc_id, "name": p["name"], "archetype": p["archetype"], "role": p["role"],
         "traits": p["traits"], "goal": {**p["goal"], "progress": float(row.goal_progress)},
@@ -186,6 +339,7 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
         "npc_relationships": dict(row.npc_relationships or {}),
         "outfit_hint": _outfit_hint(p, signals, weather, hour),
         "llm_used": False,
+        "neighbor_positions": neighbor_info,
     }
 
 

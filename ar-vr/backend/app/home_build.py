@@ -643,11 +643,19 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
                 for item in (row.furniture or [])
                 if isinstance(item, dict)
             }
+            added = [item for item in cleaned if str(item.get("id") or "") not in existing_ids]
             try:
-                inventory_service.assert_furniture_ownership(
-                    db, owner_id,
-                    [item for item in cleaned if str(item.get("id") or "") not in existing_ids],
-                )
+                inventory_service.assert_furniture_ownership(db, owner_id, added)
+                # Same crafted-only gate as /api/furniture/save: a workbench
+                # or decorative workshop placed for the first time must be in
+                # unified inventory, unless the piece carries a mall reference
+                # (gated above).
+                for item in added:
+                    if item.get("product_id"):
+                        continue
+                    inventory_service.assert_crafted_furniture_ownership(
+                        db, owner_id, item.get("kind")
+                    )
             except mall.MallError as error:
                 raise HTTPException(status_code=error.status_code, detail=error.detail) from error
             row.furniture = cleaned

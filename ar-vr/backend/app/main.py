@@ -6003,6 +6003,19 @@ def world_state_put(
 
 # ── Personal design collections ───────────────────────────────────────────────
 
+def _assert_collection_furniture_ownership(db: Any, user_id: str, furniture: Any) -> None:
+    """Gate crafted-only furniture stored/restored by a personal collection."""
+    try:
+        for item in furniture or []:
+            if isinstance(item, dict):
+                ftype = item.get("furniture_type")
+            else:
+                ftype = getattr(item, "furniture_type", None)
+            inventory_service.assert_crafted_furniture_ownership(db, user_id, ftype)
+    except mall.MallError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+
+
 def _collection_summary(row: Any) -> Dict[str, Any]:
     payload = row.payload or {}
     return {
@@ -6052,6 +6065,7 @@ def collection_save(
     name = collection.name.strip()
     db = database.get_db_session()
     try:
+        _assert_collection_furniture_ownership(db, auth_user_id, payload.get("furniture"))
         row = db.query(database.DesignCollections).filter_by(
             user_id=auth_user_id, collection_id=cid
         ).first()
@@ -6067,6 +6081,9 @@ def collection_save(
         _record_activity(auth_user_id, "space_saved", {"name": name, "collection_id": cid}, db=db,
                          dedupe_key=f"space_saved:{cid}")
         return {"success": True, **_collection_summary(row)}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save collection: {str(e)[:100]}")
@@ -6117,6 +6134,7 @@ def collection_restore(
         if row is None:
             raise HTTPException(status_code=404, detail="Collection not found")
         payload = DesignCollectionPayload.model_validate(row.payload or {})
+        _assert_collection_furniture_ownership(db, auth_user_id, payload.furniture)
         slots = _normalize_inventory_slots(payload.slots, 9)
         storage = _normalize_inventory_slots(payload.storage, 24)
         visited = _normalize_visited_rooms(payload.visited_rooms)

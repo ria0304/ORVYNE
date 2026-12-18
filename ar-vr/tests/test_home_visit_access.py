@@ -304,6 +304,83 @@ def test_crafted_only_furniture_requires_ownership(client):
     assert allowed.status_code == 200, allowed.text
 
 
+def test_home_build_put_gates_new_crafted_only_furniture(client):
+    from app import inventory_service
+
+    user = "crafted-build-gate-user"
+    assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
+    body = {
+        'furniture': [
+            {'id': 'bench-1', 'kind': 'workbench', 'room_id': 'living', 'x': 1, 'z': 1, 'rotation': 0},
+        ],
+    }
+    blocked = client.put('/api/game/home/build', headers=_headers(user), json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert 'Craft it first' in blocked.text
+
+    db = database.get_db_session()
+    try:
+        inventory_service.record_craft_item(
+            db, user, "workbench", transaction_id="test-build-craft-bench", commit=True,
+        )
+    finally:
+        db.close()
+    allowed = client.put('/api/game/home/build', headers=_headers(user), json=body)
+    assert allowed.status_code == 200, allowed.text
+    saved = client.get('/api/game/home/build', headers=_headers(user)).json()
+    assert [item['kind'] for item in saved['furniture']] == ['workbench']
+
+    # A starter station (decorative workshop) stays free alongside it.
+    body['furniture'].append(
+        {'id': 'workshop-1', 'kind': 'decorative workshop', 'room_id': 'living', 'x': 3, 'z': 1, 'rotation': 0}
+    )
+    free = client.put('/api/game/home/build', headers=_headers(user), json=body)
+    assert free.status_code == 200, free.text
+
+
+def test_collections_gate_crafted_only_furniture(client):
+    from app import inventory_service
+
+    user = "crafted-collection-gate-user"
+    assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
+    payload = {
+        'name': 'Workshop corner',
+        'payload': {
+            'furniture': [{
+                'furniture_id': 'bench-collection', 'furniture_type': 'workbench',
+                'room_id': 'living', 'position_x': 1, 'position_y': 0, 'position_z': 1,
+                'rotation_y': 0,
+            }],
+        },
+    }
+    blocked = client.post('/api/collections', headers=_headers(user), json=payload)
+    assert blocked.status_code == 409, blocked.text
+    assert 'Craft it first' in blocked.text
+
+    db = database.get_db_session()
+    try:
+        inventory_service.record_craft_item(
+            db, user, "workbench", transaction_id="test-collection-craft-bench", commit=True,
+        )
+    finally:
+        db.close()
+    saved = client.post('/api/collections', headers=_headers(user), json=payload)
+    assert saved.status_code == 200, saved.text
+    cid = saved.json()['collection_id']
+    restored = client.post(f'/api/collections/{cid}/restore', headers=_headers(user))
+    assert restored.status_code == 200, restored.text
+
+    # Losing ownership also blocks restoring the saved snapshot.
+    db = database.get_db_session()
+    try:
+        db.query(database.OwnedItems).filter_by(user_id=user, item_id="workbench").delete()
+        db.commit()
+    finally:
+        db.close()
+    restored_again = client.post(f'/api/collections/{cid}/restore', headers=_headers(user))
+    assert restored_again.status_code == 409, restored_again.text
+
+
 def test_expired_home_session_blocks_access(client):
     from datetime import datetime, timedelta, timezone
 

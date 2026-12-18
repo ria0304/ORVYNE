@@ -752,10 +752,16 @@ async def _tool_place_furniture(user_id: str, db, args: dict[str, Any], wya_toke
         # Same ownership gate as HTTP furniture saves for purchasable pieces.
         from . import inventory_service
         existing_ids = {str(item.get("id") or "") for item in existing if isinstance(item, dict)}
-        inventory_service.assert_furniture_ownership(
-            db, user_id,
-            [item for item in cleaned if str(item.get("id") or "") not in existing_ids],
-        )
+        added = [item for item in cleaned if str(item.get("id") or "") not in existing_ids]
+        inventory_service.assert_furniture_ownership(db, user_id, added)
+        # Match the HTTP furniture gate: crafted-only pieces (e.g. a
+        # workbench) need unified ownership unless they carry a mall ref.
+        for item in added:
+            if item.get("product_id"):
+                continue
+            inventory_service.assert_crafted_furniture_ownership(
+                db, user_id, item.get("kind")
+            )
         row.furniture = (existing + cleaned)[-60:]
         payload = home_build._payload(row)
         db.commit()

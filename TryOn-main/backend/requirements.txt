@@ -11,7 +11,7 @@ mediapipe==0.10.35
 opencv-python-headless==4.13.0.92
 scipy==1.17.1
 scikit-learn==1.8.0
-torch>=2.2.0
+torch>=2.15.0
 transformers>=4.40.0
 pytest>=8.0.0
 pytest-cov>=5.0.0

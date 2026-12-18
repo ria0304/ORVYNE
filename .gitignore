@@ -74,3 +74,12 @@ Thumbs.db
 /TryOn-main/backend/storage/uploads/*
 /TryOn-main/backend/storage/cutouts/*
 /TryOn-main/backend/storage/warped/*
+
+# ORVYNE generated files and temporary directories
+ar-vr/frontend/.tmp-e2e/
+ar-vr/frontend/dist-agent1/assets/
+scripts/
+ar-vr/orvyne_snapshots/
+ar-vr/reports/
+ar-vr/assets_incoming/
+ar-vr/SESSION_STATE.json

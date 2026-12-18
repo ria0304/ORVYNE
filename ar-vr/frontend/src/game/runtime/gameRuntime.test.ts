@@ -6,7 +6,8 @@ import { DESTINATION_SITES } from '../world/destinations'
 import type { Look } from '../state/types'
 import type { OwnedItem } from '../net/inventoryApi'
 import type { AppearanceSpec } from '../net/appearanceApi'
-import { allDestinationActivities } from '../../lib/destinationActivities'
+import { allDestinationActivities, loadCompletions } from '../../lib/destinationActivities'
+import { activityStationKey } from '../../lib/venues3d'
 
 const look: Look = {
   id: 'worn', name: 'Worn', note: '',
@@ -279,6 +280,46 @@ describe('GameRuntime coordinator', () => {
     // Acting again on a completed state is a no-op.
     runtime.performDestinationAction(activity.id, 'hit')
     expect(raw.world.completeActivity).toHaveBeenCalledTimes(1)
+    runtime.dispose()
+  })
+
+  it('starts and completes an activity from its venue station through the store', async () => {
+    const { runtime, raw } = makeRuntime()
+    const activity = allDestinationActivities().find(entry => entry.mechanic === 'explore')!
+    const station = {
+      destinationId: activity.destinationId,
+      key: activityStationKey(activity.id),
+      kind: 'activity',
+      label: activity.label,
+    }
+    runtime.handleVenueInteract(station)
+    expect(runtime.getState().activities[activity.id]?.status).toBe('active')
+    expect(runtime.hasActiveActivity()).toBe(true)
+    for (let step = 0; step < activity.goal; step += 1) {
+      runtime.handleVenueInteract(station)
+    }
+    expect(runtime.getState().activities[activity.id]?.status).toBe('completed')
+    expect(runtime.hasActiveActivity()).toBe(false)
+    await vi.waitFor(() => expect(raw.world.completeActivity).toHaveBeenCalledWith(activity.destinationId, activity.id))
+    runtime.dispose()
+  })
+
+  it('restores server completion records through the world gateway', async () => {
+    const { runtime, raw } = makeRuntime()
+    const activity = allDestinationActivities()[0]
+    const stored = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value) },
+    }
+    vi.stubGlobal('window', { localStorage: storage })
+    raw.world.loadActivityCompletions.mockResolvedValueOnce([
+      { destination_id: activity.destinationId, activity_id: activity.id, completed_at: '2026-01-01T00:00:00Z' },
+    ])
+    await runtime.hydrate()
+    await vi.waitFor(() => expect(raw.world.loadActivityCompletions).toHaveBeenCalled())
+    await vi.waitFor(() => expect(loadCompletions(storage)[activity.destinationId]).toContain(activity.id))
+    vi.unstubAllGlobals()
     runtime.dispose()
   })
 

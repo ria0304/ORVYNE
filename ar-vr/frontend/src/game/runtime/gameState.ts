@@ -318,16 +318,7 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
     case 'activity.started': return { ...state, activities: { ...state.activities, [event.activityId]: event.state } }
     case 'activity.progressed': return {
       ...state,
-      activities: {
-        ...state.activities,
-        [event.activityId]: {
-          ...state.activities[event.activityId],
-          progress: event.state.progress,
-          hits: event.state.hits,
-          attempts: event.state.attempts,
-          message: event.state.message,
-        },
-      },
+      activities: { ...state.activities, [event.activityId]: event.state },
     }
     case 'activity.completed': return { ...state, activities: { ...state.activities, [event.activityId]: { ...state.activities[event.activityId], status: 'completed' } } }
     case 'activity.failed': return { ...state, activities: { ...state.activities, [event.activityId]: { ...state.activities[event.activityId], status: 'failed' } } }

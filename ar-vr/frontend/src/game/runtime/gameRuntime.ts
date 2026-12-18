@@ -153,10 +153,12 @@ export class GameRuntime {
   getState(): CentralGameState { return this.store.getState() }
   subscribe(listener: () => void): () => void { return this.store.subscribe(listener) }
 
-  /** Begin a destination activity, recording its state locally. */
+  /** Begin a destination activity, recording its state locally and in the store. */
   beginDestinationActivity(activity: DestinationActivity): ActivityState {
     const state = beginActivity(activity)
     this.activeActivities.set(activity.id, state)
+    this.currentActivityId = activity.id
+    this.dispatch({ type: 'activity.started', activityId: activity.id, state })
     return state
   }
 
@@ -169,10 +171,21 @@ export class GameRuntime {
     const previous = state.status
     const newState = performActivityAction(activity, state, Date.now(), quality)
     this.activeActivities.set(activityId, newState)
-    // Only sync when the action drives the activity to completion; repeat
-    // actions on an already-completed activity must not re-award or re-post.
-    if (previous !== 'completed' && newState.status === 'completed') {
-      void this.syncCompletedActivity(activity)
+    this.dispatch({ type: 'activity.progressed', activityId, state: newState })
+    if (newState.status !== previous) {
+      if (newState.status === 'completed') {
+        if (this.currentActivityId === activityId) this.currentActivityId = null
+        this.dispatch({ type: 'activity.completed', activityId })
+        this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
+        rumbleGamepad('reward')
+        // Only sync when the action drives the activity to completion; repeat
+        // actions on an already-completed activity must not re-award or re-post.
+        void this.syncCompletedActivity(activity)
+      } else if (newState.status === 'failed') {
+        if (this.currentActivityId === activityId) this.currentActivityId = null
+        this.dispatch({ type: 'activity.failed', activityId })
+        this.luna(newState.message)
+      }
     }
     return newState
   }
@@ -193,7 +206,10 @@ export class GameRuntime {
       this.activeActivities.set(activityId, newState)
       if (newState.status !== state.status) {
         results.push(newState)
+        this.dispatch({ type: 'activity.progressed', activityId, state: newState })
         if (newState.status === 'failed' && state.status === 'active') {
+          if (this.currentActivityId === activityId) this.currentActivityId = null
+          this.dispatch({ type: 'activity.failed', activityId })
           this.luna(newState.message)
         }
       }
@@ -342,7 +358,42 @@ export class GameRuntime {
     if (!state) return null
     const newState = cancelActivity(state)
     this.activeActivities.set(activityId, newState)
+    if (newState.status !== state.status) {
+      this.dispatch({ type: 'activity.progressed', activityId, state: newState })
+      if (newState.status === 'cancelled') this.dispatch({ type: 'activity.cancelled', activityId })
+    }
+    if (this.currentActivityId === activityId) this.currentActivityId = null
     return newState
+  }
+
+  /** Perform one action for an active destination activity, applying the
+   *  mechanic's timing rules. Used by activity station interactives and the
+   *  active-activity UI panel. */
+  actDestinationActivity(activityId: string): ActivityState | null {
+    const activity = this.getActivity(activityId)
+    const state = this.activeActivities.get(activityId)
+    if (!activity || !state || state.status !== 'active') return null
+    const now = Date.now()
+    if (activity.mechanic === 'skill' || activity.mechanic === 'timed') {
+      const cooldown = activity.mechanic === 'skill' ? 750 : 1000
+      if (now - this.lastSkillAttemptAt < cooldown) {
+        this.luna(activity.mechanic === 'skill'
+          ? 'Watch the marker — one clean press in the gold zone counts.'
+          : 'Settle into it — actions land one at a time.')
+        return state
+      }
+      this.lastSkillAttemptAt = now
+    }
+    const quality: ActionQuality = activity.mechanic === 'skill' && !this.arcadeZoneIsHit(now) ? 'miss' : 'hit'
+    const next = this.performDestinationAction(activityId, quality)
+    if (!next) return null
+    if (next.status === 'completed') {
+      this.luna(`Completed: ${activity.label}. ${next.message}`)
+    } else if (next.status === 'active') {
+      this.luna(next.message)
+      this.tickDestinationActivities(now)
+    }
+    return next
   }
 
   /** Persist one completed activity to the world server (idempotent, deduped
@@ -355,13 +406,15 @@ export class GameRuntime {
   private async syncCompletedActivity(activity: DestinationActivity): Promise<void> {
     try {
       const result = await this.gateway.world.completeActivity(activity.destinationId, activity.id)
-      if (result?.newly_completed) {
+      // A completion returned by the server is authoritative even when it was
+      // already recorded (e.g. completed on another device).
+      if (result?.newly_completed || result?.activity) {
         recordCompletion(activity.destinationId, activity.id)
       }
       void this.refreshProgression().catch(() => undefined)
       this.luna(`Logged: ${activity.label}. +${activity.xp} XP.`)
-  } catch (error) {
-    this.luna(`${activity.label} complete — saved locally pending world sync.`)
+  } catch {
+    this.luna(`${activity.label} complete — world sync is unavailable, so progress is kept for this session.`)
   }
 }
 
@@ -370,22 +423,16 @@ export class GameRuntime {
  *  completion-list API to avoid trusting client-submitted values. */
   private async restoreCompletedActivities(): Promise<void> {
     try {
-      const response = await fetch('/api/world/activities', {
-        method: 'GET',
-        credentials: 'include',
-      })
-      if (!response.ok) return
-      const data = await response.json()
-      const completions: Array<{ destination_id: string; activity_id: string }> =
-        (data && data.activities) ? data.activities : []
-      for (const { destination_id, activity_id } of completions) {
+      const completions = await this.gateway.world.loadActivityCompletions()
+      if (!Array.isArray(completions)) return
+      for (const row of completions) {
+        const destinationId = row.destination_id
+        const activityId = row.activity_id
         // Validate against the canonical activity catalogue.
         const activity = allDestinationActivities().find(
-          (a) => a.id === activity_id && a.destinationId === destination_id
+          (candidate) => candidate.id === activityId && candidate.destinationId === destinationId,
         )
-        if (activity) {
-          recordCompletion(destination_id, activity.id)
-        }
+        if (activity) recordCompletion(destinationId, activity.id)
       }
     } catch {
       // If the server is unreachable, the player keeps locally recorded
@@ -1016,86 +1063,35 @@ export class GameRuntime {
 
   /** Begin a destination activity, storing state in the central store. */
   startActivity(activity: DestinationActivity): void {
-    const now = Date.now()
-    const activityState = beginActivity(activity, now)
-    this.currentActivityId = activity.id
-    this.dispatch({ type: 'activity.started', activityId: activity.id, state: activityState })
+    this.beginDestinationActivity(activity)
   }
 
   /** Perform one action on the current activity. */
   actActivity(quality: ActionQuality = 'hit'): void {
     const activityId = this.currentActivityId
     if (!activityId) return
-    const state = this.getState().activities[activityId]
-    if (!state || state.status !== 'active') return
-    const activity = allDestinationActivities().find(a => a.id === activityId)
+    const activity = this.getActivity(activityId)
     if (!activity) return
-    const next = performActivityAction(activity, state, Date.now(), quality)
-    this.dispatch({ type: 'activity.progressed', activityId, state: next })
-    if (next.status === 'completed') {
-      this.currentActivityId = null
-      this.dispatch({ type: 'activity.completed', activityId })
-      this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
-      rumbleGamepad('reward')
-      void this.syncCompletedActivity(activity)
-    } else if (next.status === 'failed') {
-      this.currentActivityId = null
-      this.dispatch({ type: 'activity.failed', activityId })
-      this.dispatch({ type: 'luna.spoke', text: next.message })
-    } else {
-      const progressPct = activityPercent(next)
-      this.dispatch({ type: 'luna.spoke', text: `${activity.label}: ${progressPct}% — ${next.message}` })
+    const next = this.performDestinationAction(activityId, quality)
+    if (!next) return
+    if (next.status === 'active') {
+      this.luna(`${activity.label}: ${activityPercent(next)}% — ${next.message}`)
     }
   }
 
   /** Tick the current activity's timer. */
   tickCurrentActivity(): void {
-    const activityId = this.currentActivityId
-    if (!activityId) return
-    const state = this.getState().activities[activityId]
-    if (!state) return
-    const activity = allDestinationActivities().find(a => a.id === activityId)
-    if (!activity) return
-    const next = tickActivity(activity, state, Date.now())
-    if (next.status !== state.status) {
-      if (next.status === 'completed') {
-        this.currentActivityId = null
-        this.dispatch({ type: 'activity.completed', activityId })
-        this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
-        rumbleGamepad('reward')
-        void this.syncCompletedActivity(activity)
-      } else if (next.status === 'failed') {
-        this.currentActivityId = null
-        this.dispatch({ type: 'activity.failed', activityId })
-        this.dispatch({ type: 'luna.spoke', text: next.message })
-      }
-    }
+    if (!this.currentActivityId) return
+    this.tickDestinationActivities(Date.now())
   }
 
   /** Cancel the current activity. */
   cancelCurrentActivity(): void {
     const activityId = this.currentActivityId
     if (!activityId) return
-    const state = this.getState().activities[activityId]
-    if (!state) return
-    const activity = allDestinationActivities().find(a => a.id === activityId)
-    if (!activity) return
-    const next = cancelActivity(state)
-    this.currentActivityId = null
-    if (next.status === 'completed') {
-      this.dispatch({ type: 'activity.completed', activityId })
-      this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
-      rumbleGamepad('reward')
-      this.dispatch({ type: 'luna.spoke', text: `Completed: ${activity.label} — progress saved. +${activity.xp} XP earned.` })
-    } else if (next.status === 'failed') {
-      this.dispatch({ type: 'activity.failed', activityId })
-      this.dispatch({ type: 'luna.spoke', text: next.message })
-    } else if (next.status === 'cancelled') {
-      this.dispatch({ type: 'activity.cancelled', activityId })
-      this.dispatch({ type: 'luna.spoke', text: 'Activity cancelled.' })
-    } else {
-      this.dispatch({ type: 'luna.spoke', text: 'Activity cancelled.' })
-    }
+    const next = this.cancelDestinationActivity(activityId)
+    if (!next) return
+    if (next.status === 'cancelled') this.luna('Activity cancelled.')
   }
 
   /** Run one cycle of the daily life loop. Provides a coherent gameplay flow
@@ -1317,7 +1313,11 @@ export class GameRuntime {
         // explore, not skill), so watering is never bypassed by a generic hit.
         const inGarden = target === 'botanical-gardens'
           || state.destination.place?.destinationId === 'botanical-gardens'
-        if (inGarden) {
+        const gardenActivity = inGarden
+          && activity.destinationId === 'botanical-gardens'
+          && activity.mechanic === 'timed'
+          && /garden|plant|harvest|water/i.test(activity.label)
+        if (gardenActivity) {
           const now = Date.now()
           if (now - this.lastGardenAttemptAt < 800) {
             this.luna('Give the soil a moment — tending lands once at a time.')
@@ -1556,6 +1556,28 @@ export class GameRuntime {
   handleVenueInteract(info: VenueNearInfo): void {
     const soundOn = selectSoundOn(this.getState())
     playChime('interact', !soundOn, 0.6)
+    if (info.kind === 'activity' || info.key.startsWith('activity:')) {
+      const activityId = info.key.startsWith('activity:') ? info.key.slice('activity:'.length) : info.key
+      const activity = this.getActivity(activityId)
+      if (!activity) {
+        this.luna('That station is not available right now.')
+        return
+      }
+      const active = [...this.activeActivities.entries()].find(([, value]) => value.status === 'active')
+      if (active) {
+        if (active[0] === activity.id) {
+          this.actDestinationActivity(activity.id)
+        } else {
+          const activeDefinition = this.getActivity(active[0])
+          this.luna(`Finish or leave ${activeDefinition?.label ?? 'your current activity'} before starting ${activity.label}.`)
+        }
+        return
+      }
+      this.lastSkillAttemptAt = 0
+      this.beginDestinationActivity(activity)
+      this.luna(`Starting ${activity.label}. ${activity.description} Press E or use the activity panel to take part.`)
+      return
+    }
     if (info.service === 'wya') { this.openDrawer('wardrobe'); return }
     if (info.service === 'tryon') { this.openDrawer('fitting'); return }
     if (info.service === 'velaris') { this.openDrawer('jewellery'); return }

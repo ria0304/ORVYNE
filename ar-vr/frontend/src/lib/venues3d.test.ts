@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { EDITOR_ASSETS } from './editor'
-import { buildVenueScene, buildVenueShellPreview, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueShellWorldColliders, venueSpawnYaw } from './venues3d'
+import { activityStationKey, buildVenueScene, buildVenueShellPreview, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueShellWorldColliders, venueSpawnYaw } from './venues3d'
+import { activitiesForDestination } from './destinationActivities'
 import { DESTINATIONS } from './worldDestinations'
 
 const blueprintOf = (venue: (typeof VENUE_BLUEPRINTS)[number]) => venue
@@ -28,6 +29,21 @@ describe('venue blueprints', () => {
         expect(entry.position.x).toBeLessThanOrEqual(venue.size.width / 2)
         expect(entry.position.z).toBeGreaterThanOrEqual(-venue.size.depth / 2)
         expect(entry.position.z).toBeLessThanOrEqual(venue.size.depth / 2)
+      }
+    }
+  })
+
+  it('exposes an interactive activity station for every catalogue activity in every venue', () => {
+    for (const venue of VENUE_BLUEPRINTS) {
+      const activities = activitiesForDestination(venue.destinationId)
+      const stations = venue.interactives.filter(entry => entry.kind === 'activity')
+      expect(activities.length, venue.destinationId).toBeGreaterThan(0)
+      expect(stations, venue.destinationId).toHaveLength(activities.length)
+      for (const activity of activities) {
+        const station = stations.find(entry => entry.activityId === activity.id)
+        expect(station, `${venue.destinationId}:${activity.id}`).toBeDefined()
+        expect(station?.key).toBe(activityStationKey(activity.id))
+        expect(station?.label).toBe(activity.label)
       }
     }
   })

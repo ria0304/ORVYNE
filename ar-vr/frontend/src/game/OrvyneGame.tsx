@@ -40,11 +40,13 @@ import { CraftingPanel } from './ui/CraftingPanel'
 import { StationWorkspace } from './ui/StationWorkspace'
 import PauseMenu from './ui/PauseMenu'
 import { DailyGoalsCard, useLocalGoals } from './ui/DailyGoals'
+import { ActivityPanel } from './ui/ActivityPanel'
 import * as craftingApi from './net/craftingApi'
 import {
   buildResourceNodePayloads, emptyCraftingState, RESOURCE_DEFINITIONS, resourceLabel, type CraftingState,
 } from '../lib/crafting'
 import { planToWorld } from './world/props'
+import { allDestinationActivities } from '../lib/destinationActivities'
 import type { NearTarget, StationNearInfo } from './world/worldTypes'
 import type { StationKind } from '../lib/furniture'
 
@@ -534,6 +536,14 @@ function GameShell() {
     }
   }, [screen, player.x, player.z, place, presence.activity])
 
+  const activeActivity = useMemo(() => {
+    const active = Object.values(state.activities).filter(entry => entry.status === 'active')
+    const activityState = active[active.length - 1]
+    if (!activityState) return null
+    const activity = allDestinationActivities().find(entry => entry.id === activityState.activityId)
+    return activity ? { activity, state: activityState } : null
+  }, [state.activities])
+
   const drawerActive = drawer !== null
   const paused = screen !== 'play' || drawerActive || craftingStationOpen !== null || pauseOpen
   const titleResumeHint = useMemo(() => {
@@ -708,6 +718,9 @@ function GameShell() {
             photoSticker={ui.photo.sticker}
             onPhotoSticker={sticker => runtime.dispatch({ type: 'ui.photoChanged', patch: { sticker } })}
           />
+          {activeActivity && !drawerActive && (
+            <ActivityPanel runtime={runtime} activity={activeActivity.activity} state={activeActivity.state} />
+          )}
           <CoinArc flyKey={ui.coinFlyKey} />
           <DailyGoalsCard state={localGoals} />
           <PauseMenu

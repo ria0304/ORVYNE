@@ -508,6 +508,52 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
 
+
+/* Active destination activity panel */
+.ory-activity-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 112px;
+  z-index: 8;
+  width: min(320px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 16px;
+  border: 1px solid rgba(216, 185, 138, 0.45);
+  border-radius: var(--ory-radius-md, 12px);
+  background: rgba(12, 14, 21, 0.94);
+  color: var(--ory-text, #f4efe7);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+}
+.ory-activity-panel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ory-activity-kicker { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ory-gold, #d8b98a); }
+.ory-activity-cancel {
+  border: 1px solid var(--ory-line, rgba(216, 185, 138, 0.25));
+  background: transparent;
+  color: var(--ory-muted, #b8b2a7);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.ory-activity-cancel:hover { color: var(--ory-ivory, #fff); border-color: var(--ory-gold, #d8b98a); }
+.ory-activity-title { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.ory-activity-message { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ory-muted, #b8b2a7); }
+.ory-activity-progress { height: 7px; border-radius: 999px; background: rgba(216, 185, 138, 0.18); overflow: hidden; }
+.ory-activity-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c49a64, #f3ddb4); transition: width 180ms ease; }
+.ory-activity-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--ory-muted, #b8b2a7); }
+.ory-activity-track { position: relative; height: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.ory-activity-zone { position: absolute; left: 40%; width: 20%; top: 0; bottom: 0; background: rgba(239, 197, 112, 0.55); }
+.ory-activity-marker { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #fff2d6; transform: translate(-50%, -50%); box-shadow: 0 0 8px rgba(255, 226, 166, 0.9); transition: left 90ms linear; }
+.ory-activity-marker--hit { background: var(--ory-gold-bright, #f6e3b4); box-shadow: 0 0 14px var(--ory-gold-bright, #f6e3b4); }
+.ory-activity-hint { margin: 0; font-size: 11px; line-height: 1.4; color: var(--ory-muted, #b8b2a7); }
+.ory-activity-act { width: 100%; padding: 8px 12px; font-size: 12px; }
+@media (max-width: 900px) {
+  .ory-activity-panel { right: 12px; bottom: 172px; width: min(300px, calc(100vw - 24px)); }
+}
+
 /* Crafting: world station prompt + station workspace dialog (restored shell UI). */
 .ory-station-prompt {
   position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);

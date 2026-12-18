@@ -166,6 +166,7 @@ export interface GarmentItem {
   recommendedWrap: number;
   backDeterminationStatus: BackDeterminationStatus;
   testCaseDescription?: string;
+  canonicalAsset?: CanonicalGarmentAsset;
 }
 
 export interface StableDiffusionConfig {

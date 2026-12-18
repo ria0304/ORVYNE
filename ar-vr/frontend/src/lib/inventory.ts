@@ -283,7 +283,7 @@ export function placeableFurnitureType(item: InventorySlot): FurnitureType | nul
   return null
 }
 
-/** One owned mall product that can be placed in the home, resolved from ownership. */
+/** One owned item resolved from the unified ownership record. */
 export interface OwnedPlaceable {
   productId: string
   /** The player-facing product name ("Fern in pot"). */
@@ -291,37 +291,99 @@ export interface OwnedPlaceable {
   /** Sandbox inventory id the placement slot uses ("mall-plant"). */
   inventoryId: string
   quantity: number
+  source: InventoryItem['source']
+}
+
+/** Raw owned item row from the gateway inventory (may include extra properties like ``source``). */
+type OwnedItemRow = { item_id: string; quantity?: number } & { source?: InventoryItem['source'] }
+
+/** Resolve a single owned item row into an OwnedPlaceable, or undefined if it can't be placed. */
+function resolveOwnedPlaceable(
+  row: OwnedItemRow,
+  byId: Map<string, { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string } | undefined>,
+  mallProductToInventory: (product: { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }) => InventoryItem | null,
+): OwnedPlaceable | undefined {
+  const itemId = String(row.item_id ?? '')
+  let product: { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string } | undefined = undefined
+  let inventoryId: string | null = null
+
+  // Check for mall: prefix first (most common)
+  if (itemId.startsWith('mall:')) {
+    const cleaned = itemId.slice(5)
+    product = byId.get(cleaned) ?? undefined
+    if (product) {
+      const mapped = mallProductToInventory(product)
+      if (mapped && mapped.placeable) {
+        inventoryId = mapped.id ?? `mall:${cleaned}`
+      }
+    }
+  } else {
+    // Try other source patterns: velaris:, tryon:, wya:, etc.
+    for (const prefix of ['velaris:', 'tryon:', 'wya:']) {
+      if (itemId.startsWith(prefix)) {
+        const cleaned = itemId.slice(prefix.length)
+        product = byId.get(cleaned) ?? undefined
+        if (product) {
+          const mapped = mallProductToInventory(product)
+          if (mapped && mapped.placeable) {
+            inventoryId = mapped.id ?? `${prefix.slice(0, -1)}${cleaned}`
+            break
+          }
+        }
+      }
+    }
+  }
+
+  if (!product) return undefined
+
+  const item = mallProductToInventory(product)
+  if (!item || !item.placeable) return undefined
+
+  const quantity = Math.max(0, Math.floor(Number(row.quantity || 0)))
+  if (quantity <= 0) return undefined
+
+  const source: InventoryItem['source'] = row.source as InventoryItem['source'] ?? 'batisse'
+  return {
+    productId: product.id,
+    name: product.name,
+    inventoryId: inventoryId ?? product.id,
+    quantity,
+    source,
+  }
 }
 
 /**
  * Owned furniture-like pieces, derived from the unified ownership record
- * (``ownedItems`` rows are ``mall:<productId>``) joined with the mall
- * catalogue. This is what makes a mall purchase actually appear in the
- * player's inventory/BATISSE flow: the ownership record is the source of
- * truth, not a separate copy. Rows without a matching catalogue product or
- * that are not placeable (clothing, jewellery) are skipped.
+ * (``ownedItems`` rows) joined with the mall catalogue. This is what makes
+ * a mall purchase actually appear in the player's inventory/BATISSE flow: the
+ * ownership record is the source of truth, not a separate copy. Rows without
+ * a matching catalogue product or that are not placeable (clothing, jewellery)
+ * are skipped. Items from all sources (batisse, wya, tryon, velaris, gathered,
+ * crafted) are considered; only placeable items with a matching catalogue
+ * entry are returned.
+ *
+ * The ``ownedItems`` rows are expected to have at minimum ``item_id`` and
+ * ``quantity``, and may carry an optional ``source`` field (e.g. ``'wya'``,
+ * ``'velaris'``, ``'tryon'``) to indicate provenance.
  */
 export function ownedPlaceableItems(
-  ownedItems: readonly { item_id: string; quantity?: number }[],
+  ownedItems: readonly OwnedItemRow[],
   products: readonly { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }[],
 ): OwnedPlaceable[] {
   const byId = new Map(products.map(product => [product.id, product]))
-  const out = new Map<string, OwnedPlaceable>()
+  const out: OwnedPlaceable[] = []
+
   for (const row of ownedItems) {
-    const match = /^mall:(.+)$/.exec(String(row.item_id ?? ''))
-    if (!match) continue
-    const product = byId.get(match[1])
-    if (!product) continue
-    const item = mallProductToInventory(product)
-    if (!item || !item.placeable) continue
-    const quantity = Math.max(0, Math.floor(Number(row.quantity) || 0))
-    if (quantity <= 0) continue
-    const existing = out.get(item.id)
-    if (existing) {
-      existing.quantity += quantity
-      continue
+    const placeable = resolveOwnedPlaceable(row, byId, mallProductToInventory)
+    if (!placeable) continue
+
+    // Accumulate quantity for duplicate product entries
+    const idx = out.findIndex(p => p.productId === placeable.productId)
+    if (idx >= 0) {
+      out[idx].quantity += placeable.quantity
+    } else {
+      out.push(placeable)
     }
-    out.set(item.id, { productId: product.id, name: product.name, inventoryId: item.id, quantity })
   }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
+  return out.sort((a, b) => a.name.localeCompare(b.name))
 }

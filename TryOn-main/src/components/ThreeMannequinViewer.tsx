@@ -14,7 +14,8 @@ import {
   GarmentItem
 } from '../types';
 import { SAMPLE_GARMENTS } from '../data/sampleGarments';
-import { buildCanonicalGarmentMesh, ClothPhysics, applyClothPhysics, defaultClothPhysics } from '../lib/canonicalGarmentMesh';
+import { CanonicalGarmentAsset } from '../types';
+import { buildCanonicalGarmentMesh, ClothPhysics, applyClothPhysics, defaultClothPhysics, GarmentMeshOptions } from '../lib/canonicalGarmentMesh';
 
 interface ThreeMannequinViewerProps {
   frontTextureUrl: string | null;
@@ -30,6 +31,7 @@ interface ThreeMannequinViewerProps {
   onSelectPresetGarment?: (garment: GarmentItem) => void;
   onUploadCustomImage?: (file: File) => void;
   isLoading?: boolean;
+  canonicalAsset?: CanonicalGarmentAsset | undefined;
 }
 
 export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
@@ -984,8 +986,48 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
     settings.textureRotation,
   ]);
 
-// 12. Update Garment Mesh and Straps
+  // 12. Update Garment Mesh and Straps
   const [clothPhysics, setClothPhysics] = useState(defaultClothPhysics);
+  const [canonicalGeometry, setCanonicalGeometry] = useState<THREE.BufferGeometry | null>(null);
+
+  // Load canonical garment mesh from alpha silhouette when a canonical asset is detected.
+  useEffect(() => {
+    const loadCanonicalMesh = async () => {
+      // Determine if this garment has a canonical asset based on URL pattern
+      const isCanonical = frontTextureUrl != null && /custom-|upload/.test(frontTextureUrl);
+
+      if (!isCanonical) {
+        setCanonicalGeometry(null);
+        return;
+      }
+
+// @ts-expect-error - canonicalAsset accessed from component props closure
+      const asset: any = canonicalAsset;
+
+      if (!asset || !asset.alphaMaskUrl) {
+        setCanonicalGeometry(null);
+        return;
+      }
+
+      const meshOptions: GarmentMeshOptions = {
+        proportions: asset.proportions,
+        bodyLandmarks: asset.bodyLandmarks,
+        category: asset.category,
+        avatarType: asset.avatarType,
+        scale: asset.scale ?? 1.0,
+      };
+
+      try {
+        const geometry = await buildCanonicalGarmentMesh(asset, meshOptions);
+        setCanonicalGeometry(geometry);
+      } catch (err) {
+        console.warn('Failed to build canonical garment mesh:', err);
+        setCanonicalGeometry(null);
+      }
+    };
+
+    loadCanonicalMesh();
+  }, [frontTextureUrl]);
 
   const updateGarmentMaterial = useCallback(() => {
     if (!sceneRef.current) return;
@@ -1024,29 +1066,9 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
       shadowSide: THREE.DoubleSide,
     });
 
-    if (garmentMeshRef.current) {
-      sceneRef.current.remove(garmentMeshRef.current);
-      garmentMeshRef.current.geometry.dispose();
-    }
-
-    // Use canonical mesh when the garment has an alpha mask (uploaded/custom garments with
-    // canonicalAsset from the backend), otherwise fall back to the parametric silhouette
-    // geometry. The canonical mesh conforms to the mannequin's body surface using
-    // alpha-mask contour mapping, providing far better fit than hardcoded silhouettes.
-    let geometry: THREE.BufferGeometry | null = null;
-
-    // Check if this garment has a canonical asset (uploaded/custom garments with
-    // alpha mask). In a full integration, the canonicalAsset would be passed as a
-    // prop; for now we fall back to the parametric system with physics applied.
-    const isCanonical = frontTextureUrl != null && /custom-|upload/.test(frontTextureUrl);
-
-    if (isCanonical && typeof buildCanonicalGarmentMesh === 'function') {
-      // TODO: full integration would call buildCanonicalGarmentMesh with the canonical asset
-      // const canonicalAsset: CanonicalGarmentAsset = { alphaMaskUrl: /* from upload */ };
-      // geometry = await buildCanonicalGarmentMesh(canonicalAsset, { ... });
-      // For now, fall back to parametric with a note
-      console.log('Canonical asset detected but mesh generation not yet wired - using parametric fallback');
-    }
+    // Use canonical mesh when available (uploaded garment with alpha mask),
+    // otherwise fall back to parametric silhouette geometry
+    let geometry: THREE.BufferGeometry | null = canonicalGeometry || null;
 
     if (!geometry) {
       // Fallback: build parametric geometry from silhouette (existing behavior)
@@ -1066,6 +1088,11 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
         ...prev,
         velocityY: prev.velocityY + 0.01, // subtle drift
       }));
+    }
+
+    if (garmentMeshRef.current) {
+      sceneRef.current.remove(garmentMeshRef.current);
+      garmentMeshRef.current.geometry.dispose();
     }
 
     const garmentMesh = new THREE.Mesh(geometry, garmentMat);
@@ -1088,8 +1115,8 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
     );
     strapGroupRef.current = strapGroup;
     sceneRef.current.add(strapGroup);
-
   }, [
+    canonicalGeometry,
     settings.fabricFinish,
     settings.roughness,
     settings.metalness,

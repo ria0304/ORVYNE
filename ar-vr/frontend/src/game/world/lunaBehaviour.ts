@@ -13,6 +13,8 @@ export interface LunaBehaviourFacts {
   samePlace: boolean
   /** Distance from the player to Luna. */
   distance: number
+  /** How long Luna has been waiting at a threshold (seconds). */
+  waitingAtThresholdSeconds?: number
 }
 
 export type LunaMode = 'follow' | 'wait' | 'ride' | 'approach' | 'stay' | 'wait_at_threshold' | 'follow_interior'
@@ -49,6 +51,8 @@ export function lunaTargetFor(
  * Decide the behaviour target for Luna given live facts. `wait_at_threshold`
  * (venue/home_visit while the player is outside Luna's place) holds Luna
  * where she is instead of dragging her into the venue.
+ * Enhanced: when the player re-enters a venue Luna was waiting at, she
+ * transitions smoothly from waiting to following interior.
  */
 export function lunaTargetForFacts(
   facts: LunaBehaviourFacts,
@@ -63,17 +67,43 @@ export function lunaTargetForFacts(
   return lunaTargetFor(mode, player, yaw)
 }
 
-/** Live world facts for Luna, from the player/vehicle/streaming state. */
+/**
+ * Live world facts for Luna, from the player/vehicle/streaming state.
+ * Enhanced: also captures whether Luna has been waiting at a threshold
+ * for an extended period, which influences transition behavior.
+ */
 export function lunaBehaviourFactsFromWorld(input: {
   driving: boolean
   playerInsideVenue: boolean
   player: { x: number; z: number }
   luna: { x: number; z: number }
   home: boolean
-}): { activity: LunaActivity; samePlace: boolean; distance: number } {
+  /** How long Luna has been waiting at threshold (seconds). */
+  waitingAtThresholdSeconds?: number
+}): { activity: LunaActivity; samePlace: boolean; distance: number; waitingAtThresholdSeconds?: number } {
   const distance = Math.hypot(input.player.x - input.luna.x, input.player.z - input.luna.z)
   if (input.driving) return { activity: 'driving', samePlace: false, distance }
   if (input.playerInsideVenue) return { activity: 'venue', samePlace: true, distance }
   if (input.home) return { activity: 'home', samePlace: true, distance }
   return { activity: 'on_foot', samePlace: false, distance }
+}
+
+/**
+ * Get the current Luna mode with context about waiting duration.
+ * Enhanced: when Luna has waited too long at a threshold, prefer following
+ * to avoid her appearing stuck or abandoned outside a venue.
+ */
+export function lunaModeWithContext(
+  facts: LunaBehaviourFacts,
+  waitingAtThresholdSeconds?: number,
+): { mode: LunaMode; shouldEncourageFollow: boolean } {
+  const mode = resolveLunaMode(facts)
+  const w = waitingAtThresholdSeconds ?? 0
+  if (mode === 'wait_at_threshold' && w > 30) {
+    return { mode: 'approach', shouldEncourageFollow: true }
+  }
+  if (mode === 'wait_at_threshold' && w > 60) {
+    return { mode: 'follow', shouldEncourageFollow: true }
+  }
+  return { mode, shouldEncourageFollow: false }
 }

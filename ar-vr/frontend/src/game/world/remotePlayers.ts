@@ -20,7 +20,13 @@ import type { EffectiveTier } from './quality'
 const EMOTE_DURATIONS: Record<string, number> = { wave: 1.4, twirl: 0.9, pose: 1.8, dance: 4 }
 
 /** Beyond this reported-vs-rendered gap a rig snaps instead of easing. */
-export const TELEPORT_SNAP_M = 12
+export const TELEPORT_SNAP_M = 10
+
+export function teleportSnapThreshold(tier: EffectiveTier): number {
+  if (tier === 'high') return 15
+  if (tier === 'low') return 6
+  return 10
+}
 
 // Scratch vectors reused every frame: the update loop runs for every rig on
 // every frame and must not allocate.
@@ -279,6 +285,7 @@ export class RemotePlayerLayer {
     tier: EffectiveTier = 'medium',
   ): void {
     const step = Math.max(0, Math.min(dt, 0.1))
+    const snapThreshold = teleportSnapThreshold(tier)
     for (const [userId, rig] of this.rigs) {
       const event = emotes[userId]
       if (event && event.nonce !== rig.emoteNonce && event.nonce > 0) {
@@ -291,7 +298,7 @@ export class RemotePlayerLayer {
       // from where it renders must reappear there, not slide across the
       // world through walls. Ordinary walking stays smoothly eased.
       const targetDistance = Math.hypot(rig.target.x - rig.position.x, rig.target.z - rig.position.z)
-      if (targetDistance > TELEPORT_SNAP_M) {
+      if (targetDistance > snapThreshold) {
         rig.position.copy(rig.target)
         rig.yaw = rig.targetYaw
       }
@@ -301,9 +308,10 @@ export class RemotePlayerLayer {
       rig.presence.mesh.position.copy(rig.position)
       // Shortest-arc yaw easing so rigs swing through turns like the player.
       let diff = rig.targetYaw - rig.yaw
-      while (diff > Math.PI) diff -= Math.PI * 2
-      while (diff < -Math.PI) diff += Math.PI * 2
-      rig.yaw += diff * Math.min(1, step * 10)
+      if (diff > Math.PI) diff -= Math.PI * 2
+      else if (diff < -Math.PI) diff += Math.PI * 2
+      const yawEase = step * (tier === 'high' ? 12 : tier === 'low' ? 6 : 10)
+      rig.yaw += diff * Math.min(1, yawEase)
       rig.presence.mesh.rotation.y = rig.yaw + Math.PI
       // Shared cruiser: ease the car to the owner's reported pose; the
       // remote avatar rides inside (hidden) while driving.

@@ -336,6 +336,8 @@ const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
     interactives: [
       { key: 'waterfront:boardwalk-door', kind: 'door', action: 'open', label: 'Boardwalk doors', position: { x: 0, y: 0, z: 11.7 }, assetId: 'door-oak' },
       { key: 'waterfront:archive', kind: 'info_display', action: 'read', label: 'Harbour Ledger archive', position: { x: -4, y: 0, z: 9 }, assetId: 'kiosk-display' },
+      { key: 'waterfront:desk', kind: 'info_display', action: 'read', label: 'Archivist desk', position: { x: 4, y: 0, z: 7 }, assetId: 'kiosk-display' },
+      { key: 'waterfront:hidden-ledger', kind: 'info_display', action: 'read', label: 'Hidden ledger page', position: { x: -6, y: 0, z: 3 }, assetId: 'kiosk-display' },
       { key: 'waterfront:boardwalk-bench', kind: 'bench', action: 'sit', label: 'Boardwalk bench', position: { x: 0, y: 0, z: 2 }, assetId: 'bench-park' },
       { key: 'waterfront:harbour-light', kind: 'streetlight', action: 'toggle', label: 'Harbour lamp', position: { x: 8, y: 0, z: 3 }, assetId: 'lamp-floor' },
     ],
@@ -358,6 +360,7 @@ const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
     interactives: [
       { key: 'mountain:cabin-door', kind: 'door', action: 'open', label: 'Cabin doors', position: { x: 0, y: 0, z: 9.7 }, assetId: 'door-oak' },
       { key: 'mountain:trail-board', kind: 'info_display', action: 'read', label: 'Trail board', position: { x: -5, y: 0, z: 7 }, assetId: 'kiosk-display' },
+      { key: 'mountain:summit-bench', kind: 'bench', action: 'sit', label: 'Summit bench', position: { x: -5, y: 0, z: 4 }, assetId: 'bench-park' },
       { key: 'mountain:fireside-chair', kind: 'furniture', action: 'sit', label: 'Fireside chair', position: { x: 3, y: 0, z: 0 }, assetId: 'armchair-linen' },
       { key: 'mountain:cabin-climate', kind: 'environmental_control', action: 'cycle', label: 'Cabin climate', position: { x: 5, y: 0, z: 7 }, assetId: 'kiosk-display' },
     ],
@@ -423,6 +426,7 @@ const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'markets:gate', kind: 'door', action: 'open', label: 'Market gate', position: { x: 0, y: 0, z: 10.7 }, assetId: 'door-oak' },
       { key: 'markets:menu-board', kind: 'info_display', action: 'read', label: 'Stall menu board', position: { x: -4, y: 0, z: 8 }, assetId: 'kiosk-display' },
       { key: 'markets:tasting-counter', kind: 'furniture', action: 'sit', label: 'Tasting counter', position: { x: 0, y: 0, z: 7.5 }, assetId: 'armchair-linen' },
+      { key: 'markets:cooking-stall', kind: 'info_display', action: 'read', label: 'Cooking stall', position: { x: -5, y: 0, z: 3 }, assetId: 'kiosk-display' },
       { key: 'markets:market-lights', kind: 'streetlight', action: 'toggle', label: 'Market string lights', position: { x: 8, y: 0, z: -1 }, assetId: 'lamp-floor' },
     ],
     spawn: { x: 0, y: 1.6, z: 9 },
@@ -532,6 +536,8 @@ const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
     interactives: [
       { key: 'galleries:door', kind: 'door', action: 'open', label: 'Gallery doors', position: { x: 0, y: 0, z: 9.7 }, assetId: 'door-oak' },
       { key: 'galleries:exhibition-plaque', kind: 'info_display', action: 'read', label: 'Exhibition plaque', position: { x: -4, y: 0, z: 7 }, assetId: 'kiosk-display' },
+      { key: 'galleries:triptych', kind: 'info_display', action: 'read', label: 'Three-panel triptych', position: { x: -5, y: 0, z: 4 }, assetId: 'kiosk-display' },
+      { key: 'galleries:portrait', kind: 'info_display', action: 'read', label: 'Founder portrait', position: { x: 5, y: 0, z: 4 }, assetId: 'kiosk-display' },
       { key: 'galleries:viewing-bench', kind: 'bench', action: 'sit', label: 'Viewing bench', position: { x: 0, y: 0, z: 3 }, assetId: 'bench-park' },
       { key: 'galleries:gallery-light', kind: 'streetlight', action: 'toggle', label: 'Gallery lighting', position: { x: 5, y: 0, z: 6 }, assetId: 'lamp-floor' },
     ],

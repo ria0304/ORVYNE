@@ -544,7 +544,12 @@ def advance_for_activity(
         if index >= len(objectives):
             continue
         objective = objectives[index]
-        if objective["activity"] != activity:
+        # Interacting with a hidden landmark counts for "hidden-object"
+        # objectives too: discovering the object *is* the interaction.
+        same_activity = objective["activity"] == activity or (
+            activity == "interact" and objective["activity"] == "hidden-object"
+        )
+        if not same_activity:
             continue
         target = objective["target"]
         if activity in ("explore", "attend"):

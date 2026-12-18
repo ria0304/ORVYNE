@@ -644,6 +644,7 @@ function App() {
                   onSelectPresetGarment={handleSelectPresetGarment}
                   onUploadCustomImage={handleUploadCustomGarment}
                   isLoading={isAnalyzing}
+                  canonicalAsset={selectedGarment?.canonicalAsset}
                 />
               </div>
 

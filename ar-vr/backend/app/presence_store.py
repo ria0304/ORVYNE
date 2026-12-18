@@ -46,11 +46,28 @@ EVENT_RETENTION_SECONDS = 3600.0
 MAX_EVENT_PAYLOAD_BYTES = 16384
 
 # Scopes that are allowed to share presence across instances.
-# 'public' = mall/venue shared areas (existing behavior).
-# 'home' = private residence/instances - presence is shared within the same
-#   household/world but NOT broadcast to unrelated users.
-# 'venue' = destination venue shared areas.
-PRESENCE_ALLOWED_SCOPES = {"public", "home", "venue"}
+# 'mall'/'city' are the public shared spaces; scoped forms isolate private
+# homes, destination venues and creator studios:
+#   home:<host_user_id>, venue:<destination_id>, studio:<creation_id>
+PRESENCE_PUBLIC_SCOPES = frozenset({"mall", "city", "public"})
+PRESENCE_SCOPED_PREFIXES = frozenset({"home", "venue", "studio"})
+
+
+def _valid_presence_scope(scope: Any) -> bool:
+    if not isinstance(scope, str) or not scope or len(scope) > 96:
+        return False
+    if scope in PRESENCE_PUBLIC_SCOPES:
+        return True
+    prefix, sep, ident = scope.partition(":")
+    if not sep or prefix not in PRESENCE_SCOPED_PREFIXES:
+        return False
+    return bool(ident) and len(ident) <= 64 and all(ch.isalnum() or ch in "-_" for ch in ident)
+
+
+def _require_presence_scope(scope: Any) -> str:
+    if not _valid_presence_scope(scope):
+        raise ValueError(f"Invalid presence scope '{scope}'")
+    return str(scope)
 
 
 class PresenceStoreUnavailable(RuntimeError):
@@ -135,8 +152,7 @@ class DatabasePresenceStore(PresenceStore):
         return database.get_db_session()
 
     def upsert_session(self, *, user_id: str, scope: str, instance_id: str, display_name: str, state: Dict[str, Any]) -> Dict[str, Any]:
-        if scope not in PRESENCE_ALLOWED_SCOPES:
-            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
+        scope = _require_presence_scope(scope)
         now = time.time()
         db = self._session()
         try:
@@ -196,8 +212,7 @@ class DatabasePresenceStore(PresenceStore):
             db.close()
 
     def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
-        if scope not in PRESENCE_ALLOWED_SCOPES:
-            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
+        scope = _require_presence_scope(scope)
         cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
         db = self._session()
         try:
@@ -275,8 +290,7 @@ class DatabasePresenceStore(PresenceStore):
         within the given scope. This enables a new device joining a world to
         discover other players already present.
         """
-        if scope not in PRESENCE_ALLOWED_SCOPES:
-            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
+        scope = _require_presence_scope(scope)
         cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
         db = self._session()
         try:
@@ -305,9 +319,35 @@ class DatabasePresenceStore(PresenceStore):
         finally:
             db.close()
 
+    def prune(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        current = now if now is not None else time.time()
+        cutoff = current - SESSION_TTL_SECONDS
+        db = self._session()
+        try:
+            stale = (
+                db.query(database.PresenceSessions)
+                .filter(
+                    database.PresenceSessions.closed_epoch.is_(None),
+                    database.PresenceSessions.heartbeat_epoch < cutoff,
+                )
+                .all()
+            )
+            closed: List[Dict[str, Any]] = []
+            for row in stale:
+                updated = db.query(database.PresenceSessions).filter(
+                    database.PresenceSessions.id == row.id,
+                    database.PresenceSessions.closed_epoch.is_(None),
+                    database.PresenceSessions.heartbeat_epoch < cutoff,
+                ).update({"closed_epoch": current}, synchronize_session=False)
+                if updated:
+                    closed.append({"user_id": row.user_id, "scope": row.scope, "instance_id": row.instance_id})
+            db.commit()
+            return closed
+        finally:
+            db.close()
+
     def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
-        if scope not in PRESENCE_ALLOWED_SCOPES:
-            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
+        scope = _require_presence_scope(scope)
         encoded = json.dumps(payload)
         if len(encoded.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
             raise ValueError("presence event payload is too large")

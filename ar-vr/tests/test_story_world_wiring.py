@@ -103,3 +103,69 @@ def test_unrelated_destination_does_not_advance_story(isolated_client):
     detail = _current(isolated_client, headers, "harbour-ledger")
     assert detail["completed_objectives"] == []
     assert detail["current_objective"]["objective_id"] == "visit-archive"
+
+def test_interacting_with_a_hidden_landmark_completes_hidden_objective(isolated_client):
+    headers = auth_headers("story-wiring-player-4")
+    _start_story(isolated_client, headers)
+    visit = isolated_client.post(
+        "/api/world/destinations/waterfront-residences/visit",
+        headers=headers,
+        json={"destination_id": "waterfront-residences"},
+    )
+    assert visit.status_code == 200, visit.text
+    desk = isolated_client.post(
+        "/api/world/objects/inspect",
+        headers=headers,
+        json={"object_key": "waterfront:desk", "kind": "info_display", "action": "read", "location_id": "waterfront-residences"},
+    )
+    assert desk.status_code == 200, desk.text
+    hidden = isolated_client.post(
+        "/api/world/objects/inspect",
+        headers=headers,
+        json={"object_key": "waterfront:hidden-ledger", "kind": "info_display", "action": "read", "location_id": "waterfront-residences"},
+    )
+    assert hidden.status_code == 200, hidden.text
+    detail = _current(isolated_client, headers, "harbour-ledger")
+    assert "find-ledger" in detail["completed_objectives"]
+    assert detail["current_objective"]["objective_id"] == "photograph-page"
+
+def test_harbour_ledger_can_be_lived_to_the_end(isolated_client):
+    import base64
+
+    headers = auth_headers("story-wiring-player-5")
+    _start_story(isolated_client, headers)
+    assert isolated_client.post(
+        "/api/world/destinations/waterfront-residences/visit",
+        headers=headers,
+        json={"destination_id": "waterfront-residences"},
+    ).status_code == 200
+    for key in ("waterfront:desk", "waterfront:hidden-ledger"):
+        response = isolated_client.post(
+            "/api/world/objects/inspect",
+            headers=headers,
+            json={"object_key": key, "kind": "info_display", "action": "read", "location_id": "waterfront-residences"},
+        )
+        assert response.status_code == 200, response.text
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 120
+    capture = isolated_client.post(
+        "/api/captures",
+        headers=headers,
+        json={
+            "name": "Ledger page",
+            "room_id": "waterfront-residences",
+            "data_url": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
+            "viewpoint": {},
+        },
+    )
+    assert capture.status_code == 200, capture.text
+    detail = _current(isolated_client, headers, "harbour-ledger")
+    assert detail["current_objective"]["objective_id"] == "return-ledger"
+    returned = isolated_client.post(
+        "/api/world/objects/inspect",
+        headers=headers,
+        json={"object_key": "waterfront:archive", "kind": "info_display", "action": "read", "location_id": "waterfront-residences"},
+    )
+    assert returned.status_code == 200, returned.text
+    final = _current(isolated_client, headers, "harbour-ledger")
+    assert final["status"] == "completed"
+    assert final["total_objectives"] == len(final["completed_objectives"])

@@ -51,7 +51,18 @@ export interface Listing {
 
 export interface MarketSearch { listings: Listing[]; total: number; categories: Record<string, string> }
 
-export interface StoryObjective { objective_id: string; label: string; activity: string; target: string; chapter_id: string; chapter_title: string; hint?: string | null }
+export interface StoryChoice { choice_id: string; label: string }
+
+export interface StoryObjective {
+  objective_id: string
+  label: string
+  activity: string
+  target: string
+  chapter_id: string
+  chapter_title: string
+  hint?: string | null
+  choices?: StoryChoice[]
+}
 
 export interface StoryChapter { chapter_id: string; title: string; narration?: string | null; objectives: StoryObjective[] }
 

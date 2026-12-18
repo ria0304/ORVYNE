@@ -35,7 +35,12 @@ import { NpcSimulation } from './systems/NpcSimulation'
 import { PlayerController, outfitPieces } from './systems/PlayerController'
 import { VehicleController } from './systems/VehicleController'
 import { WorldStreaming, type WorldObjectPort } from './systems/WorldStreaming'
-import { lunaBehaviourFactsFromWorld, resolveLunaMode } from './lunaBehaviour'
+import {
+  lunaBehaviourFactsFromWorld,
+  lunaTargetForFacts,
+  lunaModeWithContext,
+  resolveLunaMode,
+} from './lunaBehaviour'
 import type { LunaAutonomyContextInput, LunaAutonomyContextResponse } from '../net/npcDepthApi'
 import { proactiveAllowed } from '../luna/lunaAutonomy'
 import { InteractionSystem, craftingNearFor, resolveInteract } from './systems/InteractionSystem'
@@ -800,26 +805,38 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           }).catch(() => undefined)
         }
       }
-      const mode = lunaAutonomyModeRef.current ?? resolveLunaMode(lunaFacts)
+      const lunaCtxMode = lunaModeWithContext(lunaFacts, lunaFacts.waitingAtThresholdSeconds ?? 0)
+      const mode = lunaCtxMode.mode ?? resolveLunaMode(lunaFacts)
+      const shouldEncourageFollow = lunaCtxMode.shouldEncourageFollow
       // Ride mode: when driving, Luna stays near the cruiser; when not
       // driving but told to ride, she heads toward the parked car so the
       // player can get in together.
-      let lunaTarget = player.position
+let lunaTarget: THREE.Vector3
       if (mode === 'ride' && !vehicleController.driving) {
         lunaTarget = new THREE.Vector3(layout.car.x, 0, layout.car.z)
+      } else {
+        const target2d = lunaTargetForFacts(lunaFacts, {
+          x: luna.group.position.x, z: luna.group.position.z,
+        }, { x: player.position.x, z: player.position.z }, player.yaw)
+        lunaTarget = new THREE.Vector3(target2d.x, 0, target2d.z)
       }
       // Approach mode: close the gap faster by stepping ahead of the player.
       if (mode === 'approach') {
         const ahead = player.position.clone()
         ahead.x -= Math.sin(player.yaw) * 1.5
         ahead.z -= Math.cos(player.yaw) * 1.5
-        lunaTarget = ahead
+        lunaTarget = new THREE.Vector3(ahead.x, 0, ahead.z)
       }
       // Wait/stay modes: hold position instead of following (target = where
       // she already is, so the lerp keeps her put while she still faces the player).
       const holding = mode === 'wait' || mode === 'stay'
       if (holding) {
         lunaTarget = new THREE.Vector3(luna.group.position.x, 0, luna.group.position.z)
+      }
+      // If we should encourage follow (Luna waited too long at threshold), nudge
+      // toward the player rather than holding position.
+      if (shouldEncourageFollow && mode !== 'follow') {
+        lunaTarget = new THREE.Vector3(player.position.x, 0, player.position.z)
       }
       // Nearby NPC for Luna to acknowledge (react to other inhabitants).
       const nearbyNpc = npcSim.nearest(player.position.x, player.position.z, 3)

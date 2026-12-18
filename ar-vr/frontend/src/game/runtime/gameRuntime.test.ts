@@ -271,6 +271,24 @@ describe('GameRuntime coordinator', () => {
     runtime.dispose()
   })
 
+  it('cancels an in-progress destination activity when leaving or changing destination', () => {
+    const { runtime } = makeRuntime()
+    const activity = allDestinationActivities().find(entry => entry.mechanic === 'explore')!
+    runtime.beginDestinationActivity(activity)
+    expect(runtime.hasActiveActivity()).toBe(true)
+    runtime.dispatch({ type: 'destination.exited' })
+    expect(runtime.getState().activities[activity.id]?.status).toBe('cancelled')
+    expect(runtime.hasActiveActivity()).toBe(false)
+    runtime.beginDestinationActivity(activity)
+    runtime.dispatch({
+      type: 'destination.entered',
+      place: { destinationId: activity.destinationId, name: 'Venue', category: 'atelier', returnSpot: { x: 0, z: 0, yaw: 0 } },
+    })
+    expect(runtime.getState().activities[activity.id]?.status).toBe('cancelled')
+    expect(runtime.hasActiveActivity()).toBe(false)
+    runtime.dispose()
+  })
+
   it('a completed activity is not re-synced on repeat actions', async () => {
     const { runtime, raw } = makeRuntime()
     const activity = allDestinationActivities()[0]
@@ -482,6 +500,117 @@ describe('NPC depth integration (A3)', () => {
     expect(res.behaviour.mode).toBe('follow')
     expect(res.speech).toBe('I will stay close.')
     runtime.dispose()
+  })
+})
+
+describe('bespoke destination activity mechanics', () => {
+  const byId = (id: string) => allDestinationActivities().find(a => a.id === id)!
+
+  it('garden: water, grow, water again, then harvest — in that order', () => {
+    const { runtime } = makeRuntime()
+    let now = 1_000_000
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      const activity = byId('botanical-gardens:walk-the-glasshouse')
+      runtime.beginDestinationActivity(activity)
+      expect(runtime.gardenActionIsHit()).toBe(false)
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(1)
+      now += 1000
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(2)
+      runtime.tickGarden(now + 3001)
+      now += 4000
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(3)
+      runtime.tickGarden(now + 4002)
+      expect(runtime.gardenActionIsHit()).toBe(true)
+      now += 1000
+      const done = runtime.actDestinationActivity(activity.id)
+      expect(done?.status).toBe('completed')
+      expect(done?.progress).toBe(activity.goal)
+    } finally {
+      spy.mockRestore()
+      runtime.dispose()
+    }
+  })
+
+  it('swim: steady ~1s stroke rhythm counts, rushing misses', () => {
+    const { runtime } = makeRuntime()
+    let now = 2_000_000
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      const activity = byId('orvyne-beach:swim')
+      runtime.beginDestinationActivity(activity)
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(1)
+      now += 200
+      const rushed = runtime.actDestinationActivity(activity.id)
+      expect(rushed?.progress).toBe(1)
+      expect(rushed?.attempts).toBe(2)
+      now += 1000
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(2)
+      now += 1000
+      expect(runtime.actDestinationActivity(activity.id)?.status).toBe('completed')
+    } finally {
+      spy.mockRestore()
+      runtime.dispose()
+    }
+  })
+
+  it('climb: a new grip requires turning your view to a fresh hold', () => {
+    const { runtime } = makeRuntime()
+    let now = 3_000_000
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      const activity = byId('sports-complex:climb-the-wall')
+      runtime.beginDestinationActivity(activity)
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(1)
+      now += 700
+      const sameHold = runtime.actDestinationActivity(activity.id)
+      expect(sameHold?.progress).toBe(1)
+      runtime.dispatch({ type: 'player.moved', x: 0, z: 0, yaw: 1.2, pitch: 0 })
+      now += 700
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(2)
+    } finally {
+      spy.mockRestore()
+      runtime.dispose()
+    }
+  })
+
+  it('wheel: boarding only counts while the gondola is at the platform', () => {
+    const { runtime } = makeRuntime()
+    let now = 209_000 // phase 0.45 of the 20 s revolution: gondola at platform
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      const activity = byId('theme-parks:ride-the-wheel')
+      runtime.beginDestinationActivity(activity)
+      now = 209_500
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(1)
+      now = 219_500 // phase 0.975: gondola at the top, boarding misses
+      const missed = runtime.actDestinationActivity(activity.id)
+      expect(missed?.progress).toBe(1)
+      expect(missed?.attempts).toBe(2)
+      now = 229_500
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(2)
+    } finally {
+      spy.mockRestore()
+      runtime.dispose()
+    }
+  })
+
+  it('cafe cook: each order step must be punched inside its window', () => {
+    const { runtime } = makeRuntime()
+    let now = 4_000_000
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      const activity = byId('food-markets:cook-at-the-counter')
+      runtime.beginDestinationActivity(activity)
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(1)
+      now += 1500
+      expect(runtime.actDestinationActivity(activity.id)?.progress).toBe(2)
+      now += 1500
+      expect(runtime.actDestinationActivity(activity.id)?.status).toBe('completed')
+    } finally {
+      spy.mockRestore()
+      runtime.dispose()
+    }
   })
 })
 

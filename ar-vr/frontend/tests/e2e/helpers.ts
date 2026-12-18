@@ -62,6 +62,37 @@ export async function enterWorldWithPlan(page: Page, planPath: string): Promise<
   await page.waitForTimeout(400)
 }
 
+/**
+ * Stand beside the parked Lane cruiser until the HUD prompt resolves to
+ * "Drive the car". Scheduled Lane neighbours regularly walk within talk
+ * range of any fixed spot near the car and nearest-prompt-wins then shows
+ * "Talk to …" instead, so circle the car's actual rig position (8 angles,
+ * inside the car interact radius) until the car prompt is the one shown.
+ * Returns the prompt locator (already containing "Drive the car").
+ */
+export async function standByCarUntilPrompt(page: Page) {
+  const prompt = page.locator('.ory-interact')
+  await expect.poll(async () => page.evaluate(async () => {
+    const win = globalThis as unknown as {
+      __oryPlayer: { position: { x: number; z: number; set: (x: number, y: number, z: number) => void }; yaw: number }
+      __oryScene?: { getObjectByName: (name: string) => { position: { x: number; z: number } } | undefined }
+    }
+    const car = win.__oryScene?.getObjectByName('player-car')
+    if (!car) return 'no-car'
+    const attempt = ((globalThis as any).__carAttempt = ((globalThis as any).__carAttempt ?? 0) + 1)
+    const angle = (attempt % 8) * (Math.PI / 4)
+    win.__oryPlayer.position.set(car.position.x + Math.cos(angle) * 2.6, 0, car.position.z + Math.sin(angle) * 2.6)
+    win.__oryPlayer.yaw = 0
+    await new Promise<void>(resolve => {
+      let frames = 0
+      const tick = () => (++frames >= 2 ? resolve() : requestAnimationFrame(tick))
+      requestAnimationFrame(tick)
+    })
+    return document.querySelector('.ory-interact')?.textContent ?? null
+  }), { timeout: 30000 }).toContain('Drive the car')
+  return prompt
+}
+
 export interface WorldStatsSample {
   fps: number
   averageFrameMs: number

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { enterWorld, openSignedIn } from './helpers'
+import { enterWorld, openSignedIn, standByCarUntilPrompt } from './helpers'
 
 /** Vehicle drive loop + two-account passenger rules. Run with --repeat-each=3. */
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
@@ -59,9 +59,7 @@ test('single-player drive loop: enter, drive, park, persists after reload', asyn
   page.on('pageerror', e => errors.push(e.message))
   await openSignedIn(page, account.token)
   await enterWorld(page)
-  await page.evaluate(([x, z]) => (globalThis as unknown as Hooks).__oryPlayer.position.set(x, 0, z), [NEAR_CAR.x, NEAR_CAR.z])
-  const prompt = page.locator('.ory-interact')
-  await expect(prompt).toContainText('Drive the car', { timeout: 20000 })
+  const prompt = await standByCarUntilPrompt(page)
   await prompt.click()
   await expect(prompt).toContainText('Park the car', { timeout: 15000 })
   const before = await page.evaluate(() => { const p = (globalThis as unknown as Hooks).__oryPlayer.position; return { x: p.x, z: p.z } })

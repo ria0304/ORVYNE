@@ -102,6 +102,10 @@ export class GameRuntime {
   private lastCafeAttemptAt = 0
   private lastGardenAttemptAt = 0
   private lastSkillAttemptAt = 0
+  private lastSwimAt = 0
+  private lastWheelAttemptAt = 0
+  private lastClimbAt = 0
+  private lastClimbYaw: number | null = null
   private activityTickTimer: ReturnType<typeof setInterval> | null = null
   /** Stable id of the currently active destination activity. */
   private currentActivityId: string | null = null
@@ -158,8 +162,30 @@ export class GameRuntime {
     const state = beginActivity(activity)
     this.activeActivities.set(activity.id, state)
     this.currentActivityId = activity.id
+    this.initBespokeActivity(activity)
     this.dispatch({ type: 'activity.started', activityId: activity.id, state })
     return state
+  }
+
+  /** Reset the per-activity minigame state for a bespoke destination activity. */
+  private initBespokeActivity(activity: DestinationActivity): void {
+    if (activity.destinationId === 'botanical-gardens') {
+      this.initGardenPlants()
+      this.lastGardenAttemptAt = 0
+    } else if (activity.id === 'food-markets:cook-at-the-counter') {
+      this.cafeStep = activity.goal
+      this.cafeStepStart = Date.now()
+      this.lastCafeAttemptAt = 0
+    } else if (activity.id === 'orvyne-beach:swim') {
+      this.lastSwimAt = 0
+    } else if (activity.id === 'theme-parks:ride-the-wheel') {
+      this.lastWheelAttemptAt = 0
+    } else if (activity.id === 'sports-complex:climb-the-wall') {
+      this.lastClimbAt = 0
+      this.lastClimbYaw = null
+    } else if (activity.id === 'entertainment-complex:play-an-arcade-game') {
+      this.lastArcadeAttemptAt = 0
+    }
   }
 
   /** Perform one action on the currently active activity. */
@@ -368,13 +394,89 @@ export class GameRuntime {
 
   /** Perform one action for an active destination activity, applying the
    *  mechanic's timing rules. Used by activity station interactives and the
-   *  active-activity UI panel. */
+   *  active-activity UI panel. Signature activities have bespoke loops
+   *  (arcade gold-zone timing, café order steps, garden watering/harvest,
+   *  swim rhythm, ferris-wheel boarding window, climbing grips that require
+   *  turning); other skill activities share the golden-zone timing the
+   *  catalogue promises, and timed activities land one action per second. */
   actDestinationActivity(activityId: string): ActivityState | null {
     const activity = this.getActivity(activityId)
     const state = this.activeActivities.get(activityId)
     if (!activity || !state || state.status !== 'active') return null
     const now = Date.now()
-    if (activity.mechanic === 'skill' || activity.mechanic === 'timed') {
+    let quality: ActionQuality = 'hit'
+    let note: string | null = null
+
+    if (activity.destinationId === 'botanical-gardens') {
+      if (now - this.lastGardenAttemptAt < 800) {
+        this.luna('Give the soil a moment — tending lands once at a time.')
+        return state
+      }
+      this.lastGardenAttemptAt = now
+      if (this.gardenPlants.size === 0) this.initGardenPlants()
+      const outcome = this.gardenAct(now)
+      quality = outcome === 'none' ? 'miss' : 'hit'
+      note = outcome === 'harvested'
+        ? 'Harvested a ready plant.'
+        : outcome === 'watered'
+          ? 'Watered. Give it a few seconds to grow.'
+          : null
+    } else if (activity.id === 'food-markets:cook-at-the-counter') {
+      if (now - this.lastCafeAttemptAt < 1200) {
+        this.luna('One step at a time — finish the current pour first.')
+        return state
+      }
+      this.lastCafeAttemptAt = now
+      this.tickCafeOrder(now)
+      if (this.cafeStep <= 0) this.cafeStep = activity.goal
+      quality = this.cafeOrderIsHit() ? 'hit' : 'miss'
+      if (quality === 'hit') this.cafeStep = Math.max(0, this.cafeStep - 1)
+      this.cafeStepStart = now
+      note = quality === 'hit' ? 'Step done — nice pour (watch the window each step).' : 'Late for that step — the order restarts the step.'
+    } else if (activity.id === 'orvyne-beach:swim') {
+      // Rhythm strokes: scored intervals of 0.5–2 s count; rushing or
+      // drifting between strokes misses. The first stroke always lands.
+      if (this.lastSwimAt === 0) {
+        quality = 'hit'
+        note = 'First stroke in. Keep a steady rhythm — about a second between strokes.'
+      } else {
+        const dt = now - this.lastSwimAt
+        quality = dt >= 500 && dt <= 2000 ? 'hit' : 'miss'
+        note = quality === 'hit'
+          ? 'Smooth stroke — keep the rhythm.'
+          : dt < 500
+            ? 'Too rushed — find a steady rhythm between strokes.'
+            : 'Too slow — the swell carried you. Stroke again sooner.'
+      }
+      this.lastSwimAt = now
+    } else if (activity.id === 'theme-parks:ride-the-wheel') {
+      if (now - this.lastWheelAttemptAt < 750) {
+        this.luna('Wait for the gondola to sweep into the platform.')
+        return state
+      }
+      this.lastWheelAttemptAt = now
+      // 20 s revolution; the gondola is at the platform for phase 0.42–0.58.
+      const phase = (now % 20000) / 20000
+      quality = phase >= 0.42 && phase <= 0.58 ? 'hit' : 'miss'
+      note = quality === 'hit' ? 'Boarded as the gondola swept past!' : null
+    } else if (activity.id === 'sports-complex:climb-the-wall') {
+      if (now - this.lastClimbAt < 600) {
+        this.luna('Settle your grip before reaching again.')
+        return state
+      }
+      this.lastClimbAt = now
+      const yaw = this.getState().player.yaw
+      if (this.lastClimbYaw === null) {
+        quality = 'hit'
+        note = 'First grip set — turn your view to reach the next hold.'
+      } else {
+        let dyaw = Math.abs(yaw - this.lastClimbYaw) % (Math.PI * 2)
+        if (dyaw > Math.PI) dyaw = Math.PI * 2 - dyaw
+        quality = dyaw > 0.5 ? 'hit' : 'miss'
+        note = quality === 'hit' ? 'New hold reached.' : 'Same hold — turn to reach a new grip.'
+      }
+      this.lastClimbYaw = yaw
+    } else if (activity.mechanic === 'skill' || activity.mechanic === 'timed') {
       const cooldown = activity.mechanic === 'skill' ? 750 : 1000
       if (now - this.lastSkillAttemptAt < cooldown) {
         this.luna(activity.mechanic === 'skill'
@@ -383,14 +485,15 @@ export class GameRuntime {
         return state
       }
       this.lastSkillAttemptAt = now
+      quality = activity.mechanic === 'skill' && !this.arcadeZoneIsHit(now) ? 'miss' : 'hit'
     }
-    const quality: ActionQuality = activity.mechanic === 'skill' && !this.arcadeZoneIsHit(now) ? 'miss' : 'hit'
+
     const next = this.performDestinationAction(activityId, quality)
     if (!next) return null
     if (next.status === 'completed') {
       this.luna(`Completed: ${activity.label}. ${next.message}`)
     } else if (next.status === 'active') {
-      this.luna(next.message)
+      this.luna(note ? `${note} ${next.message}` : next.message)
       this.tickDestinationActivities(now)
     }
     return next
@@ -505,6 +608,7 @@ export class GameRuntime {
     const state = this.store.getState()
     switch (event.type) {
       case 'destination.entered': {
+        this.cancelActiveDestinationActivities()
         void this.world.enter(event.place.destinationId).catch(() => undefined)
         recordNpcWorldEvent({
           kind: 'venue_visit',
@@ -517,6 +621,7 @@ export class GameRuntime {
         break
       }
       case 'destination.exited':
+        this.cancelActiveDestinationActivities()
         void this.world.exit().catch(() => undefined)
         break
       case 'clock.changed':
@@ -533,6 +638,17 @@ export class GameRuntime {
         destinationId: worldEvent.destinationId ?? state.destination.place?.destinationId ?? null,
       })
     }
+  }
+
+  private cancelActiveDestinationActivities(): void {
+    for (const [activityId, state] of this.activeActivities) {
+      if (state.status !== 'active') continue
+      const next = cancelActivity(state)
+      this.activeActivities.set(activityId, next)
+      this.dispatch({ type: 'activity.progressed', activityId, state: next })
+      this.dispatch({ type: 'activity.cancelled', activityId })
+    }
+    this.currentActivityId = null
   }
 
   dispose(): void {
@@ -1533,7 +1649,20 @@ export class GameRuntime {
       }
       this.lastSkillAttemptAt = 0
       this.beginDestinationActivity(activity)
-      this.luna(`Starting ${activity.label}. ${activity.description} Press E or use the activity panel to take part.`)
+      const hint = activity.destinationId === 'botanical-gardens'
+        ? 'Press E to water a plant, wait for it to grow, water again, then harvest it ready.'
+        : activity.id === 'food-markets:cook-at-the-counter'
+          ? 'Press E in the first half of each step window to complete the drink order.'
+          : activity.id === 'orvyne-beach:swim'
+            ? 'Press E in a steady rhythm — about a second between strokes.'
+            : activity.id === 'theme-parks:ride-the-wheel'
+              ? 'Press E as the gondola sweeps into the platform.'
+              : activity.id === 'sports-complex:climb-the-wall'
+                ? 'Press E, then turn your view to reach each new hold before pressing again.'
+                : activity.mechanic === 'skill'
+                  ? 'Press E when the marker crosses the golden zone.'
+                  : 'Press E to take part, one step at a time.'
+      this.luna(`Starting ${activity.label}. ${activity.description} ${hint}`)
       return
     }
     if (info.service === 'wya') { this.openDrawer('wardrobe'); return }

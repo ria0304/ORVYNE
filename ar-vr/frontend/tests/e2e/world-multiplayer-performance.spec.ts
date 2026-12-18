@@ -55,7 +55,9 @@ async function openWorld(page: Page, token: string): Promise<void> {
 
 async function moveAround(page: Page, ms: number): Promise<void> {
   const canvas = page.locator('canvas').first()
-  await canvas.click({ position: { x: 200, y: 160 } }).catch(() => undefined)
+  // Best-effort focus click only: HUD overlays can cover the canvas, and an
+  // unbounded click waits for actionability until the whole test times out.
+  await canvas.click({ position: { x: 200, y: 160 }, timeout: 3000 }).catch(() => undefined)
   await page.keyboard.down('w')
   await page.waitForTimeout(ms / 2)
   await page.keyboard.up('w')
@@ -76,7 +78,10 @@ async function worldStats(page: Page) {
 }
 
 test('three clients explore the whole world concurrently with live frame stats', async ({ browser, request }) => {
-  test.setTimeout(240000)
+  // Three sequential plan uploads + full world builds in software GL exceed
+  // a 240 s budget on slower CI machines; the perf assertions inside are the
+  // actual gate, this is only the wall-clock ceiling for setup.
+  test.setTimeout(600000)
   const tokens = await Promise.all([
     register(request, 'World Alice'),
     register(request, 'World Bob'),

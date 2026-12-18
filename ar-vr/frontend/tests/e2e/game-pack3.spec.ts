@@ -62,9 +62,10 @@ test('pack3 mission loop: reveal, next chapter, friendship, codex', async ({ pag
   await page.getByRole('button', { name: 'Wear this look' }).click()
   await expect(page.locator('.ory-drawer')).toBeHidden({ timeout: 15000 })
 
-  // Missions drawer: the full chapter list (12 since the city expansion), Café Colours is locked behind the first.
+  // Missions drawer: the full chapter list (12-mission main chain + 24 Pack 3.2
+  // side-chain missions = 36 cards), Café Colours is locked behind the first.
   await page.getByRole('button', { name: /Missions/ }).first().click()
-  await expect(page.locator('.ory-mission-card')).toHaveCount(12, { timeout: 15000 })
+  await expect(page.locator('.ory-mission-card')).toHaveCount(36, { timeout: 15000 })
   await expect(page.locator('.ory-drawer')).toContainText('Café Colours')
   await closeDrawer(page)
 

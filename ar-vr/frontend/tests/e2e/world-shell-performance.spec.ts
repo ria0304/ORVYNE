@@ -41,7 +41,7 @@ async function enterWorld(page: Page): Promise<string[]> {
 }
 
 interface PerfHooks {
-  __oryPlayer?: { position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void } }
+  __oryPlayer?: { position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }; yaw: number }
 }
 
 async function readStats(page: Page): Promise<{ fps: number; calls: number }> {
@@ -73,8 +73,10 @@ test('current shell sustains readable frame stats on the street and in a venue c
   await row.getByRole('button', { name: 'Visit' }).click()
   await expect(page.locator('.ory-luna-speech p')).toContainText('Welcome to ORVYNE Museum', { timeout: 20000 })
   await page.waitForTimeout(1500)
+  // Venue streaming can hitch rAF briefly on entry; require readable stats
+  // within a poll window (same pattern as the street leg above).
+  await expect.poll(async () => (await readStats(page)).fps, { timeout: 30000 }).toBeGreaterThan(0)
   const inside = await readStats(page)
-  expect(inside.fps).toBeGreaterThan(0)
   expect(inside.calls).toBeGreaterThan(0)
 
   const site = siteForDestination('orvyne-museum')!
@@ -84,17 +86,22 @@ test('current shell sustains readable frame stats on the street and in a venue c
     const player = (globalThis as unknown as PerfHooks).__oryPlayer!
     player.position.set(x, 0, z)
   }, [exitPoint.x, exitPoint.z])
-  await expect.poll(async () => {
-    const pos = await page.evaluate(() => {
-      const player = (globalThis as unknown as PerfHooks).__oryPlayer!
-      return Math.hypot(player.position.x - -7.0, player.position.z - -12)
-    })
-    return pos
-  }, { timeout: 20000 }).toBeLessThan(2.5)
+  // Walk out through the entrance gap on foot (continuous city: exiting is
+  // walking, not a teleport-triggered transition) — face east (+x ⇒ yaw
+  // -π/2, the Museum fronts the Lane) and hold W through both door gaps
+  // until back near the street return spot just east of the facade.
+  await page.evaluate(() => {
+    ;(globalThis as unknown as PerfHooks).__oryPlayer!.yaw = -Math.PI / 2
+  })
+  await page.keyboard.down('KeyW')
+  await expect.poll(async () => page.evaluate(() => {
+    const player = (globalThis as unknown as PerfHooks).__oryPlayer!
+    return Math.hypot(player.position.x - -7.0, player.position.z - -16.5)
+  }), { timeout: 20000 }).toBeLessThan(2.5)
+  await page.keyboard.up('KeyW')
 
   await page.waitForTimeout(1500)
-  const back = await readStats(page)
-  expect(back.fps).toBeGreaterThan(0)
+  await expect.poll(async () => (await readStats(page)).fps, { timeout: 30000 }).toBeGreaterThan(0)
 
   const heapAfter = await heapMb(page)
   if (heapBefore !== null && heapAfter !== null) {

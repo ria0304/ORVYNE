@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { enterWorld, openSignedIn } from './helpers'
+import { enterWorld, openSignedIn, standByCarUntilPrompt } from './helpers'
 
 /**
  * Current-shell personal cruiser journey: the parked Lane car is entered
@@ -53,9 +53,7 @@ test('player enters the parked cruiser, drives with steering, parks and persists
   await openSignedIn(page, account.token)
   await enterWorld(page)
 
-  await setPlayer(page, NEAR_CAR.x, NEAR_CAR.z)
-  const prompt = page.locator('.ory-interact')
-  await expect(prompt).toContainText('Drive the car', { timeout: 20000 })
+  const prompt = await standByCarUntilPrompt(page)
   await prompt.click()
   await expect(prompt).toContainText('Park the car', { timeout: 15000 })
 
@@ -122,10 +120,8 @@ test('a second client sees the owner drive the shared Lane car and park it again
     await openSignedIn(bobPage, bob.token)
     await enterWorld(bobPage)
 
-    await setPlayer(alicePage, NEAR_CAR.x, NEAR_CAR.z)
     await setPlayer(bobPage, 0, -6)
-    const alicePrompt = alicePage.locator('.ory-interact')
-    await expect(alicePrompt).toContainText('Drive the car', { timeout: 20000 })
+    const alicePrompt = await standByCarUntilPrompt(alicePage)
     await alicePrompt.click()
     await expect(alicePrompt).toContainText('Park the car', { timeout: 15000 })
 

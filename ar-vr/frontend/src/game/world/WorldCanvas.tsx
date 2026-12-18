@@ -233,7 +233,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onLunaSpeechRef = useRef(onLunaSpeech)
   const lunaAutonomyModeRef = useRef<string | null>(null)
   const lunaAutonomyPollClock = useRef(0)
-  const lunaProactiveCooldown = useRef(0)
+  const lunaProactiveCooldown = useRef(Date.now() - 570_000)
+  const lunaAutonomyPlaceKey = useRef<string | null | undefined>(undefined)
   const inputControllerRef = useRef<InputController | null>(null)
   const avatarPresenceRef = useRef<ReturnType<typeof import('../../lib/avatar').createAvatar> | null>(null)
   const layoutRef = useRef<ReturnType<typeof buildWorld> | null>(null)
@@ -458,6 +459,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let fpsStart = performance.now()
     let debugAt = 0
     let positionClock = 0
+    let lastSentYaw = 0
+    let lastYawDispatchAt = -1
     let lastClockLabel = ''
     let windNow = 0
     const TITLE_SPOT = new THREE.Vector3(-0.7, 0, 0.6)
@@ -759,6 +762,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         luna: { x: luna.group.position.x, z: luna.group.position.z },
         home: homeNow,
       })
+      const placeKey = streaming.activeVenue?.site.destinationId ?? null
+      if (lunaAutonomyPlaceKey.current !== undefined && lunaAutonomyPlaceKey.current !== placeKey) {
+        lunaProactiveCooldown.current = Date.now()
+      }
+      lunaAutonomyPlaceKey.current = placeKey
       if (lunaAutonomyPortRef.current) {
         if (Date.now() - lunaAutonomyPollClock.current > 1000) {
           lunaAutonomyPollClock.current = Date.now()
@@ -824,8 +832,18 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         else cam.updateCinematic(dt, modeRef.current, elapsed)
       }
       positionClock += dt
-      if (positionClock > 0.12) {
+      // Dispatch on the 120 ms cadence, but also promptly (throttled to
+      // 300 ms) when yaw has swung materially since the last send: at low
+      // frame rates the dt-capped cadence can lag ~0.5 s behind a turn,
+      // which would make yaw-dependent gameplay (e.g. climbing grips read
+      // store yaw) judge a turn that has already happened as not happened.
+      let yawDelta = Math.abs(player.yaw - lastSentYaw) % (Math.PI * 2)
+      if (yawDelta > Math.PI) yawDelta = Math.PI * 2 - yawDelta
+      const yawJump = yawDelta > 0.5 && elapsed - lastYawDispatchAt > 0.3
+      if (positionClock > 0.12 || yawJump) {
         positionClock = 0
+        lastSentYaw = player.yaw
+        lastYawDispatchAt = elapsed
         onPositionRef.current(player.position.x, player.position.z, player.yaw, player.pitch)
       }
 

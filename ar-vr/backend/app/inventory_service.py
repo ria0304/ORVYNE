@@ -282,6 +282,73 @@ def record_velaris_design_purchase(
     return grant(db, user_id, commit=False, **payload)
 
 
+def record_tryon_garment(
+    db: Any,
+    user_id: str,
+    garment: dict[str, Any],
+    *,
+    category: str = "",
+    name: str = "",
+    commit: bool = False,
+) -> database.OwnedItems | None:
+    """Mirror a TryOn garment into the unified owned_items table.
+
+    TryOn garments are photo-scanned or uploaded pieces that get a canonical
+    alpha-mask asset. This adapter creates an ownership record so the garment
+    can be worn on the shared avatar and tracked across destinations.
+
+    The ``kind`` is inferred from the garment category (top/dress→garment,
+    jewellery→jewellery, accessory→accessory, bottom/skirt→garment, shoes→garment,
+    bag→accessory). The ``source`` is recorded as ``tryon``.
+
+    Called inside the TryOn purchase/equip transaction; does not commit.
+    """
+    payload = garment if isinstance(garment, dict) else {}
+    item_id = _clean(payload.get("item_id") or payload.get("id") or payload.get("garment_id"))
+    if not item_id:
+        return None
+
+    resolved_category = _clean(category or payload.get("category"), 60)
+    kind = (
+        "jewellery"
+        if resolved_category in ("jewellery", "jewelry", "accessory")
+        else "garment"
+    )
+
+    # Map TryOn category to our kind system
+    category_lower = resolved_category.lower()
+    if category_lower in ("top", "outer", "dress", "bottom", "skirt", "shoes"):
+        kind = "garment"
+    elif category_lower in ("bag", "accessories"):
+        kind = "accessory"
+    elif category_lower in ("jewellery", "jewelry"):
+        kind = "jewellery"
+
+    return grant(
+        db,
+        user_id,
+        item_id=item_id,
+        source="tryon",
+        kind=kind,
+        name=_clean(name or payload.get("name") or "TryOn garment"),
+        appearance={
+            "image_url": payload.get("imageUrl") or payload.get("image_url"),
+            "colors": _coerce_dict(payload.get("colors")),
+            "sizes": _coerce_dict(payload.get("sizes")),
+            "preview_type": payload.get("previewType"),
+            "fabric": _clean(payload.get("fabric") or payload.get("suggestedFabric") or "", 80),
+        },
+        details={
+            "category": resolved_category,
+            "tryon": True,
+            "style": _clean(payload.get("style") or payload.get("stylePreferences") or "", 80),
+            "fabric": _clean(payload.get("fabric") or payload.get("suggestedFabric") or "", 80),
+        },
+        transaction_id=f"tryon-add:{item_id}",
+        commit=commit,
+    )
+
+
 def transfer_mall_item(
     db: Any,
     sender_id: str,

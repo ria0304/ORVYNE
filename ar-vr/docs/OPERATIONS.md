@@ -11,8 +11,8 @@ The four loops that make ORVYNE a game are named in
 | Loop | Key | Route prefixes |
 |---|---|---|
 | Walk the Lane | `walk_lane` | `/api/world`, `/api/presence`, `/api/navigation` |
-| Enter a venue | `enter_venue` | `/api/room`, `/api/npcs`, `/api/npc-depth`, `/api/game` |
-| Try outfits | `try_outfits` | `/api/wardrobe`, `/api/tryon`, `/api/inventory`, `/api/style` |
+| Enter a venue | `enter_venue` | `/api/room`, `/api/npcs`, `/api/npc-depth` |
+| Try outfits | `try_outfits` | `/api/wardrobe`, `/api/tryon`, `/api/inventory` |
 | Talk to Luna | `talk_luna` | `/api/luna` |
 
 Everything else (crafting, pets, careers, communities, marketplace, stories,

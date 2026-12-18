@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-18T16:44:37Z",
+  "generated_at": "2026-12-18T16:50:41Z",
   "statuses": [
     "real",
     "mock",
@@ -109,8 +109,7 @@
       "prefixes": [
         "/api/room",
         "/api/npcs",
-        "/api/npc-depth",
-        "/api/game"
+        "/api/npc-depth"
       ]
     },
     {
@@ -121,8 +120,7 @@
       "prefixes": [
         "/api/wardrobe",
         "/api/tryon",
-        "/api/inventory",
-        "/api/style"
+        "/api/inventory"
       ]
     },
     {
@@ -150,7 +148,9 @@
       "enabled": true,
       "prefixes": [
         "/api/home",
-        "/api/batisse"
+        "/api/batisse",
+        "/api/game/home",
+        "/api/game/build"
       ]
     },
     {
@@ -214,7 +214,8 @@
       "core_loop": false,
       "enabled": true,
       "prefixes": [
-        "/api/stories"
+        "/api/stories",
+        "/api/game/diary"
       ]
     },
     {
@@ -232,7 +233,11 @@
       "core_loop": false,
       "enabled": true,
       "prefixes": [
-        "/api/social"
+        "/api/social",
+        "/api/game/social",
+        "/api/game/invitations",
+        "/api/game/swaps",
+        "/api/game/battles"
       ]
     },
     {
@@ -255,13 +260,26 @@
       ]
     },
     {
+      "key": "style_studio",
+      "title": "Style studio & challenges",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/style",
+        "/api/game/trend",
+        "/api/game/runway",
+        "/api/game/moodboard"
+      ]
+    },
+    {
       "key": "economy",
       "title": "Economy & mall",
       "core_loop": false,
       "enabled": true,
       "prefixes": [
         "/api/economy",
-        "/api/mall"
+        "/api/mall",
+        "/api/game/commissions"
       ]
     },
     {

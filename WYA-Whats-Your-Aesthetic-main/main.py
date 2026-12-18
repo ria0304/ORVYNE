@@ -1,5 +1,6 @@
 import os
 import time
+import uuid
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -99,8 +100,11 @@ app.add_middleware(SlowAPIMiddleware)
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start = time.perf_counter()
+    request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex
+    request.state.request_id = request_id
     response = await call_next(request)
     duration_ms = (time.perf_counter() - start) * 1000
+    response.headers.setdefault("X-Request-Id", request_id)
     for name, value in {
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
@@ -116,7 +120,8 @@ async def log_requests(request: Request, call_next):
             "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
         )
     logger.info(
-        "%s %s → %s (%.1fms)",
+        "[%s] %s %s → %s (%.1fms)",
+        request_id,
         request.method,
         request.url.path,
         response.status_code,

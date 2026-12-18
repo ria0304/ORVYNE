@@ -59,6 +59,11 @@ import type { NpcDepthState } from '../net/npcDepthApi'
 import type { WorldRuntime } from '../../world/worldRuntime'
 import type { InteractionRequest, InteractionResult } from '../../world/worldRuntime'
 
+import {
+  arcadePhaseAt, arcadeZoneIsHit, CAFE_STEP_DURATION_MS, cafeOrderIsHit, cafeStepMessage,
+  gardenActionIsHit, gardenAct as gardenActOn, tickGardenPlants,
+} from './destinationMinigames'
+
 const errText = (err: unknown, fallback: string): string =>
   err instanceof Error ? err.message : fallback
 
@@ -248,9 +253,7 @@ export class GameRuntime {
    *  wave 0→1→0. Derived from absolute time so the marker keeps sweeping
    *  while the player watches it, instead of advancing 16 ms per press. */
   arcadePhaseAt(now = Date.now()): number {
-    const cycleMs = 15000
-    const t = ((now % cycleMs) + cycleMs) % cycleMs
-    return t < cycleMs / 2 ? t / (cycleMs / 2) : 1 - (t - cycleMs / 2) / (cycleMs / 2)
+    return arcadePhaseAt(now)
   }
 
   /** Refresh the stored arcade phase for the current instant. */
@@ -263,8 +266,7 @@ export class GameRuntime {
    *  and ~1.5 s on the fall per 15 s cycle). Pressing outside it misses.
    */
   arcadeZoneIsHit(now = Date.now()): boolean {
-    const phase = this.arcadePhaseAt(now)
-    return phase >= 0.4 && phase <= 0.6
+    return arcadeZoneIsHit(now)
   }
 
   /** Café order state: tracks steps through a multi-step drink preparation. */
@@ -284,26 +286,19 @@ export class GameRuntime {
    *  order forward. */
   tickCafeOrder(now = Date.now()): void {
     if (this.cafeStep <= 0) return
-    const stepDuration = 8000
-    if (now - this.cafeStepStart > stepDuration) {
+    if (now - this.cafeStepStart > CAFE_STEP_DURATION_MS) {
       this.cafeStepStart = now
     }
   }
 
   /** Determine if the current café order position is a hit. */
   cafeOrderIsHit(): boolean {
-    // A hit when we are in the first half of the current step window.
-    // The player must time their press within the step's active window.
-    if (this.cafeStep <= 0) return false
-    const stepDuration = 8000
-    const elapsed = Date.now() - this.cafeStepStart
-    return elapsed < stepDuration / 2
+    return cafeOrderIsHit(this.cafeStep, this.cafeStepStart, Date.now())
   }
 
   /** Get the current café order step message. */
   cafeStepMessage(): string {
-    const index = Math.max(0, Math.min(this.cafeStep - 1, this.cafeStepMessages.length - 1))
-    return this.cafeStepMessages[index]
+    return cafeStepMessage(this.cafeStep, this.cafeStepMessages)
   }
 
   /** Initialise garden plants when a botanical garden activity begins. */
@@ -320,58 +315,19 @@ export class GameRuntime {
    *  watering + 4 s). Unwatered plants stay dormant. */
   tickGarden(now = Date.now()): void {
     if (this.gardenPlants.size === 0) return
-    const growMs = 4000
-    for (const [plantId, plant] of this.gardenPlants) {
-      if (!plant.watered) continue
-      if (plant.stage === 'seed' && now - plant.progress > growMs) {
-        this.gardenPlants.set(plantId, { ...plant, stage: 'growing', progress: now, watered: false })
-      } else if (plant.stage === 'growing' && now - plant.progress > growMs) {
-        this.gardenPlants.set(plantId, { ...plant, stage: 'ready', progress: now, watered: false })
-      }
-    }
+    tickGardenPlants(this.gardenPlants, now)
   }
 
   /** Determine if the current garden action is a hit (a plant ready for harvest). */
   gardenActionIsHit(): boolean {
-    for (const plant of this.gardenPlants.values()) {
-      if (plant.stage === 'ready') return true
-    }
-    return false
+    return gardenActionIsHit(this.gardenPlants)
   }
 
   /** One garden interaction: harvest the oldest ready plant if there is one,
    *  otherwise water the most advanced thirsty plant. Returns what happened
    *  so the caller can score it. */
   gardenAct(now = Date.now()): 'harvested' | 'watered' | 'none' {
-    this.tickGarden(now)
-    let harvestId: string | null = null
-    let waterId: string | null = null
-    let waterStageScore = -1
-    for (const [plantId, plant] of this.gardenPlants) {
-      if (plant.stage === 'ready' && harvestId === null) harvestId = plantId
-      const score = plant.stage === 'growing' ? 1 : plant.stage === 'seed' ? 0 : -1
-      if (score >= 0 && !plant.watered && score > waterStageScore) {
-        waterId = plantId
-        waterStageScore = score
-      }
-    }
-    if (harvestId !== null) {
-      this.harvestPlant(harvestId)
-      return 'harvested'
-    }
-    if (waterId !== null) {
-      const plant = this.gardenPlants.get(waterId)!
-      this.gardenPlants.set(waterId, { ...plant, progress: now, watered: true })
-      return 'watered'
-    }
-    return 'none'
-  }
-
-  /** Harvest a ready plant, resetting it to a dry seed for the next round. */
-  private harvestPlant(plantId: string): void {
-    const plant = this.gardenPlants.get(plantId)
-    if (!plant || plant.stage !== 'ready') return
-    this.gardenPlants.set(plantId, { stage: 'seed', progress: Date.now(), watered: false })
+    return gardenActOn(this.gardenPlants, now)
   }
 
   /** Get an activity definition by its id. */

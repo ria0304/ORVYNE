@@ -5,7 +5,12 @@ import base64
 import binascii
 import hashlib
 import logging
+import base64
+import binascii
+import hashlib
+import logging
 import os
+import uuid
 import uuid
 from typing import Any, Dict
 
@@ -21,6 +26,8 @@ from .schemas import CaptureSaveBody
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 # ── Personal world captures ────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@
 > `unavailable` = not configured/installed/unverified/frozen. Live service reachability
 > is reported separately by `/api/health`.
 
-Generated: 2026-12-18T16:44:37Z
+Generated: 2026-12-18T16:50:41Z
 
 ## Summary
 
@@ -38,23 +38,24 @@ Profile `full`; the four loops are `walk_lane`, `enter_venue`, `try_outfits`, `t
 | Feature | Core loop | Enabled | Path prefixes |
 |---|---|---|---|
 | Walk the Lane (`walk_lane`) | yes | yes | `/api/world`, `/api/presence`, `/api/navigation` |
-| Enter a venue (`enter_venue`) | yes | yes | `/api/room`, `/api/npcs`, `/api/npc-depth`, `/api/game` |
-| Try outfits (`try_outfits`) | yes | yes | `/api/wardrobe`, `/api/tryon`, `/api/inventory`, `/api/style` |
+| Enter a venue (`enter_venue`) | yes | yes | `/api/room`, `/api/npcs`, `/api/npc-depth` |
+| Try outfits (`try_outfits`) | yes | yes | `/api/wardrobe`, `/api/tryon`, `/api/inventory` |
 | Talk to Luna (`talk_luna`) | yes | yes | `/api/luna` |
 | Avatar creation (`avatar`) | no | yes | `/api/avatar` |
-| Home build & floor plan (`home_build`) | no | yes | `/api/home`, `/api/batisse` |
+| Home build & floor plan (`home_build`) | no | yes | `/api/home`, `/api/batisse`, `/api/game/home`, `/api/game/build` |
 | Jewellery atelier (`jewellery`) | no | yes | `/api/jewellery`, `/api/velaris` |
 | Crafting (`crafting`) | no | yes | `/api/crafting` |
 | Pets (`pets`) | no | yes | `/api/pets` |
 | Careers (`careers`) | no | yes | `/api/careers` |
 | Communities (`communities`) | no | yes | `/api/communities` |
 | Marketplace (`marketplace`) | no | yes | `/api/marketplace` |
-| Stories & Book of Fate (`stories`) | no | yes | `/api/stories` |
+| Stories & Book of Fate (`stories`) | no | yes | `/api/stories`, `/api/game/diary` |
 | Echoes (`echoes`) | no | yes | `/api/echoes` |
-| Friends & social (`social`) | no | yes | `/api/social` |
+| Friends & social (`social`) | no | yes | `/api/social`, `/api/game/social`, `/api/game/invitations`, `/api/game/swaps`, `/api/game/battles` |
 | Creator studio (`creation_studio`) | no | yes | `/api/creations`, `/api/creators` |
 | Vehicles (`vehicles`) | no | yes | `/api/vehicles` |
-| Economy & mall (`economy`) | no | yes | `/api/economy`, `/api/mall` |
+| Style studio & challenges (`style_studio`) | no | yes | `/api/style`, `/api/game/trend`, `/api/game/runway`, `/api/game/moodboard` |
+| Economy & mall (`economy`) | no | yes | `/api/economy`, `/api/mall`, `/api/game/commissions` |
 | Photo albums (`albums`) | no | yes | `/api/albums` |
 | Memories timeline (`memories`) | no | yes | `/api/memories` |
 | Commissions (`commissions`) | no | yes | `/api/commissions` |

@@ -3,7 +3,7 @@ import type { MoodboardProposal } from '../net/homeApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 import {
-  FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint,
+  FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint, nextBuildId,
   addRoom as addPlanRoom, moveRoom, removeRoom, resizeRoom, roomConnections, roomsOverlap, type PlanRoom,
 } from './buildMath'
 import { emptyHistory, recordStep, redoStep, undoStep, type BuildHistory } from '../../lib/buildHistory'
@@ -314,7 +314,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     const z = Math.round(Math.min(7.7, Math.max(0.3, ((event.clientY - rect.top) / rect.height) * 8)) * 100) / 100
     const roomId = roomAtPoint(draft.rooms, x, z) ?? 'living'
     const item: HomeFurnitureItem = {
-      id: `${selectedKind.kind}-${Date.now()}`,
+      id: nextBuildId(selectedKind.kind),
       kind: selectedKind.kind,
       room_id: roomId,
       floor_id: draft.rooms.find(room => room.id === roomId)?.floor_id ?? draftFloors[0]?.id ?? 'floor-0',
@@ -399,7 +399,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const addRoom = () => {
     if (!draft || readOnly) return
     const base: PlanRoom = {
-      id: `room-${Date.now()}`, label: 'New room', x: 0, z: 0, w: 2.4, d: 2.4,
+      id: nextBuildId('room'), label: 'New room', x: 0, z: 0, w: 2.4, d: 2.4,
       function: 'lounge', wallColor: '#5b4c63',
     }
     // Find the first free corner for the new room on a coarse grid.
@@ -483,7 +483,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         const catalogue = FURNITURE_CATALOGUE.find(f => f.kind === kind)
         if (!catalogue) return
         added.push({
-          id: `mood-${kind}-${Date.now()}-${i}`,
+          id: nextBuildId(`mood-${kind}`),
           kind,
           room_id: entry.room_id,
           x: (room?.x ?? 1) + 1 + i * 1.4,

@@ -7,6 +7,13 @@
 
 export interface Rgb { r: number; g: number; b: number }
 
+let buildIdCounter = 0
+/** Unique ids for draft rooms/furniture, even when several are created in one tick. */
+export function nextBuildId(prefix: string, stamp = Date.now()): string {
+  buildIdCounter += 1
+  return `${prefix}-${stamp.toString(36)}-${buildIdCounter}`
+}
+
 const toHex = ({ r, g, b }: Rgb): string =>
   `#${[r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')}`
 

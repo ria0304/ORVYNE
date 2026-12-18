@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addRoom, clampRoom, dominantColoursFromPixels, moveRoom, removeRoom, resizeRoom,
+  addRoom, clampRoom, dominantColoursFromPixels, moveRoom, nextBuildId, removeRoom, resizeRoom,
   roomAtPoint, roomConnections, roomsOverlap, type PlanRoom,
 } from './buildMath'
 
@@ -110,5 +110,12 @@ describe('structural plan editing (BATISSE)', () => {
     const up = room({ id: 'b', x: 0, z: 0, w: 5, d: 4, floor_id: 'floor-1' })
     expect(roomsOverlap(down, up)).toBe(false)
     expect(roomsOverlap(down, room({ id: 'c', x: 0, z: 0, w: 5, d: 4, floor_id: 'floor-0' }))).toBe(true)
+  })
+
+  it('gives same-tick furniture and room drafts distinct ids', () => {
+    const stamp = 1700000000000
+    const ids = Array.from({ length: 6 }, () => nextBuildId('mood-lamp', stamp))
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.every(id => id.startsWith('mood-lamp-'))).toBe(true)
   })
 })

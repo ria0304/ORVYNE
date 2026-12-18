@@ -284,6 +284,7 @@ def award_cash(
                 dedupe_key=dedupe_key,
             )
         except Exception:
+            logger.warning("unexpected error in %s", "award_cash", exc_info=True)
             pass  # Best-effort
     return {'wealth': row.wealth, 'bank_balance': row.bank_balance, 'awarded': amount}
 
@@ -310,6 +311,7 @@ def pay_penalty(
                 dedupe_key=f'penalty_{user_id}_{amount}',
             )
         except Exception:
+            logger.warning("unexpected error in %s", "pay_penalty", exc_info=True)
             pass  # Best-effort
     return {'wealth': row.wealth, 'bank_balance': row.bank_balance, 'penalty': amount}
 
@@ -350,7 +352,7 @@ def emit_world_event(
         try:
             ready_commissions = _COMMISSION_HOOK(db, user_id, kind, info)
         except Exception as exc:
-            logger.warning("Commission evaluation failed (%s): %s", kind, exc)
+            logger.warning("Commission evaluation failed (%s): %s", kind, exc, exc_info=True)
 
     return {**xp_result, "commissions_ready": ready_commissions}
 

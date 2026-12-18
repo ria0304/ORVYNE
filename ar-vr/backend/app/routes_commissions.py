@@ -1,6 +1,7 @@
 """World harmony and commission endpoints extracted from main.py."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +12,8 @@ from .schemas import CommissionClaimBody, HarmonyRecomputeBody, VenueVisitBody
 from .services.tryon_service import get_tryon_service
 from .services.velaris_service import get_velaris_service
 from .services.wya_service import get_wya_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -47,6 +50,7 @@ async def commissions_list(auth_user_id: str = Depends(get_current_user)) -> Dic
         try:
             ready[key] = bool(await fn())
         except Exception:
+            logger.warning("unexpected error in %s", "commissions_list", exc_info=True)
             ready[key] = False
     db = database.get_db_session()
     try:

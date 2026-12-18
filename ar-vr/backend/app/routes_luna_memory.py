@@ -1,6 +1,7 @@
 """Luna memory, proactive suggestions, tools, companion identity and reminders (extracted from main.py)."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,6 +19,8 @@ from .schemas import (
     ReminderCreateBody,
     ToolExecuteBody,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -148,6 +151,7 @@ async def luna_proactive(auth_user_id: str = Depends(get_current_user)) -> Dict[
         try:
             wya_token = get_wya_token(auth_user_id)
         except Exception:
+            logger.warning("unexpected error in %s", "luna_proactive", exc_info=True)
             wya_token = None
         ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token)
         config = luna_proactive_mod.get_proactive_config(db, auth_user_id)
@@ -235,6 +239,7 @@ async def luna_outfit_upload(
     try:
         wya_token = get_wya_token(auth_user_id)
     except Exception:
+        logger.warning("unexpected error in %s", "luna_outfit_upload", exc_info=True)
         wya_token = None
     try:
         result = await luna_tools.execute_tool(
@@ -264,6 +269,7 @@ async def luna_execute_tool(
         try:
             wya_token = get_wya_token(auth_user_id)
         except Exception:
+            logger.warning("unexpected error in %s", "luna_execute_tool", exc_info=True)
             wya_token = None
         result = await luna_tools.execute_tool(name, auth_user_id, db, body.args, wya_token=wya_token, confirm_token=body.confirm_token)
         return result.model_dump()

@@ -1,4 +1,5 @@
 import ipaddress
+import logging
 import os
 
 from fastapi import FastAPI, Request
@@ -6,6 +7,8 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+
+logger = logging.getLogger(__name__)
 
 # Callers allowed to tell us the real client address (e.g. a load balancer or the ORVYNE gateway).
 # Comma-separated IPs or CIDRs in TRUSTED_PROXY_IPS. Empty (default) = never trust X-Forwarded-For.
@@ -57,6 +60,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
     try:
         wait = int(exc.limit.limit.get_expiry())
     except Exception:
+        logger.warning("unexpected error in %s", "rate_limit_handler", exc_info=True)
         wait = 60
     return JSONResponse(
         status_code=429,

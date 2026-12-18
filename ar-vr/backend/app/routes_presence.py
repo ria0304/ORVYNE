@@ -245,6 +245,7 @@ async def world_presence(
                         try:
                             await ws.send_json(chat_msg)
                         except Exception:
+                            logger.warning("unexpected error in %s", "world_presence", exc_info=True)
                             dead.append(rid)
                     for rid in dead:
                         removed_d, ds, _ = await hub.leave(rid)
@@ -271,6 +272,7 @@ async def world_presence(
                         try:
                             await ws.send_json(emote_msg)
                         except Exception:
+                            logger.warning("unexpected error in %s", "world_presence", exc_info=True)
                             dead.append(rid)
                     for rid in dead:
                         removed_d, ds, _ = await hub.leave(rid)

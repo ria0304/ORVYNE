@@ -7,6 +7,7 @@ REST APIs.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
 
 import httpx
@@ -16,6 +17,8 @@ from ..config import WYA_BASE_URL as WYA_BASE
 from ..request_context import client_ip_var  # configured via config.WYA_BASE_URL in production
 from .health import health_response_ok
 from .http_client import LoopBoundClient, downstream_event_hooks
+
+logger = logging.getLogger(__name__)
 
 
 async def _forward_client_ip(request: httpx.Request) -> None:
@@ -46,6 +49,7 @@ class WYAService:
             response = await self.client.get(f"{self.base_url}/health/ready")
             return health_response_ok(response, {"ready", "ok"})
         except Exception:
+            logger.warning("unexpected error in %s", "WYAService.ping", exc_info=True)
             return False
 
     # ── Authentication ────────────────────────────────────────────────────
@@ -193,6 +197,7 @@ class WYAService:
                 dedupe_key=f"fabric_scanned:{token}",
             )
         except Exception:
+            logger.warning("unexpected error in %s", "WYAService.scan_fabric", exc_info=True)
             pass  # Best-effort progression
         return response.json()
 
@@ -215,6 +220,7 @@ class WYAService:
                 dedupe_key=f"outfit_scored:{token}",
             )
         except Exception:
+            logger.warning("unexpected error in %s", "WYAService.score_outfit", exc_info=True)
             pass  # Best-effort progression
         return response.json()
 

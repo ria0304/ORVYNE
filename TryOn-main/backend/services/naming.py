@@ -6,9 +6,12 @@ ratio, and silhouette heuristics into a human-readable name such as
 "Red Maxi Flared Dress" or "Black Leather Tote Bag".
 """
 
+import logging
 from typing import Optional
 
 from classification import classify_garment_detail
+
+logger = logging.getLogger(__name__)
 
 CATEGORY_NOUNS = {
     "top": "Top",
@@ -140,5 +143,6 @@ def suggest_name_from_image(
             top_label = info.get("top_label")
             aspect_ratio = info.get("aspect_ratio")
         except Exception:
+            logger.warning("unexpected error in %s", "suggest_name_from_image", exc_info=True)
             pass
     return build_garment_name(category, color_name, top_label, aspect_ratio, flare)

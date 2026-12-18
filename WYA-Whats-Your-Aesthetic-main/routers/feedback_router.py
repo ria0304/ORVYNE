@@ -43,7 +43,7 @@ async def save_feedback(
             action=data.action
         )
     except Exception as e:
-        logger.error("Feedback save failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Feedback save failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to save feedback") from e
     finally:
         conn.close()
@@ -66,7 +66,7 @@ async def get_feedback_history(
         ).fetchall()
         return [dict(row) for row in rows]
     except Exception as e:
-        logger.error("Feedback history failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Feedback history failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch feedback history") from e
     finally:
         conn.close()
@@ -111,7 +111,7 @@ async def get_feedback_stats(
             "satisfaction_rate": satisfaction_rate
         }
     except Exception as e:
-        logger.error("Feedback stats failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Feedback stats failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch feedback stats") from e
     finally:
         conn.close()

@@ -227,7 +227,7 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
                     recon_result["still_failed"], recon_result["total"],
                 )
         except Exception as exc:
-            logger.warning("Auto-reconciliation failed: %s", exc)
+            logger.warning("Auto-reconciliation failed: %s", exc, exc_info=True)
         finally:
             recon_db.close()
     # A clothing purchase is written into WYA first, then also appears in the

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,8 @@ from sqlalchemy.orm import Session
 
 from . import database
 from .luna_memory import list_memory as memory_list
+
+logger = logging.getLogger(__name__)
 
 
 class ToolPermission(str, Enum):
@@ -123,6 +126,7 @@ def consume_confirmation(db: Session, token: str, user_id: str, tool: Optional[s
         ).rowcount
         db.commit()
     except Exception:
+        logger.warning("unexpected error in %s", "consume_confirmation", exc_info=True)
         db.rollback()
         return None
     if claimed != 1:
@@ -306,6 +310,7 @@ async def _tool_get_looks(user_id: str, db, args: dict[str, Any], wya_token: Opt
             data={"looks": looks, "total": len(looks), "source": "gateway-saved-looks"},
         )
     except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("unexpected error in %s", "_tool_get_looks", exc_info=True)
         return ToolResult(ok=False, tool="get_looks", error=str(exc)[:160])
 
 
@@ -431,6 +436,7 @@ async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Op
         row = create_memory(db, user_id, req)
         return ToolResult(ok=True, tool="set_memory", data=row.model_dump())
     except Exception as exc:
+        logger.warning("unexpected error in %s", "_tool_set_memory", exc_info=True)
         return ToolResult(ok=False, tool="set_memory", error=str(exc)[:160])
 
 
@@ -483,6 +489,7 @@ async def _tool_outfit_upload(
         except Exception:
             # WYA service unavailable or image classification not supported;
             # fall back to user-provided or default metadata
+            logger.warning("unexpected error in %s", "_tool_outfit_upload", exc_info=True)
             pass
 
     # Build garment metadata from user corrections or defaults
@@ -521,6 +528,7 @@ async def _tool_outfit_upload(
             saved_garment = resp.json()
         except Exception as e:
             # If WYA service fails, return an error - do not persist to local memory
+            logger.warning("unexpected error in %s", "_tool_outfit_upload", exc_info=True)
             return ToolResult(
                 ok=False,
                 tool="outfit_upload",
@@ -539,6 +547,7 @@ async def _tool_outfit_upload(
                 color=final_colour or "", fabric=final_fabric or "", commit=True,
             )
         except Exception as exc:
+            logger.warning("unexpected error in %s", "_tool_outfit_upload", exc_info=True)
             db.rollback()
             try:
                 from .services.wya_service import get_wya_service
@@ -546,6 +555,7 @@ async def _tool_outfit_upload(
                 if wya_token and wya_item_id:
                     await get_wya_service().delete_wardrobe_item(wya_token, wya_item_id)
             except Exception:
+                logger.warning("unexpected error in %s", "_tool_outfit_upload", exc_info=True)
                 pass  # surfaced below via the error result
             return ToolResult(
                 ok=False,
@@ -576,6 +586,7 @@ async def _tool_outfit_upload(
         memo = create_memory(db, user_id, memo_req)
         garment_id = memo.memory_id
     except Exception:
+        logger.warning("unexpected error in %s", "_tool_outfit_upload", exc_info=True)
         garment_id = None
 
     if saved_garment:
@@ -596,6 +607,7 @@ async def _tool_outfit_upload(
             )
         except Exception:
             # The WYA wardrobe is saved; the mirror reconciles on next browse.
+            logger.warning("unexpected error in %s", "_tool_outfit_upload", exc_info=True)
             pass
 
     # Return the saved garment information
@@ -715,6 +727,7 @@ async def _tool_wear_outfit(user_id: str, db, args: dict[str, Any], wya_token: O
         from . import inventory_service
         inventory_service.assert_gateway_ownership(db, user_id, rows)
     except Exception:
+        logger.warning("unexpected error in %s", "_tool_wear_outfit", exc_info=True)
         db.rollback()
         return ToolResult(ok=False, tool="wear_outfit", error="That jewellery is not owned by this user")
     try:
@@ -730,6 +743,7 @@ async def _tool_wear_outfit(user_id: str, db, args: dict[str, Any], wya_token: O
             data={"look_id": resolved_look or look_id, "items": rows, "worn_count": len(rows)},
         )
     except Exception as exc:
+        logger.warning("unexpected error in %s", "_tool_wear_outfit", exc_info=True)
         db.rollback()
         return ToolResult(ok=False, tool="wear_outfit", error=str(exc)[:160])
 
@@ -780,6 +794,7 @@ async def _tool_place_furniture(user_id: str, db, args: dict[str, Any], wya_toke
             data={"placed": cleaned, "furniture": row.furniture, "harmony": payload.get("harmony")},
         )
     except Exception as exc:
+        logger.warning("unexpected error in %s", "_tool_place_furniture", exc_info=True)
         db.rollback()
         return ToolResult(ok=False, tool="place_furniture", error=str(exc)[:160])
 
@@ -817,6 +832,7 @@ async def _tool_style_home(user_id: str, db, args: dict[str, Any], wya_token: Op
             },
         )
     except Exception as exc:
+        logger.warning("unexpected error in %s", "_tool_style_home", exc_info=True)
         db.rollback()
         return ToolResult(ok=False, tool="style_home", error=str(exc)[:160])
 
@@ -874,6 +890,7 @@ async def _tool_buy_item(user_id: str, db, args: dict[str, Any], wya_token: Opti
     except mall.MallError as exc:
         return ToolResult(ok=False, tool="buy_item", error=exc.detail)
     except Exception as exc:
+        logger.warning("unexpected error in %s", "_tool_buy_item", exc_info=True)
         db.rollback()
         return ToolResult(ok=False, tool="buy_item", error=str(exc)[:160])
 
@@ -1296,6 +1313,7 @@ async def execute_tool(
             if field_name not in args:
                 return ToolResult(ok=False, tool=name, error=f"Missing required input: {field_name}")
     except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("unexpected error in %s", "execute_tool", exc_info=True)
         return ToolResult(ok=False, tool=name, error=str(exc)[:160])
 
     try:
@@ -1303,4 +1321,5 @@ async def execute_tool(
         result.audited_by = user_id
         return result
     except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("unexpected error in %s", "execute_tool", exc_info=True)
         return ToolResult(ok=False, tool=name, error=str(exc)[:160])

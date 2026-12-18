@@ -8,6 +8,7 @@ accounts.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,6 +19,8 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from . import database
+
+logger = logging.getLogger(__name__)
 
 MEMORY_CATEGORIES = ("short_term", "long_term", "episodic")
 CONFIDENCE_LEVELS = ("low", "medium", "high")
@@ -114,6 +117,7 @@ def _is_expired(row: database.LunaMemory) -> bool:
     try:
         return row.expires_at < _now_dt()
     except Exception:
+        logger.warning("unexpected error in %s", "_is_expired", exc_info=True)
         return False
 
 

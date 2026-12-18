@@ -120,7 +120,7 @@ def _sanitize_presence_model_spec(raw_spec: Any) -> Optional[Dict[str, Any]]:
         from .avatar_generation import canonical_manual_spec, validate_glb_url
         spec = canonical_manual_spec(raw_spec, None, "")
     except Exception as e:
-        logger.warning("Failed to canonicalize avatar spec: %s", e)
+        logger.warning("Failed to canonicalize avatar spec: %s", e, exc_info=True)
         return None
     if spec is None:
         return None
@@ -828,7 +828,7 @@ class PresenceHub:
         try:
             records = self._store.list_activities(scope)
         except Exception as e:
-            logger.warning("Failed to list activities for scope %s: %s", scope, e)
+            logger.warning("Failed to list activities for scope %s: %s", scope, e, exc_info=True)
             return None
         for record in records:
             if user_id in (record.get("participants") or {}):
@@ -1457,7 +1457,7 @@ class PresenceHub:
         try:
             await ws.close(code=code)
         except Exception as e:
-            logger.warning("Failed to close WebSocket for user %s: %s", user_id, e)
+            logger.warning("Failed to close WebSocket for user %s: %s", user_id, e, exc_info=True)
         return True
 
     async def _is_muted_between(self, muter_id: str, muted_id: str, scope: str = "all") -> bool:
@@ -1506,7 +1506,7 @@ class PresenceHub:
             try:
                 await websocket.send_json(message)
             except Exception as e:
-                logger.warning("Failed to send websocket message to user %s: %s", user_id, e)
+                logger.warning("Failed to send websocket message to user %s: %s", user_id, e, exc_info=True)
                 dead.append((user_id, player.scope if player is not None else None))
         for user_id, dead_scope in dead:
             removed, _, shared_closed = await self.leave(user_id)
@@ -1656,10 +1656,12 @@ class PresenceHub:
                         if not self.delivery_filter(sender_id, uid, kind):
                             continue
                     except Exception:
+                        logger.warning("unexpected error in %s", "PresenceHub.deliver_remote", exc_info=True)
                         continue
                     try:
                         await socket.send_json(message)
                     except Exception:
+                        logger.warning("unexpected error in %s", "PresenceHub.deliver_remote", exc_info=True)
                         dead.append(uid)
                 for uid in dead:
                     removed, _, _ = await self.leave(uid)
@@ -1732,7 +1734,7 @@ class PresenceHub:
             heartbeat = row.get("heartbeat_epoch")
             return heartbeat is None or (time.time() - float(heartbeat)) <= SESSION_TTL_SECONDS
         except Exception as e:
-            logger.warning("Failed to check online status for user %s: %s", user_id, e)
+            logger.warning("Failed to check online status for user %s: %s", user_id, e, exc_info=True)
             return False
 
     def online_user_ids(self, user_ids: List[str]) -> set[str]:

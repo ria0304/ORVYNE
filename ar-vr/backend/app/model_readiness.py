@@ -109,6 +109,7 @@ def gpu_check() -> Check:
             return Check("gpu", "cuda", True, False, f"available: {torch.cuda.get_device_name(0)}")
         return Check("gpu", "cuda", False, False, "unavailable; CPU only")
     except Exception:
+        logger.warning("unexpected error in %s", "gpu_check", exc_info=True)
         return Check("gpu", "cuda", False, False, "unavailable; torch not installed (CPU only)")
 
 
@@ -120,6 +121,7 @@ def huggingface_weights_cached(name_fragment: str) -> Check:
         found = any(name_fragment in repo.repo_id.lower() for repo in cache.repos)
         return Check("checkpoint", f"hf:{name_fragment}", found, True, "cached" if found else "not cached")
     except Exception:
+        logger.warning("unexpected error in %s", "huggingface_weights_cached", exc_info=True)
         return Check("checkpoint", f"hf:{name_fragment}", False, True, "cache could not be inspected")
 
 

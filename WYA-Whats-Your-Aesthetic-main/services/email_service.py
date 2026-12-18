@@ -65,7 +65,7 @@ class EmailService:
             )
             return False
         except Exception as exc:
-            logger.error("Failed to send email to %s: %s", to_email, exc)
+            logger.error("Failed to send email to %s: %s", to_email, exc, exc_info=True)
             return False
 
     async def send_test(self, to_email: str) -> bool:

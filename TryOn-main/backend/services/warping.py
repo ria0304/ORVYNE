@@ -1,8 +1,11 @@
+import logging
 from typing import Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 from scipy.interpolate import Rbf
+
+logger = logging.getLogger(__name__)
 
 TOP_CATEGORIES = {
     "top", "shirt", "jacket", "hoodie", "coat", "cardigan", "blazer",
@@ -83,6 +86,7 @@ class WarpingEngine:
             rbf_x = Rbf(dst[:, 0], dst[:, 1], src[:, 0], function="thin_plate")
             rbf_y = Rbf(dst[:, 0], dst[:, 1], src[:, 1], function="thin_plate")
         except Exception:
+            logger.warning("unexpected error in %s", "WarpingEngine.warp_tps", exc_info=True)
             return self.warp_affine(image, src, dst, output_size=(w, h))
 
         gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))

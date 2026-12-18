@@ -7,12 +7,15 @@ REST APIs.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
 
 # BATISSE backend base URL
 from ..config import BATISSE_BASE_URL as BATISSE_BASE  # configured via config.BATISSE_BASE_URL in production
 from .health import health_response_ok
 from .http_client import LoopBoundClient, downstream_event_hooks
+
+logger = logging.getLogger(__name__)
 
 
 class BatisseService:
@@ -36,6 +39,7 @@ class BatisseService:
             response = await self.client.get(f"{self.base_url}/api/health")
             return health_response_ok(response, {"ok"})
         except Exception:
+            logger.warning("unexpected error in %s", "BatisseService.ping", exc_info=True)
             return False
 
     # ── Floor plan upload ────────────────────────────────────────────────
@@ -57,6 +61,7 @@ class BatisseService:
                 dedupe_key=f"batisse_home_created:{name}",
             )
         except Exception:
+            logger.warning("unexpected error in %s", "BatisseService.create_project", exc_info=True)
             pass  # Best-effort progression
         return response.json()
 
@@ -145,6 +150,7 @@ class BatisseService:
                 dedupe_key=f"scale_ref:{project_id}",
             )
         except Exception:
+            logger.warning("unexpected error in %s", "BatisseService.set_scale_reference", exc_info=True)
             pass  # Best-effort progression
         return response.json()
 

@@ -20,8 +20,11 @@ import binascii
 import hashlib
 import io
 import json
+import logging
 import math
 from typing import Any, Dict, Iterable, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 SPEC_SCHEMA = "orvyne.avatar/1"
 METHOD = "photo-derived-parametric-v1"
@@ -264,6 +267,7 @@ def _determine_body_type(image_data_url: str) -> str:
             return "bust"
         return "bust"
     except Exception:
+        logger.warning("unexpected error in %s", "_determine_body_type", exc_info=True)
         return "bust"
 
 
@@ -283,6 +287,7 @@ def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
         body = _fallback_spec("Pillow is not installed; deterministic palette used", seed)
         method = "deterministic-fallback"
     except Exception as exc:  # corrupt image or unsupported mode
+        logger.warning("unexpected error in %s", "generate_avatar_spec", exc_info=True)
         body = _fallback_spec(f"image analysis failed: {type(exc).__name__}", seed)
         method = "deterministic-fallback"
 

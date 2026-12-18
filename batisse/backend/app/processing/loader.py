@@ -1,6 +1,7 @@
 """Safe loading of floor-plan inputs (JPG/PNG/PDF) and PDF page rendering."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Optional
@@ -9,6 +10,8 @@ import cv2
 import numpy as np
 import pymupdf
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 FileKind = Literal["png", "jpeg", "pdf"]
 
@@ -120,14 +123,16 @@ def _load_pdf_page(path: Path, page_index: int, dpi: int) -> LoadedPage:
         img = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR) if pix.n >= 3 else cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
         try:
             vector_paths = len(page.get_drawings())
-        except Exception:  # noqa as __exc: BLE001
+        except Exception:
+            logger.warning("unexpected error in %s", "_load_pdf_page", exc_info=True)
             vector_paths = 0
         items: list[TextItem] = []
         try:
             for x0, y0, x1, y1, text, *_ in page.get_text("words"):
                 if text.strip():
                     items.append(TextItem(text.strip(), (x0 * scale, y0 * scale, x1 * scale, y1 * scale), 1.0, "pdf_text"))
-        except Exception:  # noqa as __exc: BLE001
+        except Exception:
+            logger.warning("unexpected error in %s", "_load_pdf_page", exc_info=True)
             items = []
         return LoadedPage(
             image=np.ascontiguousarray(img), kind="pdf", page_index=page_index, page_count=doc.page_count,

@@ -42,6 +42,7 @@ SYNC_JOBS_TABLE = Table(
     Column("completed_at", DateTime(timezone=True), nullable=True),
 )
 
+
 from .models_accounts import *  # noqa: F403
 from .models_companion import *  # noqa: F403
 from .models_core import *  # noqa: F403
@@ -201,7 +202,7 @@ def _ensure_unique_indexes() -> None:
                 logger.warning(
                     "Could not create unique index %s; existing duplicate rows were preserved: %s",
                     index.name,
-                    type(exc).__name__,
+                    type(exc).__name__, exc_info=True,
                 )
 
 
@@ -286,6 +287,7 @@ def _production_schema_present() -> bool:
     try:
         tables = set(inspect(engine).get_table_names())
     except Exception:
+        logger.warning("unexpected error in %s", "_production_schema_present", exc_info=True)
         return False
     return {"accounts", "alembic_version"} <= tables
 

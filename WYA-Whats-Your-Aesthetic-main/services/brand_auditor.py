@@ -48,7 +48,7 @@ async def audit_brand(brand: str) -> Dict[str, Any]:
                 "sources": [], "known": False, "data_quality": "heuristic"}
 
     except Exception as exc:
-        logger.error("Brand audit error: %s", exc)
+        logger.error("Brand audit error: %s", exc, exc_info=True)
         return {"brand": brand, "total_score": 50, "eco_score": 50, "labor_score": 50,
                 "trans_score": 50, "summary": "Unable to audit brand at this time.", "sources": [],
                 "known": False, "data_quality": "unavailable"}

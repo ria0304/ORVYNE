@@ -88,7 +88,7 @@ async def batisse_upload(
         upload = await svc.upload_plan(project_id, file.filename or "plan.png", content, file.content_type or "")
         processed = await svc.process_plan(project_id, upload["id"], replace_existing=True)
     except Exception as e:
-        logger.error("BATISSE upload failed: %s", e)
+        logger.error("BATISSE upload failed: %s", e, exc_info=True)
         raise downstream_error("BATISSE", e) from e
     geometry = processed.get("geometry", {})   # BATISSE returns the FloorPlanGeometry itself
     return {
@@ -348,7 +348,7 @@ async def come_home_with_room(auth_user_id: str = Depends(get_current_user), bod
         return {"success": True, "user_id": auth_user_id, **result}
     except Exception as e:
         db.rollback()
-        logger.error("come_home navigation failed: %s", e)
+        logger.error("come_home navigation failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}") from e
     finally:
         db.close()
@@ -475,7 +475,7 @@ async def batisse_create_room(body: RoomCreateBody, auth_user_id: str = Depends(
             polygon=(saved_room or room).get("polygon"), floor_id=str(floor.get("id") or ""),
         )
     except Exception as exc:
-        logger.warning("Home mirror failed for BATISSE room create %s: %s", room_id, exc)
+        logger.warning("Home mirror failed for BATISSE room create %s: %s", room_id, exc, exc_info=True)
         home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
     return {"success": True, "room_id": room_id, "room": saved_room or room, "home": home_mirror}
 
@@ -515,7 +515,7 @@ async def batisse_delete_room(room_id: str, auth_user_id: str = Depends(get_curr
         from . import home_build
         home_mirror = home_build.forget_batisse_room(auth_user_id, room_id)
     except Exception as exc:
-        logger.warning("Home mirror failed for BATISSE room delete %s: %s", room_id, exc)
+        logger.warning("Home mirror failed for BATISSE room delete %s: %s", room_id, exc, exc_info=True)
         home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
     return {"success": True, "room_id": room_id, "deleted": True, "pruned_openings": pruned_openings, "home": home_mirror}
 
@@ -552,7 +552,7 @@ async def batisse_update_room_dimensions(room_id: str, body: RoomDimensionsBody,
             polygon=(saved_room or room).get("polygon"),
         )
     except Exception as exc:
-        logger.warning("Home mirror failed for BATISSE room resize %s: %s", room_id, exc)
+        logger.warning("Home mirror failed for BATISSE room resize %s: %s", room_id, exc, exc_info=True)
         home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
     return {"success": True, "room_id": room_id, "room": saved_room, "home": home_mirror}
 
@@ -614,7 +614,7 @@ async def batisse_connect_rooms(body: RoomConnectBody, auth_user_id: str = Depen
             source_bounds=source_bounds,
         )
     except Exception as exc:
-        logger.warning("Home mirror failed for BATISSE doorway %s: %s", opening["id"], exc)
+        logger.warning("Home mirror failed for BATISSE doorway %s: %s", opening["id"], exc, exc_info=True)
         home_mirror = {"mirrored": False, "reason": "home mirror unavailable"}
     return {"success": True, "opening": saved_opening, "room_a_id": room_a_id, "room_b_id": room_b_id, "home": home_mirror}
 

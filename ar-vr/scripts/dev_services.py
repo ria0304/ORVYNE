@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -18,6 +19,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
+
+logger = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"
 
@@ -195,7 +198,7 @@ def probe_http(url: str, timeout: float = 1.5, spec: ServiceSpec | None = None) 
     }
     body = None
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
+        with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310 - local health-check URLs only
             body = response.read(4096).decode("utf-8", "replace")
             result["reachable"] = True
             result["status"] = int(response.status)
@@ -204,6 +207,7 @@ def probe_http(url: str, timeout: float = 1.5, spec: ServiceSpec | None = None) 
         result["reachable"] = True
         result["status"] = int(error.code)
     except Exception as error:
+        logger.warning("unexpected error in %s", "probe_http", exc_info=True)
         result["error"] = f"{type(error).__name__}: {error}"
     if body is not None:
         result["text"] = body[:512]
@@ -221,6 +225,7 @@ def process_start_time(pid: int) -> str | None:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
         return stat.rsplit(")", 1)[1].split()[19]
     except Exception:
+        logger.warning("unexpected error in %s", "process_start_time", exc_info=True)
         return None
 
 
@@ -229,6 +234,7 @@ def process_command(pid: int) -> str | None:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
         return raw.replace(b"\x00", b" ").decode("utf-8", "replace").strip()
     except Exception:
+        logger.warning("unexpected error in %s", "process_command", exc_info=True)
         return None
 
 
@@ -238,6 +244,7 @@ def process_has_token(pid: int, token: str) -> bool:
         expected = f"ORVYNE_DEV_SERVICE_TOKEN={token}".encode()
         return expected in environ or token.encode() in environ
     except Exception:
+        logger.warning("unexpected error in %s", "process_has_token", exc_info=True)
         return False
 
 
@@ -250,6 +257,7 @@ def process_exists(pid: int) -> bool:
     except PermissionError:
         return True
     except Exception:
+        logger.warning("unexpected error in %s", "process_exists", exc_info=True)
         try:
             os.kill(pid, 0)
             return True
@@ -516,6 +524,7 @@ class ServiceManager:
                         start_new_session=True,
                     )
             except Exception as error:
+                logger.warning("unexpected error in %s", "ServiceManager.start", exc_info=True)
                 results.append(
                     {
                         "service": spec.name,

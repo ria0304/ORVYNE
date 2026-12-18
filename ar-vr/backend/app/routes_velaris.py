@@ -52,7 +52,7 @@ def _persist_design_save(db: Any, user_id: str, design: Dict[str, Any], req: Dic
         record_velaris_design_purchase(db, user_id, design, req)
     except Exception as exc:
         db.rollback()
-        logger.warning("Failed to mirror VELARIS design to owned_items: %s", exc)
+        logger.warning("Failed to mirror VELARIS design to owned_items: %s", exc, exc_info=True)
         raise
 
     # Commit both the design save and the ownership mirror as one atomic transaction
@@ -70,7 +70,7 @@ async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_c
             _persist_design_save(db, auth_user_id, design, req)
         except Exception as exc:
             db.rollback()
-            logger.warning("Failed to persist jewellery design save: %s", exc)
+            logger.warning("Failed to persist jewellery design save: %s", exc, exc_info=True)
         finally:
             db.close()
         _design_id = str(design.get("id") or "").strip()
@@ -240,7 +240,7 @@ async def velaris_generate_3d_mesh(req: dict, request: Request, auth_user_id: st
             result["mesh_asset_url"] = _velaris_mesh_file_url(request, design_id)
         except Exception as exc:  # best-effort mirror; the mesh itself succeeded
             db.rollback()
-            logger.warning("Failed to persist velaris mesh design save: %s", exc)
+            logger.warning("Failed to persist velaris mesh design save: %s", exc, exc_info=True)
         finally:
             db.close()
     return result
@@ -380,6 +380,7 @@ async def velaris_classify_style(req: dict, auth_user_id: str = Depends(get_curr
             _record_activity(auth_user_id, "velaris_classify_style", {"source": "velaris", "style": str(result.get("style", ""))[:40]})
             return {**result, "source": "velaris-cnn", "method": "trained_cnn"}
     except Exception:
+        logger.warning("unexpected error in %s", "velaris_classify_style", exc_info=True)
         pass
     local = velaris_image_classifier.classify_style_from_image(_velaris_image_from(req))
     if local is not None:
@@ -401,6 +402,7 @@ async def velaris_detect_gemstones(req: dict, auth_user_id: str = Depends(get_cu
                 return result
             standalone_empty = result  # detector ran but found nothing: let CV try
     except Exception:
+        logger.warning("unexpected error in %s", "velaris_detect_gemstones", exc_info=True)
         pass
     local = velaris_image_classifier.detect_gemstones_from_image(_velaris_image_from(req))
     if local is not None and local["detections"]:
@@ -431,6 +433,7 @@ async def velaris_find_similar(req: dict, auth_user_id: str = Depends(get_curren
             _record_activity(auth_user_id, "velaris_find_similar", {"source": "velaris"})
             return result
     except Exception:
+        logger.warning("unexpected error in %s", "velaris_find_similar", exc_info=True)
         pass  # fall through to local fallback
 
     # Local fallback: return user's own saved designs as "similar"
@@ -473,6 +476,7 @@ async def jewellery_advisor(req: dict, auth_user_id: str = Depends(get_current_u
             _record_activity(auth_user_id, "velaris_advisor", {"source": "velaris"})
             return result
     except Exception:
+        logger.warning("unexpected error in %s", "jewellery_advisor", exc_info=True)
         pass  # fall through to local fallback
 
     gemstone = (req.get("gemstone") or "diamond").lower()

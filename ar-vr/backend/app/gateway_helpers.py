@@ -49,6 +49,7 @@ def _is_admin_user(user_id: str) -> bool:
         email = str(getattr(account, "email", "") or "").strip().lower()
         return bool(email and email in email_admins)
     except Exception:
+        logger.warning("unexpected error in %s", "_is_admin_user", exc_info=True)
         return False
     finally:
         db.close()
@@ -135,7 +136,7 @@ def _record_activity(
         session.commit()
     except Exception as e:
         session.rollback()
-        logger.warning("Activity event could not be recorded (%s): %s", kind, e)
+        logger.warning("Activity event could not be recorded (%s): %s", kind, e, exc_info=True)
     finally:
         if owns_session:
             session.close()

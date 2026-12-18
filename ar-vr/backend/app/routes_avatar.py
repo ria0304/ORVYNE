@@ -113,6 +113,7 @@ def avatar_profile_put(body: AvatarProfileBody, request: Request, auth_user_id: 
                 _generate_and_store_avatar(db, auth_user_id, row.full_body_image)
             except Exception:
                 # Identity still saves; generation status is reported honestly.
+                logger.warning("unexpected error in %s", "avatar_profile_put", exc_info=True)
                 row.generation_status = "failed"
                 db.commit()
         _record_activity(auth_user_id, "avatar_customised", {"avatar_type": row.avatar_type}, db=db)

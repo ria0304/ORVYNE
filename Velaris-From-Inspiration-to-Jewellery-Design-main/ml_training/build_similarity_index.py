@@ -20,12 +20,15 @@ Outputs:
 """
 
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
 import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).parent / "data"  # Module 1's train/val/test split
 CHECKPOINT_DIR = Path(__file__).parent.parent / "backend" / "ml" / "checkpoints"
@@ -86,6 +89,7 @@ def main():
             embeddings.append(vec)
             metadata.append({"path": str(img_path), "type": class_name})
         except Exception as exc:
+            logger.warning("unexpected error in %s", "main", exc_info=True)
             print(f"  skipping {img_path}: {exc}")
 
         if (i + 1) % 100 == 0:

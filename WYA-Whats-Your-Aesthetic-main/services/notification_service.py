@@ -74,7 +74,7 @@ class NotificationService:
             logger.info("Saved push subscription for user %s", user_id)
             return True
         except Exception as exc:
-            logger.error("Failed to save push subscription: %s", exc)
+            logger.error("Failed to save push subscription: %s", exc, exc_info=True)
             return False
 
     @staticmethod

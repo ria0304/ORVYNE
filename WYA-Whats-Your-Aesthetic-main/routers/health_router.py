@@ -1,9 +1,12 @@
+import logging
 import time
 from datetime import datetime
 
 from database import get_db
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -27,6 +30,7 @@ async def readiness_check():
         conn.execute("SELECT 1").fetchone()
         database_status = "ok"
     except Exception:
+        logger.warning("unexpected error in %s", "readiness_check", exc_info=True)
         database_status = "unavailable"
     finally:
         if conn is not None:

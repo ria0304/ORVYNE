@@ -27,6 +27,7 @@ async def get_outfits(user: UserProfile = Depends(get_current_user)):
         try:
             items = json.loads(outfit['items_json']) if outfit['items_json'] else []
         except Exception:
+            logger.warning("unexpected error in %s", "get_outfits", exc_info=True)
             items = []
         result.append({
             "id": outfit['outfit_id'], "name": outfit['name'],

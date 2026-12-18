@@ -36,7 +36,7 @@ async def get_weather(
         result = weather_styling(city)
         return result
     except Exception as e:
-        logger.error(f"Weather error: {e}")
+        logger.error(f"Weather error: {e}", exc_info=True)
         return {
             "condition": "unknown",
             "temperature": 0,
@@ -85,6 +85,7 @@ async def outfit_score(
                 "color_preference": cp_row["color_preference"] if cp_row else None
             }
         except Exception:
+            logger.warning("unexpected error in %s", "outfit_score", exc_info=True)
             pass
 
     wear_history = conn.execute(
@@ -103,6 +104,7 @@ async def outfit_score(
         try:
             color_preferences = json.loads(pref_row["preferred_categories"])
         except Exception:
+            logger.warning("unexpected error in %s", "outfit_score", exc_info=True)
             pass
 
     conn.close()
@@ -166,6 +168,7 @@ async def outfit_match_context(
         try:
             style_dna = {"styles": json.loads(dna_row["styles"]) if dna_row["styles"] else []}
         except Exception:
+            logger.warning("unexpected error in %s", "outfit_match_context", exc_info=True)
             pass
 
     final_outfits = []
@@ -253,6 +256,7 @@ async def outfit_match(
         try:
             suggestion['style_dna'] = json.loads(dna_row["styles"]) if dna_row["styles"] else []
         except Exception:
+            logger.warning("unexpected error in %s", "outfit_match", exc_info=True)
             pass
     
     return suggestion
@@ -294,10 +298,12 @@ async def compute_gap_analysis(user: UserProfile, data: Dict[str, Any]) -> Dict[
         try:
             user_preferences["preferred_categories"] = json.loads(pref_row["preferred_categories"]) if pref_row["preferred_categories"] else []
         except Exception:
+            logger.warning("unexpected error in %s", "compute_gap_analysis", exc_info=True)
             pass
         try:
             user_preferences["preferred_brands"] = json.loads(pref_row["brands"]) if pref_row["brands"] else []
         except Exception:
+            logger.warning("unexpected error in %s", "compute_gap_analysis", exc_info=True)
             pass
 
     conn.close()
@@ -307,6 +313,7 @@ async def compute_gap_analysis(user: UserProfile, data: Dict[str, Any]) -> Dict[
         try:
             style_dna = json.loads(dna_row["styles"])
         except Exception:
+            logger.warning("unexpected error in %s", "compute_gap_analysis", exc_info=True)
             style_dna = []
 
     inspired_category = (data.get("inspired_category") or "").strip()

@@ -173,6 +173,7 @@ class SimilaritySearch:
                 # Combine image and text: weighted average (0.7 image + 0.3 text)
                 query_vec = 0.7 * query_vec + 0.3 * text_vec
             except Exception:
+                logger.warning("unexpected error in %s", "SimilaritySearch.search", exc_info=True)
                 pass  # fall back to image-only search
 
         similarities = self.embeddings @ query_vec  # cosine similarity, both sides L2-normalized

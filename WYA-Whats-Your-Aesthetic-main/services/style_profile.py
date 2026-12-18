@@ -173,7 +173,7 @@ class StyleProfile:
                 ))
                 db_conn.commit()
             except Exception as e:
-                logger.warning(f"Failed to save evolution snapshot: {e}")
+                logger.warning(f"Failed to save evolution snapshot: {e}", exc_info=True)
 
         if not previous_profile:
             return {
@@ -388,6 +388,7 @@ class StyleProfile:
                 try:
                     styles = json.loads(styles)
                 except Exception:
+                    logger.warning("unexpected error in %s", "StyleProfile.analyze_evolution_over_time._styles_of", exc_info=True)
                     styles = [styles]
             return [str(style) for style in styles] if isinstance(styles, list) else []
 

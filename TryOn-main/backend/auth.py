@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from typing import Optional
@@ -24,6 +25,8 @@ from database import models
 from database.database import get_db
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 DOWNSTREAM_AUTH_SECRET = os.getenv("DOWNSTREAM_AUTH_SECRET", "").strip()
 _TOKEN_ISSUER = "orvyne-gateway"  # noqa: S105  (JWT issuer, not a password)
@@ -59,6 +62,7 @@ def verify_user_token(token: str) -> Optional[str]:
         subject = str(claims.get("sub") or "").strip()
         return subject or None
     except Exception:
+        logger.warning("unexpected error in %s", "verify_user_token", exc_info=True)
         return None
 
 

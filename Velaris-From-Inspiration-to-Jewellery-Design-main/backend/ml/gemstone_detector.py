@@ -186,6 +186,7 @@ class GemstoneDetector:
             try:
                 return self._predict_cv_color(image)
             except Exception:
+                logger.warning("unexpected error in %s", "GemstoneDetector.predict", exc_info=True)
                 return result
         return result
 

@@ -9,11 +9,14 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
 
 import requests
+
+logger = logging.getLogger(__name__)
 
 CACHE_DIR = Path(os.getenv("BEAUTY_CACHE_DIR", str(Path(tempfile.gettempdir()) / "velaris_beauty")))
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -79,6 +82,7 @@ def _hf_generate(prompt: str, guidance_scale: float = 7.5, timeout: int = 90) ->
             return None
         return r.content
     except Exception:
+        logger.warning("unexpected error in %s", "_hf_generate", exc_info=True)
         return None
 
 
@@ -104,6 +108,7 @@ def beauty_png(jewelry_type: str, metal: str, stone: str, shape: str,
             img.save(cached, format="PNG")
             return cached.read_bytes(), "diffusion"
         except Exception:
+            logger.warning("unexpected error in %s", "beauty_png", exc_info=True)
             pass
     # fallback: procedural PIL renderer
     from backend.render import render_realistic

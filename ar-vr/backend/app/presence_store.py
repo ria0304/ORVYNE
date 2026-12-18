@@ -146,6 +146,7 @@ class DatabasePresenceStore(PresenceStore):
                 connection.execute(text("SELECT 1"))
             return True
         except Exception:
+            logger.warning("unexpected error in %s", "DatabasePresenceStore.available", exc_info=True)
             return False
 
     def _session(self):
@@ -530,6 +531,7 @@ class RedisPresenceStore(PresenceStore):
         try:
             import redis  # noqa: F401
         except Exception:
+            logger.warning("unexpected error in %s", "RedisPresenceStore.available", exc_info=True)
             return False
         return True
 
@@ -540,6 +542,7 @@ class RedisPresenceStore(PresenceStore):
         try:
             return bool(self._require().ping())
         except Exception:
+            logger.warning("unexpected error in %s", "RedisPresenceStore.verified", exc_info=True)
             return False
 
     def _require(self):

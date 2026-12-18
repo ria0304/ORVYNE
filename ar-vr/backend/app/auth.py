@@ -70,6 +70,7 @@ def verify_password(password: str, stored: str) -> bool:
         digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(iterations))
         return hmac.compare_digest(digest.hex(), digest_hex)
     except Exception:
+        logger.warning("unexpected error in %s", "verify_password", exc_info=True)
         return False
 
 
@@ -226,6 +227,7 @@ def _token_expiry(token: str) -> datetime:
             return fallback
         return datetime.fromtimestamp(exp, tz=timezone.utc)
     except Exception:
+        logger.warning("unexpected error in %s", "_token_expiry", exc_info=True)
         return fallback
 
 
@@ -284,7 +286,7 @@ async def _link_wya_inner(db: Session, user_id: str, email: str, password: str, 
         )
         return "linked"
     except Exception as e:
-        logger.warning("WYA link failed for %s: %s", user_id, e)
+        logger.warning("WYA link failed for %s: %s", user_id, e, exc_info=True)
         return _classify(e)
 
 
@@ -316,7 +318,7 @@ async def _link_tryon_inner(db: Session, user_id: str) -> str:
         _upsert_link(db, user_id, "tryon", external_user_id=tryon_id)
         return "linked"
     except Exception as e:
-        logger.warning("TryOn link failed for %s: %s", user_id, e)
+        logger.warning("TryOn link failed for %s: %s", user_id, e, exc_info=True)
         return _classify(e)
 
 
@@ -333,7 +335,7 @@ async def link_tryon(db, user_id: str, force: bool = False) -> str:
         _upsert_link(db, user_id, "tryon", external_user_id=tryon_id)
         return "linked"
     except Exception as e:
-        logger.warning("TryOn link failed for %s: %s", user_id, e)
+        logger.warning("TryOn link failed for %s: %s", user_id, e, exc_info=True)
         return _classify(e)
 
 
@@ -446,6 +448,7 @@ async def register(
         try:
             db.commit()
         except Exception:
+            logger.warning("unexpected error in %s", "register", exc_info=True)
             db.rollback()
             acct.username = f"user_{uuid.uuid4().hex}"
             db.add(acct)
@@ -460,7 +463,7 @@ async def register(
                 acct.avatar_fingerprint = avatar_spec.get("fingerprint", "")
                 db.commit()
             except Exception as e:
-                logger.warning("Avatar generation failed during register for %s: %s", acct.id, e)
+                logger.warning("Avatar generation failed during register for %s: %s", acct.id, e, exc_info=True)
         # Anchor the server game clock at registration so per-day rewards
         # derive their day server-side from the very first session.
         try:
@@ -470,7 +473,7 @@ async def register(
             db.commit()
         except Exception as e:
             db.rollback()
-            logger.warning("Game clock anchor failed during register for %s: %s", acct.id, e)
+            logger.warning("Game clock anchor failed during register for %s: %s", acct.id, e, exc_info=True)
         # Link downstream services (WYA, TryOn) in the background so registration
         # completes immediately. These may take time if the services are cold-started.
         background_tasks.add_task(_link_wya_background, acct.id, email, body.password, acct.full_name)
@@ -518,7 +521,7 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
             db.commit()
         except Exception as e:
             db.rollback()
-            logger.warning("Game clock anchor failed during login for %s: %s", acct.id, e)
+            logger.warning("Game clock anchor failed during login for %s: %s", acct.id, e, exc_info=True)
         # Re-generate avatar spec if a new photo was provided
         avatar_spec: Dict[str, Any] = {}
         if avatar_image:
@@ -528,7 +531,7 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
                 acct.avatar_fingerprint = avatar_spec.get("fingerprint", "")
                 db.commit()
             except Exception as e:
-                logger.warning("Avatar regeneration failed during login for %s: %s", acct.id, e)
+                logger.warning("Avatar regeneration failed during login for %s: %s", acct.id, e, exc_info=True)
         wya_link = _get_link(db, acct.id, "wya")
         linked = {
             # Refresh the WYA session whenever it is missing/expired; the

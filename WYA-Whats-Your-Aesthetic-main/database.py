@@ -38,21 +38,21 @@ def init_db():
         try:
             cursor.execute("ALTER TABLE users ADD COLUMN birthday TEXT")
         except Exception as e:
-            logger.error(f"Failed to add birthday column: {e}")
+            logger.error(f"Failed to add birthday column: {e}", exc_info=True)
 
     if 'email_notifications' not in columns:
         logger.info("Migrating database: Adding 'email_notifications' column to users table.")
         try:
             cursor.execute("ALTER TABLE users ADD COLUMN email_notifications INTEGER DEFAULT 1")
         except Exception as e:
-            logger.error(f"Failed to add email_notifications column: {e}")
+            logger.error(f"Failed to add email_notifications column: {e}", exc_info=True)
 
     if 'token_version' not in columns:
         logger.info("Migrating database: Adding 'token_version' column to users table.")
         try:
             cursor.execute("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0")
         except Exception as e:
-            logger.error(f"Failed to add token_version column: {e}")
+            logger.error(f"Failed to add token_version column: {e}", exc_info=True)
     
     # ── Style DNA Table (Current Active DNA) ──────────────────────────────────
     cursor.execute('''CREATE TABLE IF NOT EXISTS style_dna (
@@ -122,14 +122,14 @@ def init_db():
         try:
             cursor.execute("ALTER TABLE user_preferences ADD COLUMN preferred_categories TEXT")
         except Exception as e:
-            logger.error(f"Failed to add preferred_categories column: {e}")
+            logger.error(f"Failed to add preferred_categories column: {e}", exc_info=True)
 
     if 'disliked_categories' not in columns:
         logger.info("Migrating database: Adding 'disliked_categories' column to user_preferences table.")
         try:
             cursor.execute("ALTER TABLE user_preferences ADD COLUMN disliked_categories TEXT")
         except Exception as e:
-            logger.error(f"Failed to add disliked_categories column: {e}")
+            logger.error(f"Failed to add disliked_categories column: {e}", exc_info=True)
     
     # ── Saved Outfits Table ──────────────────────────────────────────────────
     cursor.execute('''CREATE TABLE IF NOT EXISTS saved_outfits (
@@ -298,6 +298,7 @@ def load_embedding(conn, item_id: str):
         try:
             return np.array(json.loads(row["embedding"]), dtype=np.float32)
         except Exception:
+            logger.warning("unexpected error in %s", "load_embedding", exc_info=True)
             return None
     return None
 

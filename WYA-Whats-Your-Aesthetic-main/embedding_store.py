@@ -77,7 +77,7 @@ def build_index(user_id: str, items: List[Dict[str, Any]]) -> bool:
         return True
 
     except Exception as exc:
-        logger.error("FAISS build_index failed — user=%s error=%s", user_id[:8], exc)
+        logger.error("FAISS build_index failed — user=%s error=%s", user_id[:8], exc, exc_info=True)
         return False
 
 
@@ -117,7 +117,7 @@ def search(user_id: str, query_embedding: np.ndarray, top_k: int = 10) -> List[s
         return results
 
     except Exception as exc:
-        logger.error("FAISS search failed — user=%s error=%s", user_id[:8], exc)
+        logger.error("FAISS search failed — user=%s error=%s", user_id[:8], exc, exc_info=True)
         return []
 
 
@@ -165,7 +165,7 @@ def add_item(user_id: str, item: Dict[str, Any]) -> bool:
         return True
 
     except Exception as exc:
-        logger.error("FAISS add_item failed — user=%s error=%s", user_id[:8], exc)
+        logger.error("FAISS add_item failed — user=%s error=%s", user_id[:8], exc, exc_info=True)
         return False
 
 
@@ -181,7 +181,7 @@ def delete_index(user_id: str) -> bool:
                 os.remove(path)
                 removed = True
             except Exception as exc:
-                logger.error("FAISS delete_index failed — user=%s path=%s error=%s", user_id[:8], path, exc)
+                logger.error("FAISS delete_index failed — user=%s path=%s error=%s", user_id[:8], path, exc, exc_info=True)
     if removed:
         logger.info("FAISS index deleted — user=%s", user_id[:8])
     return removed

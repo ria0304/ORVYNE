@@ -18,12 +18,15 @@ Rules enforced here
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database, vehicle_rules
+
+logger = logging.getLogger(__name__)
 
 SHARED_VEHICLE_CAPACITY = 4
 DEFAULT_OWNER = "orvyne-fleet"
@@ -51,6 +54,7 @@ def _row(db: Session, vehicle_id: str, *, create: bool, owner_user_id: str = DEF
     except Exception:
         # SQLite and some backends ignore row locks; the unique index still
         # serialises creation.
+        logger.warning("unexpected error in %s", "_row", exc_info=True)
         pass
     row = query.first()
     if row is None and create:
@@ -203,6 +207,7 @@ def heartbeat(db: Session, vehicle_id: str, user_id: str, *, position: Any = Non
                     aware = updated if updated.tzinfo is not None else updated.replace(tzinfo=timezone.utc)
                     elapsed = max(0.0, (datetime.now(timezone.utc) - aware).total_seconds())
                 except Exception:
+                    logger.warning("unexpected error in %s", "heartbeat", exc_info=True)
                     elapsed = 0.0
             if vehicle_rules.implies_teleport(row.position, safe_position, elapsed):
                 raise VehicleError(422, "position jump implies impossible speed; vehicle movement rejected")

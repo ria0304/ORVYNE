@@ -74,7 +74,7 @@ def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
     try:
         is_online = bool(presence.get_presence_hub().is_online(user_id)) if online_visible else False
     except Exception as e:
-        logger.warning("Failed to check presence online status for user %s: %s", user_id, e)
+        logger.warning("Failed to check presence online status for user %s: %s", user_id, e, exc_info=True)
         is_online = False
     return {
         "user_id": acc.id,
@@ -973,7 +973,7 @@ async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str 
             {"type": "force_close", "user_id": visitor_id},
         )
     except Exception as e:
-        logger.debug("Error during home visit session close: %s", e)
+        logger.debug("Error during home visit session close: %s", e, exc_info=True)
     return {"success": True}
 
 
@@ -1015,6 +1015,7 @@ async def social_revoke_all_home_visits(body: HomeVisitRevokeAllBody | None = No
             await hub.close_user(visitor_id, code=1008, scope=f'home:{target_host}')
             await hub.publish_event("force_close", f"home:{target_host}", {"type": "force_close", "user_id": visitor_id})
     except Exception:
+        logger.warning("unexpected error in %s", "social_revoke_all_home_visits", exc_info=True)
         pass
     return {"success": True, "revoked": revoked, "host_user_id": target_host}
 

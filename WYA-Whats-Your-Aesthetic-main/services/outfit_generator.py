@@ -336,7 +336,7 @@ class OutfitGenerator:
             if row and row['styles']:
                 style_dna_labels = json.loads(row['styles'])
         except Exception as exc:
-            logger.warning("Could not fetch Style DNA for gap analysis: %s", exc)
+            logger.warning("Could not fetch Style DNA for gap analysis: %s", exc, exc_info=True)
 
         if MATCHER_AVAILABLE:
             result = fashion_matcher.analyze_wardrobe_gaps(wardrobe_items, style_dna_labels)
@@ -472,7 +472,7 @@ class OutfitGenerator:
                     'comfort_level': row['comfort_level'],
                 }
         except Exception as exc:
-            logger.warning("Could not fetch Style DNA for aura: %s", exc)
+            logger.warning("Could not fetch Style DNA for aura: %s", exc, exc_info=True)
 
         styles = style_dna.get('styles', ['Classic Chic'])
         archetype = style_dna.get('archetype', styles[0] if styles else 'Classic Chic')

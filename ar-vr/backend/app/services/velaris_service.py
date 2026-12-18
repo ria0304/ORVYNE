@@ -12,6 +12,7 @@ pipeline. 3D meshes are output as GLTF data URIs for web integration.
 from __future__ import annotations
 
 import base64
+import logging
 import math
 from typing import Any, Dict, List, Optional
 
@@ -24,6 +25,8 @@ import trimesh
 from ..config import VELARIS_BASE_URL as VELARIS_BASE  # configured via config.VELARIS_BASE_URL in production
 from .health import health_response_ok
 from .http_client import downstream_event_hooks
+
+logger = logging.getLogger(__name__)
 
 # ─── Comprehensive PBR material definitions ───────────────────────────────────
 
@@ -121,6 +124,7 @@ class VelarisService:
                 response = await self.client.get(f"{self.base_url}/api/health")
             return health_response_ok(response, {"ok", "healthy"})
         except Exception:
+            logger.warning("unexpected error in %s", "VelarisService.ping", exc_info=True)
             return False
 
     # ── Design generation ─────────────────────────────────────────────────
@@ -226,6 +230,7 @@ class VelarisService:
             try:
                 design = await self.generate_design(design_req)
             except Exception as e:
+                logger.warning("unexpected error in %s", "VelarisService.generate_3d_mesh", exc_info=True)
                 return {"error": f"Design generation failed: {str(e)[:100]}", "status_code": 502}
 
         # Extract design parameters with validation. VELARIS nests the design
@@ -293,6 +298,7 @@ class VelarisService:
                     dedupe_key=f"velaris:{design_req.get('user_id', '')}:design",
                 )
             except Exception:
+                logger.warning("unexpected error in %s", "VelarisService.generate_3d_mesh", exc_info=True)
                 pass  # Best-effort progression
 
             # Award jeweller XP for mesh generation
@@ -306,6 +312,7 @@ class VelarisService:
                     dedupe_key=f"velaris:{design_req.get('user_id', '')}:mesh"
                 )
             except Exception:
+                logger.warning("unexpected error in %s", "VelarisService.generate_3d_mesh", exc_info=True)
                 pass  # Best-effort progression
 
             return {
@@ -317,6 +324,7 @@ class VelarisService:
                 "description": f"3D jewellery mesh ({jewelry_type}, {gemstone}, {metal}, {carat}ct, {CUT_STYLES.get(cut, CUT_STYLES['round']).get('description', cut)})",
             }
         except Exception as e:
+            logger.warning("unexpected error in %s", "VelarisService.generate_3d_mesh", exc_info=True)
             return {"error": f"Mesh generation failed: {str(e)[:100]}", "status_code": 500}
 
     async def _build_jewelry_mesh(

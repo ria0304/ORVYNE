@@ -1,8 +1,11 @@
 import asyncio
+import logging
 import os
 import re
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -110,6 +113,7 @@ async def _call_model(client: httpx.AsyncClient, model: str, messages: list, api
     try:
         return response.status_code, response.json()
     except Exception:
+        logger.warning("unexpected error in %s", "_call_model", exc_info=True)
         return response.status_code, response.text
 
 
@@ -165,6 +169,7 @@ async def get_llm_reply(
                 try:
                     status, body = await _call_model(client, model, messages, api_key)
                 except Exception:
+                    logger.warning("unexpected error in %s", "get_llm_reply", exc_info=True)
                     last_status = "connection error"
                     break
 

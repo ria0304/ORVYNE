@@ -42,7 +42,7 @@ async def get_wardrobe(user: UserProfile = Depends(get_current_user)):
         logger.info("Wardrobe fetch — user=%s items=%d", user.user_id[:8], len(items))
         return [dict(row) for row in items]
     except Exception as e:
-        logger.error("Wardrobe fetch failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Wardrobe fetch failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch wardrobe") from e
     finally:
         conn.close()
@@ -81,18 +81,18 @@ async def add_wardrobe_item(
             save_embedding(conn, item_id, emb)
             conn.commit()
         except Exception as emb_exc:
-            logger.warning("Embedding generation skipped — item=%s error=%s", item_id[:8], emb_exc)
+            logger.warning("Embedding generation skipped — item=%s error=%s", item_id[:8], emb_exc, exc_info=True)
 
         try:
             import embedding_store
             embedding_store.add_item(user.user_id, item_dict)
         except Exception as faiss_exc:
-            logger.warning("FAISS add_item skipped — item=%s error=%s", item_id[:8], faiss_exc)
+            logger.warning("FAISS add_item skipped — item=%s error=%s", item_id[:8], faiss_exc, exc_info=True)
 
         logger.info("Wardrobe item added — user=%s item=%s category=%s", user.user_id[:8], item_id[:8], category)
         return {"success": True, "item_id": item_id}
     except Exception as e:
-        logger.error("Add wardrobe item failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Add wardrobe item failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to add item") from e
     finally:
         conn.close()
@@ -121,14 +121,14 @@ async def delete_wardrobe_item(item_id: str, user: UserProfile = Depends(get_cur
             else:
                 embedding_store.delete_index(user.user_id)
         except Exception as faiss_exc:
-            logger.warning("FAISS index update skipped — user=%s error=%s", user.user_id[:8], faiss_exc)
+            logger.warning("FAISS index update skipped — user=%s error=%s", user.user_id[:8], faiss_exc, exc_info=True)
 
         logger.info("Wardrobe item deleted — user=%s item=%s", user.user_id[:8], item_id[:8])
         return {"success": True}
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Delete wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
+        logger.error("Delete wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to delete item") from e
     finally:
         conn.close()
@@ -164,7 +164,7 @@ async def wear_item(item_id: str, data: Dict[str, Any] | None = None, user: User
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Wear item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
+        logger.error("Wear item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to log wear") from e
     finally:
         conn.close()
@@ -218,7 +218,7 @@ async def update_wardrobe_item(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Update wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
+        logger.error("Update wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to update item") from e
     finally:
         conn.close()
@@ -281,7 +281,7 @@ async def remove_background(item_id: str, user: UserProfile = Depends(get_curren
         conn.close()
         return {"success": False, "bg_removed_url": image_url, "message": "Image too large to process. Try a smaller image."}
     except Exception as exc:
-        logger.error("Background removal failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], exc)
+        logger.error("Background removal failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], exc, exc_info=True)
         conn.close()
         return {"success": False, "bg_removed_url": image_url, "message": f"Background removal failed: {exc}"}
 
@@ -316,7 +316,7 @@ async def archive_item(item_id: str, data: Dict[str, Any], user: UserProfile = D
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Archive item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
+        logger.error("Archive item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to archive item") from e
     finally:
         conn.close()
@@ -338,7 +338,7 @@ async def get_archive(user: UserProfile = Depends(get_current_user)):
             "archive_reason": item['archive_reason'], "memory_note": item['memory_note']
         } for item in archived]
     except Exception as e:
-        logger.error("Archive fetch failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Archive fetch failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch archive") from e
     finally:
         conn.close()
@@ -361,7 +361,7 @@ async def permanent_delete_archive(item_id: str, user: UserProfile = Depends(get
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Archive delete failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
+        logger.error("Archive delete failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to delete archive item") from e
     finally:
         conn.close()
@@ -389,7 +389,7 @@ async def get_wardrobe_analytics(user: UserProfile = Depends(get_current_user)):
 
         return analytics
     except Exception as e:
-        logger.error("Wardrobe analytics failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Wardrobe analytics failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch wardrobe analytics") from e
     finally:
         conn.close()
@@ -416,7 +416,7 @@ async def get_style_evolution(user: UserProfile = Depends(get_current_user)):
         from services.style_profile import style_profile
         return style_profile.analyze_evolution_over_time(snapshot_list)
     except Exception as e:
-        logger.error("Style evolution failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Style evolution failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch style evolution") from e
     finally:
         conn.close()

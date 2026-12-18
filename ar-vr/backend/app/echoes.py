@@ -10,11 +10,14 @@ from __future__ import annotations
 import colorsys
 import hashlib
 import json
+import logging
 import time
 import uuid
 from typing import Any, Iterable
 
 from . import appearance_service, database, inventory_service, mall
+
+logger = logging.getLogger(__name__)
 
 # ── Anchor catalogue ─────────────────────────────────────────────────────────
 # 30+ anchors: 12 on the Lane + one stage/entrance anchor in each of the 24
@@ -444,6 +447,7 @@ def _inspection_payload(db: Any, echo: database.Echoes, viewer_id: str) -> dict[
         owner_settings = _setting(db, echo.owner_id)
         owner_consents = bool(owner_settings.enabled)
     except Exception:
+        logger.warning("unexpected error in %s", "_inspection_payload", exc_info=True)
         owner_consents = True
     now = _now_epoch()
     payload = _echo_projection(echo, now, viewer_id=viewer_id)

@@ -1,6 +1,7 @@
 """Health endpoint extracted from main.py."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
 from fastapi import APIRouter
@@ -16,6 +17,8 @@ from .services.tryon_service import get_tryon_service
 from .services.velaris_service import get_velaris_service
 from .services.wya_service import get_wya_service
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 # ── Health Check ───────────────────────────────────────────────────────────────
@@ -29,6 +32,7 @@ async def health(strict: bool = False) -> IntegrationHealth:
             db.execute(text("SELECT 1"))
             database_status = "ok"
         except Exception:
+            logger.warning("unexpected error in %s", "health", exc_info=True)
             database_status = "unavailable"
 
         services: Dict[str, str] = {}
@@ -38,6 +42,7 @@ async def health(strict: bool = False) -> IntegrationHealth:
             svc = get_batisse_service()
             services["batisse"] = "ok" if await svc.ping() else "unreachable"
         except Exception:
+            logger.warning("unexpected error in %s", "health", exc_info=True)
             services["batisse"] = "unreachable"
 
         # Check WYA
@@ -45,6 +50,7 @@ async def health(strict: bool = False) -> IntegrationHealth:
             svc = get_wya_service()
             services["wya"] = "ok" if await svc.ping() else "unreachable"
         except Exception:
+            logger.warning("unexpected error in %s", "health", exc_info=True)
             services["wya"] = "unreachable"
 
         # Check TryOn
@@ -52,6 +58,7 @@ async def health(strict: bool = False) -> IntegrationHealth:
             svc = get_tryon_service()
             services["tryon"] = "ok" if await svc.ping() else "unreachable"
         except Exception:
+            logger.warning("unexpected error in %s", "health", exc_info=True)
             services["tryon"] = "unreachable"
 
         # Check VELARIS
@@ -59,6 +66,7 @@ async def health(strict: bool = False) -> IntegrationHealth:
             svc = get_velaris_service()
             services["velaris"] = "ok" if await svc.ping() else "unreachable"
         except Exception:
+            logger.warning("unexpected error in %s", "health", exc_info=True)
             services["velaris"] = "unreachable"
     finally:
         db.close()

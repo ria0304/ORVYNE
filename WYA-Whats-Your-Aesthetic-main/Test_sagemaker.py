@@ -10,9 +10,12 @@ Usage:
 import base64
 import io
 import json
+import logging
 import os
 import sys
 import traceback
+
+logger = logging.getLogger(__name__)
 
 ENDPOINT = os.getenv("SAGEMAKER_ENDPOINT", "wya-fashionclip-serverless")
 REGION   = os.getenv("AWS_REGION", "ap-south-1")
@@ -36,6 +39,7 @@ try:
     identity = sts.get_caller_identity()
     print(f"    Credentials OK  → Account: {identity['Account']}, ARN: {identity['Arn']}")
 except Exception as e:
+    logger.warning("unexpected error in %s", "<module>", exc_info=True)
     print(f"    Credentials FAILED:\n      {e}")
     print("      → EC2 instance profile may not be attached, or Docker can't reach 169.254.169.254")
     sys.exit(1)
@@ -52,6 +56,7 @@ try:
         print("     Endpoint is NOT InService — cannot invoke until it is ready.")
         sys.exit(1)
 except Exception as e:
+    logger.warning("unexpected error in %s", "<module>", exc_info=True)
     print(f"   Could not describe endpoint:\n      {e}")
     sys.exit(1)
 
@@ -76,6 +81,7 @@ try:
     img_b64 = base64.b64encode(buf.getvalue()).decode()
     print(f"    Image encoded ({len(img_b64)} chars base64)")
 except Exception as e:
+    logger.warning("unexpected error in %s", "<module>", exc_info=True)
     print(f"   Image prep failed:\n      {e}")
     sys.exit(1)
 
@@ -101,6 +107,7 @@ try:
         print("\n     Unexpected response shape — may need payload format adjustment")
 
 except Exception as e:
+    logger.warning("unexpected error in %s", "<module>", exc_info=True)
     print(f"    Endpoint invocation FAILED:\n      {e}")
     print("\n  Full traceback:")
     traceback.print_exc()

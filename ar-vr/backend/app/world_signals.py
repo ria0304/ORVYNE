@@ -10,7 +10,10 @@ tone). Unknown/missing input is neutral, never an invented fact.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 NEUTRAL_STYLE_VECTOR: Dict[str, float] = {
     "warmth": 0.5, "formality": 0.5, "playfulness": 0.5, "colourfulness": 0.5,
@@ -96,6 +99,7 @@ def echoes_provider(db: Any = None, user_id: str = "", district: str = "lane") -
 
         trends = echoes.district_trends(db, day_index=0)
     except Exception:
+        logger.warning("unexpected error in %s", "echoes_provider", exc_info=True)
         return {}
     key = _echoes_district_for(district)
     info = (trends.get("districts") or {}).get(key) or {}
@@ -142,6 +146,7 @@ def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane")
         try:
             raw = _provider(db, user_id, district)
         except Exception:
+            logger.warning("unexpected error in %s", "get_world_signals", exc_info=True)
             return neutral_signals(district)
         if isinstance(raw, dict) and raw:
             merged = neutral_signals(district)

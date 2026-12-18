@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any, Dict
 
@@ -20,6 +21,8 @@ from .schemas import (
     RoomFunctionAssignmentBody,
     reject_glb_data_uri,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -160,6 +163,7 @@ def _sanitize_saved_complete_look_items(items: list[Any]) -> list[Any]:
         try:
             sanitized.append(_validate_complete_look_item(item, f"items[{index}]"))
         except Exception:
+            logger.warning("unexpected error in %s", "_sanitize_saved_complete_look_items", exc_info=True)
             sanitized.append({"kind": "invalid", "reason": "omitted"})
     return sanitized
 

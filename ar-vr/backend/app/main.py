@@ -100,7 +100,7 @@ async def lifespan(_: FastAPI):
                 logger.warning("BATISSE service not reachable: ping returned False")
         except Exception as e:
             services_check["batisse"] = False
-            logger.warning(f"BATISSE service not reachable: {e}")
+            logger.warning(f"BATISSE service not reachable: {e}", exc_info=True)
 
         # Check WYA
         try:
@@ -113,7 +113,7 @@ async def lifespan(_: FastAPI):
                 logger.warning("WYA service not reachable: ping returned False")
         except Exception as e:
             services_check["wya"] = False
-            logger.warning(f"WYA service not reachable: {e}")
+            logger.warning(f"WYA service not reachable: {e}", exc_info=True)
 
         # Check TryOn
         try:
@@ -127,7 +127,7 @@ async def lifespan(_: FastAPI):
                 logger.warning("TryOn service not reachable: ping failed")
         except Exception as e:
             services_check["tryon"] = False
-            logger.warning(f"TryOn service not reachable: {e}")
+            logger.warning(f"TryOn service not reachable: {e}", exc_info=True)
 
         # Check VELARIS
         try:
@@ -140,7 +140,7 @@ async def lifespan(_: FastAPI):
                 logger.warning("VELARIS service not reachable: ping returned False")
         except Exception as e:
             services_check["velaris"] = False
-            logger.warning(f"VELARIS service not reachable: {e}")
+            logger.warning(f"VELARIS service not reachable: {e}", exc_info=True)
     finally:
         db.close()
 

@@ -1,12 +1,15 @@
 """Hugging Face Inference API client - Free tier fallback for OpenRouter."""
 
 import json
+import logging
 from typing import Any, Dict
 
 import httpx
 from fastapi import HTTPException
 
 from .config import get_huggingface_key
+
+logger = logging.getLogger(__name__)
 
 # Hugging Face free inference API endpoint
 HF_API_URL = "https://api-inference.huggingface.co/models/"
@@ -102,6 +105,7 @@ async def call_huggingface_with_fallback(
                 max_tokens=max_tokens
             )
         except Exception as e:
+            logger.warning("unexpected error in %s", "call_huggingface_with_fallback", exc_info=True)
             last_error = str(e)
             continue
     

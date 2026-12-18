@@ -220,7 +220,7 @@ def curate_trip(city: str, duration: int, vibe: str) -> Dict[str, Any]:
         }
 
     except Exception as exc:
-        logger.error("Trip curation error: %s", exc)
+        logger.error("Trip curation error: %s", exc, exc_info=True)
         return {
             "city": city_title, "days": duration, "error": str(exc),
             "weather_summary": "Weather information unavailable", "weather_details": {},
@@ -259,7 +259,7 @@ def _geocode(city: str):
         coords = features[0]["geometry"]["coordinates"]
         return coords[1], coords[0], props.get("city", city), props.get("country", "")
     except Exception as exc:
-        logger.error("Geocoding error: %s", exc)
+        logger.error("Geocoding error: %s", exc, exc_info=True)
         return None
 
 
@@ -279,7 +279,7 @@ def _fetch_places(lat, lon, categories, limit, radius) -> List[Dict]:
         )
         return resp.json().get("features", [])
     except Exception as exc:
-        logger.error("Places fetch error: %s", exc)
+        logger.error("Places fetch error: %s", exc, exc_info=True)
         return []
 
 
@@ -393,7 +393,7 @@ def _limited_edition_items(place_type: str, region: str, count: int = 2) -> List
         items_list = items_data.get("items", []) if isinstance(items_data, dict) else []
         return random.sample(items_list, min(count, len(items_list))) if items_list else []
     except Exception as exc:
-        logger.error("Error getting limited edition items: %s", exc)
+        logger.error("Error getting limited edition items: %s", exc, exc_info=True)
         return []
 
 

@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 from collections import deque
 from typing import Any
 
 import numpy as np
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 MAX_EDGE = 256
 GEM_MAX_EDGE = 512
@@ -44,6 +47,7 @@ def decode_image(data: Any, max_edge: int = MAX_EDGE) -> Image.Image | None:
         raw = base64.b64decode(text, validate=False)
         image = Image.open(io.BytesIO(raw)).convert("RGB")
     except Exception:
+        logger.warning("unexpected error in %s", "decode_image", exc_info=True)
         return None
     image.thumbnail((max_edge, max_edge))
     return image

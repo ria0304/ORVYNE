@@ -5,6 +5,7 @@ interpreted as lengths, because guessing units would invent dimensions.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Optional
@@ -13,6 +14,8 @@ import cv2
 import numpy as np
 
 from .loader import TextItem
+
+logger = logging.getLogger(__name__)
 
 MIN_LEN_M, MAX_LEN_M = 0.5, 30.0
 FT = 0.3048
@@ -91,7 +94,8 @@ def run_ocr(gray: np.ndarray, timeout_s: int = 40) -> OcrOutcome:
     try:
         import pytesseract
         from pytesseract import Output
-    except Exception:  # noqa as __exc: BLE001
+    except Exception:
+        logger.warning("unexpected error in %s", "run_ocr", exc_info=True)
         return OcrOutcome([], "none", False, "pytesseract is not installed; text and dimensions were not read.")
     try:
         data = pytesseract.image_to_data(gray, config="--psm 11", output_type=Output.DICT, timeout=timeout_s)

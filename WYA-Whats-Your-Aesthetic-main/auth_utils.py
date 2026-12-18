@@ -45,7 +45,7 @@ def _load_jwt_secret() -> str:
                 return secret
             logger.warning("Secrets Manager returned empty secret; falling back to env")
         except Exception as exc:
-            logger.error("Secrets Manager unavailable: %s", exc)
+            logger.error("Secrets Manager unavailable: %s", exc, exc_info=True)
             raise RuntimeError("Could not load JWT secret from Secrets Manager") from exc
 
     secret = os.getenv("JWT_SECRET", "")

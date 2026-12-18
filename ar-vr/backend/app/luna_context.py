@@ -10,6 +10,7 @@ and never fabricate unavailable information.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -21,6 +22,8 @@ from sqlalchemy.orm import Session
 from . import database, game_clock, game_events
 from .game_missions import MISSIONS
 from .services.wya_service import get_wya_service
+
+logger = logging.getLogger(__name__)
 
 LUNA_CONTEXT_SCHEMA_VERSION = 1
 LUNA_CONTEXT_TIMEOUT_SECONDS = 8.0
@@ -154,6 +157,7 @@ def saved_look_summaries(db: Session, user_id: str, limit: int = 12) -> list[Dic
         try:
             parsed = json.loads(row.items_json) if isinstance(row.items_json, str) else row.items_json
         except Exception:
+            logger.warning("unexpected error in %s", "saved_look_summaries", exc_info=True)
             parsed = None
         if isinstance(parsed, dict):
             look_id = str(parsed.get("look_id") or look_id)[:255]
@@ -316,6 +320,7 @@ class LunaContextEngine:
                 if invitation["season"] == event_season
             ]
         except Exception:
+            logger.warning("unexpected error in %s", "LunaContextEngine._fetch_world", exc_info=True)
             active_events = []
         value = {
             "location": {
@@ -402,6 +407,7 @@ class LunaContextEngine:
             if meta and isinstance(getattr(meta, "room_assignments", None), dict):
                 room_functions = dict(meta.room_assignments)
         except Exception:
+            logger.warning("unexpected error in %s", "LunaContextEngine._fetch_home", exc_info=True)
             room_functions = {}
         value = {
             "current_room": getattr(player, "current_room", None),
@@ -442,6 +448,7 @@ class LunaContextEngine:
             try:
                 preferences = await service.get_preferences(self.user_id, self.wya_token)
             except Exception:
+                logger.warning("unexpected error in %s", "LunaContextEngine._fetch_wardrobe", exc_info=True)
                 preferences = {}
             value = {
                 "garments": garments,
@@ -450,6 +457,7 @@ class LunaContextEngine:
             }
             return _slice_available(value, ContextSource.WYA) if garments or preferences else _slice_available(value, ContextSource.WYA)
         except Exception as exc:
+            logger.warning("unexpected error in %s", "LunaContextEngine._fetch_wardrobe", exc_info=True)
             return _slice_unavailable(str(exc)[:160], ContextSource.WYA)
 
     async def _fetch_tryon(self) -> ContextSlice:
@@ -551,6 +559,7 @@ class LunaContextEngine:
             }
             return _slice_available(value, ContextSource.GATEWAY_DB)
         except Exception:
+            logger.warning("unexpected error in %s", "LunaContextEngine._fetch_memory", exc_info=True)
             return _slice_available({"relevant_facts": [], "recent_events": []}, ContextSource.GATEWAY_DB)
 
 

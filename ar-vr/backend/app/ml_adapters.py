@@ -167,6 +167,7 @@ class AvatarReconstructionAdapter(ModelAdapter):
                 user_id="", data_url=payload["image"], consent=True,
             )
         except Exception as exc:  # structured failure, never a fake avatar
+            logger.warning("unexpected error in %s", "AvatarReconstructionAdapter._infer_ready", exc_info=True)
             return AdapterResult(ok=False, adapter=self.key, version=self.version, status="INFERENCE_FAILED", error=str(exc)[:160])
         return AdapterResult(
             ok=outcome.get("available") is True, adapter=self.key, version=self.version,

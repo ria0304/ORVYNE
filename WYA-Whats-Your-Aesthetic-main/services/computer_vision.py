@@ -78,8 +78,8 @@ def load_sam() -> None:
             logger.info("SAM (vit_b) loaded on %s", device)
         else:
             logger.warning("SAM checkpoint not found at %s. Using GrabCut fallback.", checkpoint)
-    except (ImportError, OSError, Exception) as exc:
-        logger.warning("SAM loading failed: %s", exc)
+    except Exception as exc:  # optional ML stack: any failure keeps the fallback path
+        logger.warning("SAM loading failed: %s", exc, exc_info=True)
 
 
 FASHIONCLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
@@ -99,8 +99,8 @@ def load_fashionclip() -> None:
         clip_processor = CLIPProcessor.from_pretrained(FASHIONCLIP_MODEL_ID, revision=FASHIONCLIP_MODEL_REVISION)
         FASHIONCLIP_AVAILABLE = True
         logger.info("FashionCLIP loaded successfully.")
-    except (ImportError, OSError, Exception) as exc:
-        logger.warning("FashionCLIP loading failed: %s", exc)
+    except Exception as exc:  # optional ML stack: any failure keeps the fallback path
+        logger.warning("FashionCLIP loading failed: %s", exc, exc_info=True)
 
 
 # ------------------------------------------------------------------
@@ -130,7 +130,7 @@ class LocalComputerVision:
                 raise ValueError(f"Image too small: {img.shape}")
             return img
         except Exception as exc:
-            logger.error("Image decode error: %s", exc)
+            logger.error("Image decode error: %s", exc, exc_info=True)
             return np.zeros((256, 256, 3), dtype=np.uint8)
 
     def encode_image_to_base64(self, image: np.ndarray) -> str:
@@ -141,7 +141,7 @@ class LocalComputerVision:
             _, buffer = cv2.imencode('.png', image)
             return base64.b64encode(buffer).decode('utf-8')
         except Exception as exc:
-            logger.error("Image encode error: %s", exc)
+            logger.error("Image encode error: %s", exc, exc_info=True)
             return ""
 
     # ---- background removal ----
@@ -162,7 +162,7 @@ class LocalComputerVision:
                 pil_out = remove(pil_in)   # RGBA PIL Image
                 return np.array(pil_out)   # shape (H, W, 4)
             except Exception as exc:
-                logger.warning("rembg failed: %s — using GrabCut fallback", exc)
+                logger.warning("rembg failed: %s — using GrabCut fallback", exc, exc_info=True)
 
         # GrabCut fallback — white background, no alpha
         mask = self.get_improved_mask(image)
@@ -183,7 +183,7 @@ class LocalComputerVision:
             pil.save(buf, format="PNG")
             return base64.b64encode(buf.getvalue()).decode("utf-8")
         except Exception as exc:
-            logger.error("PNG encode error: %s", exc)
+            logger.error("PNG encode error: %s", exc, exc_info=True)
             return ""
 
     # ---- FashionCLIP embeddings ----
@@ -212,7 +212,7 @@ class LocalComputerVision:
             return embedding.cpu().numpy()[0]
             
         except Exception as exc:
-            logger.warning("FashionCLIP embedding failed: %s", exc)
+            logger.warning("FashionCLIP embedding failed: %s", exc, exc_info=True)
             return self._get_pseudo_embedding(image)
     
     def _get_pseudo_embedding(self, image: np.ndarray) -> np.ndarray:
@@ -280,7 +280,7 @@ class LocalComputerVision:
             )
             return (masks[0] * 255).astype(np.uint8)
         except Exception as exc:
-            logger.warning("SAM prediction failed: %s", exc)
+            logger.warning("SAM prediction failed: %s", exc, exc_info=True)
             return None
 
     def _enhanced_grabcut_mask(self, image: np.ndarray) -> np.ndarray:
@@ -318,6 +318,7 @@ class LocalComputerVision:
                     return cv2.erode(clean, np.ones((3, 3), np.uint8), iterations=1)
                 return final
             except Exception:
+                logger.warning("unexpected error in %s", "LocalComputerVision._enhanced_grabcut_mask", exc_info=True)
                 return contour_mask
         # Ultimate fallback - centre ellipse
         mask = np.zeros((h, w), dtype=np.uint8)
@@ -489,6 +490,7 @@ class LocalComputerVision:
                 return "Sneakers"      # chunky, filled, low
             return ""
         except Exception:
+            logger.warning("unexpected error in %s", "LocalComputerVision._shoe_shape_heuristic", exc_info=True)
             return ""
 
     # ── HuggingFace API fallback ─────────────────────────────────────────────
@@ -547,7 +549,7 @@ class LocalComputerVision:
                 f"SageMaker garment call FAILED — endpoint={endpoint_name} region={region}\n"
                 f"Error: {e}\n"
                 f"Traceback:\n{traceback.format_exc()}"
-            )
+            , exc_info=True)
         return "Top"
 
     # ── Main garment identifier ──────────────────────────────────────────────
@@ -683,7 +685,7 @@ class LocalComputerVision:
             return CATEGORY_MAP.get(raw, "Top")
 
         except Exception as exc:
-            logger.warning("FashionCLIP identification failed: %s", exc)
+            logger.warning("FashionCLIP identification failed: %s", exc, exc_info=True)
             return "Top"
 
     # ---- colour extraction ----
@@ -736,6 +738,7 @@ class LocalComputerVision:
                 rgb = km.cluster_centers_[np.argsort(counts)[-1]].astype(int)
                 r, g, b = int(rgb[0]), int(rgb[1]), int(rgb[2])
         except Exception:
+            logger.warning("unexpected error in %s", "LocalComputerVision.get_dominant_color", exc_info=True)
             r, g, b = (int(x) for x in np.median(filtered, axis=0))
 
         name = self._map_rgb_to_color_name(r, g, b)
@@ -759,6 +762,7 @@ class LocalComputerVision:
                     if dist > 60:
                         self._last_secondary_color = self._map_rgb_to_color_name(sec_r, sec_g, sec_b)
             except Exception:
+                logger.warning("unexpected error in %s", "LocalComputerVision.get_dominant_color", exc_info=True)
                 pass
 
         return hex_color, name, (r, g, b)

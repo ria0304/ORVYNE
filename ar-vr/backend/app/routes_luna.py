@@ -28,6 +28,7 @@ def _saved_look_summaries_for_luna(db: Any, user_id: str) -> list[Dict[str, Any]
         from .luna_context import saved_look_summaries
         return saved_look_summaries(db, user_id, 8)
     except Exception:
+        logger.warning("unexpected error in %s", "_saved_look_summaries_for_luna", exc_info=True)
         return []
 
 
@@ -145,6 +146,7 @@ async def _run_luna_chat_tool(
             payload["confirmation_prompt"] = prompts.get(payload.get("tool"), payload.get("confirmation_prompt"))
         return payload
     except Exception as exc:
+        logger.warning("unexpected error in %s", "_run_luna_chat_tool", exc_info=True)
         return {
             "ok": False,
             "tool": str(tool or "luna_action"),
@@ -183,6 +185,7 @@ async def _build_chat_payload(
     try:
         wya_token = get_wya_token(auth_user_id)
     except Exception:
+        logger.warning("unexpected error in %s", "_build_chat_payload", exc_info=True)
         wya_token = None
 
     # ── Context snapshot (only domains relevant to the current turn) ──
@@ -197,6 +200,7 @@ async def _build_chat_payload(
     try:
         ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token, include=include_domains)
     except Exception:
+        logger.warning("unexpected error in %s", "_build_chat_payload", exc_info=True)
         ctx = luna_context.LunaContext()
     finally:
         db.close()
@@ -256,6 +260,7 @@ async def _build_chat_payload(
         finally:
             mem_db.close()
     except Exception:
+        logger.warning("unexpected error in %s", "_build_chat_payload", exc_info=True)
         memories = []
         memory_status = "unavailable"
 
@@ -379,7 +384,7 @@ def _record_luna_turn(
         db.commit()
     except Exception as exc:
         db.rollback()
-        logger.warning("Failed to persist Luna turn: %s", exc)
+        logger.warning("Failed to persist Luna turn: %s", exc, exc_info=True)
     finally:
         db.close()
 
@@ -399,6 +404,7 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     try:
         wya_token = get_wya_token(auth_user_id)
     except Exception:
+        logger.warning("unexpected error in %s", "luna_chat", exc_info=True)
         wya_token = None
     tool_action = await _run_luna_chat_tool(auth_user_id, body.message, payload["context"], wya_token)
 

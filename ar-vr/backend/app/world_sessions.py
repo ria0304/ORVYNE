@@ -15,6 +15,7 @@ once, with the world event that completed it.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -26,6 +27,8 @@ from sqlalchemy.orm import Session
 from . import database, presence, progression_service, story_service, world_objects
 from .auth import get_current_user
 from .rate_limiter import limiter
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/world", tags=["world"])
 
@@ -312,6 +315,7 @@ def _shared_neighbours(destination_id: str, user_id: str) -> int:
     try:
         players = presence.get_presence_hub().snapshot(f"venue:{destination_id}")
     except Exception:
+        logger.warning("unexpected error in %s", "_shared_neighbours", exc_info=True)
         return 0
     return sum(1 for player in players if player.get("user_id") != user_id)
 
@@ -497,19 +501,23 @@ def session_enter(request: Request, response: Response, body: SessionEnterBody, 
             try:
                 story_service.advance_for_activity(db, user_id, "explore", venue_id=body.destination_id)
             except Exception:
+                logger.warning("unexpected error in %s", "session_enter", exc_info=True)
                 pass
             try:
                 story_service.advance_for_activity(db, user_id, "attend", venue_id=body.destination_id)
             except Exception:
+                logger.warning("unexpected error in %s", "session_enter", exc_info=True)
                 pass
             try:
                 # Ambient objectives (location/time/item/relationship) also
                 # check on entry: arriving somewhere can be the whole trigger.
                 story_service.check_ambient(db, user_id, location_ids=[body.destination_id])
             except Exception:
+                logger.warning("unexpected error in %s", "session_enter", exc_info=True)
                 pass
             db.commit()
         except Exception:
+            logger.warning("unexpected error in %s", "session_enter", exc_info=True)
             db.rollback()
         return result
     finally:

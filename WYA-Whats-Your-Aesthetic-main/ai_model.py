@@ -195,7 +195,7 @@ class FashionAIModel:
             }
 
         except Exception as exc:
-            logger.error("Autotag error: %s", exc)
+            logger.error("Autotag error: %s", exc, exc_info=True)
             return {
                 "success": False, "error": str(exc),
                 "name": "Cotton Item", "category": "Top", "fabric": "Cotton",
@@ -267,7 +267,7 @@ class FashionAIModel:
             }
 
         except Exception as exc:
-            logger.error("Suggestion failed: %s", exc)
+            logger.error("Suggestion failed: %s", exc, exc_info=True)
             return {
                 "style_dna": "Based on your Casual Style DNA", "season": " Summer",
                 "vibe": "Casual", "identified_item": "Cotton Item", "match_piece": "",
@@ -293,6 +293,7 @@ class FashionAIModel:
                 suggestion = f"{suggestion} in {best_color}"
             return suggestion
         except Exception:
+            logger.warning("unexpected error in %s", "FashionAIModel._style_suggestion", exc_info=True)
             return {"shoes": "Classic sneakers", "jewelry/accessory": "Simple accessory",
                     "bag": "Versatile tote"}.get(item_type, "Stylish option")
 
@@ -391,6 +392,7 @@ class FashionAIModel:
             try:
                 return datetime.fromisoformat(iso_str).strftime("%b %d")
             except Exception:
+                logger.warning("unexpected error in %s", "FashionAIModel.get_evolution_data._fmt", exc_info=True)
                 return "Unknown"
 
         timeline = []
@@ -398,6 +400,7 @@ class FashionAIModel:
             try:
                 style_list = json.loads(entry.get("styles", "[]"))
             except Exception:
+                logger.warning("unexpected error in %s", "FashionAIModel.get_evolution_data", exc_info=True)
                 style_list = []
             primary = style_list[0] if style_list else entry.get("archetype", "Mapped")
             mood = ("Clean & Sharp" if "Minimalist" in primary else
@@ -495,7 +498,7 @@ class FashionAIModel:
                 "message": "Background removed successfully"
             }
         except Exception as exc:
-            logger.error(f"Background removal failed: {exc}")
+            logger.error(f"Background removal failed: {exc}", exc_info=True)
             return {
                 "success": False,
                 "error": str(exc),

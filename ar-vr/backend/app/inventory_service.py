@@ -24,6 +24,7 @@ transaction; ``commit=True`` is only for standalone/backfill use.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any, Dict
@@ -32,6 +33,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from . import database
+
+logger = logging.getLogger(__name__)
 
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
 
@@ -116,7 +119,7 @@ def reconcile_sync_jobs(db: Any, user_id: str) -> dict[str, int]:
                 "Sync job reconciliation failed for user %s job %s: %s",
                 user_id,
                 job["id"],
-                exc,
+                exc, exc_info=True,
             )
             still_failed += 1
 
@@ -137,7 +140,7 @@ def _attempt_wya_wardrobe_sync(
     except Exception as exc:
         import logging
         logging.getLogger(__name__).warning(
-            "WYA wardrobe sync failed during reconciliation: %s", exc,
+            "WYA wardrobe sync failed during reconciliation: %s", exc, exc_info=True,
         )
         return None
 
@@ -1180,6 +1183,7 @@ def _gateway_references(items: Any) -> list[tuple[str, str]]:
 
         catalogue_ids = _mall.PRODUCTS
     except Exception:  # pragma as __exc: no cover - catalogue unavailable in isolation
+        logger.warning("unexpected error in %s", "_gateway_references", exc_info=True)
         catalogue_ids = {}
     refs: list[tuple[str, str]] = []
     seen: set[str] = set()

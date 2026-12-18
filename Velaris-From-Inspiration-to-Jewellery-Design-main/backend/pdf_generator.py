@@ -67,6 +67,7 @@ def _realistic_previews(design_data: dict) -> list[tuple[str, object, str]]:
         _PREVIEW_CACHE[key] = [(t, b.getvalue(), s) for t, b, s in out]
         return out
     except Exception:
+        logger.warning("unexpected error in %s", "_realistic_previews", exc_info=True)
         return []
 
 
@@ -86,6 +87,7 @@ def _cad_svg_for_view(design_data: dict, view: str) -> tuple[str | None, dict]:
         return svg, {"carat": p.carat, "stone_r_mm": round(p.stone_r, 3),
                      "band_w_mm": p.band_w, "band_r_mm": p.band_r, **p.dims()}
     except Exception:
+        logger.warning("unexpected error in %s", "_cad_svg_for_view", exc_info=True)
         return None, {}
 
 
@@ -250,6 +252,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
                 raise ValueError("CAD render failed")
             story.append(_svg_to_drawing(svg))
         except Exception:
+            logger.warning("unexpected error in %s", "generate_design_pdf", exc_info=True)
             view_box = create_view_placeholder(view_title, view_description)
             story.append(view_box)
 
@@ -272,6 +275,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
         try:
             story.append(Image(buf, width=3.2*inch, height=3.2*inch))
         except Exception:
+            logger.warning("unexpected error in %s", "generate_design_pdf", exc_info=True)
             story.append(Paragraph("Preview unavailable.", body_style))
         story.append(Spacer(1, 0.12*inch))
 
@@ -293,6 +297,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
                        spec.get('setting', 'Prong'))
         dims = _g.dims()
     except Exception:
+        logger.warning("unexpected error in %s", "generate_design_pdf", exc_info=True)
         dims = {}
 
     def _d(k: str, suffix: str = "") -> str:
@@ -435,6 +440,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
         dxf_name = sanitize_filename(design_data.get('name', 'Velaris_Design')).replace('.pdf', '.dxf')
         dxf_entities = to_dxf_entities(_cad_poly)
     except Exception:
+        logger.warning("unexpected error in %s", "generate_design_pdf", exc_info=True)
         dxf_entities = None
 
     # === CAD DATA (true mm dimensions, shared across all 3 views) ===

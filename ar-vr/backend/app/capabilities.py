@@ -17,12 +17,15 @@ from __future__ import annotations
 import functools
 import importlib
 import inspect
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from . import config, feature_flags, model_readiness, presence_store
+
+logger = logging.getLogger(__name__)
 
 REAL = "real"
 MOCK = "mock"
@@ -56,8 +59,9 @@ def _adapter_status(module_path: str, base_url: str) -> tuple[str, str]:
         return UNAVAILABLE, "no base URL configured"
     try:
         module = importlib.import_module(module_path, package=__package__)
-    except Exception as exc:  # noqa: BLE001 - a probe failure is reported, never raised
+    except Exception as exc:
         # pragma: no cover - import failure is reported, not hidden
+        logger.warning("unexpected error in %s", "_adapter_status", exc_info=True)
         return UNAVAILABLE, f"adapter could not be imported: {type(exc).__name__}"
     try:
         source = inspect.getsource(module)
@@ -125,8 +129,9 @@ _READINESS_MAP = {
 def _ml_capabilities() -> tuple[Capability, ...]:
     try:
         report = model_readiness.readiness_report()
-    except Exception as exc:  # noqa: BLE001 - defensive: probes are guarded
+    except Exception as exc:
         # pragma: no cover - defensive
+        logger.warning("unexpected error in %s", "_ml_capabilities", exc_info=True)
         return (
             Capability(
                 "ml:readiness",
@@ -157,8 +162,9 @@ def _ml_capabilities() -> tuple[Capability, ...]:
 def _presence_capabilities() -> List[Capability]:
     try:
         status = presence_store.presence_store_status()
-    except Exception as exc:  # noqa: BLE001 - defensive
+    except Exception as exc:
         # pragma: no cover - defensive
+        logger.warning("unexpected error in %s", "_presence_capabilities", exc_info=True)
         return [Capability("presence:store", "Presence transport", UNAVAILABLE, f"status failed: {type(exc).__name__}", "presence_store")]
     database = status.get("database", {})
     redis = status.get("redis", {})

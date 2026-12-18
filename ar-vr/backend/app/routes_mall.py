@@ -245,7 +245,7 @@ async def mall_clothing_purchase(
                     lambda token: get_wya_service().delete_wardrobe_item(token, wardrobe_item_id),
                 )
             except Exception as rollback_error:
-                logger.error("WYA rollback failed after checkout failure: %s", rollback_error)
+                logger.error("WYA rollback failed after checkout failure: %s", rollback_error, exc_info=True)
                 raise HTTPException(
                     status_code=502,
                     detail="Checkout failed after the item was added to WYA, and the item could not be removed. No credits were charged.",
@@ -259,7 +259,7 @@ async def mall_clothing_purchase(
                     lambda token: get_wya_service().delete_wardrobe_item(token, wardrobe_item_id),
                 )
             except Exception as rollback_error:
-                logger.error("WYA rollback failed after checkout error: %s", rollback_error)
+                logger.error("WYA rollback failed after checkout error: %s", rollback_error, exc_info=True)
             db.rollback()
             raise
 

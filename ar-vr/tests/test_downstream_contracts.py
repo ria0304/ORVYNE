@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from app import config, database
+from app import config, database, routes_meta
 from app import main as main_module
 from app.services.batisse_service import BatisseService
 from app.services.tryon_service import TryOnService
@@ -218,7 +218,7 @@ class _PingService:
 def test_health_reports_mocked_downstream_states(monkeypatch, states, expected):
     for service, ok in states.items():
         monkeypatch.setattr(
-            main_module,
+            routes_meta,
             f"get_{service}_service",
             lambda ok=ok: _PingService(ok),
         )
@@ -247,7 +247,7 @@ def test_health_strict_reports_database_failure(monkeypatch):
 
     monkeypatch.setattr(database, "get_db_session", lambda: BrokenSession(), raising=True)
     for service in ("batisse", "wya", "tryon", "velaris"):
-        monkeypatch.setattr(main_module, f"get_{service}_service", lambda: _PingService(True), raising=True)
+        monkeypatch.setattr(routes_meta, f"get_{service}_service", lambda: _PingService(True), raising=True)
 
     client = TestClient(main_module.app)
     relaxed = client.get("/api/health")

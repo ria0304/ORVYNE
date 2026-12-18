@@ -143,6 +143,7 @@ def _load_color_harmony() -> Dict[str, Any]:
         with open(path) as f:
             return json.load(f)
     except Exception:
+        logger.warning("unexpected error in %s", "_load_color_harmony", exc_info=True)
         return {}
 
 COLOR_HARMONY = _load_color_harmony()

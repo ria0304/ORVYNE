@@ -53,9 +53,9 @@ ignore = [
 
 [lint.per-file-ignores]
 # Tests: asserts, hardcoded fixture credentials, subprocess use are expected.
-"**/tests/**" = ["S", "T20"]
-"**/test_*.py" = ["S", "T20"]
-"**/*_test.py" = ["S", "T20"]
+"**/tests/**" = ["S", "T20", "BLE001"]
+"**/test_*.py" = ["S", "T20", "BLE001"]
+"**/*_test.py" = ["S", "T20", "BLE001"]
 # Operational scripts and ML training/eval entry points print by design.
 "**/scripts/**" = ["T20"]
 "**/ml_training/**" = ["T20"]

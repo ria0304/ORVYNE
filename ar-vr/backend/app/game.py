@@ -636,6 +636,7 @@ def talk_to_npc(npc_id: str, body: NpcTalkBody, auth_user_id: str = Depends(get_
         try:
             story_service.advance_for_activity(db, auth_user_id, "talk", npc_id=npc_id, label=str(result.get("name") or ""))
         except Exception:
+            logger.warning("unexpected error in %s", "talk_to_npc", exc_info=True)
             db.rollback()
         return {"success": True, **result}
     except HTTPException:

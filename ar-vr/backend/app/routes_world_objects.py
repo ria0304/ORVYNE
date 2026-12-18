@@ -1,6 +1,7 @@
 """Interactive world objects + destination discovery endpoints (extracted from main.py)."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,6 +10,8 @@ from . import database, mall, story_service, world_objects
 from .auth import get_current_user
 from .gateway_helpers import _record_activity
 from .schemas import DestinationVisitBody, WorldObjectInteractBody
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -40,6 +43,7 @@ async def world_object_inspect(body: WorldObjectInteractBody, auth_user_id: str 
         try:
             story_service.advance_for_activity(db, auth_user_id, "interact", object_key=body.object_key, label=str(result.get("label") or result.get("message") or ""))
         except Exception:
+            logger.warning("unexpected error in %s", "world_object_inspect", exc_info=True)
             pass
         return result
     finally:
@@ -62,6 +66,7 @@ async def world_object_interact(body: WorldObjectInteractBody, auth_user_id: str
         try:
             story_service.advance_for_activity(db, auth_user_id, "interact", object_key=body.object_key, label=str(result.get("label") or result.get("message") or ""))
         except Exception:
+            logger.warning("unexpected error in %s", "world_object_interact", exc_info=True)
             pass
         return result
     finally:
@@ -90,6 +95,7 @@ async def visit_destination(destination_id: str, body: DestinationVisitBody, aut
         try:
             story_service.advance_for_activity(db, auth_user_id, "explore", venue_id=destination_id)
         except Exception:
+            logger.warning("unexpected error in %s", "visit_destination", exc_info=True)
             pass
         return result
     finally:

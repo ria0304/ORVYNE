@@ -146,7 +146,7 @@ async def come_home(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
         return {"success": True, "user_id": auth_user_id, **result}
     except Exception as e:
         db.rollback()
-        logger.error("come_home navigation failed: %s", e)
+        logger.error("come_home navigation failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}") from e
     finally:
         db.close()

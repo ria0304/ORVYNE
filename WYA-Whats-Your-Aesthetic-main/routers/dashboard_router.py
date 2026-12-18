@@ -59,6 +59,7 @@ async def get_dashboard_stats(user: UserProfile = Depends(get_current_user)):
                 if styles:
                     archetype = styles[0].capitalize()
             except Exception:
+                logger.warning("unexpected error in %s", "get_dashboard_stats", exc_info=True)
                 pass
 
         # Sustainability score
@@ -103,7 +104,7 @@ async def get_dashboard_stats(user: UserProfile = Depends(get_current_user)):
             "last_updated": datetime.utcnow().isoformat()
         }
     except Exception as e:
-        logger.error("Dashboard stats failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Dashboard stats failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch dashboard stats") from e
     finally:
         conn.close()
@@ -145,7 +146,7 @@ async def get_activity_timeline(
             "period_days": days
         }
     except Exception as e:
-        logger.error("Activity timeline failed — user=%s error=%s", user.user_id[:8], e)
+        logger.error("Activity timeline failed — user=%s error=%s", user.user_id[:8], e, exc_info=True)
         raise HTTPException(500, "Failed to fetch activity timeline") from e
     finally:
         conn.close()

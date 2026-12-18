@@ -1,6 +1,7 @@
 """Memories, coordinated agents and AI readiness endpoints (extracted from main.py)."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,6 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from . import agents, avatar_reconstruction, database, memory_service, ml_adapters, model_readiness
 from .auth import get_current_user, get_wya_token
 from .schemas import AdapterInferBody, AvatarReconstructionBody, MemoryFavouriteBody
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -90,6 +93,7 @@ async def agents_brief(name: str, auth_user_id: str = Depends(get_current_user))
         try:
             wya_token = get_wya_token(auth_user_id)
         except Exception:
+            logger.warning("unexpected error in %s", "agents_brief", exc_info=True)
             wya_token = None
         return await agents.build_brief(name, auth_user_id, db, wya_token)
     except agents.AgentError as e:

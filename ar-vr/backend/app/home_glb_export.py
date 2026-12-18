@@ -13,11 +13,14 @@ room polygons.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import trimesh
+
+logger = logging.getLogger(__name__)
 
 
 class ExportError(ValueError):
@@ -185,6 +188,7 @@ def _floor_slabs(room: Dict[str, Any], elevation: float, thickness: float) -> Li
     try:
         trimesh.repair.fix_normals(slab)
     except Exception:
+        logger.warning("unexpected error in %s", "_floor_slabs", exc_info=True)
         pass
     return [slab]
 

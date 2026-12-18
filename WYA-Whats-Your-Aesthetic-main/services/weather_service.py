@@ -50,7 +50,7 @@ def weather_styling(city: str) -> Dict[str, Any]:
             "data_source": "Open-Meteo Weather API (FREE)",
         }
     except Exception as exc:
-        logger.error("Weather styling error: %s", exc)
+        logger.error("Weather styling error: %s", exc, exc_info=True)
         return _fallback(city_title, str(exc))
 
 
@@ -73,7 +73,7 @@ def _geocode(city: str):
         coords = features[0]["geometry"]["coordinates"]
         return coords[1], coords[0], props.get("city", city), props.get("country", "")
     except Exception as exc:
-        logger.error("Geocoding error: %s", exc)
+        logger.error("Geocoding error: %s", exc, exc_info=True)
         return None, None, city, ""
 
 
@@ -94,7 +94,7 @@ def _fetch_weather(lat: float, lon: float, forecast_days: int = 7) -> Dict[str, 
         )
         return resp.json()
     except Exception as exc:
-        logger.error("Weather API error: %s", exc)
+        logger.error("Weather API error: %s", exc, exc_info=True)
         return {}
 
 

@@ -1,6 +1,9 @@
 import json
+import logging
 
 import boto3
+
+logger = logging.getLogger(__name__)
 
 REGION = "ap-south-1"
 ROLE_ARN = "arn:aws:iam::554615221440:role/wya-sagemaker-role"
@@ -30,6 +33,7 @@ def delete_if_exists():
             waiter.wait(EndpointName=endpoint_name, WaiterConfig={"Delay": 15, "MaxAttempts": 40})
             print(f"  Endpoint {endpoint_name} deleted.")
         except Exception:
+            logger.warning("unexpected error in %s", "delete_if_exists", exc_info=True)
             print(f"  No existing endpoint: {endpoint_name}")
 
     # Clean up both config names
@@ -38,12 +42,14 @@ def delete_if_exists():
             client.delete_endpoint_config(EndpointConfigName=config_name)
             print(f"  Endpoint config {config_name} deleted.")
         except Exception:
+            logger.warning("unexpected error in %s", "delete_if_exists", exc_info=True)
             print(f"  No existing endpoint config: {config_name}")
 
     try:
         client.delete_model(ModelName=MODEL_NAME)
         print("  Model deleted.")
     except Exception:
+        logger.warning("unexpected error in %s", "delete_if_exists", exc_info=True)
         print("  No existing model.")
 
     print("Cleanup done.\n")
@@ -127,6 +133,7 @@ def test_endpoint():
         print(" Real-time endpoint is working with sufficient memory!")
         return True
     except Exception as e:
+        logger.warning("unexpected error in %s", "test_endpoint", exc_info=True)
         print(f" Test failed: {e}")
         return False
 
@@ -142,6 +149,7 @@ def get_endpoint_info():
         print(f"   Creation Time: {response['CreationTime']}")
         print(f"   ARN: {response['EndpointArn']}")
     except Exception as e:
+        logger.warning("unexpected error in %s", "get_endpoint_info", exc_info=True)
         print(f"Could not get endpoint info: {e}")
 
 

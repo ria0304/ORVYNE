@@ -27,6 +27,7 @@ async def get_stats(user: UserProfile = Depends(get_current_user)):
             if styles:
                 archetype = styles[0].capitalize()
         except Exception:
+            logger.warning("unexpected error in %s", "get_stats", exc_info=True)
             archetype = "Mapped"
 
     wear_count = conn.execute(
@@ -114,6 +115,7 @@ async def save_style_dna(data: StyleDNACreate, user: UserProfile = Depends(get_c
                 "comfort_level": previous_row['comfort_level']
             }
         except Exception:
+            logger.warning("unexpected error in %s", "save_style_dna", exc_info=True)
             pass
 
     style_profile.track_evolution(
@@ -172,6 +174,7 @@ async def get_aesthetic_aura(user: UserProfile = Depends(get_current_user)):
                 }
                 primary_aesthetic = aesthetic_map.get(styles[0], 'Classic Chic')
         except Exception:
+            logger.warning("unexpected error in %s", "get_aesthetic_aura", exc_info=True)
             pass
 
     return {
@@ -221,6 +224,7 @@ async def get_style_analytics(user: UserProfile = Depends(get_current_user)):
                 "color_preference_colors": []
             }
         except Exception:
+            logger.warning("unexpected error in %s", "get_style_analytics", exc_info=True)
             pass
 
     analytics = style_profile.get_profile_analytics(profile, wardrobe_items, wear_history)

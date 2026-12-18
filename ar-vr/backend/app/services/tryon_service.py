@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
+import logging
 import re
 import socket
 from typing import Any, Dict, Optional
@@ -34,6 +35,8 @@ from ..config import (
 from ..downstream_tokens import downstream_headers
 from .health import health_response_ok
 from .http_client import LoopBoundClient, downstream_event_hooks
+
+logger = logging.getLogger(__name__)
 
 _MAX_GARMENT_BYTES = 12 * 1024 * 1024
 _GARMENT_CONTENT_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
@@ -62,6 +65,7 @@ class TryOnService:
             response = await self.client.get(f"{self.base_url}/api/health")
             return health_response_ok(response, {"ok", "healthy"})
         except Exception:
+            logger.warning("unexpected error in %s", "TryOnService.ping", exc_info=True)
             return False
 
     # ── Authentication ────────────────────────────────────────────────────

@@ -18,7 +18,7 @@ def load_json_data(file_path: str, default: Any = None) -> Any:
                 return json.load(f)
         logger.warning("JSON file not found: %s", file_path)
     except Exception as exc:
-        logger.error("Error loading %s: %s", file_path, exc)
+        logger.error("Error loading %s: %s", file_path, exc, exc_info=True)
     return default if default is not None else {}
 
 FASHION_DATA      = load_json_data(os.path.join(DATA_DIR, "fashion_data.json"), {})

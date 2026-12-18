@@ -8,12 +8,15 @@ never invents an item: an empty section says so.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
 from . import careers, database, game_clock, game_events, memory_service, pet_service, world_signals
+
+logger = logging.getLogger(__name__)
 
 MAX_LINES = 5
 
@@ -188,6 +191,7 @@ def build_briefing(db: Session, user_id: str, hour: Optional[int] = None) -> Dic
     try:
         signals = world_signals.get_world_signals(db, user_id, "lane")
     except Exception:
+        logger.warning("unexpected error in %s", "build_briefing", exc_info=True)
         signals = world_signals.neutral_signals("lane")
     sample_size = int(signals.get("sample_size") or 0)
     if signals.get("source") == "echoes-district-trends" and sample_size > 0:

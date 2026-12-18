@@ -28,12 +28,15 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import math
 import struct
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 PROVIDER_KEY = "cpu"
 PROVIDER_VERSION = "cpu-photo-reconstruction/1"
@@ -181,6 +184,7 @@ def _segment_person(rgb: np.ndarray) -> SegmentResult:
                 mask_small = candidate
                 used_grabcut = True
         except Exception:
+            logger.warning("unexpected error in %s", "_segment_person", exc_info=True)
             used_grabcut = False
     if not used_grabcut:
         mask_small = guess.astype(np.uint8)
@@ -1214,6 +1218,7 @@ class CPUReconstructionProvider:
             import PIL  # noqa: F401
             return True
         except Exception:
+            logger.warning("unexpected error in %s", "CPUReconstructionProvider.available", exc_info=True)
             return False
 
     def reconstruct(self, image: Any, *, subject_hint: str = "") -> Any:

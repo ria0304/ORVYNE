@@ -186,8 +186,9 @@ export function useShellEffects(): void {
     const id = globalThis.setInterval(() => {
       if (runtime.getState().ui.drawer) return
       if (Date.now() - lastMoveRef.current.at > 25000 && audioEngine.hum()) {
-        lastMoveRef.current.at = Date.now()
-        runtime.dispatch({ type: 'luna.spoke', text: 'Luna: “♪ ∼ ♪”' })
+        if (runtime.speakProactiveLuna('Luna: “♪ ∼ ♪”')) {
+          lastMoveRef.current.at = Date.now()
+        }
       }
     }, 5000)
     return () => globalThis.clearInterval(id)
@@ -214,9 +215,8 @@ export function useShellEffects(): void {
       runtime.gateway.luna.proactive()
         .then(response => {
           const first = response.suggestions?.[0]
-          if (first) {
+          if (first && runtime.speakProactiveLuna(`Luna: “${first.body}”`)) {
             lastProactiveRef.current = now
-            runtime.dispatch({ type: 'luna.spoke', text: `Luna: “${first.body}”` })
           }
         })
         .catch(() => undefined)

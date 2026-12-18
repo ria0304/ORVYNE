@@ -26,7 +26,7 @@ except ImportError:
 
 # Try to import PIL for image handling
 try:
-    from PIL import Image, ImageEnhance, ImageFilter
+    from PIL import Image, ImageEnhance, ImageFilter  # noqa: F401  (availability probe)
     PIL_AVAILABLE = True
 except ImportError:
     PIL_AVAILABLE = False

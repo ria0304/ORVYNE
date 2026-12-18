@@ -26,8 +26,8 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 DOWNSTREAM_AUTH_SECRET = os.getenv("DOWNSTREAM_AUTH_SECRET", "").strip()
-_TOKEN_ISSUER = "orvyne-gateway"
-_TOKEN_AUDIENCE = "tryon"
+_TOKEN_ISSUER = "orvyne-gateway"  # noqa: S105  (JWT issuer, not a password)
+_TOKEN_AUDIENCE = "tryon"  # noqa: S105  (JWT audience, not a password)
 
 
 def _b64url_decode(value: str) -> bytes:

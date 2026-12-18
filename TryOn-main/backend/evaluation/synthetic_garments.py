@@ -63,7 +63,7 @@ def make_top(
     top_y = 15
     shoulder_y = top_y + 18
     sleeve_end_y = shoulder_y + sleeve_len
-    waist_y = top_y + length * 0.55
+    top_y + length * 0.55
     hem_y = top_y + length
     canvas = _canvas(canvas_w, int(hem_y + 15))
     color = _fill_color(seed)

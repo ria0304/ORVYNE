@@ -102,7 +102,6 @@ def test_dress_mapping_uses_waist_and_hips_not_only_shoulders():
     lm = garment_landmarks_from_mask(_a_line_dress_mask(), "dress")
     mapping = map_garment_to_body(lm, body, "dress")
 
-    sources = {p[0] for p in mapping}
     targets = {p[1] for p in mapping}
     # The dress must be constrained at the shoulders, bust, waist AND hips so
     # it conforms to the body instead of being a flat paste.

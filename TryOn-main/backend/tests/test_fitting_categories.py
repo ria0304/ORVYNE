@@ -93,7 +93,6 @@ def test_long_sleeve_top_preserves_sleeve_down_the_arm():
     alpha = out[:, :, 3]
     top, bottom, width, hem = _profile(alpha)
     sh = max(range(top, top + 40), key=width)
-    sh_w = width(sh)
 
     # Mid-sleeve rows must stay near the shoulder width, not the torso width.
     mid = (sh + hem) // 2

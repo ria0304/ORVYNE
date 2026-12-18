@@ -3,10 +3,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
-
-from fastapi import Depends, HTTPException, Request
 
 from . import appearance_service, database, inventory_service, mall, progression_service, velaris_catalogue
 from .auth import get_current_user
@@ -14,8 +13,6 @@ from .gateway_helpers import _activity_dedupe, _raise_mall_error, _record_activi
 from .routes_home import _AVATAR_OUTFIT_SLOTS
 from .routes_social import _require_visit_context
 from .schemas import AvatarOutfitBody, AvatarOutfitResponse, TitleUpdateBody
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

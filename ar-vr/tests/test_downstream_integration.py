@@ -7,8 +7,8 @@ import httpx
 import jwt
 import pytest
 from app import config
-from app.main import app
 from app.gateway_helpers import downstream_error
+from app.main import app
 from app.services.tryon_service import TryOnService
 from app.services.wya_service import WYAService
 from auth_support import ensure_account

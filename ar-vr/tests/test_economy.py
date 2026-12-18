@@ -32,7 +32,6 @@ two_user_client = TestClient(app, headers={"Authorization": f"Bearer {user_token
 
 def test_gift_to_self():
     """Gifting to oneself must be rejected."""
-    c = auth_client
     a = "user-self"
     ensure_account(a)
     token_a = _make_token(a)
@@ -47,7 +46,6 @@ def test_gift_to_self():
 
 def test_gift_insufficient_balance():
     """Gifting more credits than the sender has must fail."""
-    c = auth_client
     a = "user-insufficient"
     b = "user-receiver"
     ensure_account(a)
@@ -86,13 +84,12 @@ def test_gift_insufficient_balance():
 
 def test_gift_other_user_item():
     """Gifting an item that the sender does not own must fail or be rejected."""
-    c = auth_client
     a = "user-item-gifter"
     b = "user-item-receiver"
     ensure_account(a)
     ensure_account(b)
     token_a = _make_token(a)
-    token_b = _make_token(b)
+    _make_token(b)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
 
     resp = client_a.post(
@@ -105,7 +102,6 @@ def test_gift_other_user_item():
 
 def test_trade_expired():
     """Accepting an expired trade must fail."""
-    c = auth_client
     a = "user-trade-a"
     b = "user-trade-b"
     ensure_account(a)
@@ -150,7 +146,6 @@ def test_trade_expired():
 
 def test_trade_double_claim_denied():
     """Accepting a trade twice must be denied."""
-    c = auth_client
     a = "user-trade-c"
     b = "user-trade-d"
     ensure_account(a)
@@ -197,7 +192,6 @@ def test_trade_double_claim_denied():
 
 def test_daily_double_claim():
     """Double daily claim must be prevented via idempotency key."""
-    c = auth_client
     a = "user-daily"
     ensure_account(a)
     token_a = _make_token(a)
@@ -232,7 +226,6 @@ def test_daily_double_claim():
 
 def test_non_admin_gets_403():
     """Non-admin user getting 403 on admin adjustment."""
-    c = auth_client
     a = "user-nonadmin"
     ensure_account(a)
     ensure_account("admin-user")
@@ -240,7 +233,7 @@ def test_non_admin_gets_403():
     token_a = _make_token(a)
     token_admin = _make_token("admin-user")
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
-    client_admin = TestClient(app, headers={"Authorization": f"Bearer {token_admin}"})
+    TestClient(app, headers={"Authorization": f"Bearer {token_admin}"})
 
     # Non-admin should get 403 on admin adjustment
     resp = client_a.post(
@@ -253,7 +246,6 @@ def test_non_admin_gets_403():
 def test_ledger_rows_only_append(monkeypatch):
     """Ledger rows should only append, not overwrite."""
     monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "admin-user")
-    c = auth_client
     a = "user-ledger"
     b = "user-receiver"
     ensure_account(a)
@@ -262,7 +254,7 @@ def test_ledger_rows_only_append(monkeypatch):
 
     token_a = _make_token(a)
     token_admin = _make_token("admin-user")
-    client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
+    TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
     client_admin = TestClient(app, headers={"Authorization": f"Bearer {token_admin}"})
 
     # Make two separate adjustments as admin
@@ -298,7 +290,6 @@ def test_ledger_rows_only_append(monkeypatch):
 
 def test_social_report_user_self():
     """Reporting yourself must be rejected."""
-    c = auth_client
     a = "user-report-self"
     ensure_account(a)
     token_a = _make_token(a)
@@ -313,7 +304,6 @@ def test_social_report_user_self():
 
 def test_social_report_user_valid():
     """Valid report submission should work."""
-    c = auth_client
     a = "user-report-valid-1"
     b = "user-report-valid-2"
     ensure_account(a)
@@ -322,7 +312,7 @@ def test_social_report_user_valid():
     token_a = _make_token(a)
     token_b = _make_token(b)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
-    client_b = TestClient(app, headers={"Authorization": f"Bearer {token_b}"})
+    TestClient(app, headers={"Authorization": f"Bearer {token_b}"})
 
     # User a makes a report about user b
     try:

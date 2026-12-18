@@ -3,17 +3,15 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import database
 from .auth import get_current_user
 from .gateway_helpers import _record_activity
 from .routes_inventory_state import _normalize_visited_rooms
+from .routes_room import _bool_map, _npc_destinations, _vehicle_state_payload, _venue_npc_state, _world_row
 from .routes_social import _require_visit_context, _resolve_home_owner
-from .routes_room import _bool_map, _npc_destinations, _venue_npc_state, _vehicle_state_payload, _world_row
 from .schemas import WorldStateBody
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

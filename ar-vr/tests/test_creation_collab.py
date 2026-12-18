@@ -116,7 +116,8 @@ def test_merge_keeps_two_objects_sharing_one_asset_separate(isolated_client):
     # Legacy scenes without ids: two sofas must not collapse into one key.
     creation_id = seed_creation("owner-user")
     headers = auth_headers("owner-user")
-    sofa = lambda x: {"asset_id": "sofa-modern", "position": {"x": x, "y": 0, "z": 0}}
+    def sofa(x):
+        return {"asset_id": "sofa-modern", "position": {"x": x, "y": 0, "z": 0}}
     base = {"objects": [sofa(0), sofa(10)]}
     local = {"objects": [sofa(1), sofa(10)]}   # moved the first sofa only
     remote = {"objects": [sofa(0), sofa(11)]}  # moved the second sofa only

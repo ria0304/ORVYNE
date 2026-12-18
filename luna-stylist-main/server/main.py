@@ -210,26 +210,22 @@ async def chat(request: Request, body: ChatRequest):
             # Extract key fields from context for behaviour/speech
             world_ctx = ctx_dict.get("world", {}) or {}
             activity = str(world_ctx.get("activity") or ctx_dict.get("activity") or "on_foot")
-            location = str(world_ctx.get("room") or world_ctx.get("location") or "lane")
+            str(world_ctx.get("room") or world_ctx.get("location") or "lane")
             driving = activity == "driving"
 
             # Determine Luna's physical behaviour mode from context
             if driving:
                 mode = "ride"
-                reason = "Luna rides along while you drive; she waits at the parked spot on exit."
             elif activity in ("shopping", "venue", "home_visit"):
                 mode = "follow_interior" if ctx_dict.get("same_place") else "wait_at_threshold"
-                reason = "Luna follows indoors when she is in the same place, otherwise waits at the threshold."
                 if mode == "wait_at_threshold":
-                    reason = "Luna waits at the door/threshold until you are back in her place."
+                    pass
             elif activity == "home":
                 dist = float(ctx_dict.get("distance") or 0)
                 mode = "follow" if dist > 1.2 else "stay"
-                reason = "At home Luna stays near you and comes closer when you move away."
             else:
                 dist = float(ctx_dict.get("distance") or 0)
                 mode = "approach" if dist > 4.0 else "follow"
-                reason = "Luna follows at shoulder distance and approaches when far behind."
 
             # Extract social awareness facts from context
             core_ctx = ctx_dict.get("core", {}) or {}

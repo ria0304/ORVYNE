@@ -91,7 +91,6 @@ class JewelryModel:
         if self.band_w < 0.8:
             raise ValueError("band too thin for manufacture (<0.8mm)")
         # stone vs setting clearance: halo/bezel need margin
-        r = self.stone_r_mm
         if "bezel" in self.setting.lower() and self.band_w < 1.0:
             raise ValueError("bezel setting needs band_w >= 1.0mm")
 

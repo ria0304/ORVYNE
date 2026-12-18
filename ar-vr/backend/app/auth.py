@@ -28,11 +28,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
-from sqlalchemy.orm import Session
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from . import config, database
 from .rate_limiter import limiter
@@ -489,7 +489,7 @@ async def register(
             _set_auth_cookie(response, access_token)
         else:
             payload["access_token"] = access_token
-            payload["token_type"] = "bearer"
+            payload["token_type"] = "bearer"  # noqa: S105  (OAuth token type, not a password)
         return payload
     finally:
         db.close()
@@ -548,7 +548,7 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
             _set_auth_cookie(response, access_token)
         else:
             payload["access_token"] = access_token
-            payload["token_type"] = "bearer"
+            payload["token_type"] = "bearer"  # noqa: S105  (OAuth token type, not a password)
         return payload
     finally:
         db.close()

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import random
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 768
 BG = (8, 14, 11)
@@ -118,7 +118,7 @@ def gemstone(img: Image.Image, cx: float, cy: float, r: float, pal,
     # subsurface scattering simulation: displaced translucent halo
     # simulates light entering gem, scattering inside, and exiting at different point
     ss_strength = 0.35 if sparkle else 0.15
-    for ss_i in range(int(ss_strength * 10)):
+    for _ss_i in range(int(ss_strength * 10)):
         # random entry point on gem boundary
         angle = random.random() * 2 * math.pi
         entry_x = cx + rx * math.cos(angle)
@@ -168,7 +168,7 @@ def _phoenix_filled(d, pal, gem_pal, cx=384, cy=360, s=1.0, spread=1.0):
     # light outer coverts over darker flight feathers, with clear gaps
     for side in (-1, 1):
         sx = cx + side*18*s
-        for row, (dy, ln, wd, tone, ol) in enumerate(
+        for _row, (dy, ln, _wd, tone, ol) in enumerate(
                 ((6, 215, 34, hi, mid), (34, 180, 30, mid, hi), (60, 140, 26, dark, mid))):
             for f in range(6):  # 6 primaries per row, spread along the arc
                 t = f / 5
@@ -218,7 +218,6 @@ def render_realistic(jewelry_type: str, metal_name: str, stone: str, shape: str,
     C = SIZE // 2
     r = 34 + 26 * (max(carat, 0.2) ** (1/3))  # gem radius px from carat
     back = view == "back"
-    tiny = 0.82 if view == "perspective" else 1.0
     if view == "side":
         shadow(img, [C-160, 500, C+160, 540])
     else:
@@ -270,7 +269,7 @@ def render_realistic(jewelry_type: str, metal_name: str, stone: str, shape: str,
                  (C+60, 232), (C+135, 295), (C+188, 385), (C+205, 515)]
         d.line(inner, fill=pal[1], width=14, joint="curve")
         d.line([(x, y-8) for x, y in inner], fill=pal[2], width=4, joint="curve")
-        for i, (sx, sy, gr) in enumerate(((-140, 285, 16), (-60, 228, 20), (0, 208, r), (60, 228, 20), (140, 285, 16))):
+        for (sx, sy, gr) in (((-140, 285, 16), (-60, 228, 20), (0, 208, r), (60, 228, 20), (140, 285, 16))):
             d.ellipse([C+sx-gr-7, sy-gr*1.2-7, C+sx+gr+7, sy+gr*1.2+7], outline=pal[1], width=4)
             gemstone(img, C+sx, sy, gr, gpal, shape)
         d = ImageDraw.Draw(img)

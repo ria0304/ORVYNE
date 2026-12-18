@@ -304,7 +304,7 @@ def load_embedding(conn, item_id: str):
 
 # ── NEW: Feedback Helpers ─────────────────────────────────────────────────────
 
-def save_feedback(conn, user_id: str, action: str, outfit_id: str = None, item_id: str = None, context: str = None):
+def save_feedback(conn, user_id: str, action: str, outfit_id: str | None = None, item_id: str | None = None, context: str | None = None):
     """Save user feedback for outfit or item."""
     conn.execute(
         """INSERT INTO outfit_feedback (user_id, outfit_id, item_id, action, context, created_at)
@@ -327,8 +327,8 @@ def get_feedback_history(conn, user_id: str, limit: int = 50):
 
 # ── NEW: Wear Log Helpers ────────────────────────────────────────────────────
 
-def log_wear(conn, user_id: str, item_id: str, outfit_id: str = None, 
-             occasion: str = None, weather: str = None, temperature: float = None, time_of_day: str = None):
+def log_wear(conn, user_id: str, item_id: str, outfit_id: str | None = None, 
+             occasion: str | None = None, weather: str | None = None, temperature: float | None = None, time_of_day: str | None = None):
     """Log when an item or outfit is worn."""
     conn.execute(
         """INSERT INTO wear_logs (user_id, item_id, outfit_id, occasion, weather, temperature, time_of_day, created_at)
@@ -350,7 +350,7 @@ def get_wear_history(conn, user_id: str, days: int = 30):
 
 # ── NEW: Search History Helpers ─────────────────────────────────────────────
 
-def log_search(conn, user_id: str, query: str, results_count: int, intent: str = None):
+def log_search(conn, user_id: str, query: str, results_count: int, intent: str | None = None):
     """Log user search queries."""
     conn.execute(
         """INSERT INTO search_history (user_id, query, results_count, intent, created_at)
@@ -373,7 +373,7 @@ def get_recent_searches(conn, user_id: str, limit: int = 10):
 
 # ── NEW: Conversation Memory Helpers ────────────────────────────────────────
 
-def save_conversation(conn, user_id: str, message: str, response: str, intent: str = None):
+def save_conversation(conn, user_id: str, message: str, response: str, intent: str | None = None):
     """Save conversation history."""
     conn.execute(
         """INSERT INTO conversation_memory (user_id, message, response, intent, created_at)
@@ -396,8 +396,8 @@ def get_recent_conversations(conn, user_id: str, limit: int = 10):
 
 # ── NEW: Style Evolution Helpers ────────────────────────────────────────────
 
-def save_evolution_snapshot(conn, user_id: str, styles: str, color_preference: str = None, 
-                            comfort_level: str = None, silhouette: str = None):
+def save_evolution_snapshot(conn, user_id: str, styles: str, color_preference: str | None = None, 
+                            comfort_level: str | None = None, silhouette: str | None = None):
     """Save a style evolution snapshot."""
     conn.execute(
         """INSERT INTO style_evolution (user_id, styles, color_preference, comfort_level, silhouette, snapshot_date)

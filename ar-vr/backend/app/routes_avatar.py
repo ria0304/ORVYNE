@@ -8,10 +8,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from pydantic import BaseModel, ConfigDict
-
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict
 
 from . import avatar_generation, avatar_reconstruction, avatar_store, database
 from .auth import get_current_user
@@ -19,11 +18,13 @@ from .gateway_helpers import _record_activity
 from .rate_limiter import limiter
 from .routes_social import _require_visit_context
 from .schemas import (
-    AvatarAdjustBody, AvatarConsentBody, AvatarGenerateBody, AvatarModelBody,
-    AvatarProfileBody, AvatarReconstructBody,
+    AvatarAdjustBody,
+    AvatarConsentBody,
+    AvatarGenerateBody,
+    AvatarModelBody,
+    AvatarProfileBody,
+    AvatarReconstructBody,
 )
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

@@ -190,7 +190,7 @@ def test_each_user_reaches_wya_with_their_own_token():
         sub = jwt.decode(token, options={"verify_signature": False})["sub"]
         return [{"owner": sub}]
 
-    with Downstream() as ds:
+    with Downstream():
         ea, _, ra = _register()
         eb, _, rb = _register()
         with patch("app.services.wya_service.WYAService.get_wardrobe", get_wardrobe):

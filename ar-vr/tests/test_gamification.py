@@ -6,7 +6,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from app import auth, config, crafting_service, database, main
+from app import auth, config, crafting_service, database, routes_commissions
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -281,7 +281,7 @@ def test_commissions_offline_fallback_and_idempotent_claim(isolated_client, monk
         class _Dead:
             async def ping(self):
                 return False
-        monkeypatch.setattr(main, svc_name, lambda: _Dead())
+        monkeypatch.setattr(routes_commissions, svc_name, lambda: _Dead())
 
     res = client.get("/api/commissions", headers=headers(u1))
     assert res.status_code == 200
@@ -342,7 +342,7 @@ def test_contextual_commission_requires_weather_and_period(isolated_client, monk
             return True
 
     for svc_name in ("get_wya_service", "get_tryon_service", "get_velaris_service"):
-        monkeypatch.setattr(main, svc_name, lambda: _Alive())
+        monkeypatch.setattr(routes_commissions, svc_name, lambda: _Alive())
 
     # Set rainy evening in world state before listing commissions
     client.put("/api/world/state", headers=headers(u1), json={"weather": "rain", "time_of_day": 0.85})
@@ -447,7 +447,7 @@ def test_multi_step_district_mission_lifecycle(isolated_client, monkeypatch):
             return False
 
     for svc_name in ("get_wya_service", "get_tryon_service", "get_velaris_service"):
-        monkeypatch.setattr(main, svc_name, lambda: _Dead())
+        monkeypatch.setattr(routes_commissions, svc_name, lambda: _Dead())
 
     # Dismiss 1 existing offered commission so story-district-tour is seeded on next list
     initial = client.get("/api/commissions", headers=headers(u1)).json()["commissions"]

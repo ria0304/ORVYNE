@@ -6,16 +6,13 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Dict
 
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
-
-from fastapi import Depends, HTTPException, Request
 
 from . import database, npc_dialogue
 from .auth import get_current_user
 from .gateway_helpers import _advance_story_for_activity, _record_activity
 from .routes_social import _require_visit_context
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

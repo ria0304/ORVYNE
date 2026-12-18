@@ -228,7 +228,7 @@ class TestUserIsolation:
         
         # User B reads state - should get their own (default or previous), not User A's
         response = client_b.get("/api/luna/state/get_state")
-        data = response.json()
+        response.json()
         # Should NOT show User A's "happy" state if User B hasn't set their own
         # (Unless they happen to also be set to "happy")
         assert response.status_code == 200
@@ -269,7 +269,7 @@ class TestDatabaseErrorHandling:
         client_a.post("/api/luna/state/set_state", json={"state": "idle"})
         
         # Try to set invalid state
-        response = client_a.post("/api/luna/state/set_state", json={"state": ""})
+        client_a.post("/api/luna/state/set_state", json={"state": ""})
         
         # State should still be retrievable
         data = client_a.get("/api/luna/state/get_state")

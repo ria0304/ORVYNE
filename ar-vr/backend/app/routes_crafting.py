@@ -3,13 +3,11 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from . import crafting_service, database
 from .auth import get_current_user
-from .schemas import CraftActionBody, CraftStartBody, CraftingStationSyncBody, ResourceCollectBody, ResourceSyncBody
-
-from fastapi import APIRouter
+from .schemas import CraftActionBody, CraftingStationSyncBody, CraftStartBody, ResourceCollectBody, ResourceSyncBody
 
 router = APIRouter()
 

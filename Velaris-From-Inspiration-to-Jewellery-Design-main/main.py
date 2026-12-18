@@ -49,7 +49,7 @@ except ImportError:
 # ─── NEW: Import Module 1 type classifier ─────────────────────────────────────
 try:
     from backend.classify import router as classify_router
-    from backend.ml.type_classifier import JewelryTypeClassifier
+    from backend.ml.type_classifier import JewelryTypeClassifier  # noqa: F401  (availability probe)
     CLASSIFY_AVAILABLE = True
 except ImportError:
     CLASSIFY_AVAILABLE = False
@@ -57,7 +57,7 @@ except ImportError:
 
 # ─── NEW: Import Module 2 style classifier ────────────────────────────────────
 try:
-    from backend.ml.style_classifier import JewelryStyleClassifier
+    from backend.ml.style_classifier import JewelryStyleClassifier  # noqa: F401  (availability probe)
     from backend.style import router as style_router
     STYLE_AVAILABLE = True
 except ImportError:
@@ -67,7 +67,7 @@ except ImportError:
 # ─── NEW: Import Module 3 gemstone detector ───────────────────────────────────
 try:
     from backend.detect import router as detect_router
-    from backend.ml.gemstone_detector import GemstoneDetector
+    from backend.ml.gemstone_detector import GemstoneDetector  # noqa: F401  (availability probe)
     DETECT_AVAILABLE = True
 except ImportError:
     DETECT_AVAILABLE = False
@@ -75,7 +75,7 @@ except ImportError:
 
 # ─── NEW: Import Module 4 similarity search ───────────────────────────────────
 try:
-    from backend.ml.similarity_search import SimilaritySearch
+    from backend.ml.similarity_search import SimilaritySearch  # noqa: F401  (availability probe)
     from backend.similar import router as similar_router
     SIMILAR_AVAILABLE = True
 except ImportError:

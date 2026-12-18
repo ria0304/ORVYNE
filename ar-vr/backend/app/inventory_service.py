@@ -130,7 +130,7 @@ def _attempt_wya_wardrobe_sync(
     """Attempt to sync the WYA wardrobe. Returns True if successful."""
     try:
         from .services.wya_service import get_wya_service
-        svc = get_wya_service()
+        get_wya_service()
         # In a real implementation, we'd use a stored token or re-link
         # For now, this is a best-effort placeholder
         return True  # Placeholder: sync considered successful for tracking
@@ -276,10 +276,8 @@ def grant(
             .order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc())
             .all()
         )
-        evicted_enough = False
         for row in rows:
             if excess <= 0:
-                evicted_enough = True
                 break
             take = min(int(row.quantity or 0), excess)
             row.quantity = int(row.quantity or 0) - take
@@ -418,7 +416,6 @@ def record_velaris_design_purchase(
     carat = float(spec.get("carat") or req.get("carat") or 1.0)
 
     design_id = str(design.get("id") or "unknown")
-    item_id = f"velaris:{jewelry_type}:{design_id}"
 
     # Use a deterministic transaction key so replaying the same generation
     # never creates a duplicate row.

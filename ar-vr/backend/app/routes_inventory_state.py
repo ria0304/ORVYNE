@@ -3,14 +3,12 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import database
 from .auth import get_current_user
 from .routes_social import _require_visit_context
 from .schemas import InventoryStateBody
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

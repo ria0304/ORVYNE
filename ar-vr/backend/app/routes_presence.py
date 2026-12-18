@@ -6,15 +6,12 @@ import logging
 import time
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from . import appearance_service, config, creation_studio, database, presence, presence_store
 from .auth import get_current_user, user_id_from_token
 from .gateway_helpers import _record_activity, _require_admin
-from .routes_social import _are_friends
-from .routes_social import _active_home_visit_session, _home_visit_allowed, _is_blocked, _is_muted
-
-from fastapi import APIRouter
+from .routes_social import _active_home_visit_session, _are_friends, _home_visit_allowed, _is_blocked, _is_muted
 
 router = APIRouter()
 

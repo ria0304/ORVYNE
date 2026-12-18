@@ -39,6 +39,16 @@ ignore = [
     "RUF002",
     "RUF003",
     "RUF012",  # mutable class attributes are intentional (models/registries)
+    "E701",    # compact one-line guards (`if x: return`) are used throughout
+    "E702",    # semicolon-joined statements are used sparingly
+    "E741",    # single-letter math/geometry names (l, r, i) are intentional
+    "B905",    # adding zip(strict=) would change runtime behavior; audit separately
+    "RUF005",  # literal concatenation is often clearer than [*a, *b]
+    "RUF007",  # zip(x, x[1:]) reads better than pairwise() in places
+    "RUF015",  # next(iter(x)) is clearer at some call sites
+    "RUF034",  # useless if-else is stylistic
+    "RUF046",  # int(round(...)) keeps the int explicit at the call site
+    "RUF059",  # unused unpacked names document tuple shape
 ]
 
 [lint.per-file-ignores]
@@ -53,6 +63,18 @@ ignore = [
 "WYA-Whats-Your-Aesthetic-main/deploy_fashionclip.py" = ["T20"]
 "WYA-Whats-Your-Aesthetic-main/Test_sagemaker.py" = ["T20"]
 "ar-vr/frontend/tests/**" = ["T20"]
+# Entrypoints intentionally configure env/sys.path before importing the app.
+"ar-vr/backend/app/main.py" = ["E402"]
+"ar-vr/backend/app/database.py" = ["E402"]
+"ar-vr/backend/app/game.py" = ["E402"]
+"ar-vr/backend/app/ml_adapters.py" = ["E402"]
+"ar-vr/tests/conftest.py" = ["E402"]
+"ar-vr/tests/test_dev_services.py" = ["E402"]
+"WYA-Whats-Your-Aesthetic-main/main.py" = ["E402"]
+"WYA-Whats-Your-Aesthetic-main/services/outfit_generator.py" = ["E402"]
+"Velaris-From-Inspiration-to-Jewellery-Design-main/backend/sketch_processor.py" = ["E402"]
+# Tests may assert that any exception escapes for malformed input.
+"batisse/backend/tests/test_geometry.py" = ["B017"]
 
 [lint.isort]
 known-first-party = []

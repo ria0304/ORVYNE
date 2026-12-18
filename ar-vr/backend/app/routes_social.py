@@ -294,7 +294,7 @@ def social_search_users(q: str = Query(..., min_length=1, max_length=64), auth_u
         if not term:
             return {"users": []}
         # Search by username
-        accs = db.query(database.Account).filter(database.Account.is_active == True).all()
+        accs = db.query(database.Account).filter(database.Account.is_active.is_(True)).all()
         results = []
         for acc in accs:
             if acc.id == auth_user_id:
@@ -387,7 +387,7 @@ def social_list_suggestions(limit: int = Query(default=10, ge=1, le=50), auth_us
 
         # Build suggestions: users who have mutual connection or sent request
         # Exclude already friends, self, and pending request participants
-        all_users = db.query(database.Account).filter(database.Account.is_active == True).all()
+        all_users = db.query(database.Account).filter(database.Account.is_active.is_(True)).all()
         suggestions = []
         for user in all_users:
             user_id = user.id

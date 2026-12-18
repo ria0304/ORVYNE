@@ -128,7 +128,7 @@ It does **not** replace downstream project databases. Treat local SQLite files a
 - Set `VITE_API_URL` when the gateway is not on `http://127.0.0.1:8001`.
 - The 3D scene uses Three.js; the initial app shell is lazy-loaded.
 - The playable game client lives in `frontend/src/game/` (`OrvyneGame.tsx` mounts `world/WorldCanvas.tsx` once for every screen); controls and settings are described in the root README's quick start.
-- Playwright tests are under `frontend/tests/e2e/` and are configured by `frontend/playwright.config.ts`.
+- Playwright tests are under `frontend/tests/e2e/` and are configured by `frontend/playwright.config.ts` (full suite) and `frontend/playwright.smoke.config.ts` (pull-request subset).
 
 ## Progression (Lifestyle Mastery)
 
@@ -159,6 +159,8 @@ npm run typecheck
 npm test
 npm run build
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
+# pull-request smoke subset
+PLAYWRIGHT_CHANNEL=chrome npx playwright test --config=playwright.smoke.config.ts
 ```
 
 Notes:

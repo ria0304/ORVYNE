@@ -184,7 +184,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
         leading=14
     )
     
-    label_style = ParagraphStyle(
+    ParagraphStyle(
         'LabelStyle',
         parent=styles['Normal'],
         fontSize=9,
@@ -192,7 +192,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
         spaceAfter=2
     )
     
-    value_style = ParagraphStyle(
+    ParagraphStyle(
         'ValueStyle',
         parent=styles['Normal'],
         fontSize=11,

@@ -565,7 +565,6 @@ def complete_mission(
             "hour": body.hour,
             "day_index": body.day_index,
         }
-        ng_applied = False
         stars = int(rating["stars"])
         coins = 30 + stars * 30
         xp = 10 + stars * 15
@@ -579,7 +578,6 @@ def complete_mission(
         if body.ng_plus and prior_completed >= 9:  # the chapter that completes the set pays double
             xp *= 2
             coins = int(coins * 1.5)
-            ng_applied = True
             rating["ng_plus"] = True
         unlock_key = mission["unlock_key"]
         unlock_label = mission["unlock_label"]

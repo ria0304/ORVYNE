@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 logger = logging.getLogger(__name__)
 
 try:
-    from ai_matcher import _text_to_pseudo_embedding, cosine_similarity, fashion_matcher
+    from ai_matcher import _text_to_pseudo_embedding, cosine_similarity, fashion_matcher  # noqa: F401  (availability probe)
     MATCHER_AVAILABLE = True
 except ImportError:
     MATCHER_AVAILABLE = False
@@ -61,7 +61,7 @@ class OutfitGenerator:
         outfit: Dict[str, Any],
         style_dna: Dict[str, Any],
         wear_history: List[Dict[str, Any]],
-        color_preferences: List[str] = None
+        color_preferences: List[str] | None = None
     ) -> Dict[str, Any]:
         """
         Score an outfit based on:
@@ -250,7 +250,7 @@ class OutfitGenerator:
             
             # 3. Weather (30%)
             weather = context.get('weather', 'unknown')
-            outfit_colors = [item.get('color', '') for item in outfit.get('items', [])]
+            [item.get('color', '') for item in outfit.get('items', [])]
             outfit_fabrics = [item.get('fabric', '') for item in outfit.get('items', [])]
             
             if weather == 'cold' or weather == 'winter':
@@ -369,7 +369,7 @@ class OutfitGenerator:
     def get_wardrobe_analytics(
         self,
         wardrobe_items: List[Dict[str, Any]],
-        wear_history: List[Dict[str, Any]] = None
+        wear_history: List[Dict[str, Any]] | None = None
     ) -> Dict[str, Any]:
         """
         Calculate wardrobe analytics:

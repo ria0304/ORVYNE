@@ -506,7 +506,7 @@ class ServiceManager:
             log_path = self.log_dir / f"{spec.name}.log"
             try:
                 with log_path.open("ab") as log_file:
-                    process = subprocess.Popen(
+                    process = subprocess.Popen(  # noqa: S603 - fixed local command specs, no shell
                         list(spec.command),
                         cwd=str(spec.cwd),
                         env=child_env,

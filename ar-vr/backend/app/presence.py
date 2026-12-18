@@ -1462,7 +1462,7 @@ class PresenceHub:
 
     async def _is_muted_between(self, muter_id: str, muted_id: str, scope: str = "all") -> bool:
         """Check if muted_id is muted by muter_id within the given scope."""
-        q = self._db_query_user_mute(muter_id, muted_id) if hasattr(self, '_db_query_user_mute') else None
+        self._db_query_user_mute(muter_id, muted_id) if hasattr(self, '_db_query_user_mute') else None
         muted = self._get_muted_ids(muter_id, scope)
         return muted_id in muted
 
@@ -1470,7 +1470,7 @@ class PresenceHub:
         """Return set of user IDs muted by muter_id within the given scope."""
         cache = self._mute_cache.get(muter_id, {})
         muted: set[str] = set()
-        for (bid, bscope), mid_set in cache.items():
+        for (_bid, bscope), mid_set in cache.items():
             if bscope == scope or bscope == "all":
                 muted.update(mid_set)
         return muted

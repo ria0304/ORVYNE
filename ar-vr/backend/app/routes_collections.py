@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import database, harmony_service, inventory_service, mall
 from .auth import get_current_user
@@ -14,8 +14,6 @@ from .gateway_helpers import _record_activity
 from .routes_inventory_state import _normalize_inventory_slots, _normalize_visited_rooms
 from .routes_social import _require_visit_context
 from .schemas import DesignCollectionPayload, DesignCollectionSaveBody
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

@@ -338,7 +338,7 @@ def resolve_category_with_geometry(
     confidence: float,
     aspect_ratio: float,
     flare: bool,
-    top_ratio: float = None,
+    top_ratio: float | None = None,
 ) -> str:
     """
     Silhouette-geometry override for the vision category.

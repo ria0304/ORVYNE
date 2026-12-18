@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 
-from .model import JewelryModel, normalize_cut, round_stone_radius_mm
+from .model import JewelryModel, normalize_cut, round_stone_radius_mm  # noqa: F401  (re-exported)
 
 VIEWBOX = "0 0 200 200"
 CX, CY = 100, 100
@@ -209,7 +209,6 @@ def _ring(g: CadParams, view: str, uid: str) -> str:
 
 
 def _generic_body(g: CadParams, view: str, uid: str, span: float, label: str) -> str:
-    s = g.stroke
     rx, ry = g.gem_dims_px()
     gem = gem_shape_elements(g, CX, CY, uid)
     if view == "side":
@@ -330,7 +329,6 @@ def prims_to_svg(g: CadParams, uid: str, view: str) -> str:
     """Render canonical model primitives (mm) into SVG coords. Styling only here."""
     prims = g.model.primitives(view)
     # fit model bbox into 200px canvas with padding
-    import math as _m
     boxes = [p.bbox() for p in prims]
     x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
     x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)

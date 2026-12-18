@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 # Optional pywebpush dependency
 # ---------------------------------------------------------------------------
 try:
-    from pywebpush import WebPushException, webpush
+    from pywebpush import WebPushException, webpush  # noqa: F401  (availability probe)
     WEBPUSH_AVAILABLE = True
 except ImportError:
     WEBPUSH_AVAILABLE = False

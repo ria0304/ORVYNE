@@ -252,7 +252,7 @@ def quality_gate(rgb: np.ndarray) -> Dict[str, Any]:
     if not seg.mask.any():
         raise CPUProviderError(422, "No person was detected. Use a plain background and even light, and stand fully in frame.")
     x0, y0, x1, y1 = seg.bbox
-    bw, bh = x1 - x0, y1 - y0
+    _bw, bh = x1 - x0, y1 - y0
     if float(seg.mask.mean()) < 0.02:
         raise CPUProviderError(422, "No clear person was detected. Step closer with a plain background and retake.")
     margin_x = max(1, int(width * 0.004))
@@ -303,7 +303,7 @@ def analyse_photo(rgb: np.ndarray, gate: Dict[str, Any]) -> Dict[str, Any]:
     height, width = rgb.shape[:2]
 
     profile = _smooth([w for (_, _, _, w) in _row_profile(mask, y0, y1)], max(1, bh // 45))
-    rows = _row_profile(mask, y0, y1)
+    _row_profile(mask, y0, y1)
 
     head_width_band = profile[int(0.02 * bh):max(int(0.02 * bh) + 1, int(0.11 * bh))]
     head_w = float(np.median(head_width_band)) if head_width_band else bw * 0.35
@@ -670,7 +670,6 @@ def _rings_part(part: Part, *, y0: float, y1: float, r_top: float, r_bot: float,
         y = y0 + (y1 - y0) * t
         rx = r_top + (r_bot - r_top) * t
         rz = rx * z_scale
-        blend = t  # 0 at top -> weights toward joint_a (top), 1 toward joint_b
         for si in range(segs + 1):
             theta = -math.pi + (2 * math.pi) * (si / segs)
             x = x_offset + rx * math.sin(theta)
@@ -748,13 +747,13 @@ def build_mesh(analysis: Dict[str, Any], seed: str) -> Tuple[Dict[str, np.ndarra
     head_h = max(0.12, ratios["head"] * h)
     head_y = h - head_h * 0.5
     shoulder_y = h * (1.0 - (analysis["shoulder_y"] - analysis["bbox"][1]) / max(1.0, analysis["bbox"][3] - analysis["bbox"][1]))
-    waist_y = h * (1.0 - (analysis["waist_y"] - analysis["bbox"][1]) / max(1.0, analysis["bbox"][3] - analysis["bbox"][1]))
+    h * (1.0 - (analysis["waist_y"] - analysis["bbox"][1]) / max(1.0, analysis["bbox"][3] - analysis["bbox"][1]))
     hip_y = h * (1.0 - (analysis["hip_y"] - analysis["bbox"][1]) / max(1.0, analysis["bbox"][3] - analysis["bbox"][1]))
     shoulder_half = max(0.12, ratios["shoulder"] * h * 0.5)
     hip_half = max(0.08, ratios["hip"] * h * 0.5)
     waist_half = max(0.07, ratios["waist"] * h * 0.5)
     torso_rx_top = shoulder_half * 0.72
-    torso_rx_mid = waist_half * 0.72
+    waist_half * 0.72
     torso_rx_hip = hip_half * 0.72
     arm_x = max(shoulder_half * 0.82, 0.16)
     leg_x = max(hip_half * 0.48, 0.07)
@@ -929,7 +928,7 @@ def build_glb(mesh_data: Dict[str, Any], atlas_png: bytes, seed: str) -> bytes:
     # texture image
     image_view = add_view(atlas_png)
     # nodes: 0 Armature, 1..7 bones, then meshes
-    node_count_bones = 1 + len(BONE_NAMES)
+    1 + len(BONE_NAMES)
     bone_index = {i: 1 + i for i in range(len(BONE_NAMES))}
     # parent map: Hips->Armature(0), Spine->Hips(0), Head->Spine(1), arms->Spine, legs->Hips
     parents = {0: 0, 1: 0, 2: 1, 3: 1, 4: 1, 5: 0, 6: 0}
@@ -1084,7 +1083,7 @@ def compute_fidelity(analysis: Dict[str, Any], mesh_data: Dict[str, Any], atlas:
     mask: np.ndarray = analysis["mask"]
     bbox = analysis["bbox"]
     x0, y0, x1, y1 = bbox
-    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    _bw, bh = max(1, x1 - x0), max(1, y1 - y0)
     grid_w, grid_h = 96, 192
     gt = cv2.resize(mask.astype(np.uint8), (grid_w, grid_h), interpolation=cv2.INTER_NEAREST).astype(bool)
     pred = _rasterise_silhouette(mesh_data, bbox, mask.shape)

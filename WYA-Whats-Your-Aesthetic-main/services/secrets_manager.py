@@ -5,7 +5,6 @@ Used to fetch JWT secrets and API keys securely.
 """
 import json
 import os
-from functools import lru_cache
 from typing import Any, Dict, Optional
 
 import boto3
@@ -21,7 +20,6 @@ class SecretsManager:
         )
         self._cache: Dict[str, Any] = {}
     
-    @lru_cache(maxsize=10)
     def get_secret(self, secret_id: str) -> Dict[str, Any]:
         """
         Retrieve secret from AWS Secrets Manager.
@@ -33,10 +31,13 @@ class SecretsManager:
         Returns:
             Dict containing parsed secret values
         """
+        if secret_id in self._cache:
+            return self._cache[secret_id]
         try:
             response = self.client.get_secret_value(SecretId=secret_id)
             secret_string = response['SecretString']
-            return json.loads(secret_string)
+            self._cache[secret_id] = json.loads(secret_string)
+            return self._cache[secret_id]
         except Exception as e:
             raise RuntimeError(f"Failed to retrieve secret {secret_id}: {e!s}") from e
     

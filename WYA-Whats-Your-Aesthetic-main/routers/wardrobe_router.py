@@ -135,7 +135,7 @@ async def delete_wardrobe_item(item_id: str, user: UserProfile = Depends(get_cur
 
 
 @router.post("/{item_id}/wear")
-async def wear_item(item_id: str, data: Dict[str, Any] = None, user: UserProfile = Depends(get_current_user)):
+async def wear_item(item_id: str, data: Dict[str, Any] | None = None, user: UserProfile = Depends(get_current_user)):
     conn = get_db()
     try:
         worn_at = data.get('worn_at', datetime.utcnow().isoformat()) if data else datetime.utcnow().isoformat()

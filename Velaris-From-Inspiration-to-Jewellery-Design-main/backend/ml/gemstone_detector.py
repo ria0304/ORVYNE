@@ -74,7 +74,7 @@ except ImportError:
     logger.warning('[gemstone_detector] ultralytics not installed — YOLO backend disabled. pip install ultralytics to enable it.', exc_info=True)
 
 try:
-    import torch
+    import torch  # noqa: F401  (availability probe)
     from transformers import OwlViTForObjectDetection, OwlViTProcessor
 
     _OWL_AVAILABLE = True

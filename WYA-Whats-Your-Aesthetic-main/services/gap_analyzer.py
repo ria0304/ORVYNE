@@ -233,7 +233,7 @@ def _item_to_embedding(item: Dict[str, Any]) -> np.ndarray:
 
     # category axes [top, bottom, outerwear, dress, shoes, accessory, casual, formal]
     cat_vec = [0.0] * 8
-    for i, (grp, members) in enumerate(CATEGORY_GROUPS.items()):
+    for i, (_grp, members) in enumerate(CATEGORY_GROUPS.items()):
         if cat in members:
             cat_vec[i] = 1.0
             break
@@ -331,7 +331,7 @@ class GapAnalyzer:
         wardrobe_items: List[Dict[str, Any]],
         inspired_category: str = "",
         include_shopping_links: bool = True,
-        user_preferences: Dict[str, Any] = None,
+        user_preferences: Dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """
         Full pipeline:
@@ -382,7 +382,7 @@ class GapAnalyzer:
         total = max(len(wardrobe_items), 1)
         actual_neutral_ratio = neutral_count / total
         actual_pattern_ratio = patterned_count / total
-        avg_sustainability = sustainability_score / total
+        sustainability_score / total
 
         # --- Gap detection -------------------------------------------------------
         gaps: List[Dict[str, Any]] = []
@@ -496,7 +496,7 @@ class GapAnalyzer:
 
             times_worn = item.get("sustainability_score", 0) or 0
             # Use created_at as proxy for first wear if last_worn_at not available
-            last_worn = item.get("last_worn_at")
+            item.get("last_worn_at")
             usage = _compute_usage_sustainability(times_worn, None)
             usage_data.append(usage)
 
@@ -657,8 +657,8 @@ def _extract_material(text: str) -> str:
 def _compute_environmental_impact(item: Dict[str, Any]) -> Dict[str, Any]:
     """Compute environmental impact for one wardrobe item."""
     name = (item.get("name") or "").lower()
-    color = (item.get("color") or "").lower()
-    category = (item.get("category") or "").lower()
+    (item.get("color") or "").lower()
+    (item.get("category") or "").lower()
     fabric = (item.get("fabric") or "").lower()
 
     # Determine material from name/fabric
@@ -747,7 +747,7 @@ def _generate_reuse_recommendations(item: Dict[str, Any], times_worn: int, prima
     recommendations: List[Dict[str, Any]] = []
     name = (item.get("name") or "").lower()
     category = (item.get("category") or "").lower()
-    color = (item.get("color") or "").lower()
+    (item.get("color") or "").lower()
 
     if times_worn < 3:
         # Minimally worn — recommend featuring or swapping

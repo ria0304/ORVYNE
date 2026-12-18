@@ -10,11 +10,12 @@ import hashlib
 import io
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import requests
 
-CACHE_DIR = Path(os.getenv("BEAUTY_CACHE_DIR", "/tmp/velaris_beauty"))
+CACHE_DIR = Path(os.getenv("BEAUTY_CACHE_DIR", str(Path(tempfile.gettempdir()) / "velaris_beauty")))
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 HF_T2I_MODEL = os.getenv("BEAUTY_HF_MODEL", "black-forest-labs/FLUX.1-schnell")

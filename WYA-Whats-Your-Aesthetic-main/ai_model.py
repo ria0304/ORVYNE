@@ -208,7 +208,7 @@ class FashionAIModel:
 
     @staticmethod
     async def get_outfit_suggestion(
-        image_data: str, variation: int = 0, user_id: str = None, season: str = "summer"
+        image_data: str, variation: int = 0, user_id: str | None = None, season: str = "summer"
     ) -> Dict[str, Any]:
         try:
             tag = await FashionAIModel.autotag_garment(image_data)
@@ -216,7 +216,7 @@ class FashionAIModel:
                 raise ValueError("Failed to identify garment")
 
             category = tag["category"]
-            color = tag["color"]
+            tag["color"]
             rgb = tag["rgb"]
             detected = tag["name"]
 
@@ -370,8 +370,8 @@ class FashionAIModel:
     @staticmethod
     def get_evolution_data(
         items: List[Dict[str, Any]],
-        history: List[Dict[str, Any]] = [],
-        snapshots: List[Dict[str, Any]] = None
+        history: List[Dict[str, Any]] | None = None,
+        snapshots: List[Dict[str, Any]] | None = None
     ) -> Dict[str, Any]:
         if not fashion_matcher:
             return {
@@ -460,7 +460,7 @@ class FashionAIModel:
     @staticmethod
     async def get_wardrobe_analytics(
         wardrobe_items: List[Dict[str, Any]],
-        wear_history: List[Dict[str, Any]] = None
+        wear_history: List[Dict[str, Any]] | None = None
     ) -> Dict[str, Any]:
         return FashionAIModel.outfit_generator.get_wardrobe_analytics(wardrobe_items, wear_history)
 
@@ -515,7 +515,7 @@ class FashionAIModel:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _get_color_suggestions(base_color: str, category: str = None) -> Dict[str, Any]:
+    def _get_color_suggestions(base_color: str, category: str | None = None) -> Dict[str, Any]:
         suggestions: Dict[str, Any] = {
             "complementary": [], "analogous": [], "monochromatic": [],
             "seasonal": {"summer": [], "winter": [], "spring": [], "fall": []},

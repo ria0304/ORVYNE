@@ -6,20 +6,23 @@ import math
 import uuid
 from typing import Any, Dict
 
-from pydantic import BaseModel, ConfigDict, Field
-
 import httpx
-from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import database, home_generation, home_glb_export
 from .auth import get_current_user
-from .routes_navigation import _player_to_dict
-from .routes_social import _active_home_visit_session, _home_visit_allowed, _is_blocked, _require_visit_context, _resolve_home_owner
 from .gateway_helpers import downstream_error
+from .routes_navigation import _player_to_dict
+from .routes_social import (
+    _active_home_visit_session,
+    _home_visit_allowed,
+    _is_blocked,
+    _require_visit_context,
+    _resolve_home_owner,
+)
 from .services.batisse_service import get_batisse_service
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

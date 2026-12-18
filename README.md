@@ -387,7 +387,7 @@ Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Triggers on ev
 
 | Job | Runs in | What it checks |
 |---|---|---|
-| `backend-tests` | `ar-vr/` | Gateway pytest with coverage (80% floor) against a real Redis service, plus Ruff, mypy ratchet, Bandit and pip-audit |
+| `backend-tests` | `ar-vr/` | Gateway pytest with coverage (70% floor) against a real Redis service, plus Ruff, mypy ratchet, Bandit and pip-audit |
 | `subproject-tests` | each service | WYA, VELARIS, TryOn, BATISSE backend and Luna Stylist suites |
 | `frontend-checks` | `ar-vr/frontend/` | `tsc`, ESLint, unit tests, production build |
 | `batisse-frontend-checks` | `batisse/frontend/` | `tsc`, unit tests, production build |

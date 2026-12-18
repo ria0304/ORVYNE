@@ -1,20 +1,17 @@
 """Server-authoritative mall wallet endpoints extracted from main.py."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
-import logging
-
-from fastapi import Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from . import database, inventory_service, mall
 from .auth import get_current_user
 from .gateway_helpers import _raise_mall_error
 from .routes_wardrobe import _wya_call
-from .services.wya_service import get_wya_service
 from .schemas import MallPurchaseBody
-
-from fastapi import APIRouter
+from .services.wya_service import get_wya_service
 
 router = APIRouter()
 

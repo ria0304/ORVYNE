@@ -22,8 +22,6 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ..downstream_tokens import downstream_headers
-
 # TryOn backend base URL
 from ..config import (  # configured via config in production
     BATISSE_BASE_URL,
@@ -33,6 +31,7 @@ from ..config import (  # configured via config in production
 from ..config import (
     TRYON_BASE_URL as TRYON_BASE,
 )
+from ..downstream_tokens import downstream_headers
 from .health import health_response_ok
 from .http_client import LoopBoundClient, downstream_event_hooks
 

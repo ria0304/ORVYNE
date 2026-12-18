@@ -3,16 +3,14 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from . import commission_service, database, harmony_service, progression_service
+from .auth import get_current_user
 from .schemas import CommissionClaimBody, HarmonyRecomputeBody, VenueVisitBody
 from .services.tryon_service import get_tryon_service
 from .services.velaris_service import get_velaris_service
 from .services.wya_service import get_wya_service
-from .auth import get_current_user
-
-from fastapi import APIRouter
 
 router = APIRouter()
 

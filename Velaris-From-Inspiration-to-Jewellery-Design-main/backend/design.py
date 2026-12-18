@@ -329,7 +329,7 @@ def _casting_note(metal: str, jewelry_type: str) -> str:
 def _setting_note(setting: str, stone: str, avg_complexity: int) -> str:
     """Dynamic setting note based on setting type, stone, and complexity."""
     s = setting.lower()
-    st = stone.lower()
+    stone.lower()
 
     if "pavé" in s or "pave" in s:
         note = (

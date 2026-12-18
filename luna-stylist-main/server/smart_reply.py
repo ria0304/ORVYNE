@@ -115,9 +115,9 @@ async def _call_model(client: httpx.AsyncClient, model: str, messages: list, api
 
 async def get_llm_reply(
     message: str,
-    wardrobe_items: list = None,
-    history: list = None,
-    context: dict = None,
+    wardrobe_items: list | None = None,
+    history: list | None = None,
+    context: dict | None = None,
     strict: bool = False,
 ) -> str:
     """Call OpenRouter, trying each model in MODELS in order.

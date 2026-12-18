@@ -82,7 +82,7 @@ async def lifespan(_: FastAPI):
     from app.services.wya_service import get_wya_service
 
     # Initialize tryon singleton
-    tryon_svc = get_tryon_service()
+    get_tryon_service()
 
     # Verify downstream service connectivity
     db = database.get_db_session()
@@ -266,6 +266,40 @@ from . import routes_crafting, routes_inventory_state, routes_mall
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)
 app.include_router(routes_crafting.router)
+
+from . import (
+    routes_avatar,
+    routes_batisse,
+    routes_captures,
+    routes_collections,
+    routes_commissions,
+    routes_experiences,
+    routes_home,
+    routes_identity,
+    routes_luna_memory,
+    routes_meta,
+    routes_navigation,
+    routes_npcs,
+    routes_presence,
+    routes_vehicles,
+    routes_world,
+)
+
+app.include_router(routes_luna_memory.router)
+app.include_router(routes_world.router)
+app.include_router(routes_collections.router)
+app.include_router(routes_captures.router)
+app.include_router(routes_batisse.router)
+app.include_router(routes_navigation.router)
+app.include_router(routes_avatar.router)
+app.include_router(routes_home.router)
+app.include_router(routes_identity.router)
+app.include_router(routes_commissions.router)
+app.include_router(routes_vehicles.router)
+app.include_router(routes_npcs.router)
+app.include_router(routes_experiences.router)
+app.include_router(routes_meta.router)
+app.include_router(routes_presence.router)
 from .routes_social import (  # helpers owned by the social router, used by presence/collections
     _is_blocked,
     _is_muted,

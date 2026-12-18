@@ -3,14 +3,21 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import database, luna_briefing, luna_companion, luna_context, luna_memory, luna_proactive as luna_proactive_mod, luna_reminders, luna_tools
+from . import database, luna_briefing, luna_companion, luna_context, luna_memory, luna_reminders, luna_tools
+from . import luna_proactive as luna_proactive_mod
 from .auth import get_current_user, get_wya_token
 from .gateway_helpers import _record_activity
-from .schemas import LunaCompanionUpdate, MemoryCreateBody, MemoryOptOutBody, MemoryUpdateBody, ProactiveConfigBody, ReminderCreateBody, ToolExecuteBody
-
-from fastapi import APIRouter
+from .schemas import (
+    LunaCompanionUpdate,
+    MemoryCreateBody,
+    MemoryOptOutBody,
+    MemoryUpdateBody,
+    ProactiveConfigBody,
+    ReminderCreateBody,
+    ToolExecuteBody,
+)
 
 router = APIRouter()
 

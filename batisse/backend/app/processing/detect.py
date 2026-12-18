@@ -130,16 +130,16 @@ def find_gaps(walls: np.ndarray, t: float, p: DetectorParams) -> list[_Gap]:
     for orient in ("h", "v"):
         segs = _runs(walls, t, orient)
         # position of the wall band across, and along the wall
-        def across(s):
+        def across(s, orient=orient):
             return (s[1] + s[3]) / 2 if orient == "h" else (s[0] + s[2]) / 2
 
-        def start(s):
+        def start(s, orient=orient):
             return s[0] if orient == "h" else s[1]
 
-        def end(s):
+        def end(s, orient=orient):
             return s[2] if orient == "h" else s[3]
 
-        def thick(s):
+        def thick(s, orient=orient):
             return (s[3] - s[1] + 1) if orient == "h" else (s[2] - s[0] + 1)
 
         segs.sort(key=lambda s: (round(across(s) / max(t, 1)), start(s)))

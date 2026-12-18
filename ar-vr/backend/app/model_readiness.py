@@ -104,7 +104,7 @@ def env_check(name: str, required: bool = True) -> Check:
 
 def gpu_check() -> Check:
     try:
-        import torch  # noqa: local optional import
+        import torch
         if torch.cuda.is_available():
             return Check("gpu", "cuda", True, False, f"available: {torch.cuda.get_device_name(0)}")
         return Check("gpu", "cuda", False, False, "unavailable; CPU only")

@@ -62,7 +62,7 @@ class ToolSpec(BaseModel):
 # non-secret identifier and is never derived from the token.
 CONFIRMATION_TTL_SECONDS = 600
 CONFIRMATION_TOKEN_BYTES = 32
-CONFIRMATION_TOKEN_PREFIX = "cfm_"
+CONFIRMATION_TOKEN_PREFIX = "cfm_"  # noqa: S105  (token prefix, not a password)
 
 
 def _hash_token(token: str) -> str:
@@ -456,7 +456,7 @@ async def _tool_outfit_upload(
     image_type = args.get("image_type", "base64")  # "base64" or "url"
     category = args.get("category")  # user-corrected category
     colour = args.get("colour")  # user-corrected colour
-    garment_type = args.get("garment_type")  # user-corrected type
+    args.get("garment_type")  # user-corrected type
 
     if not image_data:
         return ToolResult(ok=False, tool="outfit_upload", error="Image data is required")
@@ -555,7 +555,6 @@ async def _tool_outfit_upload(
 
     # Create a garment representation in the local database
     from .luna_memory import MemoryCreateRequest, create_memory
-    memo_category = final_category or "top"
     memo_content = json.dumps({
         "category": final_category,
         "colour": final_colour,

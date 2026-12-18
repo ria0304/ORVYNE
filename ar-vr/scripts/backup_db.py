@@ -67,7 +67,11 @@ def backup_postgres(database_url: str, dest_dir: Path) -> dict[str, object]:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target = dest_dir / f"orvyne-pg-{stamp}.dump"
     clean_url = database_url.replace("postgresql+psycopg2://", "postgresql://", 1)
-    subprocess.run(["pg_dump", "--format=custom", f"--file={target}", clean_url], check=True)
+    # Fixed argv built locally, no shell: the database URL is an operator-supplied config value.
+    subprocess.run(  # noqa: S603
+        [shutil.which("pg_dump") or "pg_dump", "--format=custom", f"--file={target}", clean_url],
+        check=True,
+    )
     checksum = _sha256(target)
     (target.with_suffix(".dump.sha256")).write_text(f"{checksum}  {target.name}\n", encoding="utf-8")
     return {"ok": True, "kind": "postgres", "backup_path": str(target), "sha256": checksum}

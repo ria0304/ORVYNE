@@ -490,7 +490,7 @@ class AdvancedFashionMatcher:
         sims = [cosine_similarity(p_emb, _text_to_pseudo_embedding(w)) for w in wardrobe]
         return max(sims)
 
-    def analyze_wardrobe_gaps(self, wardrobe: List[Dict[str, Any]], style_dna: List[str] = None) -> Dict[str, Any]:
+    def analyze_wardrobe_gaps(self, wardrobe: List[Dict[str, Any]], style_dna: List[str] | None = None) -> Dict[str, Any]:
         """
         Gap analysis: use embedding cosine similarity to compare each Style DNA
         prototype against the actual wardrobe (Feature 3).

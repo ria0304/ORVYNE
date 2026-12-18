@@ -292,7 +292,7 @@ def test_fine_tune_preserves_photo_base_and_reset_restores_it(isolated_client):
 
 def test_versions_rollback_and_retention(isolated_client):
     first = reconstruct(isolated_client).json()
-    second_payload = json.loads(json.dumps(first["model_spec"]))
+    json.loads(json.dumps(first["model_spec"]))
     # second reconstruction uses a differently-coloured photo so the spec fingerprint changes
     rgb = fixture_rgb()
     tint = rgb.copy()

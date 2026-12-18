@@ -139,7 +139,7 @@ class SimilaritySearch:
             vec = vec.detach().cpu().numpy()
             return vec / (np.linalg.norm(vec) + 1e-8)
 
-    def search(self, image_b64: str, top_k: int = 5, text_prompt: str = None, augment: bool = False) -> Optional[List[Dict]]:
+    def search(self, image_b64: str, top_k: int = 5, text_prompt: str | None = None, augment: bool = False) -> Optional[List[Dict]]:
         """Find similar images using CLIP embeddings.
         
         Args:

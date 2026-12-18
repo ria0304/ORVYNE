@@ -122,7 +122,7 @@ class WardrobeAnalytics:
 
         for item in wardrobe_items:
             fabric = item.get('fabric', '').lower()
-            brand = item.get('brand', '').lower()
+            item.get('brand', '').lower()
             sustainability = item.get('sustainability_score', 0)
 
             if any(sf in fabric for sf in sustainable_fabrics):

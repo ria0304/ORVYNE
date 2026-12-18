@@ -32,7 +32,7 @@ def test_model_import_and_serve(client):
     good = '{"asset":{"version":"2.0"},"buffers":[{"uri":"data:application/octet-stream;base64,AAAA"}]}'
     r = client.post("/api/furniture/assets/import", files={"file": ("y.gltf", io.BytesIO(good.encode()), "application/json")})
     assert r.status_code == 201
-    aid2 = r.json()["id"]
+    r.json()["id"]
 
     # delete cleans up
     r = client.delete(f"/api/furniture/assets/{aid}")

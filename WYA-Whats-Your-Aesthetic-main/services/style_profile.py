@@ -150,7 +150,7 @@ class StyleProfile:
         current_profile: Dict[str, Any],
         previous_profile: Dict[str, Any],
         db_conn = None,
-        user_id: str = None
+        user_id: str | None = None
     ) -> Dict[str, Any]:
         """
         Compare current and previous style profiles to track evolution.
@@ -273,7 +273,7 @@ class StyleProfile:
     def get_profile_analytics(
         profile: Dict[str, Any],
         wardrobe_items: List[Dict[str, Any]],
-        wear_history: List[Dict[str, Any]] = None
+        wear_history: List[Dict[str, Any]] | None = None
     ) -> Dict[str, Any]:
         """
         Generate analytics based on style profile + wardrobe data.
@@ -395,7 +395,7 @@ class StyleProfile:
         current_archetype = (_styles_of(snapshots[-1]) or ["Unknown"])[0]
         first_archetype = (_styles_of(snapshots[0]) or ["Unknown"])[0]
 
-        for i, snapshot in enumerate(snapshots):
+        for _i, snapshot in enumerate(snapshots):
             styles = _styles_of(snapshot)
             trajectory.append({
                 "timestamp": snapshot.get("snapshot_date", ""),

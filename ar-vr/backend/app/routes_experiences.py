@@ -3,17 +3,15 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from . import config, experience_ai
 from .auth import get_current_user
 from .gateway_helpers import _record_activity
-from .schemas import ExperienceAIBody
 from .request_context import client_ip_var
 from .routes_luna import _post_wya_luna_chat
 from .routes_wardrobe import _wya_call
-
-from fastapi import APIRouter
+from .schemas import ExperienceAIBody
 
 router = APIRouter()
 

@@ -91,7 +91,7 @@ class TestLunaStatePersistence:
     def test_toggle_following_isolated(self):
         """Toggling following is isolated per user."""
         client_a.post("/api/luna/state/toggle_following")
-        assert client_a.get("/api/luna/state/get_state").json()["is_following"] == False
+        assert not client_a.get("/api/luna/state/get_state").json()["is_following"]
         
         # User B should still have their own state
         # (User B hasn't toggled yet, so they default to following=True)

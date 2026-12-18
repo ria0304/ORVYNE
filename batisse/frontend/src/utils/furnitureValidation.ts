@@ -7,7 +7,6 @@ export interface FurnitureValidationContext {
   instances: FurnitureInstance[]
   assets: Map<number, FurnitureAsset>
   geometry: FloorPlanGeometry
-  userId: string
 }
 
 export function validateFurniture(ctx: FurnitureValidationContext): Issue[] {

@@ -301,7 +301,7 @@ def join(db: Session, user_id: str, community_id: str) -> Dict[str, Any]:
 
 
 def leave(db: Session, user_id: str, community_id: str) -> Dict[str, Any]:
-    row = _community(db, community_id)
+    _community(db, community_id)
     membership = _membership(db, community_id, user_id)
     if membership is None:
         raise CommunityError(404, "You are not a member of this community")

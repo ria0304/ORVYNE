@@ -302,8 +302,8 @@ def _build_prompt(req: SVGRequest) -> str:
     motif_type = req.motif.get('type', '') if req.motif else ''
 
     # Gradient and styling tokens for enhanced SVG realism
-    metal_gradient = f"linear-gradient({metal['stroke']} 0%, {metal['highlight']} 50%, {metal['fill']} 100%)"
-    gem_gradient = f"radial-gradient({gem['glow']} 0%, {gem['primary']} 50%, {gem['deep']} 100%)"
+    f"linear-gradient({metal['stroke']} 0%, {metal['highlight']} 50%, {metal['fill']} 100%)"
+    f"radial-gradient({gem['glow']} 0%, {gem['primary']} 50%, {gem['deep']} 100%)"
     background = "#050C08"
     grid_lines = "#0D2018"
     dim_annotation = "#10B981"

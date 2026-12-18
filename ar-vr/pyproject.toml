@@ -14,3 +14,97 @@ where = ["backend"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["backend"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "backend"
+explicit_package_bases = true
+files = ["backend/app"]
+exclude = ["^backend/app/main\\.py$"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+
+# Modules not fully typed yet. mypy still checks them for syntax/imports, but
+# their errors are quarantined so CI catches regressions in typed modules while
+# this list is burned down. Remove a module once it is clean.
+[[tool.mypy.overrides]]
+module = [
+    "app.album_service",
+    "app.appearance_service",
+    "app.auth",
+    "app.avatar_cpu_provider",
+    "app.avatar_generation",
+    "app.avatar_reconstruction",
+    "app.careers",
+    "app.commission_service",
+    "app.communities",
+    "app.crafting_service",
+    "app.creation_studio",
+    "app.echoes",
+    "app.fitting_service",
+    "app.game",
+    "app.game_achievements",
+    "app.game_events",
+    "app.game_social",
+    "app.harmony_service",
+    "app.home_build",
+    "app.home_glb_export",
+    "app.inventory_service",
+    "app.luna_chat_actions",
+    "app.luna_companion",
+    "app.luna_context",
+    "app.luna_intent",
+    "app.luna_local_replies",
+    "app.luna_memory",
+    "app.luna_proactive",
+    "app.luna_reminders",
+    "app.luna_tools",
+    "app.mall",
+    "app.memory_service",
+    "app.metrics",
+    "app.npc_depth",
+    "app.pet_service",
+    "app.presence",
+    "app.progression_service",
+    "app.rate_limiter",
+    "app.routes_avatar",
+    "app.routes_batisse",
+    "app.routes_collections",
+    "app.routes_crafting",
+    "app.routes_economy",
+    "app.routes_furniture",
+    "app.routes_identity",
+    "app.routes_integration",
+    "app.routes_inventory_state",
+    "app.routes_luna",
+    "app.routes_luna_memory",
+    "app.routes_luna_state",
+    "app.routes_mall",
+    "app.routes_meta",
+    "app.routes_navigation",
+    "app.routes_npcs",
+    "app.routes_room",
+    "app.routes_social",
+    "app.routes_velaris",
+    "app.routes_wardrobe",
+    "app.routes_world",
+    "app.services.batisse_service",
+    "app.services.garment_geometry",
+    "app.services.tryon_service",
+    "app.services.velaris_service",
+    "app.services.wya_service",
+    "app.story_service",
+    "app.style_colour",
+    "app.style_costume",
+    "app.style_dance",
+    "app.style_photo",
+    "app.style_showcase",
+    "app.style_thrift",
+    "app.vehicle_rules",
+    "app.vehicle_sessions",
+    "app.velaris_catalogue",
+    "app.velaris_image_classifier",
+    "app.world_objects",
+    "app.world_sessions",
+]
+ignore_errors = true

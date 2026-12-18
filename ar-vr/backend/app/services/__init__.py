@@ -10,10 +10,6 @@ respective independent project backend. Adapters:
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
-
-import httpx
-
 from . import batisse_service, tryon_service, velaris_service, wya_service
 
 __all__ = [

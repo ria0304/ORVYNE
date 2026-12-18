@@ -171,7 +171,8 @@ def test_target_matches_text_is_token_based():
 def test_target_matches_text_strict_interaction_mode():
     from app import story_service
 
-    strict = lambda target, *texts: story_service.target_matches_text(target, *texts, strict=True)
+    def strict(target, *texts):
+        return story_service.target_matches_text(target, *texts, strict=True)
     # Structured venue:object id match (primary mechanism).
     assert strict("gallery:triptych", "gallery:triptych-plaque") is True
     assert strict("gallery:triptych", "gallery:triptych") is True

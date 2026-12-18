@@ -505,10 +505,29 @@ def logout(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     return {"success": True}
 
 
+@router.get("/account/export", summary="Download a portable JSON export of your gateway data")
+@limiter.limit("10/minute")
+def export_account(
+    request: Request,
+    response: Response,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    from . import account_deletion
+
+    db = database.get_db_session()
+    try:
+        payload = account_deletion.export_account(db, user_id)
+    finally:
+        db.close()
+    response.headers["Content-Disposition"] = 'attachment; filename="orvyne-account-export.json"'
+    return payload
+
+
 @router.delete("/account", summary="Permanently delete your account, avatar photos and personal world data")
 @limiter.limit("5/minute")
 def delete_account(
     request: Request,
+    response: Response,
     body: AccountDeleteBody,
     user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:

@@ -3,6 +3,7 @@ import tempfile
 
 _test_db_dir = tempfile.mkdtemp(prefix="orvyne-pytest-")
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_test_db_dir, 'integration.db')}"
+os.environ["AVATAR_ASSETS_DIR"] = os.path.join(_test_db_dir, "avatar_assets")
 
 import pytest
 

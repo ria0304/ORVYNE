@@ -271,6 +271,12 @@ export function SettingsPanel({
   onGameSettings,
   iconModeUnlocked = false,
   onUpdateAvatar,
+  isGuest = false,
+  onSignOut,
+  onDownloadData,
+  onDeleteAvatar,
+  onDeleteAccount,
+  onClearGuestSave,
 }: {
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
@@ -286,6 +292,12 @@ export function SettingsPanel({
   onGameSettings?: (settings: GameSettings) => void
   iconModeUnlocked?: boolean
   onUpdateAvatar?: () => void
+  isGuest?: boolean
+  onSignOut?: () => void
+  onDownloadData?: () => Promise<void>
+  onDeleteAvatar?: () => Promise<void>
+  onDeleteAccount?: () => Promise<void>
+  onClearGuestSave?: () => void
 } = {}) {
   const game = sanitiseGameSettings(gameSettings)
   const setGame = (patch: Partial<GameSettings>) =>
@@ -309,6 +321,22 @@ export function SettingsPanel({
   // already bound elsewhere is refused with a note — never silently stolen).
   const [capturingBind, setCapturingBind] = useState<string | null>(null)
   const [bindNote, setBindNote] = useState('')
+  const [confirming, setConfirming] = useState<'avatar' | 'account' | null>(null)
+  const [accountBusy, setAccountBusy] = useState(false)
+  const [accountMessage, setAccountMessage] = useState('')
+  const [accountError, setAccountError] = useState('')
+  const runAccountAction = async (action: () => Promise<void>) => {
+    setAccountBusy(true)
+    setAccountError('')
+    setAccountMessage('')
+    try {
+      await action()
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'That could not be completed right now. Please try again.')
+    } finally {
+      setAccountBusy(false)
+    }
+  }
   const BIND_ROWS: { field: keyof GameSettings; label: string }[] = [
     { field: 'bindForward', label: 'Move forward' },
     { field: 'bindBack', label: 'Move back' },
@@ -577,6 +605,102 @@ export function SettingsPanel({
       <p>Reduced motion is respected through the system setting. No flashing, energy timers, loot boxes or real-money purchases.</p>
       <h3>Privacy</h3>
       <p>Uploaded clothes and photos are never sold, lent or published without explicit opt-in. This slice uses only local procedural assets.</p>
+      <h3>Account &amp; data</h3>
+      {isGuest ? (
+        <>
+          <p className="ory-note">You are playing as a guest — your avatar and progress live only in this browser.</p>
+          {onClearGuestSave && (
+            <button
+              type="button" className="ory-btn ory-btn--ghost" disabled={accountBusy}
+              onClick={() => void runAccountAction(async () => {
+                onClearGuestSave()
+                setAccountMessage('Guest save cleared on this device.')
+              })}
+            >
+              Clear guest save on this device
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="ory-note">
+            Deleting your avatar removes your source photos, textures and generated 3D models.
+            Deleting your account permanently erases your ORVYNE profile, avatar, home, wardrobe,
+            wallet, memories and social records on the gateway.
+          </p>
+          <div className="ory-row">
+            {onSignOut && (
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={onSignOut}>Sign out</button>
+            )}
+            {onDownloadData && (
+              <button
+                type="button" className="ory-btn ory-btn--ghost" disabled={accountBusy}
+                onClick={() => void runAccountAction(async () => {
+                  await onDownloadData()
+                  setAccountMessage('Your data export was downloaded as a JSON file.')
+                })}
+              >
+                Download my data
+              </button>
+            )}
+            {onDeleteAvatar && confirming !== 'avatar' && (
+              <button
+                type="button" className="ory-btn ory-btn--ghost" disabled={accountBusy}
+                onClick={() => { setConfirming('avatar'); setAccountError(''); setAccountMessage('') }}
+              >
+                Delete avatar &amp; photos…
+              </button>
+            )}
+            {onDeleteAvatar && confirming === 'avatar' && (
+              <>
+                <button
+                  type="button" className="ory-btn ory-btn--ghost" disabled={accountBusy}
+                  onClick={() => void runAccountAction(async () => {
+                    await onDeleteAvatar()
+                    setConfirming(null)
+                    setAccountMessage('Avatar photos and generated models were deleted.')
+                  })}
+                >
+                  Confirm: delete avatar &amp; photos
+                </button>
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={accountBusy} onClick={() => setConfirming(null)}>
+                  Cancel
+                </button>
+              </>
+            )}
+            {onDeleteAccount && confirming !== 'account' && (
+              <button
+                type="button" className="ory-btn" disabled={accountBusy}
+                onClick={() => { setConfirming('account'); setAccountError(''); setAccountMessage('') }}
+              >
+                Delete account…
+              </button>
+            )}
+            {onDeleteAccount && confirming === 'account' && (
+              <>
+                <button
+                  type="button" className="ory-btn ory-btn--primary" disabled={accountBusy}
+                  onClick={() => void runAccountAction(async () => {
+                    await onDeleteAccount()
+                  })}
+                >
+                  {accountBusy ? 'Deleting…' : 'Confirm: permanently delete my account'}
+                </button>
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={accountBusy} onClick={() => setConfirming(null)}>
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+          {confirming === 'account' && (
+            <p className="ory-note" role="alert">
+              This cannot be undone. If you are sure, confirm above — you will be signed out immediately.
+            </p>
+          )}
+          {accountMessage && <p className="ory-note" role="status">{accountMessage}</p>}
+          {accountError && <p className="ory-error" role="alert">{accountError}</p>}
+        </>
+      )}
     </div>
   )
 }

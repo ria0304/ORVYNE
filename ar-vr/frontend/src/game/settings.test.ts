@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  bindLabel, captionForChime, clearResumeSave, DEFAULT_GAME_SETTINGS, loadGameSettings,
+  bindLabel, captionForChime, clearLocalGameData, clearResumeSave, DEFAULT_GAME_SETTINGS, loadGameSettings,
   readResumeSave, sanitiseBind, sanitiseGameSettings, saveGameSettings, writeResumeSave,
 } from './settings'
 
@@ -134,5 +134,37 @@ describe('game settings (F11.2)', () => {
     } finally {
       Object.defineProperty(globalThis, 'localStorage', { value: original, configurable: true })
     }
+  })
+})
+
+describe('account data wipe', () => {
+  it('removes only ORVYNE-owned keys and never throws without storage', () => {
+    const store = new Map<string, string>([
+      ['ory-save-v1', '{}'],
+      ['ory-guest-avatar', '{}'],
+      ['ory-intro-seen', '1'],
+      ['ory-audio-buses', '{}'],
+      ['orvyne_token', 'jwt'],
+      ['orvyne.journey.v1.u1', '{}'],
+      ['other-app-key', 'keep me'],
+      ['some-prefix-ory-value', 'keep me too'],
+    ])
+    const stub = {
+      get length() { return store.size },
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+      removeItem: (k: string) => { store.delete(k) },
+    }
+    const original = globalThis.localStorage
+    Object.defineProperty(globalThis, 'localStorage', { value: stub, configurable: true })
+    try {
+      expect(clearLocalGameData()).toBe(6)
+      expect(Array.from(store.keys())).toEqual(['other-app-key', 'some-prefix-ory-value'])
+      expect(clearLocalGameData()).toBe(0)
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { value: original, configurable: true })
+    }
+    expect(() => clearLocalGameData()).not.toThrow()
   })
 })

@@ -162,3 +162,22 @@ def test_briefing_includes_style_daybook_snapshot(isolated_client):
     assert any("Autumn palette" in line for line in lines)
     assert any("Green Score 42" in line and "3 thrifted" in line for line in lines)
     assert any("1 piece(s) upcycled" in line for line in lines)
+
+
+def test_briefing_surfaces_this_seasons_events(isolated_client):
+    h = headers("events-user")
+    data = briefing(isolated_client, h)
+    events = section(data, "events")
+    assert events["count"] == 1
+    assert any("Spring trend" in line for line in events["lines"])
+    assert any("Blossom Brunch" in line and "invited" in line for line in events["lines"])
+
+    db = database.get_db_session()
+    try:
+        db.add(database.GameInvitation(user_id="events-user", invitation_id="blossom-brunch", status="attended", score={}))
+        db.commit()
+    finally:
+        db.close()
+    attended = section(briefing(isolated_client, h), "events")
+    assert attended["count"] == 0
+    assert any("Blossom Brunch" in line and "attended" in line for line in attended["lines"])

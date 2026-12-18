@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from . import careers, database, memory_service, pet_service, world_signals
+from . import careers, database, game_clock, game_events, memory_service, pet_service, world_signals
 
 MAX_LINES = 5
 
@@ -131,6 +131,32 @@ def build_briefing(db: Session, user_id: str, hour: Optional[int] = None) -> Dic
     sections.append({
         "key": "communities", "title": "Communities", "count": len(pending) + len(invitations),
         "lines": community_lines[:MAX_LINES] or ["Nothing waiting."],
+    })
+
+    # Seasonal events: this season's trend plus invitations still worth attending.
+    day_index = game_clock.resolve_day(db, user_id, 0)
+    season = game_events.season_for_day(day_index)
+    trend = game_events.trend_for_day(day_index)
+    season_invitations = [item for item in game_events.INVITATIONS if item["season"] == season]
+    rsvps = {
+        row.invitation_id: row
+        for row in db.query(database.GameInvitation).filter_by(user_id=user_id).all()
+    }
+    upcoming = 0
+    event_lines = [f"{season.title()} trend: {trend['label']}."]
+    for invitation in season_invitations:
+        row = rsvps.get(invitation["id"])
+        status = (row.status if row is not None else "invited") or "invited"
+        if status == "attended":
+            event_lines.append(f"{invitation['title']} — attended")
+        else:
+            upcoming += 1
+            event_lines.append(
+                f"{invitation['title']} at {invitation['venue_label']} — {status}; dress: {invitation['dress_code']}"
+            )
+    sections.append({
+        "key": "events", "title": "What's on", "count": upcoming,
+        "lines": event_lines[:MAX_LINES],
     })
 
     # Continuity: the most recent things that happened to this user.

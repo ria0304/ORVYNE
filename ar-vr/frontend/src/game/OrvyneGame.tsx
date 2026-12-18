@@ -22,8 +22,11 @@ import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './scr
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { usePresence } from './state/usePresence'
 import {
-  clearResumeSave, keyBindingsOf, readResumeSave, writeResumeSave,
+  clearLocalGameData, clearResumeSave, keyBindingsOf, readResumeSave, writeResumeSave,
 } from './settings'
+import { api } from '../lib/api'
+import { deleteAvatarEverything } from '../lib/avatarModel'
+import { accountExportFilename, accountExportJson } from './accountExport'
 import { speakLuna } from './luna/lunaVoice'
 import type { PetRow } from './net/socialApi'
 import type { Look } from './state/types'
@@ -492,6 +495,43 @@ function GameShell() {
     if (emote !== 'sit') presence.sendEmote(emote)
   }
 
+  const handleDownloadData = useCallback(async () => {
+    const payload = await api('/api/auth/account/export')
+    const blob = new Blob([accountExportJson(payload)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = accountExportFilename()
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }, [])
+
+  const handleDeleteAvatar = useCallback(async () => {
+    await deleteAvatarEverything()
+    await runtime.hydrate()
+  }, [runtime])
+
+  const handleDeleteAccount = useCallback(async () => {
+    await api('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    })
+    clearLocalGameData()
+    clearResumeSave()
+    await logout()
+  }, [logout])
+
+  const handleClearGuestSave = useCallback(() => {
+    try { globalThis.localStorage?.removeItem('ory-guest-avatar') } catch { /* storage unavailable */ }
+    clearResumeSave()
+    void logout()
+  }, [logout])
+
   const bumpInto = () => {
     playChime('interact', !soundOn, 0.4)
     runtime.dispatch({ type: 'luna.spoke', text: BUMP_LINES[bumpCount.current++ % BUMP_LINES.length] })
@@ -930,6 +970,12 @@ function GameShell() {
           runtime.dispatch({ type: 'drawer.closed' })
           runtime.dispatch({ type: 'screen.changed', screen: 'avatar' })
         }}
+        isGuest={isGuest}
+        onSignOut={() => { clearResumeSave(); void logout() }}
+        onDownloadData={handleDownloadData}
+        onDeleteAvatar={handleDeleteAvatar}
+        onDeleteAccount={handleDeleteAccount}
+        onClearGuestSave={handleClearGuestSave}
         qualityTier={settings.qualityTier}
         effectiveTier={settings.effectiveTier}
         onQualityTier={tier => runtime.chooseQualityTier(tier)}

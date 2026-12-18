@@ -1,56 +1,58 @@
-/** Luna's cross-system daily briefing: shared types and pure helpers. */
+/** Normalises the structured `/api/luna/briefing` payload for display and speech. */
 
-export interface BriefingSection {
-  key: string
-  title: string
-  count: number
-  lines: string[]
+export interface LunaBriefingSection {
+  key?: string
+  title?: string
+  count?: number
+  lines?: unknown[]
 }
 
-export interface LunaBriefing {
-  greeting: string
-  headline: string
-  sections: BriefingSection[]
-  generatedAt: string
+export interface LunaBriefingLike {
+  greeting?: unknown
+  headline?: unknown
+  sections?: unknown
+  body?: unknown
+  text?: unknown
+  summary?: unknown
+  briefing?: unknown
 }
 
-const asRecord = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+export const EMPTY_BRIEFING_FALLBACK =
+  'Luna has gathered your day: check Missions for the next chapter and the Lane for weather.'
 
-const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback)
+export const BRIEFING_ERROR_FALLBACK =
+  'The briefing could not be loaded right now — your missions and Codex are up to date on the other drawers.'
 
-function normalizeSection(raw: unknown): BriefingSection | null {
-  const value = asRecord(raw)
-  const key = str(value.key).trim()
-  if (!key) return null
-  const lines = Array.isArray(value.lines) ? value.lines.filter((line): line is string => typeof line === 'string').slice(0, 8) : []
-  const count = Number(value.count)
-  return {
-    key,
-    title: str(value.title, key),
-    count: Number.isFinite(count) ? Math.max(0, count) : 0,
-    lines: lines.map(line => line.slice(0, 240)),
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export function formatLunaBriefing(payload: unknown): string {
+  if (payload === null || typeof payload !== 'object') return ''
+  const data = payload as LunaBriefingLike
+  const flat = asText(data.body) || asText(data.text) || asText(data.summary) || asText(data.briefing)
+  if (flat) return flat
+
+  const greeting = asText(data.greeting)
+  const headline = asText(data.headline)
+  const intro = [greeting, headline].filter(Boolean)
+  const header = intro.length > 0
+    ? `${intro[0]}${intro[1] ? ` — ${intro[1]}` : ''}`
+    : ''
+  const sectionLines: string[] = []
+  if (Array.isArray(data.sections)) {
+    for (const raw of data.sections) {
+      if (raw === null || typeof raw !== 'object') continue
+      const section = raw as LunaBriefingSection
+      const title = asText(section.title)
+      const lines = Array.isArray(section.lines)
+        ? section.lines.map(asText).filter(Boolean)
+        : []
+      if (!title && lines.length === 0) continue
+      sectionLines.push(title && lines.length > 0
+        ? `${title}: ${lines.join(' · ')}`
+        : (title || lines.join(' · ')))
+    }
   }
-}
-
-export function normalizeBriefing(raw: unknown): LunaBriefing | null {
-  const value = asRecord(raw)
-  if (!Array.isArray(value.sections)) return null
-  return {
-    greeting: str(value.greeting, 'Hello'),
-    headline: str(value.headline, ''),
-    sections: value.sections.map(normalizeSection).filter((section): section is BriefingSection => !!section),
-    generatedAt: str(value.generated_at),
-  }
-}
-
-/** A short spoken summary; the full briefing stays visible in the card. */
-export function briefingSpeech(briefing: LunaBriefing, maxLength = 420): string {
-  const parts = [`${briefing.greeting}. ${briefing.headline}`.trim()]
-  for (const section of briefing.sections) {
-    if (section.count <= 0) continue
-    parts.push(`${section.title}: ${section.lines.join('; ')}.`)
-  }
-  const speech = parts.join(' ')
-  return speech.length <= maxLength ? speech : `${speech.slice(0, maxLength - 1)}…`
+  return [header, ...sectionLines].filter(Boolean).join('\n')
 }

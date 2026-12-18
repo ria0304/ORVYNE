@@ -135,3 +135,41 @@ def test_deletion_removes_account_and_only_that_users_data(isolated_client, monk
         assert db.query(database.LunaMemory).filter_by(user_id=bob).count() == 1
     finally:
         db.close()
+
+
+def test_export_requires_authentication(isolated_client):
+    assert isolated_client.get("/api/auth/account/export").status_code == 401
+
+
+def test_export_contains_only_own_data_and_strips_secrets(isolated_client):
+    alice, bob = "alice", "bob"
+    ensure_account(alice)
+    ensure_account(bob)
+    _seed_user_data(alice)
+    _seed_user_data(bob)
+    db = database.get_db_session()
+    try:
+        db.add(database.MallWallets(user_id=alice, credits=321))
+        db.add(database.DownstreamLink(user_id=alice, service="wya", token="super-secret-token"))
+        db.commit()
+    finally:
+        db.close()
+
+    response = isolated_client.get(
+        "/api/auth/account/export", headers=_auth(auth.create_access_token(alice))
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["format"] == "orvyne-account-export-v1"
+    assert payload["user_id"] == alice
+    assert "attachment" in response.headers.get("content-disposition", "")
+
+    tables = payload["tables"]
+    assert tables["accounts"][0]["id"] == alice
+    assert "password_hash" not in tables["accounts"][0]
+    assert "token" not in tables["downstream_links"][0]
+    assert tables["mall_wallets"][0]["credits"] == 321
+    assert tables["luna_memory"][0]["user_id"] == alice
+    serialized = str(payload)
+    assert bob not in serialized
+    assert "super-secret-token" not in serialized

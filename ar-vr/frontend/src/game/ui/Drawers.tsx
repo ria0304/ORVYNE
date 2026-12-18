@@ -86,6 +86,13 @@ interface Props {
   iconModeUnlocked?: boolean
   /** Open the avatar creator (photo-replica retake/update) from settings. */
   onUpdateAvatar?: () => void
+  /** Account & data controls in Settings (delete avatar/account, guest reset). */
+  isGuest?: boolean
+  onSignOut?: () => void
+  onDownloadData?: () => Promise<void>
+  onDeleteAvatar?: () => Promise<void>
+  onDeleteAccount?: () => Promise<void>
+  onClearGuestSave?: () => void
   onEndVisit?: () => void
   visitingSessionId?: string | null
   onLunaAppearance?: (appearance: LunaAppearanceState & { drone: boolean }) => void
@@ -566,6 +573,12 @@ export function Drawers(props: Props) {
             onGameSettings={props.onGameSettings}
             iconModeUnlocked={props.iconModeUnlocked}
             onUpdateAvatar={props.onUpdateAvatar}
+            isGuest={props.isGuest}
+            onSignOut={props.onSignOut}
+            onDownloadData={props.onDownloadData}
+            onDeleteAvatar={props.onDeleteAvatar}
+            onDeleteAccount={props.onDeleteAccount}
+            onClearGuestSave={props.onClearGuestSave}
           />
         )}
         {drawer === 'agents' && <AgentsPanel />}

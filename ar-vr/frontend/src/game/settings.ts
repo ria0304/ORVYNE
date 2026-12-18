@@ -315,6 +315,34 @@ export function clearResumeSave(): void {
   }
 }
 
+const LOCAL_DATA_PREFIXES = ['ory-', 'ory.', 'orvyne']
+
+/**
+ * Wipe every ORVYNE-owned key from this browser (settings, resume point,
+ * journey progress, guest avatar, session token). Used after account
+ * deletion so nothing personal lingers on the device. Returns how many keys
+ * were removed; never throws when storage is blocked.
+ */
+export function clearLocalGameData(): number {
+  let removed = 0
+  try {
+    const storage = globalThis.localStorage
+    if (!storage) return 0
+    const keys: string[] = []
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i)
+      if (key && LOCAL_DATA_PREFIXES.some(prefix => key.startsWith(prefix))) keys.push(key)
+    }
+    for (const key of keys) {
+      storage.removeItem(key)
+      removed += 1
+    }
+  } catch {
+    /* storage unavailable: nothing to clear */
+  }
+  return removed
+}
+
 export function readResumeSave(): ResumeSave | null {
   try {
     const raw = globalThis.localStorage?.getItem(SAVE_KEY)

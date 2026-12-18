@@ -12,11 +12,15 @@ keeps its own database and is not modified here.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Set
 
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 
 from . import avatar_store, database
+
+# Never include credentials or downstream bearer tokens in a data export.
+EXPORT_EXCLUDED_COLUMNS: Set[str] = {"password_hash", "token"}
 
 # Column names that identify a user in coordination tables. Tables that use
 # `id` as the primary key (accounts, users) are handled explicitly.
@@ -94,4 +98,38 @@ def delete_account(db: Any, user_id: str) -> Dict[str, Any]:
         "assets_removed": int(avatar_result.get("assets_removed", 0)),
         "rows_removed": removed,
         "tables_cleared": tables_cleared,
+    }
+
+
+def export_account(db: Any, user_id: str) -> Dict[str, Any]:
+    """Return a portable JSON snapshot of everything the gateway stores for a user.
+
+    Credentials (password hashes, downstream tokens) are stripped. Rows in
+    shared tables that merely reference the user are included so the player
+    can see their social and economic footprints.
+    """
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("user_id is required")
+
+    tables: Dict[str, Any] = {}
+    for table in database.Base.metadata.sorted_tables:
+        if table.name in PRIMARY_KEY_TABLES:
+            condition = table.c.id == user_id
+        else:
+            columns = _reference_columns(table)
+            if not columns:
+                continue
+            condition = or_(*[table.c[name] == user_id for name in columns])
+        rows = db.execute(select(table).where(condition)).mappings().all()
+        if not rows:
+            continue
+        tables[table.name] = [
+            {key: value for key, value in dict(row).items() if key not in EXPORT_EXCLUDED_COLUMNS}
+            for row in rows
+        ]
+    return {
+        "user_id": user_id,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "format": "orvyne-account-export-v1",
+        "tables": tables,
     }

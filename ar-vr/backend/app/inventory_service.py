@@ -34,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from . import database
 
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
-VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gathered", "gift", "trade", "legacy")
+VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gathered", "gift", "trade", "legacy", "tryon")
 
 _ITEM_KIND_BY_CATEGORY = {
     "clothing": "garment",

@@ -1,0 +1,61 @@
+// d458bb8256e5cf9bea1669782fd4e1436ceb9fb9
+var _process$env, _process$env$E2E_GATE, _process$env2, _process$env2$VITE_AP;
+import { defineConfig } from '@playwright/test';
+
+// Specs call the gateway directly via E2E_GATEWAY (default :8001 in each
+// spec). When global-setup spawns the isolated gateway on an alternate
+// ORVYNE_E2E_GATEWAY_PORT, publish it here — config loads in the main
+// process before workers fork, so every worker inherits the right URL.
+(_process$env$E2E_GATE = (_process$env = process.env).E2E_GATEWAY) !== null && _process$env$E2E_GATE !== void 0 ? _process$env$E2E_GATE : _process$env.E2E_GATEWAY = `http://127.0.0.1:${process.env.ORVYNE_E2E_GATEWAY_PORT || 8001}`;
+const FRONTEND_PORT = Number(process.env.ORVYNE_E2E_FRONTEND_PORT || 5173);
+(_process$env2$VITE_AP = (_process$env2 = process.env).VITE_API_URL) !== null && _process$env2$VITE_AP !== void 0 ? _process$env2$VITE_AP : _process$env2.VITE_API_URL = process.env.E2E_GATEWAY;
+export default defineConfig({
+  testDir: './tests/e2e',
+  globalSetup: './tests/e2e/global-setup.ts',
+  globalTeardown: './tests/e2e/global-teardown.ts',
+  // Temporary diagnostics live beside the suite but are not part of it.
+  // Legacy /studio specs are retired (route removed in the game-shell
+  // redesign); see tests/e2e/legacy-studio/README.md.
+  // doors.spec.ts targeted the removed legacy /batisse viewer page (its
+  // room-restore behaviour went with it); doorway traversal in the current
+  // shell is covered by game-destinations.spec.ts + home-visit.spec.ts.
+  // sandbox-building.spec.ts targeted the same removed /batisse page (floor
+  // plan upload + B/F placement preview); the current Home Build drawer is
+  // covered by complete-player-journey.spec.ts and home-visit.spec.ts.
+  // npc-navigation, world-objects, shared-activity-ui and world-exploration
+  // likewise drive the removed legacy viewer (floor-plan upload, "Walk
+  // inside", journey-bar/mall-level, KeyO World overview dialog); they need
+  // a rework against the game shell before they can count as coverage.
+  // interaction-systems, vr-button, world-controls, world-gallery and
+  // same-body also enter through /batisse (beforeAll) and exercise its
+  // removed UI; same-body additionally failed on the baseline (missing
+  // data-avatar-body).
+  // zz-diag-* are assertion-free console dumps left by past debugging
+  // rounds; they must never count as coverage in CI.
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/zz-diag-*.spec.ts', '**/zz-dbg*.spec.ts', '**/legacy-studio/**', '**/doors.spec.ts', '**/sandbox-building.spec.ts', '**/npc-navigation.spec.ts', '**/world-objects.spec.ts', '**/shared-activity-ui.spec.ts', '**/world-exploration.spec.ts', '**/interaction-systems.spec.ts', '**/vr-button.spec.ts', '**/world-controls.spec.ts', '**/world-gallery.spec.ts', '**/same-body.spec.ts'],
+  timeout: 90000,
+  expect: {
+    timeout: 15000
+  },
+  use: {
+    baseURL: `http://127.0.0.1:${FRONTEND_PORT}`,
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    // CI images may ship Chrome but no Playwright browser download.
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    // Use the host GPU when available; SwiftShader makes the 3D world ~1 fps.
+    // Chromium throttles timers/renderers on backgrounded windows, which
+    // stalls a second account's sign-in while the first is in the world.
+    launchOptions: {
+      args: ['--enable-gpu', '--use-angle=gl', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']
+    }
+  },
+  webServer: {
+    command: `npm run dev -- --host 127.0.0.1 --port ${FRONTEND_PORT}`,
+    url: `http://127.0.0.1:${FRONTEND_PORT}`,
+    reuseExistingServer: false,
+    timeout: 120000,
+    env: process.env
+  }
+});
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJuYW1lcyI6WyJkZWZpbmVDb25maWciLCJfcHJvY2VzcyRlbnYkRTJFX0dBVEUiLCJfcHJvY2VzcyRlbnYiLCJwcm9jZXNzIiwiZW52IiwiRTJFX0dBVEVXQVkiLCJPUlZZTkVfRTJFX0dBVEVXQVlfUE9SVCIsIkZST05URU5EX1BPUlQiLCJOdW1iZXIiLCJPUlZZTkVfRTJFX0ZST05URU5EX1BPUlQiLCJfcHJvY2VzcyRlbnYyJFZJVEVfQVAiLCJfcHJvY2VzcyRlbnYyIiwiVklURV9BUElfVVJMIiwidGVzdERpciIsImdsb2JhbFNldHVwIiwiZ2xvYmFsVGVhcmRvd24iLCJ0ZXN0SWdub3JlIiwidGltZW91dCIsImV4cGVjdCIsInVzZSIsImJhc2VVUkwiLCJ0cmFjZSIsInNjcmVlbnNob3QiLCJjaGFubmVsIiwiUExBWVdSSUdIVF9DSEFOTkVMIiwidW5kZWZpbmVkIiwibGF1bmNoT3B0aW9ucyIsImFyZ3MiLCJ3ZWJTZXJ2ZXIiLCJjb21tYW5kIiwidXJsIiwicmV1c2VFeGlzdGluZ1NlcnZlciJdLCJzb3VyY2VzIjpbInBsYXl3cmlnaHQuY29uZmlnLnRzIl0sInNvdXJjZXNDb250ZW50IjpbImltcG9ydCB7IGRlZmluZUNvbmZpZyB9IGZyb20gJ0BwbGF5d3JpZ2h0L3Rlc3QnXG5cbi8vIFNwZWNzIGNhbGwgdGhlIGdhdGV3YXkgZGlyZWN0bHkgdmlhIEUyRV9HQVRFV0FZIChkZWZhdWx0IDo4MDAxIGluIGVhY2hcbi8vIHNwZWMpLiBXaGVuIGdsb2JhbC1zZXR1cCBzcGF3bnMgdGhlIGlzb2xhdGVkIGdhdGV3YXkgb24gYW4gYWx0ZXJuYXRlXG4vLyBPUlZZTkVfRTJFX0dBVEVXQVlfUE9SVCwgcHVibGlzaCBpdCBoZXJlIOKAlCBjb25maWcgbG9hZHMgaW4gdGhlIG1haW5cbi8vIHByb2Nlc3MgYmVmb3JlIHdvcmtlcnMgZm9yaywgc28gZXZlcnkgd29ya2VyIGluaGVyaXRzIHRoZSByaWdodCBVUkwuXG5wcm9jZXNzLmVudi5FMkVfR0FURVdBWSA/Pz0gYGh0dHA6Ly8xMjcuMC4wLjE6JHtwcm9jZXNzLmVudi5PUlZZTkVfRTJFX0dBVEVXQVlfUE9SVCB8fCA4MDAxfWBcbmNvbnN0IEZST05URU5EX1BPUlQgPSBOdW1iZXIocHJvY2Vzcy5lbnYuT1JWWU5FX0UyRV9GUk9OVEVORF9QT1JUIHx8IDUxNzMpXG5wcm9jZXNzLmVudi5WSVRFX0FQSV9VUkwgPz89IHByb2Nlc3MuZW52LkUyRV9HQVRFV0FZXG5cbmV4cG9ydCBkZWZhdWx0IGRlZmluZUNvbmZpZyh7XG4gIHRlc3REaXI6ICcuL3Rlc3RzL2UyZScsXG4gIGdsb2JhbFNldHVwOiAnLi90ZXN0cy9lMmUvZ2xvYmFsLXNldHVwLnRzJyxcbiAgZ2xvYmFsVGVhcmRvd246ICcuL3Rlc3RzL2UyZS9nbG9iYWwtdGVhcmRvd24udHMnLFxuICAvLyBUZW1wb3JhcnkgZGlhZ25vc3RpY3MgbGl2ZSBiZXNpZGUgdGhlIHN1aXRlIGJ1dCBhcmUgbm90IHBhcnQgb2YgaXQuXG4gIC8vIExlZ2FjeSAvc3R1ZGlvIHNwZWNzIGFyZSByZXRpcmVkIChyb3V0ZSByZW1vdmVkIGluIHRoZSBnYW1lLXNoZWxsXG4gIC8vIHJlZGVzaWduKTsgc2VlIHRlc3RzL2UyZS9sZWdhY3ktc3R1ZGlvL1JFQURNRS5tZC5cbiAgLy8gZG9vcnMuc3BlYy50cyB0YXJnZXRlZCB0aGUgcmVtb3ZlZCBsZWdhY3kgL2JhdGlzc2Ugdmlld2VyIHBhZ2UgKGl0c1xuICAvLyByb29tLXJlc3RvcmUgYmVoYXZpb3VyIHdlbnQgd2l0aCBpdCk7IGRvb3J3YXkgdHJhdmVyc2FsIGluIHRoZSBjdXJyZW50XG4gIC8vIHNoZWxsIGlzIGNvdmVyZWQgYnkgZ2FtZS1kZXN0aW5hdGlvbnMuc3BlYy50cyArIGhvbWUtdmlzaXQuc3BlYy50cy5cbiAgLy8gc2FuZGJveC1idWlsZGluZy5zcGVjLnRzIHRhcmdldGVkIHRoZSBzYW1lIHJlbW92ZWQgL2JhdGlzc2UgcGFnZSAoZmxvb3JcbiAgLy8gcGxhbiB1cGxvYWQgKyBCL0YgcGxhY2VtZW50IHByZXZpZXcpOyB0aGUgY3VycmVudCBIb21lIEJ1aWxkIGRyYXdlciBpc1xuICAvLyBjb3ZlcmVkIGJ5IGNvbXBsZXRlLXBsYXllci1qb3VybmV5LnNwZWMudHMgYW5kIGhvbWUtdmlzaXQuc3BlYy50cy5cbiAgLy8gbnBjLW5hdmlnYXRpb24sIHdvcmxkLW9iamVjdHMsIHNoYXJlZC1hY3Rpdml0eS11aSBhbmQgd29ybGQtZXhwbG9yYXRpb25cbiAgLy8gbGlrZXdpc2UgZHJpdmUgdGhlIHJlbW92ZWQgbGVnYWN5IHZpZXdlciAoZmxvb3ItcGxhbiB1cGxvYWQsIFwiV2Fsa1xuICAvLyBpbnNpZGVcIiwgam91cm5leS1iYXIvbWFsbC1sZXZlbCwgS2V5TyBXb3JsZCBvdmVydmlldyBkaWFsb2cpOyB0aGV5IG5lZWRcbiAgLy8gYSByZXdvcmsgYWdhaW5zdCB0aGUgZ2FtZSBzaGVsbCBiZWZvcmUgdGhleSBjYW4gY291bnQgYXMgY292ZXJhZ2UuXG4gIC8vIGludGVyYWN0aW9uLXN5c3RlbXMsIHZyLWJ1dHRvbiwgd29ybGQtY29udHJvbHMsIHdvcmxkLWdhbGxlcnkgYW5kXG4gIC8vIHNhbWUtYm9keSBhbHNvIGVudGVyIHRocm91Z2ggL2JhdGlzc2UgKGJlZm9yZUFsbCkgYW5kIGV4ZXJjaXNlIGl0c1xuICAvLyByZW1vdmVkIFVJOyBzYW1lLWJvZHkgYWRkaXRpb25hbGx5IGZhaWxlZCBvbiB0aGUgYmFzZWxpbmUgKG1pc3NpbmdcbiAgLy8gZGF0YS1hdmF0YXItYm9keSkuXG4gIC8vIHp6LWRpYWctKiBhcmUgYXNzZXJ0aW9uLWZyZWUgY29uc29sZSBkdW1wcyBsZWZ0IGJ5IHBhc3QgZGVidWdnaW5nXG4gIC8vIHJvdW5kczsgdGhleSBtdXN0IG5ldmVyIGNvdW50IGFzIGNvdmVyYWdlIGluIENJLlxuICB0ZXN0SWdub3JlOiBbJyoqL19kaWFnLSouc3BlYy50cycsICcqKi9fZGVidWctKi5zcGVjLnRzJywgJyoqL3p6LWRpYWctKi5zcGVjLnRzJywgJyoqL3p6LWRiZyouc3BlYy50cycsICcqKi9sZWdhY3ktc3R1ZGlvLyoqJywgJyoqL2Rvb3JzLnNwZWMudHMnLCAnKiovc2FuZGJveC1idWlsZGluZy5zcGVjLnRzJywgJyoqL25wYy1uYXZpZ2F0aW9uLnNwZWMudHMnLCAnKiovd29ybGQtb2JqZWN0cy5zcGVjLnRzJywgJyoqL3NoYXJlZC1hY3Rpdml0eS11aS5zcGVjLnRzJywgJyoqL3dvcmxkLWV4cGxvcmF0aW9uLnNwZWMudHMnLCAnKiovaW50ZXJhY3Rpb24tc3lzdGVtcy5zcGVjLnRzJywgJyoqL3ZyLWJ1dHRvbi5zcGVjLnRzJywgJyoqL3dvcmxkLWNvbnRyb2xzLnNwZWMudHMnLCAnKiovd29ybGQtZ2FsbGVyeS5zcGVjLnRzJywgJyoqL3NhbWUtYm9keS5zcGVjLnRzJ10sXG4gIHRpbWVvdXQ6IDkwMDAwLFxuICBleHBlY3Q6IHtcbiAgICB0aW1lb3V0OiAxNTAwMCxcbiAgfSxcbiAgdXNlOiB7XG4gICAgYmFzZVVSTDogYGh0dHA6Ly8xMjcuMC4wLjE6JHtGUk9OVEVORF9QT1JUfWAsXG4gICAgdHJhY2U6ICdvbi1maXJzdC1yZXRyeScsXG4gICAgc2NyZWVuc2hvdDogJ29ubHktb24tZmFpbHVyZScsXG4gICAgLy8gQ0kgaW1hZ2VzIG1heSBzaGlwIENocm9tZSBidXQgbm8gUGxheXdyaWdodCBicm93c2VyIGRvd25sb2FkLlxuICAgIGNoYW5uZWw6IHByb2Nlc3MuZW52LlBMQVlXUklHSFRfQ0hBTk5FTCB8fCB1bmRlZmluZWQsXG4gICAgLy8gVXNlIHRoZSBob3N0IEdQVSB3aGVuIGF2YWlsYWJsZTsgU3dpZnRTaGFkZXIgbWFrZXMgdGhlIDNEIHdvcmxkIH4xIGZwcy5cbiAgICAvLyBDaHJvbWl1bSB0aHJvdHRsZXMgdGltZXJzL3JlbmRlcmVycyBvbiBiYWNrZ3JvdW5kZWQgd2luZG93cywgd2hpY2hcbiAgICAvLyBzdGFsbHMgYSBzZWNvbmQgYWNjb3VudCdzIHNpZ24taW4gd2hpbGUgdGhlIGZpcnN0IGlzIGluIHRoZSB3b3JsZC5cbiAgICBsYXVuY2hPcHRpb25zOiB7XG4gICAgICBhcmdzOiBbXG4gICAgICAgICctLWVuYWJsZS1ncHUnLFxuICAgICAgICAnLS11c2UtYW5nbGU9Z2wnLFxuICAgICAgICAnLS1kaXNhYmxlLWJhY2tncm91bmQtdGltZXItdGhyb3R0bGluZycsXG4gICAgICAgICctLWRpc2FibGUtYmFja2dyb3VuZGluZy1vY2NsdWRlZC13aW5kb3dzJyxcbiAgICAgICAgJy0tZGlzYWJsZS1yZW5kZXJlci1iYWNrZ3JvdW5kaW5nJyxcbiAgICAgIF0sXG4gICAgfSxcbiAgfSxcbiAgd2ViU2VydmVyOiB7XG4gICAgY29tbWFuZDogYG5wbSBydW4gZGV2IC0tIC0taG9zdCAxMjcuMC4wLjEgLS1wb3J0ICR7RlJPTlRFTkRfUE9SVH1gLFxuICAgIHVybDogYGh0dHA6Ly8xMjcuMC4wLjE6JHtGUk9OVEVORF9QT1JUfWAsXG4gICAgcmV1c2VFeGlzdGluZ1NlcnZlcjogZmFsc2UsXG4gICAgdGltZW91dDogMTIwMDAwLFxuICAgIGVudjogcHJvY2Vzcy5lbnYsXG4gIH0sXG59KVxuIl0sIm1hcHBpbmdzIjoiO0FBQUEsU0FBU0EsWUFBWSxRQUFRLGtCQUFrQjs7QUFFL0M7QUFDQTtBQUNBO0FBQ0E7QUFDQSxDQUFBQyxxQkFBQSxJQUFBQyxZQUFBLEdBQUFDLE9BQU8sQ0FBQ0MsR0FBRyxFQUFDQyxXQUFXLGNBQUFKLHFCQUFBLGNBQUFBLHFCQUFBLEdBQXZCQyxZQUFBLENBQVlHLFdBQVcsR0FBSyxvQkFBb0JGLE9BQU8sQ0FBQ0MsR0FBRyxDQUFDRSx1QkFBdUIsSUFBSSxJQUFJLEVBQUU7QUFDN0YsTUFBTUMsYUFBYSxHQUFHQyxNQUFNLENBQUNMLE9BQU8sQ0FBQ0MsR0FBRyxDQUFDSyx3QkFBd0IsSUFBSSxJQUFJLENBQUM7QUFDMUUsQ0FBQUMscUJBQUEsSUFBQUMsYUFBQSxHQUFBUixPQUFPLENBQUNDLEdBQUcsRUFBQ1EsWUFBWSxjQUFBRixxQkFBQSxjQUFBQSxxQkFBQSxHQUF4QkMsYUFBQSxDQUFZQyxZQUFZLEdBQUtULE9BQU8sQ0FBQ0MsR0FBRyxDQUFDQyxXQUFXO0FBRXBELGVBQWVMLFlBQVksQ0FBQztFQUMxQmEsT0FBTyxFQUFFLGFBQWE7RUFDdEJDLFdBQVcsRUFBRSw2QkFBNkI7RUFDMUNDLGNBQWMsRUFBRSxnQ0FBZ0M7RUFDaEQ7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQUMsVUFBVSxFQUFFLENBQUMsb0JBQW9CLEVBQUUscUJBQXFCLEVBQUUsc0JBQXNCLEVBQUUsb0JBQW9CLEVBQUUscUJBQXFCLEVBQUUsa0JBQWtCLEVBQUUsNkJBQTZCLEVBQUUsMkJBQTJCLEVBQUUsMEJBQTBCLEVBQUUsK0JBQStCLEVBQUUsOEJBQThCLEVBQUUsZ0NBQWdDLEVBQUUsc0JBQXNCLEVBQUUsMkJBQTJCLEVBQUUsMEJBQTBCLEVBQUUsc0JBQXNCLENBQUM7RUFDdGJDLE9BQU8sRUFBRSxLQUFLO0VBQ2RDLE1BQU0sRUFBRTtJQUNORCxPQUFPLEVBQUU7RUFDWCxDQUFDO0VBQ0RFLEdBQUcsRUFBRTtJQUNIQyxPQUFPLEVBQUUsb0JBQW9CYixhQUFhLEVBQUU7SUFDNUNjLEtBQUssRUFBRSxnQkFBZ0I7SUFDdkJDLFVBQVUsRUFBRSxpQkFBaUI7SUFDN0I7SUFDQUMsT0FBTyxFQUFFcEIsT0FBTyxDQUFDQyxHQUFHLENBQUNvQixrQkFBa0IsSUFBSUMsU0FBUztJQUNwRDtJQUNBO0lBQ0E7SUFDQUMsYUFBYSxFQUFFO01BQ2JDLElBQUksRUFBRSxDQUNKLGNBQWMsRUFDZCxnQkFBZ0IsRUFDaEIsdUNBQXVDLEVBQ3ZDLDBDQUEwQyxFQUMxQyxrQ0FBa0M7SUFFdEM7RUFDRixDQUFDO0VBQ0RDLFNBQVMsRUFBRTtJQUNUQyxPQUFPLEVBQUUsMENBQTBDdEIsYUFBYSxFQUFFO0lBQ2xFdUIsR0FBRyxFQUFFLG9CQUFvQnZCLGFBQWEsRUFBRTtJQUN4Q3dCLG1CQUFtQixFQUFFLEtBQUs7SUFDMUJkLE9BQU8sRUFBRSxNQUFNO0lBQ2ZiLEdBQUcsRUFBRUQsT0FBTyxDQUFDQztFQUNmO0FBQ0YsQ0FBQyxDQUFDIiwiaWdub3JlTGlzdCI6W119

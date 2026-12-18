@@ -630,7 +630,7 @@ export class WorldStreaming {
       this.guidedThroughDoor(this.activeVenue.site, true)
       return
     }
-    if (info.kind === 'service') {
+    if (info.kind === 'service' || info.kind === 'activity') {
       this.deps.onVenueInteract(info)
       return
     }

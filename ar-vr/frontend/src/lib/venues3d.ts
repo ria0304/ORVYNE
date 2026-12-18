@@ -16,6 +16,7 @@ import * as THREE from 'three'
 import type { WallCollider } from './collision'
 import type { Vec3 } from './editor'
 import type { WorldServiceId } from './worldServices'
+import { activitiesForDestination, type ActivityMechanic } from './destinationActivities'
 
 export type VenueStyle = 'gallery' | 'lounge' | 'atelier'
 
@@ -28,12 +29,14 @@ export interface VenueProp {
 
 export interface VenueInteractiveSpec {
   key: string
-  kind: 'door' | 'streetlight' | 'bench' | 'info_display' | 'furniture' | 'environmental_control' | 'service'
+  kind: 'door' | 'streetlight' | 'bench' | 'info_display' | 'furniture' | 'environmental_control' | 'service' | 'activity'
   action: string
   label: string
   position: Vec3
   assetId: string
   service?: WorldServiceId
+  /** Destination activity id for `kind: 'activity'` stations. */
+  activityId?: string
 }
 
 export interface VenueBlueprint {
@@ -62,7 +65,7 @@ const prop = (assetId: string, x: number, z: number, rotationY = 0, scale = 1): 
   assetId, position: { x, y: 0, z }, rotationY, scale,
 })
 
-export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
+const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
   {
     destinationId: 'orvyne-museum',
     name: 'ORVYNE Museum',
@@ -619,14 +622,83 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       prop('bench-park', -4, 9, Math.PI), prop('rug-wool', 0, 6, 0, 1.8), prop('plant-palm', -9, 9), prop('plant-palm', 9, 9),
     ],
     interactives: [
-      { key: 'atelier:entrance-door', kind: 'door', action: 'open', label: 'Workshop doors', position: { x: 0, y: 0, z: 10.7 }, assetId: 'door-oak' },
-      { key: 'atelier:price-book', kind: 'info_display', action: 'read', label: 'Collection catalogue', position: { x: 8, y: 0, z: 8 }, assetId: 'kiosk-display' },
-      { key: 'atelier:try-chair', kind: 'furniture', action: 'sit', label: 'Try the armchair', position: { x: 0, y: 0, z: 5.5 }, assetId: 'armchair-linen' },
-      { key: 'atelier:showroom-light', kind: 'streetlight', action: 'toggle', label: 'Showroom light', position: { x: -8, y: 0, z: 8 }, assetId: 'lamp-floor' },
+      { key: 'festival:entrance-door', kind: 'door', action: 'open', label: 'Festival gates', position: { x: 0, y: 0, z: 11.7 }, assetId: 'door-oak' },
+      { key: 'festival:programme-kiosk', kind: 'info_display', action: 'read', label: 'Festival programme', position: { x: -5, y: 0, z: 9 }, assetId: 'kiosk-display' },
+      { key: 'festival:picnic-bench', kind: 'bench', action: 'sit', label: 'Picnic bench', position: { x: 0, y: 0, z: 7 }, assetId: 'bench-park' },
+      { key: 'festival:lantern-light', kind: 'streetlight', action: 'toggle', label: 'Lantern strings', position: { x: 7, y: 0, z: 6 }, assetId: 'lamp-floor' },
     ],
-    spawn: { x: 0, y: 1.6, z: 8.5 },
+    spawn: { x: 0, y: 1.6, z: 9 },
   },
 ]
+
+export const ACTIVITY_STATION_ASSETS: Record<ActivityMechanic, string> = {
+  explore: 'kiosk-display',
+  collect: 'display-vitrine',
+  skill: 'arcade-cabinet',
+  timed: 'screen-display',
+  social: 'kiosk-display',
+  relax: 'candle-cluster',
+}
+
+export function activityStationKey(activityId: string): string {
+  return `activity:${activityId}`
+}
+
+/** Place activity stations on a clear ring inside the room, away from existing interactives and the spawn. */
+function withActivityStations(blueprint: VenueBlueprint): VenueBlueprint {
+  const activities = activitiesForDestination(blueprint.destinationId)
+  if (!activities.length) return blueprint
+  const { width, depth } = blueprint.size
+  const radius = Math.max(1.5, Math.min(width, depth) * 0.24)
+  const margin = 1.2
+  const clampX = (value: number) => Math.max(-width / 2 + margin, Math.min(width / 2 - margin, value))
+  const clampZ = (value: number) => Math.max(-depth / 2 + margin, Math.min(depth / 2 - margin, value))
+  const centerX = Math.max(-width / 2 + 1.5, Math.min(width / 2 - 1.5, blueprint.spawn.x))
+  const centerZ = Math.max(-depth / 2 + 1.5, Math.min(depth / 2 - 1.5, blueprint.spawn.z - radius * 0.4))
+  const occupied = [
+    ...blueprint.interactives.map(entry => entry.position),
+    ...blueprint.props.map(entry => entry.position),
+  ]
+  const placed: Array<{ x: number; z: number }> = []
+  const stations: VenueInteractiveSpec[] = activities.map((activity, index) => {
+    let best = { x: clampX(centerX), z: clampZ(centerZ) }
+    let bestScore = -Infinity
+    const baseAngle = (Math.PI * 2 * index) / activities.length + Math.PI / 6
+    for (const factor of [1, 0.82, 0.64]) {
+      for (let step = 0; step < 16; step += 1) {
+        const offset = step === 0 ? 0 : (step % 2 ? 1 : -1) * Math.ceil(step / 2) * (Math.PI / 16)
+        const angle = baseAngle + offset
+        const x = clampX(centerX + Math.cos(angle) * radius * factor)
+        const z = clampZ(centerZ + Math.sin(angle) * radius * factor)
+        const minOccupied = Math.min(
+          ...occupied.map(point => Math.hypot(point.x - x, point.z - z)),
+          ...placed.map(point => Math.hypot(point.x - x, point.z - z)),
+          Math.hypot(blueprint.spawn.x - x, blueprint.spawn.z - z),
+        )
+        // Prefer positions clear of every other interactive, prop and the spawn.
+        const score = Math.min(minOccupied, 3.2)
+        if (score > bestScore) {
+          bestScore = score
+          best = { x, z }
+        }
+      }
+    }
+    const anchor = { x: Number(best.x.toFixed(3)), z: Number(best.z.toFixed(3)) }
+    placed.push(anchor)
+    return {
+      key: activityStationKey(activity.id),
+      kind: 'activity',
+      action: 'start',
+      label: activity.label,
+      position: { x: anchor.x, y: 0, z: anchor.z },
+      assetId: ACTIVITY_STATION_ASSETS[activity.mechanic] ?? 'kiosk-display',
+      activityId: activity.id,
+    }
+  })
+  return { ...blueprint, interactives: [...blueprint.interactives, ...stations] }
+}
+
+export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = BASE_VENUE_BLUEPRINTS.map(withActivityStations)
 
 const VENUE_INDEX = new Map(VENUE_BLUEPRINTS.map(venue => [venue.destinationId, venue]))
 
@@ -1187,6 +1259,7 @@ export interface VenueInteractiveHandle {
   action: string
   label: string
   service?: WorldServiceId
+  activityId?: string
   object: THREE.Object3D
   applyState(state: Record<string, unknown>): void
 }
@@ -1274,6 +1347,20 @@ function buildInteractive(spec: VenueInteractiveSpec, blueprint: VenueBlueprint)
   object.userData.interactiveAction = spec.action
   object.userData.interactiveLabel = spec.label
   object.userData.interactiveService = spec.service
+  object.userData.activityId = spec.activityId
+
+  if (spec.kind === 'activity') {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.035, 8, 28),
+      material(0xe0b96a, { emissive: 0xd8a94a, emissiveIntensity: 0.9, roughness: 0.35 }),
+    )
+    ring.rotation.x = Math.PI / 2
+    ring.position.y = 0.07
+    object.add(ring)
+    const orb = sphereMesh(0.12, material(0xf6e3b4, { emissive: 0xe8c170, emissiveIntensity: 1.1 }), 0, 2.05, 0, 14)
+    orb.name = 'activity-station-marker'
+    object.add(orb)
+  }
 
   let light: THREE.PointLight | null = null
   if (spec.kind === 'streetlight') {
@@ -1316,7 +1403,10 @@ function buildInteractive(spec: VenueInteractiveSpec, blueprint: VenueBlueprint)
       })
     }
   }
-  return { key: spec.key, kind: spec.kind, action: spec.action, label: spec.label, service: spec.service, object, applyState }
+  return {
+    key: spec.key, kind: spec.kind, action: spec.action, label: spec.label, service: spec.service,
+    activityId: spec.activityId, object, applyState,
+  }
 }
 
 export interface BuildVenueOptions {

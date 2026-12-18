@@ -10,12 +10,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
-
-from .presence_sanitize import _distance, sanitize_activity_id, sanitize_activity_kind
-
-if TYPE_CHECKING:
-    from .presence import PresencePlayer
+from typing import Any, Dict, List, Optional, Tuple
 
 from .presence_constants import (
     ACTIVITY_JOIN_RADIUS,
@@ -24,6 +19,7 @@ from .presence_constants import (
     MAX_ACTIVE_ACTIVITIES,
     MAX_PLAYERS,
 )
+from .presence_sanitize import _distance, sanitize_activity_id, sanitize_activity_kind
 
 logger = logging.getLogger(__name__)
 

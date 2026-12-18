@@ -102,6 +102,7 @@ module = [
     "app.style_thrift",
     "app.vehicle_rules",
     "app.vehicle_sessions",
+    "app.presence_activity",
     "app.velaris_catalogue",
     "app.velaris_image_classifier",
     "app.world_objects",

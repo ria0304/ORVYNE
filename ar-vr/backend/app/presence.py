@@ -10,57 +10,50 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import math
-import re
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-logger = logging.getLogger(__name__)
-
-from .presence_constants import (  # noqa: F401
-    MAX_CHAT_CHARS,
-    MAX_COMPANION_NAME,
-    WORLD_LIMIT,
-    MIN_POSITION_Y,
-    MAX_POSITION_Y,
-    MAX_YAW,
-    MAX_PLAYER_SPEED,
-    MAX_VEHICLE_SPEED,
-    SPEED_SLACK_M,
-    SPEED_GUARD_WINDOW_S,
-    AVATAR_TYPES,
-    COMPANION_ACCESSORIES,
-    COMPANION_MODES,
-    PET_SPECIES,
-    PET_ACCESSORIES,
-    MAX_PETS_SHARED,
-    EMOTES,
-    _HEX_COLOR,
-    ALLOWED_SCOPES,
-    ALLOWED_HOME_SCOPES,
-    MAX_MESSAGE_BYTES,
-    MAX_DISPLAY_NAME,
-    MAX_ROOM_ID,
-    ACTIVITY_TYPES,
-    MAX_ACTIVITY_ID,
-    ACTIVITY_MIN_PARTICIPANTS,
-    ACTIVITY_JOIN_RADIUS,
-    MAX_ACTIVE_ACTIVITIES,
-    ACTIVITY_TTL_SECONDS,
-    MAX_PLAYERS,
-)
-
-
-from .presence_activity import (  # noqa: F401  (re-exported for existing imports)
+from .presence_activity import (
     ActivityMixin,
     SharedActivity,
 )
-
+from .presence_constants import (  # noqa: F401
+    _HEX_COLOR,
+    ACTIVITY_JOIN_RADIUS,
+    ACTIVITY_MIN_PARTICIPANTS,
+    ACTIVITY_TTL_SECONDS,
+    ACTIVITY_TYPES,
+    ALLOWED_HOME_SCOPES,
+    ALLOWED_SCOPES,
+    AVATAR_TYPES,
+    COMPANION_ACCESSORIES,
+    COMPANION_MODES,
+    EMOTES,
+    MAX_ACTIVE_ACTIVITIES,
+    MAX_ACTIVITY_ID,
+    MAX_CHAT_CHARS,
+    MAX_COMPANION_NAME,
+    MAX_DISPLAY_NAME,
+    MAX_MESSAGE_BYTES,
+    MAX_PETS_SHARED,
+    MAX_PLAYER_SPEED,
+    MAX_PLAYERS,
+    MAX_POSITION_Y,
+    MAX_ROOM_ID,
+    MAX_VEHICLE_SPEED,
+    MAX_YAW,
+    MIN_POSITION_Y,
+    PET_ACCESSORIES,
+    PET_SPECIES,
+    SPEED_GUARD_WINDOW_S,
+    SPEED_SLACK_M,
+    WORLD_LIMIT,
+)
 from .presence_sanitize import (  # noqa: F401  (re-exported for existing imports)
     _clamp,
     _clean_text,
@@ -90,6 +83,9 @@ from .presence_sanitize import (  # noqa: F401  (re-exported for existing import
     sanitize_vehicle,
     validate_presence_access,
 )
+
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class PresencePlayer:

@@ -124,6 +124,8 @@ jobs:
         run: npm ci
       - name: TypeScript check
         run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
       - name: Unit tests
         run: npm test -- --run
       - name: Production build

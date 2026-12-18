@@ -1027,7 +1027,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
     };
 
     loadCanonicalMesh();
-  }, [frontTextureUrl]);
+  }, [frontTextureUrl, canonicalAsset]);
 
   const updateGarmentMaterial = useCallback(() => {
     if (!sceneRef.current) return;
@@ -1165,15 +1165,17 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
         const geo = mesh.geometry;
         if (geo && geo.isBufferGeometry) {
           const positions = geo.attributes.position.array;
+          // Use body-based floor height for collision (default -2, can be overridden)
+          const floorY = -2;
           // Apply a simple vertical jitter based on physics velocity
           const jitterAmt = clothPhysics.velocityY * 0.02;
           for (let i = 0; i < positions.length; i += 3) {
             // Only jiggle lower half of garment (hem area) for natural float effect
             if (positions[i + 1] < 0) {
               positions[i + 1] += jitterAmt;
-              // Bounce at floor
-              if (positions[i + 1] < -2) {
-                positions[i + 1] = -2;
+              // Bounce at floor/body
+              if (positions[i + 1] < floorY) {
+                positions[i + 1] = floorY;
                 clothPhysics.velocityY *= -0.5 * clothPhysics.stiffness;
               }
             }

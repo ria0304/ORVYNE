@@ -23,10 +23,13 @@ import { Category, CanonicalGarmentAsset, AvatarType } from '../types';
  * Simple 3D cloth physics state for a garment mesh.
  * Applies gravity, velocity-proportional damping, and collision damping each frame.
  * Velocity-proportional damping prevents clipping during fast movement.
+ * Per-vertex velocity allows independent cloth simulation per vertex.
  */
 export type ClothPhysics = {
-  /** Vertical acceleration per frame (pixels per frame² → metres per frame²) */
-  velocityY: number;
+  /** Vertical acceleration per frame (pixels per frame² → metres per frame²).
+   *  If a Float32Array, each element is the velocity for the corresponding vertex.
+   *  If a number, the same velocity is used for all vertices (backward compatible). */
+  velocityY: number | Float32Array;
   /** Energy loss per frame [0,1] — 1 = perfectly elastic, 0 = sticky */
   damping: number;
   /** lateral friction / stiffness factor */
@@ -46,10 +49,16 @@ export type ClothPhysics = {
 export function applyClothPhysics(
   positions: Float32Array,
   physics: ClothPhysics,
-  dt: number = 1 / 60
+  dt: number = 1 / 60,
+  floorY: number = -2
 ): void {
   const g = 9.81; // gravity constant (m/s²), scaled down for game units
   const vertexCount = positions.length / 3;
+
+  // Get per-vertex velocity: use Float32Array if provided, otherwise broadcast single value
+  const vertexVelocityY = typeof physics.velocityY === 'number'
+    ? new Float32Array(vertexCount).fill(physics.velocityY)
+    : physics.velocityY;
 
   for (let i = 0; i < vertexCount; i++) {
     const yIdx = i * 3 + 1; // Y coordinate index
@@ -58,25 +67,25 @@ export function applyClothPhysics(
     const originalY = positions[yIdx];
     // Base gravity acceleration (scaled for game units)
     const gravityScale = 0.01;
-    physics.velocityY += g * dt * gravityScale;
+    vertexVelocityY[i] += g * dt * gravityScale;
 
     // Velocity-proportional damping: faster movement = more damping
     // This prevents clipping/Interpenetration during fast motion
-    const velocityMagnitude = Math.abs(physics.velocityY);
+    const velocityMagnitude = Math.abs(vertexVelocityY[i]);
     const baseDamping = physics.damping; // 0.95 = natural decay
     const velocityDamping = Math.min(0.99, 0.95 + velocityMagnitude * 0.02);
-    physics.velocityY *= velocityDamping;
+    vertexVelocityY[i] *= velocityDamping;
 
     // Update position: y += velocity * dt
-    positions[yIdx] = originalY + physics.velocityY * dt;
+    positions[yIdx] = originalY + vertexVelocityY[i] * dt;
 
-    // Simple floor collision: if y < -2 (floor), bounce with energy loss
+    // Simple floor/body collision: if y < floorY, bounce with energy loss
     // Energy loss proportional to impact velocity (faster = more loss = less clipping)
-    if (positions[yIdx] < -2) {
-      positions[yIdx] = -2;
+    if (positions[yIdx] < floorY) {
+      positions[yIdx] = floorY;
       // Bounce factor: faster impact = more energy loss
       const bounceLoss = Math.min(0.8, 0.3 + velocityMagnitude * 0.05);
-      physics.velocityY *= -bounceLoss * physics.stiffness;
+      vertexVelocityY[i] *= -bounceLoss * physics.stiffness;
     }
   }
 }
@@ -85,7 +94,7 @@ export function applyClothPhysics(
  * Default cloth physics parameters.
  */
 export const defaultClothPhysics: ClothPhysics = {
-  velocityY: 0,
+  velocityY: new Float32Array([0]),
   damping: 0.95,
   stiffness: 0.7,
 };
@@ -197,7 +206,7 @@ function extractAlphaContour(
   threshold: number = 127
 ): AlphaContour {
   const topRows = new Array(width).fill(height);
-  const bottomRows = new Array(height).fill(-1);
+  const bottomRows = new Array(width).fill(-1);
   const leftCols = new Array(height).fill(width);
   const rightCols = new Array(height).fill(-1);
 

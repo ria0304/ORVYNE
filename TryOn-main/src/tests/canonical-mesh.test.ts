@@ -95,7 +95,7 @@ describe('Canonical Garment Mesh - buildCanonicalGarmentMesh', () => {
 describe('Canonical Garment Mesh - ClothPhysics', () => {
   it('has default physics values', () => {
     expect(defaultClothPhysics).toEqual({
-      velocityY: 0,
+      velocityY: new Float32Array([0]),
       damping: 0.95,
       stiffness: 0.7,
     })
@@ -109,7 +109,7 @@ describe('Canonical Garment Mesh - ClothPhysics', () => {
     ])
     const physics: ClothPhysics = {
       ...defaultClothPhysics,
-      velocityY: 0.1,
+      velocityY: new Float32Array([0.1, 0.1, 0.1]),
     }
 
     applyClothPhysics(positions, physics)
@@ -129,7 +129,7 @@ describe('Canonical Garment Mesh - ClothPhysics', () => {
     ])
     const physics: ClothPhysics = {
       ...defaultClothPhysics,
-      velocityY: -0.5, // moving down fast
+      velocityY: new Float32Array([-0.5, -0.5]), // moving down fast
     }
 
     applyClothPhysics(positions, physics)

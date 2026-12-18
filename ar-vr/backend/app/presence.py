@@ -119,7 +119,8 @@ def _sanitize_presence_model_spec(raw_spec: Any) -> Optional[Dict[str, Any]]:
     try:
         from .avatar_generation import canonical_manual_spec, validate_glb_url
         spec = canonical_manual_spec(raw_spec, None, "")
-    except Exception:
+    except Exception as e:
+        logger.warning("Failed to canonicalize avatar spec: %s", e)
         return None
     if spec is None:
         return None
@@ -822,13 +823,14 @@ class PresenceHub:
         return activity
 
     def _stored_activity_for_user(self, user_id: str, scope: str) -> Optional[SharedActivity]:
-        if self._store is None:
-            return None
-        try:
-            records = self._store.list_activities(scope)
-        except Exception:
-            return None
-        for record in records:
+    if self._store is None:
+        return None
+    try:
+        records = self._store.list_activities(scope)
+    except Exception as e:
+        logger.warning("Failed to list activities for scope %s: %s", scope, e)
+        return None
+    for record in records:
             if user_id in (record.get("participants") or {}):
                 return self._load_activity(str(record.get("activity_id") or ""))
         return None
@@ -1454,8 +1456,8 @@ class PresenceHub:
                 return False
         try:
             await ws.close(code=code)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Failed to close WebSocket for user %s: %s", user_id, e)
         return True
 
     async def _is_muted_between(self, muter_id: str, muted_id: str, scope: str = "all") -> bool:
@@ -1503,7 +1505,8 @@ class PresenceHub:
             if player is None: continue
             try:
                 await websocket.send_json(message)
-            except Exception:
+            except Exception as e:
+                logger.warning("Failed to send websocket message to user %s: %s", user_id, e)
                 dead.append((user_id, player.scope if player is not None else None))
         for user_id, dead_scope in dead:
             removed, _, shared_closed = await self.leave(user_id)
@@ -1728,7 +1731,8 @@ class PresenceHub:
                 return False
             heartbeat = row.get("heartbeat_epoch")
             return heartbeat is None or (time.time() - float(heartbeat)) <= SESSION_TTL_SECONDS
-        except Exception:
+        except Exception as e:
+            logger.warning("Failed to check online status for user %s: %s", user_id, e)
             return False
 
     def online_user_ids(self, user_ids: List[str]) -> set[str]:

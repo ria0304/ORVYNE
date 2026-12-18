@@ -225,6 +225,7 @@ function attachGarmentModel(
     return
   }
   const loader = new GLTFLoader()
+  loader.setWithCredentials(true)
   const token = getToken()
   if (token) loader.setRequestHeader({ Authorization: `Bearer ${token}` })
   const fullUrl = /^https?:\/\//.test(url) ? url : `${BASE_URL}${url}`

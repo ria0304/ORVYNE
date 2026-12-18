@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import Request
@@ -158,3 +159,76 @@ def test_client_key_trusts_only_valid_forwarded_addresses(monkeypatch):
     assert rate_limiter.client_key(_proxy_request("198.51.100.7, 10.0.0.1")) == "198.51.100.7"
     assert rate_limiter.client_key(_proxy_request("not-an-ip")) == "127.0.0.1"
     assert rate_limiter.client_key(_proxy_request("")) == "127.0.0.1"
+
+
+def test_cookie_session_is_http_only_and_mutations_require_csrf(isolated_client):
+    ensure_account("cookie-user")
+    db = database.get_db_session()
+    try:
+        acct = db.query(database.Account).filter_by(id="cookie-user").first()
+        acct.password_hash = auth.hash_password("correct-horse-1")
+        db.commit()
+    finally:
+        db.close()
+
+    with patch("app.auth.link_wya", new=AsyncMock(return_value="unavailable")), \
+         patch("app.auth.link_tryon", new=AsyncMock(return_value="unavailable")):
+        login = isolated_client.post(
+            "/api/auth/login",
+            headers={"X-ORVYNE-SESSION": "cookie"},
+            json={"email": "cookie-user@example.invalid", "password": "correct-horse-1"},
+        )
+    assert login.status_code == 200, login.text
+    set_cookie = login.headers.get("set-cookie", "")
+    assert f"{config.AUTH_COOKIE_NAME}=" in set_cookie
+    assert "httponly" in set_cookie.lower()
+    assert "samesite=lax" in set_cookie.lower()
+    assert "path=/" in set_cookie.lower()
+
+    # The cookie alone authenticates GET /me (no Bearer token in the browser).
+    me = isolated_client.get("/api/auth/me")
+    assert me.status_code == 200, me.text
+    assert me.json()["user"]["id"] == "cookie-user"
+
+    # Cookie-authenticated state changes need the CSRF marker and an allowed Origin.
+    assert isolated_client.post("/api/auth/logout").status_code == 403
+    assert isolated_client.get("/api/auth/me").status_code == 200
+    origin = config.CORS_ORIGINS[0]
+    bad_origin = isolated_client.post(
+        "/api/auth/logout",
+        headers={"X-ORVYNE-CSRF": "1", "Origin": "https://evil.example"},
+    )
+    assert bad_origin.status_code == 403
+    assert isolated_client.get("/api/auth/me").status_code == 200
+    logout = isolated_client.post(
+        "/api/auth/logout",
+        headers={"X-ORVYNE-CSRF": "1", "Origin": origin},
+    )
+    assert logout.status_code == 200, logout.text
+    assert "max-age=0" in logout.headers.get("set-cookie", "").lower()
+    assert isolated_client.get("/api/auth/me").status_code == 401
+
+
+def test_plain_register_keeps_stateless_bearer_clients_cookieless(isolated_client):
+    with patch("app.auth.link_wya", new=AsyncMock(return_value="unavailable")), \
+         patch("app.auth.link_tryon", new=AsyncMock(return_value="unavailable")):
+        response = isolated_client.post(
+            "/api/auth/register",
+            json={"email": "cookieless@example.test", "password": "correct-horse-1", "full_name": "Cookie Less"},
+        )
+    assert response.status_code == 201, response.text
+    assert "set-cookie" not in response.headers
+    assert isolated_client.get("/api/auth/me", headers={"Authorization": f"Bearer {response.json()['access_token']}"}).status_code == 200
+
+
+def test_cors_origin_validation_rejects_permissive_or_invalid_values():
+    assert config._resolve_cors_origins("https://app.example/", "production") == ["https://app.example"]
+    for raw in ("*", "null", "https://app.example/path", "ftp://app.example", ""):
+        with pytest.raises(RuntimeError):
+            config._resolve_cors_origins(raw, "production")
+    assert "http://localhost:5173" in config._resolve_cors_origins(None, "development")
+
+
+def test_global_default_rate_limit_is_configured():
+    assert rate_limiter._DEFAULT_LIMIT.endswith("/minute")
+    assert rate_limiter.limiter._default_limits

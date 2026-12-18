@@ -600,10 +600,10 @@ export function appendPresenceSocial(
  */
 export function presenceWebSocketUrl(
   baseUrl: string,
-  token: string | null | undefined,
+  _token: string | null | undefined,
   scope: string | null | undefined = 'mall',
 ): string | null {
-  if (!baseUrl || !token || !scope) return null
+  if (!baseUrl || !scope) return null
   try {
     const url = new URL(baseUrl)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'

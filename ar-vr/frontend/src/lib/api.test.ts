@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, SIGNED_OUT_EVENT, api, clearToken, setToken } from './api'
+import { ApiError, SIGNED_OUT_EVENT, api, apiBlob, clearToken, setToken } from './api'
 
 const storage = new Map<string, string>()
 
@@ -68,5 +68,47 @@ describe('api error paths', () => {
     await expect(api('/api/auth/login', { method: 'POST' })).rejects.toMatchObject({ status: 401 })
     expect(storage.get('orvyne_token')).toBe('existing-token')
     expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('signs out a cookie session even without a legacy token', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ detail: 'Not authenticated' }, 401, 'Unauthorized')))
+    await expect(api('/api/auth/me')).rejects.toMatchObject({ status: 401 })
+    expect(storage.has('orvyne_token')).toBe(false)
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    expect(dispatch.mock.calls[0]?.[0]?.type).toBe(SIGNED_OUT_EVENT)
+  })
+
+  it('sends credentialed cookie-session requests with CSRF on unsafe methods', async () => {
+    setToken('legacy-token')
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    await api('/api/game/state', { method: 'POST', body: '{}' })
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const headers = new Headers(init.headers)
+    expect(url).toContain('/api/game/state')
+    expect(init.credentials).toBe('include')
+    expect(headers.get('X-ORVYNE-CSRF')).toBe('1')
+    expect(headers.get('X-ORVYNE-SESSION')).toBe('cookie')
+    expect(headers.get('Authorization')).toBe('Bearer legacy-token')
+  })
+
+  it('does not send CSRF on safe methods and supports cookie-only GETs', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    await api('/api/auth/me')
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const headers = new Headers(init.headers)
+    expect(init.credentials).toBe('include')
+    expect(headers.get('X-ORVYNE-CSRF')).toBeNull()
+    expect(headers.get('Authorization')).toBeNull()
+  })
+
+  it('apiBlob sends cookies and signs out on 401', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('nope', { status: 401, statusText: 'Unauthorized' }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(apiBlob('/api/captures/1/image')).rejects.toMatchObject({ status: 401 })
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.credentials).toBe('include')
+    expect(dispatch).toHaveBeenCalledTimes(1)
   })
 })

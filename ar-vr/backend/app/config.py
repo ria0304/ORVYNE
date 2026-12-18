@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import secrets
 from typing import List, Optional
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -98,11 +99,55 @@ DATABASE_URL = os.getenv(
 
 # ─── CORS ─────────────────────────────────────────────────────────────────────
 
+_DEFAULT_DEV_CORS_ORIGINS = (
+    "http://localhost:2000,http://127.0.0.1:2000,"
+    "http://localhost:3000,http://127.0.0.1:3000,"
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:4173,http://127.0.0.1:4173"
+)
+
+
+def _normalize_cors_origin(origin: str) -> str:
+    value = origin.strip().rstrip("/")
+    if not value:
+        return ""
+    if value == "*" or value.lower() == "null":
+        raise RuntimeError("CORS_ORIGINS must not contain wildcard or null origins")
+    parsed = urlparse(value)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or parsed.path not in ("", "/")
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(f"Invalid CORS origin: {origin!r}")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _resolve_cors_origins(raw: Optional[str], environment: str) -> List[str]:
+    """Normalize configured origins and refuse permissive/invalid values."""
+    configured = raw if raw is not None else (
+        _DEFAULT_DEV_CORS_ORIGINS if environment in ("development", "test", "testing") else None
+    )
+    if configured is None or not configured.strip():
+        if environment in ("development", "test", "testing"):
+            configured = _DEFAULT_DEV_CORS_ORIGINS
+        else:
+            raise RuntimeError("CORS_ORIGINS must list allowed frontend origins outside development")
+    origins = []
+    for item in configured.split(","):
+        origin = _normalize_cors_origin(item)
+        if origin and origin not in origins:
+            origins.append(origin)
+    if not origins:
+        raise RuntimeError("CORS_ORIGINS must contain at least one valid origin")
+    return origins
+
+
 # Frontend origins that can call the integration API
-CORS_ORIGINS = os.getenv(
-    "CORS_ORIGINS",
-    "http://localhost:2000,http://127.0.0.1:2000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
-).split(",")
+CORS_ORIGINS = _resolve_cors_origins(os.getenv("CORS_ORIGINS"), ORVYNE_ENV)
 # Port isolation: allow the env-configured dev/preview frontend origins
 # (defaults unchanged when the env vars are unset).
 for _port_var in ("ORVYNE_E2E_FRONTEND_PORT", "ORVYNE_E2E_PREVIEW_PORT"):
@@ -112,6 +157,20 @@ for _port_var in ("ORVYNE_E2E_FRONTEND_PORT", "ORVYNE_E2E_PREVIEW_PORT"):
             _origin = f"http://{_host}:{_p}"
             if _origin not in CORS_ORIGINS:
                 CORS_ORIGINS.append(_origin)
+
+# ─── Session Cookie ──────────────────────────────────────────────────────────
+
+AUTH_COOKIE_NAME = os.getenv("ORVYNE_AUTH_COOKIE_NAME", "orvyne_session").strip() or "orvyne_session"
+AUTH_COOKIE_SAMESITE = os.getenv("ORVYNE_AUTH_COOKIE_SAMESITE", "lax").strip().lower()
+if AUTH_COOKIE_SAMESITE not in {"lax", "strict", "none"}:
+    raise RuntimeError("ORVYNE_AUTH_COOKIE_SAMESITE must be lax, strict or none")
+AUTH_COOKIE_SECURE = os.getenv(
+    "ORVYNE_AUTH_COOKIE_SECURE",
+    "true" if ORVYNE_ENV in ("production", "staging") else "false",
+).strip().lower() == "true"
+if AUTH_COOKIE_SAMESITE == "none" and not AUTH_COOKIE_SECURE:
+    raise RuntimeError("SameSite=None session cookies require Secure")
+AUTH_COOKIE_DOMAIN = os.getenv("ORVYNE_AUTH_COOKIE_DOMAIN", "").strip() or None
 
 # ─── Model Fallback Chain (for Velaris LLM calls) ───────────────────────────
 

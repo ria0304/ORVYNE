@@ -247,8 +247,10 @@ describe('presenceWebSocketUrl', () => {
     expect(presenceWebSocketProtocols(null)).toBeUndefined()
   })
 
-  it('returns null without a base, token or scope', () => {
-    expect(presenceWebSocketUrl('http://127.0.0.1:8001', null)).toBeNull()
+  it('returns a cookie-authenticated URL without a token and null without a base or scope', () => {
+    expect(presenceWebSocketUrl('http://127.0.0.1:8001', null)).toBe(
+      'ws://127.0.0.1:8001/api/world/presence?scope=mall',
+    )
     expect(presenceWebSocketUrl('', 'token')).toBeNull()
     expect(presenceWebSocketUrl('not a url', 'token')).toBeNull()
     expect(presenceWebSocketUrl('http://127.0.0.1:8001', 'token', null)).toBeNull()

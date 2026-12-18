@@ -1,6 +1,8 @@
 export const BASE_URL: string = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8001'
 
 const TOKEN_KEY = 'orvyne_token'
+const CSRF_HEADER = 'X-ORVYNE-CSRF'
+const SESSION_HEADER = 'X-ORVYNE-SESSION'
 
 export class ApiError extends Error {
   status: number
@@ -74,8 +76,13 @@ function parseSuccess<T>(text: string, status: number, statusText: string): T {
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (!headers.has('Accept')) headers.set('Accept', 'application/json')
+  if (!headers.has(SESSION_HEADER)) headers.set(SESSION_HEADER, 'cookie')
   const token = getToken()
   if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`)
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers.has(CSRF_HEADER)) {
+    headers.set(CSRF_HEADER, '1')
+  }
   const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData
   if (init.body != null && !isForm && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -83,14 +90,14 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
 
   let res: Response
   try {
-    res = await fetch(`${BASE_URL}${path}`, { ...init, headers })
+    res = await fetch(`${BASE_URL}${path}`, { credentials: 'include', ...init, headers })
   } catch (e) {
     throw new ApiError(0, e instanceof Error ? `Network error: ${e.message}` : 'Network error')
   }
   if (!res.ok) {
-    // The ORVYNE session is gone (expired/forged token): sign out everywhere.
+    // The ORVYNE session is gone (expired/forged token or cookie): sign out everywhere.
     // Sign-in attempts themselves return 401 for bad credentials and must not trigger this.
-    if (res.status === 401 && token && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
+    if (res.status === 401 && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
       clearToken()
       globalThis.dispatchEvent?.(new Event(SIGNED_OUT_EVENT))
     }
@@ -106,12 +113,12 @@ export async function apiBlob(path: string): Promise<Blob> {
   if (token) headers.set('Authorization', `Bearer ${token}`)
   let res: Response
   try {
-    res = await fetch(`${BASE_URL}${path}`, { headers })
+    res = await fetch(`${BASE_URL}${path}`, { headers, credentials: 'include' })
   } catch (e) {
     throw new ApiError(0, e instanceof Error ? `Network error: ${e.message}` : 'Network error')
   }
   if (!res.ok) {
-    if (res.status === 401 && token) {
+    if (res.status === 401) {
       clearToken()
       globalThis.dispatchEvent?.(new Event(SIGNED_OUT_EVENT))
     }

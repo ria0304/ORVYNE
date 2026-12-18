@@ -78,7 +78,7 @@ Thumbs.db
 # ORVYNE generated files and temporary directories
 ar-vr/frontend/.tmp-e2e/
 ar-vr/frontend/dist-agent1/assets/
-scripts/
+/scripts/
 ar-vr/orvyne_snapshots/
 ar-vr/reports/
 ar-vr/assets_incoming/

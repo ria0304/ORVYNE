@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { BASE_URL, getToken } from '../../lib/api'
+import { isGuestSession } from '../../lib/auth'
 import type { AvatarOutfitPiece } from '../../lib/avatar'
 import { normalizeAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
 import {
@@ -257,6 +258,10 @@ export function usePresence(input: {
       setRemoteObjects({})
       return
     }
+    if (isGuestSession()) {
+      setNote('Presence unavailable — sign in again to see neighbours here.')
+      return
+    }
     const token = getToken()
     const url = presenceWebSocketUrl(BASE_URL, token, scope)
     if (!url) {
@@ -345,11 +350,12 @@ export function usePresence(input: {
         socketRef.current = null
         setConnected(false)
         setPlayers([])
-        // 1008 on a home scope = the gateway revoked this visit (or the
-        // session ended). Do not fight it with reconnects; tell the shell.
-        if (scope.startsWith('home:') && event.code === 1008) {
+        // 1008 = policy/authentication refusal (revoked visit or ended session).
+        // Reconnecting cannot fix it; stop retrying and tell the shell.
+        if (event.code === 1008) {
           revoked = true
-          onRevokedRef.current?.()
+          if (scope.startsWith('home:')) onRevokedRef.current?.()
+          else setNote('Presence unavailable — sign in again to see neighbours here.')
           return
         }
         retryTimer = globalThis.setTimeout(connect, backoff)

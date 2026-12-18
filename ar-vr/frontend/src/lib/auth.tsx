@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, ApiError, clearToken, getToken, setToken, SIGNED_OUT_EVENT } from './api'
+import { api, ApiError, clearToken, SIGNED_OUT_EVENT } from './api'
 
 export type ServiceLink = 'linked' | 'not_linked' | 'unavailable' | 'failed' | 'rate_limited'
 
@@ -49,13 +49,13 @@ const AuthContext = createContext<AuthState | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<OrvyneUser | null>(() => (isGuestSession() ? GUEST_USER : null))
   const [services, setServices] = useState<Record<string, ServiceLink>>({})
-  const [checking, setChecking] = useState<boolean>(() => !!getToken())
+  const [checking, setChecking] = useState<boolean>(() => !isGuestSession())
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [restoreAttempt, setRestoreAttempt] = useState(0)
   const [isGuest, setIsGuest] = useState<boolean>(() => isGuestSession())
 
-  const apply = useCallback((res: { access_token?: string; user: OrvyneUser; services: Record<string, ServiceLink> }) => {
-    if (res.access_token) setToken(res.access_token)
+  const apply = useCallback((res: { access_token?: string; user: OrvyneUser; services: Record<string, ServiceLink> }, clearLegacy = false) => {
+    if (clearLegacy) clearToken()
     setGuestSession(false)
     setIsGuest(false)
     setUser(res.user)
@@ -63,9 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRestoreError(null)
   }, [])
 
-  // One sign-in: restore the session from the stored ORVYNE token.
+  // Restore the httpOnly cookie session (or a legacy Bearer token) via /me.
   useEffect(() => {
-    if (!getToken()) return
+    if (isGuestSession()) {
+      setChecking(false)
+      return
+    }
     let cancelled = false
     setChecking(true)
     setRestoreError(null)
@@ -118,11 +121,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
-    apply(await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }))
+    apply(await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }), true)
   }, [apply])
 
   const register = useCallback(async (email: string, password: string, fullName: string) => {
-    apply(await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, full_name: fullName }) }))
+    apply(await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, full_name: fullName }) }), true)
   }, [apply])
 
   const retryRestore = useCallback(() => setRestoreAttempt(attempt => attempt + 1), [])

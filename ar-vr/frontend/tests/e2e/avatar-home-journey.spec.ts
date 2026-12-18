@@ -61,14 +61,13 @@ async function enterWorldViaCreator(page: Page, opts: { photo?: boolean } = {}) 
     await exploreFirst.click()
     await page.waitForTimeout(500)
   }
-  const token = await page.evaluate(() => localStorage.getItem('orvyne_token') ?? '')
-  return { token, pageErrors }
+  return { pageErrors }
 }
 
 test('photo upload generates a persistent rigged photo-replica avatar', async ({ page, request }) => {
-  const { token, pageErrors } = await enterWorldViaCreator(page, { photo: true })
+  const { pageErrors } = await enterWorldViaCreator(page, { photo: true })
 
-  const stored = await (await request.get(`${GATEWAY}/api/avatar/model`, { headers: auth(token) })).json()
+  const stored = await (await page.request.get(`${GATEWAY}/api/avatar/model`)).json()
   expect(stored.saved).toBe(true)
   expect(stored.generation_status).toBe('ready')
   expect(stored.model_format).toBe('reconstruction-glb-v1')
@@ -91,7 +90,7 @@ test('photo upload generates a persistent rigged photo-replica avatar', async ({
   await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 20000 })
   await page.getByRole('button', { name: 'Step inside' }).click()
   await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
-  const storedAgain = await (await request.get(`${GATEWAY}/api/avatar/model`, { headers: auth(token) })).json()
+  const storedAgain = await (await page.request.get(`${GATEWAY}/api/avatar/model`)).json()
   expect(storedAgain.generation_status).toBe('ready')
   expect(storedAgain.model_spec.method).toBe('cpu-photo-reconstruction-v1')
   expect(storedAgain.model_spec.glb_url).toBe(stored.model_spec.glb_url)
@@ -117,9 +116,9 @@ test('a user gets a stable lot and a walkable starter home', async ({ request })
   expect(starter.geometry.caveat).toMatch(/fallback/i)
 })
 
-test('the world shows the assigned residential address without page errors', async ({ page, request }) => {
-  const { token, pageErrors } = await enterWorldViaCreator(page)
-  const assignment = await (await request.get(`${GATEWAY}/api/home/assignment`, { headers: auth(token) })).json()
+test('the world shows the assigned residential address without page errors', async ({ page }) => {
+  const { pageErrors } = await enterWorldViaCreator(page)
+  const assignment = await (await page.request.get(`${GATEWAY}/api/home/assignment`)).json()
   await page.locator('button[title="Home Build"]').first().click()
   await expect(page.getByText(new RegExp(`Your lot — ${assignment.address}`))).toBeVisible({ timeout: 20000 })
   await expect(page.locator('canvas').first()).toBeVisible()

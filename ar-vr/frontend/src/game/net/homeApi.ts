@@ -104,7 +104,11 @@ export async function uploadFloorPlan(file: File): Promise<HomeBuildStateData['r
   try {
     res = await fetch(`${BASE_URL}/api/batisse/upload`, {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      credentials: 'include',
+      headers: {
+        'X-ORVYNE-CSRF': '1',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: form,
     })
   } catch (err) {

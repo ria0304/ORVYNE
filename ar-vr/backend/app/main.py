@@ -58,6 +58,7 @@ from . import luna_reminders
 from . import luna_briefing
 from . import mall
 from . import inventory_service
+from .inventory_service import _clean
 from . import appearance_service
 from . import velaris_catalogue
 from . import velaris_image_classifier
@@ -325,7 +326,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id", "X-Visit-Host-Id", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id", "X-Visit-Host-Id", "Idempotency-Key", "X-ORVYNE-CSRF", "X-ORVYNE-SESSION", "X-Request-Id"],
     expose_headers=["X-Request-Id"],
     max_age=3600,
 )
@@ -426,7 +427,7 @@ def _apply_security_headers(request: Request, response: JSONResponse) -> None:
     if request.url.path.startswith("/api"):
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
         )
     if config.SECURITY_HSTS_ENABLED and request.url.scheme == "https":
         response.headers.setdefault(
@@ -442,6 +443,16 @@ async def log_requests(request: Request, call_next):
         ch.isalnum() or ch in "-_" for ch in supplied_id
     ) else uuid.uuid4().hex
     request.state.request_id = request_id
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if (
+        request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+        and origin
+        and origin not in config.CORS_ORIGINS
+    ):
+        response = JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
+        response.headers["X-Request-Id"] = request_id
+        _apply_security_headers(request, response)
+        return response
     content_length = request.headers.get("content-length", "")
     if (
         content_length.isdigit()
@@ -582,15 +593,20 @@ async def world_presence(
     Only allowed public scopes (currently the mall) are shared:
     private homes never enter presence, so home data cannot leak to other users.
     """
+    origin = (websocket.headers.get("origin") or "").strip().rstrip("/")
+    if origin and origin not in config.CORS_ORIGINS:
+        await websocket.close(code=1008)
+        return
     header_protocols = [
         part.strip()
         for part in (websocket.headers.get("sec-websocket-protocol") or "").split(",")
         if part.strip()
     ]
     header_token = header_protocols[0] if header_protocols else None
+    cookie_token = websocket.cookies.get(config.AUTH_COOKIE_NAME)
     user_id = None
     subprotocol_echo: str | None = None
-    for candidate, from_header in ((header_token, True), (token, False)):
+    for candidate, from_header in ((header_token, True), (cookie_token, False), (token, False)):
         if not candidate:
             continue
         try:
@@ -925,8 +941,8 @@ def downstream_error(service: str, exc: Exception) -> HTTPException:
             msg = body.get("detail") or body.get("message") or (body.get("error") or {}).get("message")
             if isinstance(msg, str):
                 detail += f": {msg[:160]}"
-        except Exception:
-            pass
+        except (json.JSONDecodeError, ValueError):
+            pass  # unable to parse error body; detail already contains status code
         if code in (400, 404, 409, 413, 415, 422):
             return HTTPException(status_code=code, detail=detail)
         if code in (401, 403):
@@ -1686,7 +1702,8 @@ def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
     online_visible = bool(prof.is_online_visible) if prof else True
     try:
         is_online = bool(presence.get_presence_hub().is_online(user_id)) if online_visible else False
-    except Exception:
+    except Exception as e:
+        logger.warning("Failed to check presence online status for user %s: %s", user_id, e)
         is_online = False
     return {
         "user_id": acc.id,
@@ -2736,8 +2753,8 @@ async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str 
             "force_close", f"home:{host_id}",
             {"type": "force_close", "user_id": visitor_id},
         )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("Error during home visit session close: %s", e)
     return {"success": True}
 
 
@@ -3785,6 +3802,7 @@ async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_curren
                           "garment": body.garment_image_url, "avatar": body.avatar, "category": body.category,
                       }))
     from . import inventory_service
+    from .inventory_service import _clean
     garment = _tryon_garment_payload(body)
     inventory_service.record_tryon_garment(
         db=database.get_db_session(),
@@ -4147,7 +4165,7 @@ async def velaris_classify_type(req: dict, auth_user_id: str = Depends(get_curre
                         "note": "Trained CNN top-1 kept; low CNN confidence, so the local CV reading is attached for comparison.",
                     }
             return result
-    except Exception:
+    except (KeyError, TypeError):
         pass  # fall through to local fallback
     # Real image-feature classification when an image was supplied — this
     # reads pixels (shape/hole/components), it does not guess from keywords.

@@ -30,8 +30,9 @@ test.afterAll(async () => {
 })
 
 const token = () => page.evaluate(() => localStorage.getItem('orvyne_token'))
+const sessionCookie = async () => (await page.context().cookies(GATEWAY)).find(c => c.name === 'orvyne_session')
 const navState = async () => {
-  const res = await page.request.get(`${GATEWAY}/api/navigation/state`, { headers: { Authorization: `Bearer ${await token()}` } })
+  const res = await page.request.get(`${GATEWAY}/api/navigation/state`)
   return res.json()
 }
 const signedInTitle = () => page.getByRole('button', { name: 'New Game' })
@@ -45,7 +46,8 @@ test('the only login: register once and land signed in', async () => {
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(signedInTitle()).toBeVisible()
-  expect(await token()).toBeTruthy()
+  expect((await sessionCookie())?.value).toBeTruthy()
+  expect(await token()).toBeNull()
 })
 
 test('the session survives a reload without asking again', async () => {
@@ -63,10 +65,11 @@ test('a transient auth restore failure keeps the stored session until retry', as
     if (fail) await r.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"temporary"}' })
     else await r.continue()
   })
-  const originalToken = await token()
+  const originalCookie = await sessionCookie()
+  expect(originalCookie?.value).toBeTruthy()
   await page.reload()
   await expect(page.getByRole('alert')).toContainText('Could not restore your session')
-  expect(await token()).toBe(originalToken)
+  expect((await sessionCookie())?.value).toBe(originalCookie?.value)
   await expect(page.getByRole('button', { name: 'Create an account' })).toHaveCount(0)
   fail = false
   await page.getByRole('button', { name: 'Retry' }).click()
@@ -77,10 +80,12 @@ test('a transient auth restore failure keeps the stored session until retry', as
 
 test('an expired auth restore clears the session and returns to login', async () => {
   const route = '**/api/auth/me'
+  await page.context().clearCookies()
   await page.route(route, r => r.fulfill({ status: 401, contentType: 'application/json', body: '{"detail":"expired"}' }))
   await page.reload()
   await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
   expect(await token()).toBeNull()
+  expect(await sessionCookie()).toBeUndefined()
   await page.unroute(route)
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
@@ -149,7 +154,7 @@ test('wardrobe page: real WYA data when linked, an honest failure when not', asy
   await page.getByRole('button', { name: 'Wardrobe' }).click()
   const panel = page.getByRole('complementary', { name: 'Wardrobe' })
   await expect(panel).toBeVisible()
-  const me = await (await page.request.get(`${GATEWAY}/api/auth/me`, { headers: { Authorization: `Bearer ${await token()}` } })).json()
+  const me = await (await page.request.get(`${GATEWAY}/api/auth/me`)).json()
   if (me.services.wya === 'linked') {
     await expect(panel.getByText('Your WYA wardrobe is empty.')).toBeVisible()
   } else {
@@ -162,6 +167,7 @@ test('sign out returns to the one login, and bad credentials are refused', async
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
   expect(await token()).toBeNull()
+  expect(await sessionCookie()).toBeUndefined()
 
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill('wrong-password')

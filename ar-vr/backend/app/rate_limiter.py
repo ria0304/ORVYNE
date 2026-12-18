@@ -39,9 +39,11 @@ def client_key(request: Request) -> str:
     return forwarded
 
 
+_DEFAULT_LIMIT = os.getenv("RATE_LIMIT_DEFAULT", "300/minute").strip() or "300/minute"
+
 limiter = Limiter(
     key_func=client_key,
-    default_limits=[],
+    default_limits=[_DEFAULT_LIMIT],
     headers_enabled=True,
     enabled=os.getenv("RATE_LIMIT_ENABLED", "true").lower() != "false",
 )

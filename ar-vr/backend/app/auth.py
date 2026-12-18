@@ -49,7 +49,8 @@ WYA_TOKEN_SKEW_SECONDS = 30
 _PBKDF2_ITERATIONS = 260_000
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login", auto_error=False)
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 
@@ -141,9 +142,63 @@ def user_id_from_token(token: str) -> str:
     return user_id
 
 
-def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
-    """Validate the ORVYNE JWT and resolve it to a real, active account."""
-    return user_id_from_token(token)
+def _wants_cookie_session(request: Request) -> bool:
+    return request.headers.get("X-ORVYNE-SESSION", "").strip().lower() == "cookie"
+
+
+def _set_auth_cookie(response: Response, token: str) -> None:
+    kwargs: Dict[str, Any] = {
+        "key": config.AUTH_COOKIE_NAME,
+        "value": token,
+        "max_age": TOKEN_TTL_SECONDS,
+        "path": "/",
+        "httponly": True,
+        "secure": config.AUTH_COOKIE_SECURE,
+        "samesite": config.AUTH_COOKIE_SAMESITE,
+    }
+    if config.AUTH_COOKIE_DOMAIN:
+        kwargs["domain"] = config.AUTH_COOKIE_DOMAIN
+    response.set_cookie(**kwargs)
+
+
+def _clear_auth_cookie(response: Response) -> None:
+    kwargs: Dict[str, Any] = {
+        "key": config.AUTH_COOKIE_NAME,
+        "path": "/",
+        "secure": config.AUTH_COOKIE_SECURE,
+        "httponly": True,
+        "samesite": config.AUTH_COOKIE_SAMESITE,
+    }
+    if config.AUTH_COOKIE_DOMAIN:
+        kwargs["domain"] = config.AUTH_COOKIE_DOMAIN
+    response.delete_cookie(**kwargs)
+
+
+def get_current_user(
+    request: Request,
+    token: Optional[str] = Depends(oauth2_scheme),
+) -> str:
+    """Validate a Bearer token or the httpOnly session cookie.
+
+    Cookie-authenticated state-changing requests also require the custom CSRF
+    header so cross-site form posts cannot act with the browser session.
+    """
+    if token:
+        return user_id_from_token(token)
+    cookie_token = request.cookies.get(config.AUTH_COOKIE_NAME)
+    if not cookie_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if request.method.upper() in _UNSAFE_METHODS:
+        if request.headers.get("X-ORVYNE-CSRF", "").strip() != "1":
+            raise HTTPException(status_code=403, detail="CSRF validation failed")
+        origin = (request.headers.get("origin") or "").strip().rstrip("/")
+        if origin and origin not in config.CORS_ORIGINS:
+            raise HTTPException(status_code=403, detail="Origin not allowed")
+    return user_id_from_token(cookie_token)
 
 
 # ── Downstream links ──────────────────────────────────────────────────────────
@@ -424,7 +479,10 @@ async def register(
             "wya": "linking",
             "tryon": "linking",
         }
-        return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
+        access_token = create_access_token(acct.id, acct.token_version)
+        if _wants_cookie_session(request):
+            _set_auth_cookie(response, access_token)
+        return {"access_token": access_token, "token_type": "bearer",
                 "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}
     finally:
         db.close()
@@ -473,14 +531,18 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
         }
         if linked["wya"] == "rate_limited":
             raise HTTPException(status_code=429, detail="WYA sign-in is rate limited; try again shortly")
-        return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
+        access_token = create_access_token(acct.id, acct.token_version)
+        if _wants_cookie_session(request):
+            _set_auth_cookie(response, access_token)
+        return {"access_token": access_token, "token_type": "bearer",
                 "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}
     finally:
         db.close()
 
 
 @router.get("/me", summary="Current ORVYNE user and downstream link status")
-def me(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+@limiter.limit("60/minute")
+def me(request: Request, response: Response, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(id=user_id).first()
@@ -492,7 +554,8 @@ def me(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
 
 
 @router.post("/logout", summary="Sign out: revokes all ORVYNE sessions and downstream tokens")
-def logout(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+@limiter.limit("30/minute")
+def logout(request: Request, response: Response, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     clear_wya_token(user_id)
     db = database.get_db_session()
     try:
@@ -502,6 +565,7 @@ def logout(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
             db.commit()
     finally:
         db.close()
+    _clear_auth_cookie(response)
     return {"success": True}
 
 

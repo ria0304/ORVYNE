@@ -561,3 +561,22 @@ def test_presence_auth_via_subprotocol_without_query_token(client):
     except Exception:
         rejected = True
     assert rejected
+
+
+def test_presence_auth_via_http_only_cookie(client):
+    import json as _json
+
+    from websockets.sync.client import connect as ws_connect
+    from app import config
+
+    token = _register(client, "Cookie Presence")
+    base = str(client.base_url).replace("http://", "ws://").replace("https://", "wss://")
+    ws = ws_connect(
+        f"{base}/api/world/presence?scope=mall",
+        additional_headers={"Cookie": f"{config.AUTH_COOKIE_NAME}={token}"},
+    )
+    try:
+        welcome = _json.loads(ws.recv(timeout=10))
+        assert welcome["type"] == "welcome"
+    finally:
+        ws.close()

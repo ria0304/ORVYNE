@@ -27,7 +27,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Header, UploadFile, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Header, UploadFile, Query, Body, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -3161,6 +3161,42 @@ def inventory_reconciliation(
         db.close()
 
 
+@app.post("/api/inventory/degrade", tags=["inventory"], summary="Decrease an item's durability by an amount")
+def inventory_degrade(
+    item_id: str = Body(..., embed=True),
+    amount: int = Body(1, embed=True),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        new_durability = inventory_service.degrade_item(db, auth_user_id, item_id, amount=amount)
+        return {"ok": True, "item_id": item_id, "new_durability": new_durability}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)[:120])
+    finally:
+        db.close()
+
+
+@app.post("/api/inventory/repair", tags=["inventory"], summary="Restore durability on an item, charging coins from the user's wallet")
+def inventory_repair(
+    item_id: str = Body(..., embed=True),
+    amount: int = Body(1, embed=True),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = inventory_service.repair_item(db, auth_user_id, item_id, amount=amount)
+        if not result["success"]:
+            return {"ok": False, "item_id": item_id, "error": "Item already at maximum durability or insufficient coins"}
+        return {"ok": True, "item_id": item_id, "new_durability": result["new_durability"], "coins_charged": result["coins_charged"]}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)[:120])
+    finally:
+        db.close()
+
+
 @app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 @app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
@@ -3690,6 +3726,22 @@ class TryOnBody(BaseModel):
         return validate_tryon_garment_url(value)
 
 
+def _tryon_garment_payload(body: TryOnBody) -> dict[str, Any]:
+    """Build a minimal garment payload from a try-on request for inventory recording."""
+    item_id = _clean(f"tryon:{body.garment_image_url or 'unknown'}")
+    return {
+        "item_id": item_id,
+        "category": body.category or "top",
+        "name": _clean(body.garment_image_url or "TryOn garment"),
+        "imageUrl": body.garment_image_url or "",
+        "colors": [],
+        "sizes": [],
+        "previewType": body.category or "top",
+        "fabric": "",
+        "style": "",
+    }
+
+
 @app.post("/api/tryon/generate", tags=["tryon"], summary="Generate an image-based try-on preview (deprecated: stand-in body)", deprecated=True)
 async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Image-based try-on on TryOn's stand-in body (not a 3D cloth simulation)."""
@@ -3710,8 +3762,17 @@ async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_curren
         raise downstream_error("TryOn", e)
     _record_activity(auth_user_id, "tryon_generated", {"category": body.category},
                      dedupe_key=_activity_dedupe("tryon_generated", {
-                         "garment": body.garment_image_url, "avatar": body.avatar, "category": body.category,
-                     }))
+                          "garment": body.garment_image_url, "avatar": body.avatar, "category": body.category,
+                      }))
+    from . import inventory_service
+    garment = _tryon_garment_payload(body)
+    inventory_service.record_tryon_garment(
+        db=database.get_db_session(),
+        user_id=auth_user_id,
+        garment=garment,
+        category=body.category,
+        commit=True,
+    )
     return {"source": "tryon", "pipeline": "image-based", **result}
 
 

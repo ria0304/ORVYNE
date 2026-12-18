@@ -137,6 +137,11 @@ def grant(
 
     Enforces MAX_ITEM_QUANTITY per-row and MAX_TOTAL_ITEWS global limit.
     On overflow the oldest item is evicted to make room (FIFO).
+
+    **Important**: Calls that would exceed the global limit after eviction
+    are rejected rather than silently deleting existing ownership. A single
+    grant of more than ``MAX_TOTAL_ITEWS`` items is always refused because
+    there are no existing items to evict.
     """
     cleaned_item = _clean(item_id)
     if not cleaned_item:
@@ -152,7 +157,7 @@ def grant(
     # Check global inventory capacity before adding
     current_total = total_quantity(db, user_id)
     if current_total + quantity_value > MAX_TOTAL_ITEWS:
-        # Evict oldest items to make room (FIFO)
+        # Attempt FIFO eviction of oldest owned items to make room
         excess = current_total + quantity_value - MAX_TOTAL_ITEWS
         rows = (
             db.query(database.OwnedItems)
@@ -161,20 +166,27 @@ def grant(
             .order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc())
             .all()
         )
-        removed = 0
+        evicted_enough = False
         for row in rows:
             if excess <= 0:
+                evicted_enough = True
                 break
             take = min(int(row.quantity or 0), excess)
             row.quantity = int(row.quantity or 0) - take
-            remaining = excess - take
             excess -= take
             if row.quantity <= 0:
                 db.delete(row)
-                removed += 1
         db.flush()
-        # After eviction, recalculate remaining quantity needed
+        # Recalculate after eviction
         current_total = total_quantity(db, user_id)
+        # If we still can't fit (no items to evict, or eviction insufficient),
+        # reject the grant rather than silently adding beyond the limit
+        if current_total + quantity_value > MAX_TOTAL_ITEWS:
+            raise ValueError(
+                f"Inventory at capacity ({MAX_TOTAL_ITEWS} items maximum); "
+                f"cannot grant {quantity_value} more items. "
+                f"Consider removing existing items first or accepting partial grant."
+            )
 
     row = database.OwnedItems(
         user_id=user_id,

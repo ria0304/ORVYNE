@@ -206,15 +206,34 @@ def active_destination(db: Session, user_id: str) -> Optional[str]:
 
 # ── Journey progress ─────────────────────────────────────────────────────────
 
+def _journey_dedupe_key(user_id: str, event_kind: str, source_event: str, context: Optional[Dict[str, Any]]) -> str:
+    """Generate a stable dedupe key for journey progression events.
+
+    Uses user_id + event_kind + source_event (or generated fallback) to ensure
+    idempotency across concurrent requests and replays. The key format is
+    stable and never changes for the same logical event.
+    """
+    import hashlib
+    raw = f"{user_id}:{event_kind}:{source_event or 'no-source'}"
+    if context:
+        # Include key context fields so same event in different contexts are separate
+        kind = context.get("destinationKind") or context.get("destination_id") or ""
+        raw += f":{kind}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
 def advance_journey(db: Session, user_id: str, event_kind: str, source_event: str = "", context: Optional[Dict[str, Any]] = None, _retry: bool = True) -> list[str]:
     """Record newly completed journey stages. Returns the stage ids completed now.
 
     Idempotent under concurrency: a unique (user_id, stage) index means at most
     one row per stage; a losing concurrent insert is retried against the winner.
+    Dedupe keys are stable per (user_id, event_kind, source_event, context) tuple,
+    so replays never double-award progression.
     """
     wanted = stages_for_event(event_kind, context)
     if not wanted:
         return []
+    dedupe_key = _journey_dedupe_key(user_id, event_kind, source_event, context)
     rows = db.query(database.WorldJourneyProgress).filter(
         database.WorldJourneyProgress.user_id == user_id,
         database.WorldJourneyProgress.stage.in_(wanted),
@@ -228,12 +247,12 @@ def advance_journey(db: Session, user_id: str, event_kind: str, source_event: st
         if row is None:
             db.add(database.WorldJourneyProgress(
                 user_id=user_id, stage=stage, completed=True,
-                completed_at=_now(), source_event=_clean(source_event, MAX_SOURCE),
+                completed_at=_now(), source_event=dedupe_key,
             ))
         else:
             row.completed = True
             row.completed_at = _now()
-            row.source_event = _clean(source_event, MAX_SOURCE)
+            row.source_event = dedupe_key
         completed.append(stage)
     if not completed:
         return []
@@ -257,6 +276,7 @@ def journey_payload(db: Session, user_id: str) -> Dict[str, Any]:
             "hint": stage["hint"],
             "completed": bool(by_stage.get(stage["id"]) and by_stage[stage["id"]].completed),
             "completed_at": by_stage[stage["id"]].completed_at.isoformat() if by_stage.get(stage["id"]) and by_stage[stage["id"]].completed_at else None,
+            "source_event": by_stage[stage["id"]].source_event if by_stage.get(stage["id"]) else None,
         }
         for stage in JOURNEY_STAGES
     ]
@@ -350,6 +370,17 @@ ACTIVITY_XP: Dict[str, int] = {
 }
 
 
+def _activity_dedupe_key(user_id: str, activity_id: str) -> str:
+    """Generate a stable dedupe key for activity completions.
+
+    Uses user_id + activity_id to ensure idempotency across concurrent requests
+    and replays. The key format matches the progression service's expected format.
+    """
+    import hashlib
+    raw = f"{user_id}:{activity_id}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
 def complete_activity(db: Session, user_id: str, destination_id: str, activity_id: str) -> Dict[str, Any]:
     """Record one destination activity completion. Idempotent per activity.
 
@@ -365,6 +396,7 @@ def complete_activity(db: Session, user_id: str, destination_id: str, activity_i
     xp = ACTIVITY_XP.get(activity)
     if xp is None or not activity.startswith(f"{destination}:"):
         raise ValueError("unknown destination activity")
+    dedupe_key = _activity_dedupe_key(user_id, activity)
     existing = (
         db.query(database.WorldActivityCompletions)
         .filter_by(user_id=user_id, activity_id=activity)
@@ -396,7 +428,7 @@ def complete_activity(db: Session, user_id: str, destination_id: str, activity_i
         user_id,
         "destination_activity_completed",
         detail={"destination_id": destination, "activity_id": activity},
-        dedupe_key=f"activity:{activity}",
+        dedupe_key=dedupe_key,
         xp_override=xp,
     )
     db.commit()

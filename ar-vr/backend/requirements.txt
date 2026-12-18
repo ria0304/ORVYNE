@@ -12,7 +12,7 @@ python-dotenv==1.2.3
 slowapi==0.1.10
 PyJWT==2.15.0
 python-multipart==0.0.32
-trimesh==5.2.1
+trimesh==5.2.5
 # Optional shared-presence transport (code guards on import; DB outbox is default)
 redis==8.2.1
 numpy==2.5.3

@@ -45,6 +45,13 @@ RECONNECT_GRACE_SECONDS = 120.0
 EVENT_RETENTION_SECONDS = 3600.0
 MAX_EVENT_PAYLOAD_BYTES = 16384
 
+# Scopes that are allowed to share presence across instances.
+# 'public' = mall/venue shared areas (existing behavior).
+# 'home' = private residence/instances - presence is shared within the same
+#   household/world but NOT broadcast to unrelated users.
+# 'venue' = destination venue shared areas.
+PRESENCE_ALLOWED_SCOPES = {"public", "home", "venue"}
+
 
 class PresenceStoreUnavailable(RuntimeError):
     """Raised when a configured shared store cannot be used."""
@@ -128,6 +135,8 @@ class DatabasePresenceStore(PresenceStore):
         return database.get_db_session()
 
     def upsert_session(self, *, user_id: str, scope: str, instance_id: str, display_name: str, state: Dict[str, Any]) -> Dict[str, Any]:
+        if scope not in PRESENCE_ALLOWED_SCOPES:
+            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
         now = time.time()
         db = self._session()
         try:
@@ -187,6 +196,8 @@ class DatabasePresenceStore(PresenceStore):
             db.close()
 
     def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        if scope not in PRESENCE_ALLOWED_SCOPES:
+            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
         cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
         db = self._session()
         try:
@@ -257,34 +268,46 @@ class DatabasePresenceStore(PresenceStore):
         finally:
             db.close()
 
-    def prune(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
-        current = now if now is not None else time.time()
-        cutoff = current - SESSION_TTL_SECONDS
+    def list_active_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """List all active presence sessions within a scope, for cross-device discovery.
+        
+        Returns sessions from all gateway instances that are currently active
+        within the given scope. This enables a new device joining a world to
+        discover other players already present.
+        """
+        if scope not in PRESENCE_ALLOWED_SCOPES:
+            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
+        cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
         db = self._session()
         try:
-            stale = (
+            rows = (
                 db.query(database.PresenceSessions)
                 .filter(
+                    database.PresenceSessions.scope == scope,
                     database.PresenceSessions.closed_epoch.is_(None),
-                    database.PresenceSessions.heartbeat_epoch < cutoff,
+                    database.PresenceSessions.heartbeat_epoch >= cutoff,
                 )
+                .order_by(database.PresenceSessions.heartbeat_epoch.desc())
                 .all()
             )
-            closed: List[Dict[str, Any]] = []
-            for row in stale:
-                updated = db.query(database.PresenceSessions).filter(
-                    database.PresenceSessions.id == row.id,
-                    database.PresenceSessions.closed_epoch.is_(None),
-                    database.PresenceSessions.heartbeat_epoch < cutoff,
-                ).update({"closed_epoch": current}, synchronize_session=False)
-                if updated:
-                    closed.append({"user_id": row.user_id, "scope": row.scope, "instance_id": row.instance_id})
-            db.commit()
-            return closed
+            return [
+                {
+                    "session_id": row.session_id,
+                    "user_id": row.user_id,
+                    "instance_id": row.instance_id,
+                    "scope": row.scope,
+                    "display_name": row.display_name,
+                    "state": dict(row.state or {}),
+                    "heartbeat_epoch": row.heartbeat_epoch,
+                }
+                for row in rows
+            ]
         finally:
             db.close()
 
     def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
+        if scope not in PRESENCE_ALLOWED_SCOPES:
+            raise ValueError(f"Invalid presence scope '{scope}'. Allowed scopes: {PRESENCE_ALLOWED_SCOPES}")
         encoded = json.dumps(payload)
         if len(encoded.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
             raise ValueError("presence event payload is too large")

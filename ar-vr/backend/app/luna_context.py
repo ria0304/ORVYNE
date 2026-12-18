@@ -83,6 +83,8 @@ class LunaContext:
     jewellery: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.VELARIS))
     core: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
     memory: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    service_status: dict[str, str] = field(default_factory=dict)
+    workflow: dict[str, Any] = field(default_factory=lambda: {"active": None, "history": []})
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -97,6 +99,8 @@ class LunaContext:
             "jewellery": self.jewellery.to_dict(),
             "core": self.core.to_dict(),
             "memory": self.memory.to_dict(),
+            "service_status": self.service_status,
+            "workflow": self.workflow,
         }
 
     def available_sources(self) -> list[str]:

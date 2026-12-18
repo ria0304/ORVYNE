@@ -316,6 +316,18 @@ async def chat(request: Request, body: ChatRequest):
 
             db.close()
 
+    # Surface service availability and workflow status in the reply data
+    data = {
+        "intent": intent,
+        "service_status": ctx_dict.get("service_status", {}),
+        "workflow": ctx_dict.get("workflow", {}),
+    }
+    if ctx_dict.get("service_status"):
+        # Add human-readable service status to the reply when relevant
+        unavailable = [d for d, s in ctx_dict["service_status"].items() if s == "unavailable"]
+        if unavailable:
+            data["note"] = f"Some services are currently unavailable: {', '.join(unavailable)}"
+
     return ChatResponse(reply=reply, intent=intent, data=data)
 
 

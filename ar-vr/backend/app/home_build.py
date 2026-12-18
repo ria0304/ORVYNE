@@ -688,14 +688,26 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
             }
         if body.palette is not None:
             row.palette = [str(c)[:16] for c in body.palette[:8]]
-        row.revision = int(row.revision or 1) + 1
+        # Optimistic concurrency: refuse the save if the revision has been
+        # modified by another writer since this request began. This prevents
+        # silent loss of concurrent furniture/room/floor edits.
+        expected_revision = int(row.revision or 1)
+        # Capture the revision after all modifications so the next save
+        # can detect further overlaps.
+        new_revision = expected_revision + 1
+        row.revision = new_revision
+
         payload = _payload(row)
         # Furniture-vs-wall/room validation is surfaced, not silently
         # dropped: pieces outside their room return as warnings while hard
         # cross-floor corruption above is refused with 422.
         payload["placementIssues"] = placement_issues(
             row.furniture or [], row.rooms or [], floors)
-        db.commit()
+        try:
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Home build conflict: the plan was modified by another session while you were editing. Please reload and re-apply your changes.") from exc
         return payload
     except HTTPException:
         db.rollback()

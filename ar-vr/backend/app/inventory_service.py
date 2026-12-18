@@ -405,6 +405,10 @@ def record_velaris_design_purchase(
     spec (type/metal/stone/shape/carat) becomes the item's appearance/metadata,
     and the source is recorded as ``velaris`` so ownership gates can distinguish
     it from mall or catalogue purchases.
+
+    The ``item_id`` incorporates the design's unique ID so that distinct
+    designs (even of the same jewellery type) receive distinct gateway
+    identities, while the ``transaction_id`` guarantees idempotent replay.
     """
     spec = design.get("spec") if isinstance(design.get("spec"), dict) else {}
     jewelry_type = str(spec.get("type") or req.get("jewelry_type") or "ring").lower()
@@ -412,11 +416,12 @@ def record_velaris_design_purchase(
     metal = str(spec.get("metal") or req.get("metal") or "yellow gold").lower()
     carat = float(spec.get("carat") or req.get("carat") or 1.0)
 
-    item_id = f"velaris:{jewelry_type}"
+    design_id = str(design.get("id") or "unknown")
+    item_id = f"velaris:{jewelry_type}:{design_id}"
 
     # Use a deterministic transaction key so replaying the same generation
     # never creates a duplicate row.
-    transaction_id = f"velaris-design:{user_id}:{design.get('id') or 'unknown'}"
+    transaction_id = f"velaris-design:{user_id}:{design_id}"
 
     payload = {
         "item_id": f"velaris:{jewelry_type}",

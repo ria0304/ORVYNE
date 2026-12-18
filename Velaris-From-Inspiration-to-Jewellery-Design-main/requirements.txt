@@ -13,7 +13,7 @@ numpy>=1.26,<3
 scipy>=1.11
 
 # Module 1 & 2 — CNN classifiers, inference (needed at runtime)
-torch>=2.2.0
+torch>=2.15.0
 torchvision>=0.17.0
 
 # Module 3 — gemstone detector, inference (needed at runtime)

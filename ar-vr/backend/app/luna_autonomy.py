@@ -47,6 +47,18 @@ def detect_stuck(samples: Sequence[Dict[str, Any]], *, min_samples: int = 6, eps
     return (max(xs) - min(xs) < epsilon) and (max(zs) - min(zs) < epsilon)
 
 
+def check_stuck_and_recover(samples: Sequence[Dict[str, Any]], player: Dict[str, Any], yaw: float = 0.0) -> Optional[Dict[str, Any]]:
+    """If Luna is stuck, return a recovery action; otherwise None."""
+    if not detect_stuck(samples):
+        return None
+    target = recovery_target(player, yaw)
+    return {
+        "action": "recover",
+        "target": target,
+        "speech": "I was getting a little lost — let me catch up to you.",
+    }
+
+
 def recovery_target(player: Dict[str, Any], yaw: float = 0.0) -> Dict[str, float]:
     """Snap target beside the player (portal/threshold recovery)."""
     import math
@@ -67,6 +79,9 @@ def context_speech(ctx: Dict[str, Any], *, known_facts: Optional[Dict[str, Any]]
     hour = ctx.get("hour")
     place = ctx.get("place_name") or ctx.get("location")
     mission = ctx.get("mission_title") or facts.get("mission_title")
+    npc_interactions = facts.get("npc_interactions") or []
+    remote_players = facts.get("remote_players") or []
+
     if activity == "driving":
         return "I'll ride along while you drive — and wait by the car when you park."
     if activity == "shopping":
@@ -79,6 +94,16 @@ def context_speech(ctx: Dict[str, Any], *, known_facts: Optional[Dict[str, Any]]
         return f"We're at {place} on day {facts['day_index']}."
     if place:
         return f"We're around {place}."
+    # Social awareness: reference NPCs and other players
+    parts: list[str] = []
+    if npc_interactions:
+        n = npc_interactions[0]
+        parts.append(f"I {n.get('interaction_type', 'spoke') } with {n.get('npc_id', 'an NPC') }.")
+    if remote_players:
+        n = remote_players[0]
+        parts.append(f"I see {n.get('display_name', 'a player') } around.")
+    if parts:
+        return " " + " ".join(parts)
     return "I don't know where we are right now — my context feed is empty."
 
 

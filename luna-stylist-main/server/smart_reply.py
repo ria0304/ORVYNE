@@ -131,6 +131,7 @@ async def get_llm_reply(
             raise RuntimeError("OPENROUTER_API_KEY is not configured")
         return "I'm not fully set up yet — my AI brain needs an API key. Ask your developer to add OPENROUTER_API_KEY."
 
+    # Build wardrobe context from provided items (up to 30)
     wardrobe_context = ""
     if wardrobe_items:
         item_lines = []
@@ -143,10 +144,13 @@ async def get_llm_reply(
             item_lines.append(f"• {name}" + (f" ({', '.join(parts)})" if parts else ""))
         wardrobe_context = "\n\nUser's current wardrobe:\n" + "\n".join(item_lines)
 
+    # Build full world context from Luna context if available
+    full_world_context = _context_text(context) if context else ""
+
     messages = [
         {
             "role": "system",
-            "content": SYSTEM_PROMPT + wardrobe_context + _context_text(context),
+            "content": SYSTEM_PROMPT + wardrobe_context + full_world_context,
         },
         *_history_messages(history),
         {"role": "user", "content": message},

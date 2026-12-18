@@ -3766,7 +3766,6 @@ def _persist_design_save(db: Any, user_id: str, design: Dict[str, Any], req: Dic
     row.shape = str(spec.get("shape") or req.get("shape") or "")[:50] or None
     row.carat = carat
     row.times_generated = int(row.times_generated or 0) + 1
-    db.commit()
 
     # ─── also mirror the design into the unified owned_items table ──────────────
     # so the user can wear the designed jewellery on their shared avatar
@@ -3776,6 +3775,10 @@ def _persist_design_save(db: Any, user_id: str, design: Dict[str, Any], req: Dic
     except Exception as exc:
         db.rollback()
         logger.warning("Failed to mirror VELARIS design to owned_items: %s", exc)
+        raise
+
+    # Commit both the design save and the ownership mirror as one atomic transaction
+    db.commit()
 
 
 @app.post("/api/jewellery/generate-design", tags=["jewellery"], summary="Generate a jewellery design via VELARIS AI")

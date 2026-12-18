@@ -4284,11 +4284,28 @@ async def _run_luna_chat_tool(
         db.close()
 
 
+def _luna_zone_label(zone: str) -> str:
+    labels = {
+        "orvyne-lane": "ORVYNE Lane",
+        "home": "BATISSE (home)",
+        "galleria-ground": "The Galleria (ground floor)",
+        "galleria-level-1": "The Galleria (level 1)",
+        "galleria-level-2": "The Galleria (level 2)",
+    }
+    if zone in labels:
+        return labels[zone]
+    if zone.startswith("venue:"):
+        slug = zone[6:].replace("-", " ").replace("_", " ").strip()
+        return slug.title() if slug else "a venue on ORVYNE Lane"
+    return zone
+
+
 async def _build_chat_payload(
     auth_user_id: str,
     message: str,
     requested_intent: Optional[str],
     activity: Optional[str] = None,
+    zone: Optional[str] = None,
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     wya_token = None
@@ -4319,6 +4336,11 @@ async def _build_chat_payload(
         ctx.world.value = {**world_value, "player_activity": activity}
         activity_value = ctx.activity.value if isinstance(ctx.activity.value, dict) else {}
         ctx.activity.value = {**activity_value, "current_activity": activity}
+    if zone:
+        world_value = ctx.world.value if isinstance(ctx.world.value, dict) else {}
+        ctx.world.value = {**world_value, "zone": zone, "location_label": _luna_zone_label(zone)}
+        if ctx.world.status in (luna_context.RetrievalStatus.EMPTY, luna_context.RetrievalStatus.UNAVAILABLE):
+            ctx.world.status = luna_context.RetrievalStatus.AVAILABLE
     ctx_dict = ctx.to_dict()
     world_value = (ctx_dict.get("world") or {}).get("value") if (ctx_dict.get("world") or {}).get("status") == "available" else {}
     activity_value = (ctx_dict.get("activity") or {}).get("value") if (ctx_dict.get("activity") or {}).get("status") == "available" else {}
@@ -4493,7 +4515,9 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     and relevant personal memory. Provider failures are reported honestly; no
     silent fallback to fixtures.
     """
-    payload = await _build_chat_payload(auth_user_id, body.message, body.intent, body.activity)
+    payload = await _build_chat_payload(
+        auth_user_id, body.message, body.intent, body.activity, body.zone
+    )
     resolved_intent = payload["intent"]["resolved"]
     try:
         wya_token = get_wya_token(auth_user_id)

@@ -18,7 +18,8 @@ from typing import Any, Callable, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from . import config, database
+from . import config, database, game_clock, game_events
+from .game_missions import MISSIONS
 from .services.wya_service import get_wya_service
 
 LUNA_CONTEXT_SCHEMA_VERSION = 1
@@ -274,6 +275,30 @@ class LunaContextEngine:
         db = self.db
         player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
         world = db.query(database.WorldStates).filter_by(user_id=self.user_id).first()
+        active_events: list[Dict[str, Any]] = []
+        event_season: Optional[str] = None
+        trend_label: Optional[str] = None
+        try:
+            day_index = game_clock.resolve_day(db, self.user_id, 0)
+            event_season = game_events.season_for_day(day_index)
+            trend_label = game_events.trend_for_day(day_index)["label"]
+            rsvps = {
+                row.invitation_id: row.status
+                for row in db.query(database.GameInvitation).filter_by(user_id=self.user_id).all()
+            }
+            active_events = [
+                {
+                    "id": invitation["id"],
+                    "title": invitation["title"],
+                    "venue": invitation["venue_label"],
+                    "dress_code": invitation["dress_code"],
+                    "status": rsvps.get(invitation["id"], "invited"),
+                }
+                for invitation in game_events.INVITATIONS
+                if invitation["season"] == event_season
+            ]
+        except Exception:
+            active_events = []
         value = {
             "location": {
                 "x": getattr(player, "pos_x", None),
@@ -281,10 +306,13 @@ class LunaContextEngine:
                 "z": getattr(player, "pos_z", None),
             } if player else None,
             "room": getattr(player, "current_room", None),
-            "district": None,
+            "district": getattr(player, "current_room", None),
             "weather": getattr(world, "weather", None),
             "simulated_time": getattr(world, "time_of_day", None),
             "season": getattr(world, "season", None),
+            "event_season": event_season,
+            "trend": trend_label,
+            "active_events": active_events,
             "movement_state": None,
         }
         has_data = player is not None or world is not None
@@ -306,10 +334,25 @@ class LunaContextEngine:
             .limit(6)
             .all()
         )
+        active_missions = []
+        for row in db.query(database.GameMissionProgress).filter_by(user_id=self.user_id).all():
+            definition = MISSIONS.get(row.mission_id)
+            if definition is None or row.status not in ("accepted", "active", "ready_to_rate"):
+                continue
+            active_missions.append({
+                "id": row.mission_id,
+                "title": definition["title"],
+                "giver": definition.get("giver"),
+                "status": row.status,
+                "dress_code": definition.get("dress_code"),
+                "location_id": definition.get("location_id"),
+                "location_label": definition.get("location_label"),
+            })
         value = {
             "current_activity": None,
             "active_application": None,
             "interaction_target": None,
+            "active_missions": active_missions,
             "crafting": [
                 {
                     "job_id": row.job_id,

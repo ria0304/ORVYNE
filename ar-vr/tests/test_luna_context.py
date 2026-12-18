@@ -201,3 +201,60 @@ def test_context_in_chat_response(isolated_client, monkeypatch):
     assert "intent" in body and body["intent"] == "conversation"
     assert "intent_detail" in body
     assert "memory" in body
+
+
+def test_world_context_includes_active_events_and_rsvp(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        db.add(database.PlayerState(user_id="ctx-user", current_room="bedroom"))
+        db.add(database.WorldStates(user_id="ctx-user", weather="clear", time_of_day=0.5, season="spring"))
+        db.add(database.GameInvitation(user_id="ctx-user", invitation_id="blossom-brunch", status="accepted", score={}))
+        db.commit()
+        ctx = asyncio.run(build_luna_context("ctx-user", db, wya_token=None))
+        world = ctx.world.value
+        assert world["event_season"] == "spring"
+        assert world["trend"]
+        event = next(item for item in world["active_events"] if item["id"] == "blossom-brunch")
+        assert event["title"] == "Blossom Brunch"
+        assert event["status"] == "accepted"
+        assert event["dress_code"]
+    finally:
+        db.close()
+
+
+def test_chat_context_uses_reported_zone_and_activity(isolated_client, monkeypatch):
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
+    hdrs = auth_headers("ctx-zone")
+    r = isolated_client.post(
+        "/api/luna/chat",
+        headers=hdrs,
+        json={
+            "message": "where am I?",
+            "zone": "venue:orvyne-museum",
+            "activity": "visiting the museum",
+        },
+    )
+    assert r.status_code == 200, r.text
+    world = r.json()["context"]["world"]
+    assert world["status"] == "available"
+    assert world["value"]["zone"] == "venue:orvyne-museum"
+    assert world["value"]["location_label"] == "Orvyne Museum"
+    assert world["value"]["player_activity"] == "visiting the museum"
+
+
+def test_activity_context_includes_active_missions(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        db.add(database.GameMissionProgress(user_id="ctx-user", mission_id="lane-welcome", status="active", step=1))
+        db.add(database.GameMissionProgress(user_id="ctx-user", mission_id="cafe-colours", status="completed", step=2))
+        db.commit()
+        ctx = asyncio.run(build_luna_context("ctx-user", db, wya_token=None))
+        missions = ctx.activity.value["active_missions"]
+        assert [mission["id"] for mission in missions] == ["lane-welcome"]
+        assert missions[0]["title"] == "First Impression"
+        assert missions[0]["dress_code"]
+        assert missions[0]["location_label"]
+    finally:
+        db.close()

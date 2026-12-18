@@ -87,3 +87,6 @@ ar-vr/SESSION_STATE.json
 # SQLite temporary database files
 arvr_integration.db-wal
 arvr_integration.db-shm
+
+# Runtime screen captures (keep locally, never commit)
+/ar-vr/backend/app/assets/captures/

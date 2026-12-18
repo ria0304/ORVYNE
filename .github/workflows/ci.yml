@@ -248,7 +248,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Build gateway image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           # ar-vr/ context so the image can include shared/mall_products.json.
           context: ./ar-vr
@@ -256,7 +256,7 @@ jobs:
           push: false
           tags: orvyne/gateway:ci
       - name: Build frontend image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           # ar-vr/ context so the image sees shared/mall_products.json.
           context: ./ar-vr

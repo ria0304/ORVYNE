@@ -77,7 +77,7 @@ describe('district & GTA HUD helpers', () => {
       const blockedGraph = {
         ...district.navigation,
         nodes: [entry, target],
-        reachableVenues: ['velaris-atelier' as 'velaris-atelier'],
+        reachableVenues: ['velaris-atelier' as const],
         edges: [{ id: 'invalid-through-wall', from: entry.id, to: target.id, cost: 1, waypoints: [target.position] }],
         obstacles: [...district.navigation.obstacles, {
           ax: (entry.position.x + target.position.x) / 2, az: (entry.position.z + target.position.z) / 2,

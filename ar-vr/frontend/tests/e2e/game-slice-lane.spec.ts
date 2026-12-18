@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-import { submitRegistrationAndWaitForTitle } from './helpers'
   DAY_LENGTH_SECONDS, START_ELAPSED_SECONDS, clockState, weatherForDay,
 } from '../../src/game/world/laneClock'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Pack 1 living-Lane browser coverage.

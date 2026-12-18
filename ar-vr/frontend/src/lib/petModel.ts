@@ -135,7 +135,7 @@ export function createPet(options: PetModelOptions): PetModel {
   let phase = 0
   let wag = 0
   let blinkTimer = 0
-  let baseY = 0
+  const baseY = 0
 
   return {
     group,

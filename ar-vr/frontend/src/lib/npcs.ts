@@ -452,7 +452,6 @@ function roleBadgeColor(role: string) {
     case 'reader': return '#93c5fd'
     case 'shopkeeper':
     case 'shop_keeper': return '#8b5a2b'
-    case 'shop_assistant': return '#f59e8b'
     case 'barista': return '#c49a6c'
     case 'cashier': return '#dc2626'
     case 'stocker': return '#65a30d'

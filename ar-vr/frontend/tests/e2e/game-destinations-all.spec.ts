@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { siteForDestination } from '../../src/game/world/destinations'
 import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
@@ -73,7 +74,7 @@ test('destinations: verify enter and return for all 24 catalogue destinations', 
     expect(returnZ).not.toBe(insideZ) // Should have moved position
 
     // Verify we're near the entrance area (within ~5 units of the entrance)
-    const site = require('./destinations').siteForDestination(destinationId)
+    const site = siteForDestination(destinationId)
     if (site) {
       const entranceX = site.entrance.x
       const entranceZ = site.entrance.z

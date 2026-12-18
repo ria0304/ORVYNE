@@ -663,7 +663,7 @@ export function buildLuna(appearance?: LunaAppearanceSpec): LunaPresence {
       }
       // React to a nearby NPC: turn to acknowledge them instead of staring
       // straight at the player's back.
-      let lookYaw = yaw
+      const lookYaw = yaw
       if (opts.nearbyNpcId !== null && opts.nearbyPlayerId === null) {
         // No player-provided NPC position here; keep looking at the player's
         // heading (the caller can pass a yaw offset via target rotation).

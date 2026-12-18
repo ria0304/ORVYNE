@@ -105,7 +105,7 @@ const SHELF_Y = 0.55
 
 const LOD_THRESHOLD = 30
 /** WebXR headset availability — set by the player session init. */
-export let webXrAvailable: boolean = false
+export const webXrAvailable: boolean = false
 
 function lodPosition(index: number, total: number, railLength: number): number {
   const usable = railLength - 0.3

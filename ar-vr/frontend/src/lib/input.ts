@@ -165,7 +165,7 @@ export function applyGamepadToCamera(pose: CameraPose, delta: GamepadCameraDelta
   const [px, py, pz] = pose.position
   const [tx, ty, tz] = pose.target
   let offset = { x: px - tx, y: py - ty, z: pz - tz }
-  let target = { x: tx + delta.strafe * step, y: ty + delta.pitch * step, z: tz - delta.forward * step }
+  const target = { x: tx + delta.strafe * step, y: ty + delta.pitch * step, z: tz - delta.forward * step }
   // Orbit yaw around the world Y axis.
   const yaw = delta.yaw * step
   if (yaw) {

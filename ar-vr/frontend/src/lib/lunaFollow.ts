@@ -120,7 +120,7 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
   const target = input.target
   const position = input.position
   const colliders = input.colliders
-  let stuckSeconds = Math.max(0, input.stuckSeconds ?? 0)
+  const stuckSeconds = Math.max(0, input.stuckSeconds ?? 0)
 
   const dx = target.x - position.x
   const dz = target.z - position.z

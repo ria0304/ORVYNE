@@ -184,7 +184,7 @@ async function placeFurnitureType(page: Page, type: string) {
       const slots = page.locator('button[aria-label^="Hotbar slot"]')
       const now = await slots.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
       const furnitureNow = await count(page).innerText().catch(() => '?')
-      throw new Error(`${(error as Error).message} · hotbar now ${JSON.stringify(now)} · ${furnitureNow}`)
+      throw new Error(`${(error as Error).message} · hotbar now ${JSON.stringify(now)} · ${furnitureNow}`, { cause: error })
     }
   }
 

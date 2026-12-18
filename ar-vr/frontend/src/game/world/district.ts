@@ -538,7 +538,7 @@ export function buildDistrict(
   const seats: DistrictSeat[] = []
   const trunkMat = mat(0x4a3428, 0.95)
   const leafMats = [mat(0x3e6b55, 0.95), mat(0x4c7a5c, 0.95)]
-  let treeIndex = 0
+  const treeIndex = 0
   // R2 A2: Studio Green trees instanced (4 trees × 4 meshes → 3 calls).
   {
     const trunkMats: THREE.Matrix4[] = []

@@ -11,6 +11,7 @@ validates that it is the player's *current* objective before advancing.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -438,9 +439,12 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
                 transaction_id=f"story-completed:{story['story_id']}",
                 details={"story_id": story["story_id"]},
             )
-    except Exception:
-        # A reward mirror must never lose the story progress itself.
-        pass
+    except Exception as exc:
+        logger.error(
+            "Story reward mirror failed for user %s, story %s, objective %s: %s",
+            user_id, story["story_id"], objective_id, exc,
+            exc_info=True,
+        )
     db.commit()
     db.refresh(row)
     return _progress_payload(story, row)

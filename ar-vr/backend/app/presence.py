@@ -18,7 +18,7 @@ import math
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -279,7 +279,69 @@ def sanitize_scope(raw: Any) -> Optional[str]:
     return None
 
 
-def sanitize_update(raw: Any) -> Optional[Dict[str, Any]]:
+# ──────────────────────────────────────────────────────────────────────
+# Presence scope access validation.
+# These are intentionally lightweight checks; full authorisation (e.g. checking
+# a user owns a home or has collaborator status on a studio) should be enforced
+# by the gateway or admin layer.  These helpers exist so the presence system
+# can at minimum confirm scope format and basic ownership where the data is
+# available in the session state.
+# ──────────────────────────────────────────────────────────────────────
+
+def _home_host_access(user_id: str, scope: str) -> bool:
+    """Return True when *user_id* matches the host in ``home:<host_user_id>``.
+
+    This is the most basic ownership check — the presence system does not store
+    an access list per home, so the gateway must maintain whatever roster it
+    needs (shared white-list, collaborator roles, etc.).
+    """
+    if not scope.startswith("home:"):
+        return False
+    host_id = scope[5:]
+    return user_id == host_id
+
+
+def _venue_access(user_id: str, scope: str) -> bool:
+    """Return True when the scope format is valid (already guaranteed by
+    ``sanitize_scope``).  Venue access permissions are the gateway's
+    responsibility — the presence system only validates format.
+    """
+    if not scope.startswith("venue:"):
+        return False
+    return True
+
+
+def _studio_access(user_id: str, scope: str) -> bool:
+    """Return True when the scope format is valid.  Studio collaborator/editor
+    permissions are the gateway's responsibility — the presence system only
+    validates format.
+    """
+    if not scope.startswith("studio:"):
+        return False
+    return True
+
+
+def validate_presence_access(user_id: str, scope: str) -> bool:
+    """Minimal presence‑scope access check.
+
+    * ``home:<host_user_id>`` — only the matching host may pass (the presence
+      system has no per‑home access list; the gateway must enforce its own
+      roster).
+    * ``venue:<destination_id>`` — format‑valid scopes always return True; the
+      gateway checks collaborator/visitor permissions.
+    * ``studio:<creation_id>`` — format‑valid scopes always return True; the
+      gateway checks editor/viewer roles.
+    * Public scopes (``mall``, ``city``, ``public``) — always allow.
+    """
+    if scope in ALLOWED_SCOPES:
+        return True
+    if scope.startswith("home:"):
+        return _home_host_access(user_id, scope)
+    if scope.startswith("venue:"):
+        return _venue_access(user_id, scope)
+    if scope.startswith("studio:"):
+        return _studio_access(user_id, scope)
+    return False
     if not isinstance(raw, dict):
         return None
     position = raw.get("position")
@@ -1222,6 +1284,18 @@ class PresenceHub:
             player.display_name = _clean_text(display_name, MAX_DISPLAY_NAME) or player.display_name
             player.avatar = sanitize_avatar(avatar) if avatar is not None else player.avatar
             player.scope = scope
+            # Validate presence scope access (format + basic ownership where possible).
+            # Full authorisation (e.g. checking a user owns a home or has collaborator
+            # status on a studio) is the gateway's responsibility; this helper
+            # exists so the presence system can at minimum confirm scope format and
+            # basic ownership where the data is available in the session state.
+            access_ok = validate_presence_access(user_id, scope)
+            if not access_ok:
+                logger.warning(
+                    "Presence scope access not verified: user %s scope %s — "
+                    "gateway must enforce authorisation",
+                    user_id, scope,
+                )
             player.updated_at = time.time()
             replaced = self._sockets.get(user_id)
             self._sockets[user_id] = websocket

@@ -65,7 +65,7 @@ class FurnitureAsset(Base):
     __tablename__ = "furniture_assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    owner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    owner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True, comment="Asset owner ID; null means service-owned"
     name: Mapped[str] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(40), default="other")
     description: Mapped[str] = mapped_column(Text, default="")
@@ -90,6 +90,7 @@ class FurnitureAsset(Base):
     reconstruction_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     dimensions_confirmed: Mapped[bool] = mapped_column(default=False)
     source_type: Mapped[str] = mapped_column(String(40), default="manual")
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False, comment="Publicly shareable asset")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
@@ -104,6 +105,7 @@ class FurnitureInstance(Base):
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     floor_id: Mapped[str] = mapped_column(String(40), default="floor-0")
     room_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    owner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, comment="Instance owner ID")
     pos_x: Mapped[float] = mapped_column(Float, default=0.0)
     pos_y: Mapped[float] = mapped_column(Float, default=0.0)
     pos_z: Mapped[float] = mapped_column(Float, default=0.0)

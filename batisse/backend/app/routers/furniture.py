@@ -264,9 +264,13 @@ def create_instance(body: FurnitureInstanceCreate, db: Session = Depends(get_db)
     asset = db.get(FurnitureAsset, body.asset_id)
     if asset is None:
         raise ApiError(404, "asset_not_found", f"Furniture asset {body.asset_id} does not exist.")
+    # Set owner_id: asset owner if set, otherwise project owner
+    asset_owner = asset.owner_id
+    project_owner = project.owner_id
+    owner_id = asset_owner if asset_owner is not None else project_owner
     inst = FurnitureInstance(
         asset_id=body.asset_id, project_id=body.project_id, floor_id=body.floor_id,
-        room_id=body.room_id, pos_x=body.pos_x, pos_y=body.pos_y, pos_z=body.pos_z,
+        room_id=body.room_id, owner_id=owner_id, pos_x=body.pos_x, pos_y=body.pos_y, pos_z=body.pos_z,
         rot_x=body.rot_x, rot_y=body.rot_y, rot_z=body.rot_z,
         scale_x=body.scale_x, scale_y=body.scale_y, scale_z=body.scale_z,
         material_overrides=json.dumps(body.material_overrides) if body.material_overrides else None,

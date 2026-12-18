@@ -173,6 +173,7 @@ class FurnitureInstanceCreate(BaseModel):
     project_id: int
     floor_id: str = "floor-0"
     room_id: Optional[str] = None
+    owner_id: Optional[int] = None
     pos_x: float = 0.0
     pos_y: float = 0.0
     pos_z: float = 0.0
@@ -188,6 +189,7 @@ class FurnitureInstanceCreate(BaseModel):
 class FurnitureInstanceUpdate(BaseModel):
     floor_id: Optional[str] = None
     room_id: Optional[str] = None
+    owner_id: Optional[int] = None
     pos_x: Optional[float] = None
     pos_y: Optional[float] = None
     pos_z: Optional[float] = None

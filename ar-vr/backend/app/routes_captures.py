@@ -1,19 +1,24 @@
 """Personal world capture endpoints extracted from main.py."""
 from __future__ import annotations
 
-import json
+import base64
+import binascii
+import hashlib
+import logging
 import os
-import time
+import uuid
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from . import config, database
 from .auth import get_current_user
+from .gateway_helpers import _activity_dedupe, _advance_story_for_activity, _record_activity
+from .routes_social import _require_visit_context
 from .schemas import CaptureSaveBody
 
-from fastapi import APIRouter
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 

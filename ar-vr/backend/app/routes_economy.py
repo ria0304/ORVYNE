@@ -6,17 +6,19 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from . import database, mall
 from .auth import get_current_user
 from .gateway_helpers import _raise_mall_error, _require_admin
 from .routes_social import _account_public, _are_friends, _create_notification, _is_blocked
 from .schemas import (
-    CreditAdjustmentBody, DailyEarnBody, GiftSendBody, TradeActionBody, TradeOfferBody,
+    CreditAdjustmentBody,
+    DailyEarnBody,
+    GiftSendBody,
+    TradeActionBody,
+    TradeOfferBody,
 )
-
-from fastapi import APIRouter
 
 router = APIRouter()
 
@@ -121,7 +123,7 @@ def economy_create_trade(body: TradeOfferBody, auth_user_id: str = Depends(get_c
     except HTTPException:
         db.rollback(); raise
     except Exception as e:
-        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create trade: {str(e)[:120]}")
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create trade: {str(e)[:120]}") from e
     finally:
         db.close()
 

@@ -39,4 +39,4 @@ def jewelry_advisor(req: AdvisorRequest) -> AdvisorResponse:
     try:
         return AdvisorResponse.model_validate(raw_json)
     except ValidationError as exc:
-        raise HTTPException(status_code=502, detail=f"Advisor response failed validation: {exc}")
+        raise HTTPException(status_code=502, detail=f"Advisor response failed validation: {exc}") from exc

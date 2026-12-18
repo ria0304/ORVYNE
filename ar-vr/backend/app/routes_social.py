@@ -280,7 +280,7 @@ def social_update_profile(body: ProfileUpdateBody, auth_user_id: str = Depends(g
         return {"success": True}
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update profile: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to update profile: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -451,7 +451,7 @@ def social_send_friend_request(body: FriendRequestCreateBody, auth_user_id: str 
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to send request: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to send request: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -497,7 +497,7 @@ def social_accept_friend_request(body: FriendRequestActionBody, auth_user_id: st
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to accept: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to accept: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -580,7 +580,7 @@ def social_block_user(body: BlockUserBody, auth_user_id: str = Depends(get_curre
         return {"success": True}
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to block: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to block: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -626,7 +626,7 @@ def social_mute_user(body: MuteUserBody, auth_user_id: str = Depends(get_current
         return {"success": True}
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to mute: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to mute: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -688,7 +688,7 @@ def social_report_user(
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to submit report: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to submit report: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -809,7 +809,7 @@ def social_create_home_invite(body: InviteCreateBody, auth_user_id: str = Depend
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to create invite: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to create invite: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -874,7 +874,7 @@ def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depend
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to accept invite: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to accept invite: {str(e)[:120]}") from e
     finally:
         db.close()
 

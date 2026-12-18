@@ -21,9 +21,9 @@ explicit detail instead of pretending the feature exists.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
-from typing import Dict, Iterable, Mapping, Tuple
+from dataclasses import dataclass
+from typing import Dict, Mapping, Tuple
 
 
 @dataclass(frozen=True)

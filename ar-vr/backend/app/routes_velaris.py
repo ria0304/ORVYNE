@@ -10,15 +10,13 @@ import re
 from typing import Any, Dict
 from urllib.parse import quote
 
-from fastapi import Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from . import config, database, mall, velaris_catalogue, velaris_image_classifier
 from .auth import get_current_user
 from .gateway_helpers import _activity_dedupe, _raise_mall_error, _record_activity, downstream_error
 from .services.velaris_service import get_velaris_service
-
-from fastapi import APIRouter
 
 router = APIRouter()
 
@@ -89,7 +87,7 @@ async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_c
     except HTTPException:
         raise
     except Exception as e:
-        raise downstream_error("VELARIS", e)
+        raise downstream_error("VELARIS", e) from e
 
 
 @router.get("/api/jewellery/saved-designs", tags=["jewellery"], summary="List the signed-in user's saved jewellery designs")
@@ -164,7 +162,7 @@ async def jewellery_list_designs(auth_user_id: str = Depends(get_current_user)) 
     except HTTPException:
         raise
     except Exception as e:
-        raise downstream_error("VELARIS", e)
+        raise downstream_error("VELARIS", e) from e
 
 
 # ── VELARIS — 3D jewellery mesh generation ──────────────────────────────────
@@ -287,8 +285,8 @@ async def velaris_mesh_file(design_id: str, key: str = Query(default="")) -> Res
         raise HTTPException(status_code=502, detail="VELARIS mesh could not be rendered")
     try:
         glb = base64.b64decode(mesh_url[len(prefix):], validate=True)
-    except (ValueError, binascii.Error):
-        raise HTTPException(status_code=502, detail="VELARIS mesh encoding was invalid")
+    except (ValueError, binascii.Error) as __exc_1:
+        raise HTTPException(status_code=502, detail="VELARIS mesh encoding was invalid") from __exc_1
     if not glb.startswith(b"glTF"):
         raise HTTPException(status_code=502, detail="VELARIS mesh was not a valid GLB")
     return Response(

@@ -2,6 +2,7 @@
 
 import base64
 import io
+import logging
 import re
 from datetime import datetime
 
@@ -12,7 +13,6 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-import logging
 
 logger = logging.getLogger(__name__)
 

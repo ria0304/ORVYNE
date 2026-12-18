@@ -158,7 +158,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> UserProfile:
             raise credentials_error
     except InvalidTokenError as exc:
         logger.warning("JWT decode failed: %s", exc)
-        raise credentials_error
+        raise credentials_error from exc
 
     conn = get_db()
     try:

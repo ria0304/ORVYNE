@@ -11,10 +11,10 @@ introduced.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 import threading
 import time
-from typing import Dict, Iterable, Mapping, Sequence, Tuple
+from collections import defaultdict
+from typing import Dict, Mapping, Sequence, Tuple
 
 DEFAULT_BUCKETS: Tuple[float, ...] = (
     0.005,
@@ -114,7 +114,7 @@ class MetricsRegistry:
                         if metric != name:
                             continue
                         bucket_counts = entry["bucket_counts"]  # type: ignore[assignment]
-                        for bound, count in zip(buckets, bucket_counts):  # type: ignore[arg-type]
+                        for bound, count in zip(buckets, bucket_counts, strict=False):  # type: ignore[arg-type]
                             lines.append(
                                 f"{name}_bucket{_format_labels(labels, f'le=\"{bound:g}\"')} {count}"
                             )

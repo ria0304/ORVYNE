@@ -13,12 +13,12 @@ from smart_reply import get_instant_reply, get_llm_reply
 
 try:  # optional: only importable when deployed alongside the ORVYNE gateway
     import database
-except ImportError:  # standalone deployment: no persistence layer
+except ImportError:  # standalone deployment as __exc: no persistence layer
     database = None
 
 try:  # optional: autonomy speech helpers ship with the ORVYNE gateway
     from luna_autonomy import context_speech
-except ImportError:  # standalone deployment: no autonomy speech
+except ImportError:  # standalone deployment as __exc: no autonomy speech
     context_speech = None
 
 app = FastAPI(title="Luna API", version="1.0.0", root_path="/luna-api")
@@ -107,9 +107,9 @@ async def call_wya(method: str, path: str, token: str, **kwargs) -> Any:
                 detail = "WYA credentials were rejected"
             else:
                 detail = "WYA request failed"
-            raise HTTPException(status_code=e.response.status_code, detail=detail)
-        except httpx.RequestError:
-            raise HTTPException(status_code=503, detail="WYA backend unreachable")
+            raise HTTPException(status_code=e.response.status_code, detail=detail) from e
+        except httpx.RequestError as __exc_1:
+            raise HTTPException(status_code=503, detail="WYA backend unreachable") from __exc_1
 
 
 def _request_token(request: Request, body_token: Optional[str]) -> str:
@@ -156,9 +156,9 @@ async def login(body: LoginRequest):
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as e:
-            raise HTTPException(status_code=e.response.status_code, detail="Login failed")
-        except httpx.RequestError:
-            raise HTTPException(status_code=503, detail="WYA backend unreachable")
+            raise HTTPException(status_code=e.response.status_code, detail="Login failed") from e
+        except httpx.RequestError as __exc_2:
+            raise HTTPException(status_code=503, detail="WYA backend unreachable") from __exc_2
 
 
 @app.post("/chat", response_model=ChatResponse)

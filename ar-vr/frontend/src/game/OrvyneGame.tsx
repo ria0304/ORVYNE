@@ -33,6 +33,8 @@ import type { Look } from './state/types'
 import type { AvatarProps } from './avatar/types'
 import { locationForMission, locationIdNear, metersBetween, objectiveFor } from './state/mission'
 import { GameRuntimeProvider, useGameRuntime, useGameState } from './runtime/useGameRuntime'
+import { useCrafting } from './runtime/useCrafting'
+import { useEchoes } from './runtime/useEchoes'
 import { useShellEffects } from './runtime/useShellEffects'
 import { selectActiveHomeBuild, selectActiveMission, selectSoundOn } from './runtime/gameState'
 import { recordNpcWorldEvent } from '../lib/npcWorldEvents'
@@ -87,18 +89,6 @@ function GameShell() {
   const bumpCount = useRef(0)
   const initialResume = runtime.initialResume
 
-  const [echoAnchors, setEchoAnchors] = useState<EchoAnchor[]>([])
-  const [echoViews, setEchoViews] = useState<EchoView[]>([])
-  const [echoNear, setEchoNear] = useState<EchoView | null>(null)
-  const [echoInspect, setEchoInspect] = useState<EchoInspect | null>(null)
-  const [echoEnabled, setEchoEnabled] = useState(true)
-  const [echoHomeEnabled, setEchoHomeEnabled] = useState(false)
-  const [echoReducedMotion, setEchoReducedMotion] = useState(false)
-  const [echoPrivacyOpen, setEchoPrivacyOpen] = useState(false)
-  const echoSamplerRef = useRef(new EchoSampler())
-  const echoDwellRef = useRef<{ anchorId: string; startedAt: number } | null>(null)
-  const echoCapturedRef = useRef(new Set<string>())
-  const echoCaptureBusyRef = useRef(false)
 
   // Pause menu + local daily goals (offline progression loop; see localGoals.ts).
   const [pauseOpen, setPauseOpen] = useState(false)
@@ -160,170 +150,12 @@ function GameShell() {
     runtime.dispatch({ type: 'screen.changed', screen: 'arrive' })
   }, [runtime])
 
-  // Crafting (restored shell UI): server state owns nodes/stations/jobs;
-  // the shell only renders prompts/dialog and relays E/touch/gamepad targets.
-  const [craftingState, setCraftingState] = useState<CraftingState | null>(null)
-  const [craftingMessage, setCraftingMessage] = useState<string | undefined>(undefined)
-  const [stationNear, setStationNear] = useState<StationNearInfo | null>(null)
-  const [craftingStationOpen, setCraftingStationOpen] = useState<{ stationId: string; station: StationKind; x: number; z: number } | null>(null)
-  const craftingSyncKeyRef = useRef('')
-
-  const sayCrafting = useCallback((text: string) => {
-    runtime.dispatch({ type: 'luna.spoke', text })
-  }, [runtime])
-
-  const refreshCrafting = useCallback(async () => {
-    try {
-      setCraftingState(await craftingApi.loadCraftingState())
-    } catch {
-      // Offline: the world stays playable without crafting state.
-    }
-  }, [])
-
-  useEffect(() => {
-    if (screen === 'play') void refreshCrafting()
-  }, [screen, refreshCrafting])
-
-  // Keep job timers live while a station dialog is open ('Ready to collect').
-  useEffect(() => {
-    if (!craftingStationOpen) return
-    const timer = globalThis.setInterval(() => { void refreshCrafting() }, 1500)
-    return () => globalThis.clearInterval(timer)
-  }, [craftingStationOpen, refreshCrafting])
-
-  // Register this home's resource nodes + workbench stations with the
-  // server (positions in world space), once per distinct home layout.
-  useEffect(() => {
-    if (screen !== 'play' || !activeHome || visiting) return
-    const spatialRooms = (activeHome.rooms ?? []).map(room => {
-      const centre = planToWorld(room.x + room.w / 2, room.z + room.d / 2)
-      return {
-        room_id: room.id,
-        room_name: room.label,
-        room_function: room.function,
-        polygon: [[0, 0]] as [number, number][],
-        center: { x: centre.x, z: centre.z },
-        width: room.w,
-        depth: room.d,
-        floorId: 'home',
-        elevation: 0,
-      }
-    })
-    const nodes = buildResourceNodePayloads(spatialRooms)
-    const stations = (activeHome.furniture ?? [])
-      .filter(item => item.kind === 'workbench' || item.kind === 'decorative workshop')
-      .map(item => {
-        const world = planToWorld(item.x, item.z)
-        return {
-          stationId: item.id,
-          station: item.kind as StationKind,
-          roomId: item.room_id || 'home',
-          positionX: Number(world.x.toFixed(3)),
-          positionY: 0.45,
-          positionZ: Number(world.z.toFixed(3)),
-        }
-      })
-    const key = JSON.stringify({ nodes, stations })
-    if (key === craftingSyncKeyRef.current) return
-    craftingSyncKeyRef.current = key
-    void (async () => {
-      try {
-        await craftingApi.syncCraftingNodes(nodes)
-        await craftingApi.syncCraftingStations(stations)
-        await refreshCrafting()
-      } catch {
-        craftingSyncKeyRef.current = ''
-      }
-    })()
-  }, [activeHome, visiting, screen, refreshCrafting])
-
-  const collectNearestResource = useCallback(async () => {
-    const near = stationNear
-    if (near?.target !== 'resource') return
-    const node = craftingState?.nodes.find(entry => entry.node_id === near.id)
-    if (!node) return
-    try {
-      // Save the position from the same frame that produced the prompt —
-      // the shell's throttled position mirror can lag a teleport by a beat.
-      await craftingApi.saveNavigationPosition(near.x, near.z)
-      const result = await craftingApi.collectResource(
-        node.node_id,
-        RESOURCE_DEFINITIONS[node.resource_id]?.yield ?? 1,
-      )
-      setCraftingMessage(undefined)
-      sayCrafting(`Gathered ${result.quantity} × ${resourceLabel(node.resource_id)}.`)
-      await refreshCrafting()
-    } catch (err) {
-      const text = `Could not gather: ${err instanceof Error ? err.message : 'unknown error'}`
-      setCraftingMessage(text)
-      sayCrafting(text)
-    }
-  }, [stationNear, craftingState, refreshCrafting, sayCrafting])
-
-  const startCraftJob = useCallback(async (
-    recipeId: string,
-    stationId: string,
-    x = playerPosRef.current.x,
-    z = playerPosRef.current.z,
-  ) => {
-    try {
-      await craftingApi.saveNavigationPosition(x, z)
-      await craftingApi.startCraft(recipeId, stationId)
-      setCraftingMessage(undefined)
-      sayCrafting('Crafting started — inputs were reserved safely.')
-      await refreshCrafting()
-    } catch (err) {
-      const text = `Crafting failed: ${err instanceof Error ? err.message : 'unknown error'}`
-      setCraftingMessage(text)
-      sayCrafting(text)
-    }
-  }, [refreshCrafting, sayCrafting])
-
-  const cancelCraftJob = useCallback(async (jobId: string) => {
-    try {
-      await craftingApi.cancelCraft(jobId)
-      setCraftingMessage(undefined)
-      sayCrafting('Crafting cancelled and materials refunded.')
-      await refreshCrafting()
-    } catch (err) {
-      const text = `Cancellation failed: ${err instanceof Error ? err.message : 'unknown error'}`
-      setCraftingMessage(text)
-      sayCrafting(text)
-    }
-  }, [refreshCrafting, sayCrafting])
-
-  const completeCraftJob = useCallback(async (jobId: string) => {
-    try {
-      await craftingApi.completeCraft(jobId)
-      setCraftingMessage(undefined)
-      sayCrafting('Crafted item added to your inventory.')
-      await refreshCrafting()
-    } catch (err) {
-      const text = `Collection failed: ${err instanceof Error ? err.message : 'unknown error'}`
-      setCraftingMessage(text)
-      sayCrafting(text)
-    }
-  }, [refreshCrafting, sayCrafting])
-
-  /** E / touch / HUD interact: crafting targets stay in the shell, the rest delegates to the runtime. */
-  const handleWorldInteract = useCallback((target: NearTarget) => {
-    if (target === 'resource') {
-      void collectNearestResource()
-      return
-    }
-    if (target === 'station') {
-      if (stationNear?.target === 'station') {
-        setCraftingStationOpen({
-          stationId: stationNear.id,
-          station: (stationNear.station as StationKind | undefined) ?? 'workbench',
-          x: stationNear.x,
-          z: stationNear.z,
-        })
-      }
-      return
-    }
-    runtime.interact(target)
-  }, [collectNearestResource, stationNear, runtime])
+  // Crafting shell: state, prompts and station dialog live in the hook.
+  const {
+    craftingState, craftingMessage, stationNear, setStationNear,
+    craftingStationOpen, setCraftingStationOpen, handleWorldInteract,
+    startCraftJob, cancelCraftJob, completeCraftJob,
+  } = useCrafting({ runtime, screen, activeHome, visiting, playerPosRef })
 
   const placeInventoryItem = useCallback((kind: string, label: string) => {
     void runtime.importCreationToHome(
@@ -335,107 +167,13 @@ function GameShell() {
     }))
   }, [runtime])
 
-  const refreshEchoes = useCallback(async () => {
-    try {
-      const rows = await runtime.gateway.echoes.list({ limit: 30 })
-      setEchoViews(rows)
-    } catch {
-      // Offline: the world stays playable without echoes.
-    }
-  }, [runtime])
+  const {
+    echoViews, echoNear, setEchoNear, echoInspect, setEchoInspect,
+    echoEnabled, setEchoEnabled, echoHomeEnabled, setEchoHomeEnabled,
+    echoReducedMotion, setEchoReducedMotion, echoPrivacyOpen, setEchoPrivacyOpen,
+    notePlayerAt, inspectEcho, tryEchoLook, saveEcho, reportEcho, forgetEchoes,
+  } = useEchoes(runtime)
 
-  useEffect(() => {
-    let cancelled = false
-    void runtime.gateway.echoes.anchors().then(rows => { if (!cancelled) setEchoAnchors(rows) }).catch(() => undefined)
-    void runtime.gateway.echoes.settings().then(settings => {
-      if (cancelled) return
-      setEchoEnabled(settings.enabled)
-      setEchoHomeEnabled(settings.home_enabled)
-      setEchoReducedMotion(settings.reduced_motion)
-    }).catch(() => undefined)
-    void refreshEchoes()
-    const timer = globalThis.setInterval(() => { void refreshEchoes() }, 20000)
-    return () => { cancelled = true; globalThis.clearInterval(timer) }
-  }, [refreshEchoes, runtime])
-
-  const nearestEchoAnchor = useCallback((x: number, z: number): EchoAnchor | null => {
-    let best: EchoAnchor | null = null
-    let bestDistance = 3.2
-    for (const anchor of echoAnchors) {
-      const distance = Math.hypot(anchor.x - x, anchor.z - z)
-      if (distance < bestDistance) {
-        bestDistance = distance
-        best = anchor
-      }
-    }
-    return best
-  }, [echoAnchors])
-
-  const notePlayerAt = useCallback((x: number, z: number, yaw: number) => {
-    const uiNow = runtime.getState().ui
-    if (uiNow.screen !== 'play' || uiNow.drawer !== null) return
-    const now = performance.now() / 1000
-    echoSamplerRef.current.sample(now, { x, y: 0, z, yaw })
-    const anchor = nearestEchoAnchor(x, z)
-    if (!anchor) {
-      echoDwellRef.current = null
-      return
-    }
-    if (echoDwellRef.current?.anchorId !== anchor.anchor_id) {
-      echoDwellRef.current = { anchorId: anchor.anchor_id, startedAt: now }
-      echoSamplerRef.current.start(now)
-      echoSamplerRef.current.sample(now, { x, y: 0, z, yaw })
-      return
-    }
-    if (!echoEnabled || echoCaptureBusyRef.current) return
-    if (now - echoDwellRef.current.startedAt < 4) return
-    if (echoCapturedRef.current.has(anchor.anchor_id)) return
-    const frames = echoSamplerRef.current.framesForUpload()
-    if (frames.length < 2) return
-    echoCapturedRef.current.add(anchor.anchor_id)
-    echoCaptureBusyRef.current = true
-    const activity = anchor.kind === 'venue' ? 'boutique_stage' : 'linger'
-    void runtime.gateway.echoes.capture({ anchorId: anchor.anchor_id, activityId: activity, keyframes: frames })
-      .then(() => refreshEchoes())
-      .catch(() => { echoCapturedRef.current.delete(anchor.anchor_id) })
-      .finally(() => { echoCaptureBusyRef.current = false })
-  }, [echoEnabled, nearestEchoAnchor, refreshEchoes, runtime])
-
-  const inspectEcho = useCallback((echo: EchoView) => {
-    void runtime.gateway.echoes.inspect(echo.echo_id)
-      .then(row => setEchoInspect(row))
-      .catch(err => runtime.dispatch({ type: 'luna.spoke', text: `That echo slipped away: ${err instanceof Error ? err.message : 'unknown error'}` }))
-  }, [runtime])
-
-  const tryEchoLook = useCallback((inspect: EchoInspect) => {
-    for (const item of inspect.try_on) {
-      runtime.tryOnPiece({
-        slot: (item.slot || 'top') as Look['items'][number]['slot'],
-        category: item.category || 'clothing',
-        item_id: item.item_id,
-        name: item.name || item.item_id,
-        color: item.color || '#6c5ce7',
-      })
-    }
-    runtime.openDrawer('fitting')
-    runtime.dispatch({ type: 'luna.spoke', text: 'I put the pieces you already own into the fitting room. The rest are listed with their real shops.' })
-  }, [runtime])
-
-  const saveEcho = useCallback((echoId: string) => {
-    void runtime.gateway.echoes.save(echoId, true)
-      .then(() => setEchoInspect(current => current && current.echo_id === echoId ? { ...current, saved_to_inspiration: true } : current))
-      .catch(() => undefined)
-  }, [runtime])
-
-  const reportEcho = useCallback((echoId: string) => {
-    void runtime.gateway.echoes.report(echoId)
-      .then(() => {
-        setEchoInspect(null)
-        setEchoViews(rows => rows.filter(row => row.echo_id !== echoId))
-        runtime.dispatch({ type: 'luna.spoke', text: 'Reported to the moderators. Thank you for keeping the Lane kind.' })
-      })
-      .catch(() => undefined)
-  }, [runtime])
 
   const resolvedQuality = useMemo(() => {
     const base = resolveQuality(settings.qualityTier, globalThis.devicePixelRatio || 1, settings.reducedMotion)
@@ -856,12 +594,7 @@ function GameShell() {
                 type="button"
                 data-testid="echo-forget"
                 style={{ border: '1px solid rgba(255,160,160,0.5)', background: 'rgba(255,120,120,0.12)', color: '#ffd7d7', borderRadius: 8, padding: '6px 10px', cursor: 'pointer' }}
-                onClick={() => {
-                  void runtime.gateway.echoes.forget().then(result => {
-                    setEchoViews(rows => rows.filter(row => !row.mine))
-                    runtime.dispatch({ type: 'luna.spoke', text: `Forgotten. ${result.forgotten} echo${result.forgotten === 1 ? '' : 's'} of yours left the Lane.` })
-                  }).catch(() => undefined)
-                }}
+                onClick={forgetEchoes}
               >
                 Forget my echoes
               </button>

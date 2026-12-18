@@ -1182,7 +1182,7 @@ def _gateway_references(items: Any) -> list[tuple[str, str]]:
         from . import mall as _mall
 
         catalogue_ids = _mall.PRODUCTS
-    except Exception:  # pragma: no cover - catalogue unavailable in isolation
+    except Exception:  # pragma as __exc: no cover - catalogue unavailable in isolation
         catalogue_ids = {}
     refs: list[tuple[str, str]] = []
     seen: set[str] = set()

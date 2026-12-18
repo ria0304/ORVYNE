@@ -385,7 +385,7 @@ def claim_commission(
         progression_service.grant_rewards(db, user_id, cosmetics=cosmetics, blueprints=blueprints)
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as __exc_1:
             db.rollback()
             replay = (
                 db.query(database.Commission)
@@ -399,7 +399,7 @@ def claim_commission(
                     "commission": _serialize(replay),
                     "mastery": progression_service.mastery_payload(db, user_id),
                 }
-            raise CommissionError(409, "Commission claim conflicted with another write")
+            raise CommissionError(409, "Commission claim conflicted with another write") from __exc_1
 
         return {
             "success": True,

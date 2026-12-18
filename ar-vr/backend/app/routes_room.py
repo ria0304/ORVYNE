@@ -4,13 +4,11 @@ from __future__ import annotations
 import math
 from typing import Any, Dict
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import database
 from .auth import get_current_user
 from .routes_social import _require_visit_context
-
-from fastapi import APIRouter
 
 router = APIRouter()
 
@@ -137,7 +135,7 @@ def _mutate_world_map(user_id: str, field: str, key: str, action: str) -> Dict[s
         }
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update room state: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to update room state: {str(e)[:100]}") from e
     finally:
         db.close()
 

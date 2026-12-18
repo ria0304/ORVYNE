@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { registerThroughUi } from './helpers'
 
 /**
  * R3: two real game clients share one streamed venue (replaces the legacy
@@ -11,17 +12,7 @@ import { expect, test, type Page } from '@playwright/test'
  */
 
 async function enterWorld(page: Page, name: string): Promise<string[]> {
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-  const email = `venue-presence-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`
-  await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
-  await page.getByRole('button', { name: 'Create an account' }).click()
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Name').fill(name)
-  await page.getByLabel('Password').fill('lane-password-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 20000 })
+  const { pageErrors } = await registerThroughUi(page, name)
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

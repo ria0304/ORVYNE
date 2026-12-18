@@ -20,12 +20,12 @@ Fails soft like the others: no index file / no torch+transformers ->
 import base64
 import io
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
-import logging
 
 logger = logging.getLogger(__name__)
 

@@ -104,7 +104,7 @@ async def get_dashboard_stats(user: UserProfile = Depends(get_current_user)):
         }
     except Exception as e:
         logger.error("Dashboard stats failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to fetch dashboard stats")
+        raise HTTPException(500, "Failed to fetch dashboard stats") from e
     finally:
         conn.close()
 
@@ -146,6 +146,6 @@ async def get_activity_timeline(
         }
     except Exception as e:
         logger.error("Activity timeline failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to fetch activity timeline")
+        raise HTTPException(500, "Failed to fetch activity timeline") from e
     finally:
         conn.close()

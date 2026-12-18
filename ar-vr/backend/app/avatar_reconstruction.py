@@ -409,5 +409,5 @@ def reconstruct(
 try:  # pragma: no cover - import guarded to keep the pipeline importable alone
     from .avatar_cpu_provider import CPUReconstructionProvider as _CPUProvider
     register_provider(_CPUProvider())
-except Exception:  # pragma: no cover
+except Exception:  # pragma as __exc: no cover
     logger.warning("CPU avatar reconstruction provider could not be registered", exc_info=True)

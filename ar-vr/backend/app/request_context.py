@@ -14,12 +14,12 @@ log formatter/filter that stamps each record with the current request id.
 """
 from __future__ import annotations
 
-from contextvars import ContextVar
 import json
 import logging
 import os
 import sys
 import uuid
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Dict
 

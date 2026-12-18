@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from fastapi.testclient import TestClient
-
 from app import capabilities, feature_flags, metrics, request_context
 from app.main import app
+from fastapi.testclient import TestClient
 
 
 def test_sanitize_request_id_accepts_safe_ids_and_rejects_unsafe_ones():

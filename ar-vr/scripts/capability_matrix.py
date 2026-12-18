@@ -11,8 +11,8 @@ The matrix is derived at generation time - do not hand-edit the outputs.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND = REPO_ROOT / "ar-vr" / "backend"

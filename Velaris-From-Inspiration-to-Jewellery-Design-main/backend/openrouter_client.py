@@ -8,6 +8,7 @@ The caller never has to know which model actually produced the result.
 """
 
 import json
+import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -15,7 +16,6 @@ import requests
 from fastapi import HTTPException
 
 from .config import OPENROUTER_API_URL, get_app_url, get_model_chain, get_openrouter_key
-import logging
 
 logger = logging.getLogger(__name__)
 

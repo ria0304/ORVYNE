@@ -131,8 +131,8 @@ def photo_match_tags(body: PhotoTagsBody, auth_user_id: str = Depends(get_curren
             raise HTTPException(status_code=422, detail=f"Invalid colour hex: {hex_value[:24]}")
         try:
             share = float(entry.get("share", 0))
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=422, detail="Colour share must be a number")
+        except (TypeError, ValueError) as __exc_1:
+            raise HTTPException(status_code=422, detail="Colour share must be a number") from __exc_1
         colours.append({
             "hex": hex_value, "families": sorted(classify_colour(hex_value)),
             "share": round(max(0.0, min(100.0, share)), 1),

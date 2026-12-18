@@ -7,11 +7,14 @@ shape recognition, and preparation for SVG generation.
 """
 
 import base64
+import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from fastapi import HTTPException
+
+logger = logging.getLogger(__name__)
 
 # Try to import OpenCV - graceful fallback if not available
 try:
@@ -304,9 +307,6 @@ class SketchProcessor:
 
 from fastapi import APIRouter
 from pydantic import BaseModel
-import logging
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -354,4 +354,4 @@ def process_sketch(request: SketchProcessRequest) -> SketchProcessResponse:
         )
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Sketch processing failed: {e!s}")
+        raise HTTPException(status_code=500, detail=f"Sketch processing failed: {e!s}") from e

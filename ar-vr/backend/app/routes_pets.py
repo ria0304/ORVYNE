@@ -34,10 +34,10 @@ async def adopt_pet(body: PetAdoptBody, auth_user_id: str = Depends(get_current_
         return pet
     except pet_service.PetError as e:
         db.rollback()
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to adopt pet: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to adopt pet: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -52,10 +52,10 @@ async def update_pet(pet_id: str, body: PetUpdateBody, auth_user_id: str = Depen
         )
     except pet_service.PetError as e:
         db.rollback()
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update pet: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to update pet: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -69,10 +69,10 @@ async def care_for_pet(pet_id: str, body: PetCareBody, auth_user_id: str = Depen
         return pet
     except pet_service.PetError as e:
         db.rollback()
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to care for pet: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to care for pet: {str(e)[:100]}") from e
     finally:
         db.close()
 

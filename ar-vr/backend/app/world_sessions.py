@@ -145,7 +145,7 @@ def record_entry(db: Session, user_id: str, destination_id: str) -> Dict[str, An
         try:
             db.commit()
         except IntegrityError:
-            # A concurrent request created the row first: update it instead.
+            # A concurrent request created the row first as __exc: update it instead.
             db.rollback()
             row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).one()
             row.entered_count = int(row.entered_count or 0) + 1
@@ -524,7 +524,7 @@ def session_exit(request: Request, response: Response, body: SessionExitBody, us
         try:
             return record_exit(db, user_id, body.destination_id, body.phase)
         except ValueError as error:
-            raise HTTPException(status_code=404, detail=str(error))
+            raise HTTPException(status_code=404, detail=str(error)) from error
     finally:
         db.close()
 
@@ -581,7 +581,7 @@ def activity_complete(request: Request, response: Response, body: ActivityComple
         try:
             return complete_activity(db, user_id, body.destination_id, body.activity_id)
         except ValueError as error:
-            raise HTTPException(status_code=422, detail=str(error))
+            raise HTTPException(status_code=422, detail=str(error)) from error
     finally:
         db.close()
 

@@ -161,6 +161,57 @@ async function spawnWya(dir: string, python: string): Promise<number> {
   return -1
 }
 
+/**
+ * Pay the cold-start cost once, before any spec runs: register a throwaway
+ * account through the gateway (which links WYA/TryOn in the background), hit
+ * the hydration endpoints the shell calls on entry, and wait until the WYA
+ * link settles. Without this the first UI registration pays WYA's import and
+ * link latency inside its own timeout, which is exactly how the
+ * register-to-title step used to flake.
+ *
+ * Best effort: a cold or unavailable downstream must not fail the run.
+ */
+async function warmUpServices(): Promise<void> {
+  const email = `e2e-warmup-${Date.now()}@example.test`
+  const password = 'warmup-password-1'
+  try {
+    const registered = await fetch(`${gatewayUrl()}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password, full_name: 'E2E Warm-up' }),
+      signal: AbortSignal.timeout(30000),
+    })
+    if (!registered.ok) {
+      console.warn(`[e2e] warm-up registration returned ${registered.status}; continuing cold`)
+      return
+    }
+    const { access_token: token } = await registered.json() as { access_token?: string }
+    if (!token) return
+    const headers = { authorization: `Bearer ${token}` }
+    // Hydration reads: identity + outfit + game state.
+    await Promise.all([
+      fetch(`${gatewayUrl()}/api/identity/appearance`, { headers, signal: AbortSignal.timeout(15000) }),
+      fetch(`${gatewayUrl()}/api/identity/outfit`, { headers, signal: AbortSignal.timeout(15000) }),
+      fetch(`${gatewayUrl()}/api/game/state`, { headers, signal: AbortSignal.timeout(15000) }),
+    ]).catch(() => undefined)
+    const deadline = Date.now() + 60000
+    while (Date.now() < deadline) {
+      const me = await fetch(`${gatewayUrl()}/api/auth/me`, { headers, signal: AbortSignal.timeout(10000) })
+      if (!me.ok) break
+      const data = await me.json() as { services?: Record<string, string> }
+      const wya = data.services?.wya
+      if (wya && wya !== 'linking') {
+        console.log(`[e2e] warm-up complete (wya: ${wya})`)
+        return
+      }
+      await new Promise(r => setTimeout(r, 500))
+    }
+    console.warn('[e2e] warm-up timed out waiting for WYA link; continuing')
+  } catch (error) {
+    console.warn(`[e2e] warm-up failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -199,6 +250,7 @@ export default async function globalSetup(): Promise<void> {
   process.env.E2E_GATEWAY = gatewayUrl()
   if (process.env.ORVYNE_E2E_REUSE_GATEWAY === '1') {
     if (!(await healthy())) throw new Error(`ORVYNE_E2E_REUSE_GATEWAY=1 but no gateway answers at ${gatewayUrl()}`)
+    await warmUpServices()
     return
   }
 
@@ -251,6 +303,7 @@ export default async function globalSetup(): Promise<void> {
     }
     if (await healthy()) {
       child.unref()
+      await warmUpServices()
       return
     }
     await new Promise(r => setTimeout(r, 250))

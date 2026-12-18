@@ -223,8 +223,8 @@ def _normalise_keyframes(raw: Any) -> list[dict[str, float]]:
             y = float(entry.get("y", 0))
             z = float(entry.get("z", 0))
             yaw = float(entry.get("yaw", 0))
-        except (TypeError, ValueError):
-            raise EchoError(422, "Pose keyframes contain non-numeric values")
+        except (TypeError, ValueError) as __exc_1:
+            raise EchoError(422, "Pose keyframes contain non-numeric values") from __exc_1
         if not all(map(lambda value: value == value and abs(value) < 1e6, (t, x, y, z, yaw))):
             raise EchoError(422, "Pose keyframes contain invalid numbers")
         if t < 0 or t > MAX_ECHO_SECONDS:

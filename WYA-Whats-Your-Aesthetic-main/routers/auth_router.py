@@ -37,7 +37,7 @@ async def register(request: Request, response: Response, data: UserRegister):
         return {"access_token": token, "user": public_user(user_row)}
     except Exception as e:
         logger.error("Registration failed for %s: %s", data.email, type(e).__name__)
-        raise HTTPException(status_code=400, detail="Registration failed.")
+        raise HTTPException(status_code=400, detail="Registration failed.") from e
     finally:
         conn.close()
 

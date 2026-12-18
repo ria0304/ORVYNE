@@ -528,14 +528,14 @@ def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         _save_inventory(db, user_id, slots, storage)
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as __exc_1:
             db.rollback()
             replay = db.query(database.ResourceCollectionLog).filter_by(
                 user_id=user_id, request_id=payload.request_id
             ).first()
             if replay is not None:
                 return _collection_replay_payload(db, user_id, replay)
-            raise CraftingError(409, "Collection request conflicted with another write")
+            raise CraftingError(409, "Collection request conflicted with another write") from __exc_1
         return {
             "success": True,
             "replayed": False,
@@ -594,7 +594,7 @@ def start_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         _save_inventory(db, user_id, working_slots, working_storage)
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as __exc_2:
             db.rollback()
             existing = db.query(database.CraftingJob).filter(
                 database.CraftingJob.user_id == user_id,
@@ -603,7 +603,7 @@ def start_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
             ).first()
             if existing is not None:
                 return {"success": True, "replayed": True, "job": job_payload(existing)}
-            raise CraftingError(409, "Craft request conflicted with another write")
+            raise CraftingError(409, "Craft request conflicted with another write") from __exc_2
         return {"success": True, "replayed": False, "job": job_payload(job)}
 
 
@@ -696,7 +696,7 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         _save_inventory(db, user_id, working_slots, working_storage)
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as __exc_3:
             db.rollback()
             finished = db.query(database.CraftingJob).filter_by(
                 user_id=user_id, job_id=payload.job_id
@@ -709,7 +709,7 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
                     "progression": progression_payload(db, user_id),
                     "inventory": inventory_payload(db, user_id),
                 }
-            raise CraftingError(409, "Craft completion conflicted with another write")
+            raise CraftingError(409, "Craft completion conflicted with another write") from __exc_3
         return {
             "success": True,
             "replayed": False,

@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
+from sqlalchemy.orm import Session
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
@@ -112,10 +113,10 @@ def user_id_from_token(token: str) -> str:
             algorithms=["HS256"],
             options={"require": ["exp", "sub"], "verify_aud": False},
         )
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.PyJWTError:
-        raise _credentials_error()
+    except jwt.ExpiredSignatureError as __exc_1:
+        raise HTTPException(status_code=401, detail="Token expired") from __exc_1
+    except jwt.PyJWTError as __exc_2:
+        raise _credentials_error() from __exc_2
 
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id.strip():

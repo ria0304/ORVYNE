@@ -12,22 +12,18 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import hmac
 import json
 import logging
 import math
 import os
-import re
 import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
-from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import (
-    Body,
     Depends,
     FastAPI,
     File,
@@ -43,8 +39,7 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from httpx import AsyncClient
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import func, text
 
@@ -62,19 +57,16 @@ from . import (
     creation_studio,
     database,
     experience_ai,
-    fitting_service,
+    feature_flags,
     harmony_service,
     home_generation,
     home_glb_export,
     inventory_service,
     luna_briefing,
-    luna_chat_actions,
     luna_companion,
     luna_context,
-    luna_intent,
     luna_memory,
     luna_reminders,
-    luna_service,
     luna_tools,
     mall,
     npc_dialogue,
@@ -84,35 +76,30 @@ from . import (
     story_service,
     vehicle_sessions,
     velaris_catalogue,
-    velaris_image_classifier,
     world_objects,
     world_sessions,
 )
+from . import capabilities as capabilities_mod
 from . import capsule as capsule_router
 from . import game as game_router
 from . import luna_proactive as luna_proactive_mod
+from . import metrics as metrics_mod
 from . import style_features as style_router
-from .auth import clear_wya_token, get_current_user, get_tryon_user_id, get_wya_token, user_id_from_token
+from .auth import get_current_user, get_wya_token, user_id_from_token
 from .auth import router as auth_router
 from .gateway_helpers import (
     _activity_dedupe,
     _advance_story_for_activity,
-    _is_admin_user,
     _raise_mall_error,
     _record_activity,
     _require_admin,
     downstream_error,
 )
-from .inventory_service import _clean
 from .rate_limiter import client_key, init_rate_limiter, limiter
-from . import capabilities as capabilities_mod
-from . import feature_flags
-from . import metrics as metrics_mod
 from .request_context import (
     REQUEST_ID_HEADER,
     client_ip_var,
     configure_logging,
-    get_request_id,
     new_request_id,
     reset_request_id,
     sanitize_request_id,
@@ -137,20 +124,13 @@ from .schemas import (
     CraftActionBody,
     CraftingStationSyncBody,
     CraftStartBody,
-    CreditAdjustmentBody,
-    DailyEarnBody,
     DesignCollectionPayload,
     DesignCollectionSaveBody,
     ExperienceAIBody,
-    FurnitureSaveBody,
-    GiftSendBody,
     HarmonyRecomputeBody,
     IntegrationHealth,
     InventoryStateBody,
-    LunaChatBody,
     LunaCompanionUpdate,
-    LunaExpression,
-    LunaStateUpdate,
     MallPurchaseBody,
     MemoryCreateBody,
     MemoryOptOutBody,
@@ -162,8 +142,6 @@ from .schemas import (
     RoomFunctionAssignmentBody,
     TitleUpdateBody,
     ToolExecuteBody,
-    TradeActionBody,
-    TradeOfferBody,
     VehicleSessionBody,
     VenueVisitBody,
     WorldStateBody,
@@ -370,27 +348,41 @@ from . import routes_tryon, routes_velaris
 
 app.include_router(routes_tryon.router)
 app.include_router(routes_velaris.router)
-from .routes_wardrobe import _wya_call  # used by Luna outfit upload
+
+from . import routes_luna
+
+app.include_router(routes_luna.router)
+
+from . import routes_furniture, routes_integration, routes_luna_state
+
+app.include_router(routes_luna_state.router)
+app.include_router(routes_furniture.router)
+app.include_router(routes_integration.router)
+
+from . import routes_crafting, routes_inventory_state, routes_mall
+
+app.include_router(routes_inventory_state.router)
+app.include_router(routes_mall.router)
+app.include_router(routes_crafting.router)
+from .routes_inventory_state import _normalize_inventory_slots, _normalize_visited_rooms  # used by collections
+from .routes_luna import _post_wya_luna_chat  # used by Luna history mirroring
+from .routes_room import (  # world-state map helpers owned by the room router
+    _bool_map,
+    _npc_destinations,
+    _vehicle_state_payload,
+    _venue_npc_state,
+    _world_row,
+)
 from .routes_social import (  # helpers owned by the social router, used by presence/collections
-    _account_public,
     _active_home_visit_session,
     _are_friends,
-    _create_notification,
     _home_visit_allowed,
     _is_blocked,
     _is_muted,
     _require_visit_context,
     _resolve_home_owner,
-    get_visit_context,
 )
-from .routes_room import (  # world-state map helpers owned by the room router
-    _bool_map,
-    _mutate_world_map,
-    _npc_destinations,
-    _venue_npc_state,
-    _vehicle_state_payload,
-    _world_row,
-)
+from .routes_wardrobe import _wya_call  # used by Luna outfit upload
 
 
 def _json_safe(value: Any) -> Any:
@@ -1062,7 +1054,7 @@ async def batisse_upload(
         processed = await svc.process_plan(project_id, upload["id"], replace_existing=True)
     except Exception as e:
         logger.error("BATISSE upload failed: %s", e)
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
     geometry = processed.get("geometry", {})   # BATISSE returns the FloorPlanGeometry itself
     return {
         "success": True,
@@ -1094,7 +1086,7 @@ async def batisse_get_geometry_default(request: Request, auth_user_id: str = Dep
             geom["visiting_host_id"] = visit.host_user_id
         return geom
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
 
 
 @app.get("/api/home/batisse-geometry/{host_user_id}", tags=["home"], summary="View a host's BATISSE geometry if allowed")
@@ -1124,7 +1116,7 @@ async def home_batisse_geometry_for_host(request: Request, host_user_id: str, au
     except HTTPException:
         raise
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
 
 
 @app.get("/api/batisse/projects/{project_id}/geometry", tags=["batisse"],
@@ -1135,7 +1127,7 @@ async def batisse_get_geometry(project_id: int, auth_user_id: str = Depends(get_
     try:
         return await get_batisse_service().get_geometry(project_id)
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
 
 
 class ScaleReferenceBody(BaseModel):
@@ -1154,7 +1146,7 @@ async def batisse_set_scale_reference(body: ScaleReferenceBody, request: Request
     try:
         return await get_batisse_service().set_scale_reference(project_id, body.p1, body.p2, body.length, body.unit)
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
 
 
 class ScaleFromWallBody(BaseModel):
@@ -1180,7 +1172,7 @@ async def batisse_scale_from_longest_wall(body: ScaleFromWallBody, request: Requ
         await svc.set_scale_reference(project_id, longest["start"], longest["end"], body.length, body.unit)
         return await svc.get_geometry(project_id)
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
 
 
 # ── Room-level permissions and editing ──────────────────────────────────────
@@ -1322,7 +1314,7 @@ async def come_home_with_room(auth_user_id: str = Depends(get_current_user), bod
     except Exception as e:
         db.rollback()
         logger.error("come_home navigation failed: %s", e)
-        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}")
+        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}") from e
     finally:
         db.close()
 
@@ -1355,11 +1347,11 @@ async def batisse_export_glb_default(request: Request, auth_user_id: str = Depen
     try:
         geometry = await get_batisse_service().get_geometry(project_id)
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
     try:
         glb, report = home_glb_export.geometry_to_glb(geometry)
     except home_glb_export.ExportError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
     return _glb_response(glb, report)
 
 
@@ -1370,11 +1362,11 @@ async def batisse_export_glb(project_id: int, auth_user_id: str = Depends(get_cu
     try:
         geometry = await get_batisse_service().get_geometry(project_id)
     except Exception as e:
-        raise downstream_error("BATISSE", e)
+        raise downstream_error("BATISSE", e) from e
     try:
         glb, report = home_glb_export.geometry_to_glb(geometry)
     except home_glb_export.ExportError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
     return _glb_response(glb, report)
 
 
@@ -1724,7 +1716,7 @@ async def come_home(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
     except Exception as e:
         db.rollback()
         logger.error("come_home navigation failed: %s", e)
-        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}")
+        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}") from e
     finally:
         db.close()
 
@@ -1749,465 +1741,6 @@ async def set_current_room(user_id: str, room_id: str, request: Request, auth_us
 @app.get("/api/navigation/get-position/{user_id}", tags=["navigation"], summary="Get position (legacy path)")
 async def get_navigation_position(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     return {"success": True, "user_id": auth_user_id, **_load_player(auth_user_id)}
-
-
-# ── Luna — AI fashion stylist chatbot ──────────────────────────────────────────
-
-
-def _saved_look_summaries_for_luna(db: Any, user_id: str) -> list[Dict[str, Any]]:
-    """Gateway saved-look summaries for the live Luna payload; never fatal."""
-    try:
-        from .luna_context import saved_look_summaries
-        return saved_look_summaries(db, user_id, 8)
-    except Exception:
-        return []
-
-
-def _luna_world_context(user_id: str) -> Dict[str, Any]:
-    """Legacy world context snapshot (WYA-facing shape).
-
-    Kept for backward compatibility with existing tests and the WYA Luna
-    router's allowed context keys. Returns room, weather, time/season,
-    inventory, equipped items, crafting and recent activity for the user.
-    """
-    db = database.get_db_session()
-    try:
-        player = db.query(database.PlayerState).filter_by(user_id=user_id).first()
-        world = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-        companion = db.query(database.LunaState).filter_by(user_id=user_id).first()
-        inventory = db.query(database.InventoryStates).filter_by(user_id=user_id).first()
-        equipped = db.query(database.AvatarEquippedItems).filter_by(user_id=user_id).limit(12).all()
-        jobs = db.query(database.CraftingJob).filter_by(user_id=user_id).order_by(database.CraftingJob.created_at.desc()).limit(6).all()
-        activity = db.query(database.ActivityEvents).filter_by(user_id=user_id).order_by(database.ActivityEvents.created_at.desc()).limit(6).all()
-        recent_luna = db.query(database.LunaMessage).filter_by(user_id=user_id).order_by(database.LunaMessage.id.desc()).limit(8).all()
-
-        slots = inventory.slots if inventory is not None and isinstance(inventory.slots, list) else []
-        inventory_items = []
-        for entry in slots[:20]:
-            if isinstance(entry, dict) and entry.get("label"):
-                inventory_items.append({
-                    "label": str(entry.get("label"))[:120],
-                    "category": str(entry.get("category") or "materials")[:40],
-                    "quantity": entry.get("quantity", 1),
-                })
-
-        return {
-            "room": getattr(player, "current_room", None),
-            "zone": getattr(companion, "zone", None),
-            "weather": getattr(world, "weather", None),
-            "time_of_day": getattr(world, "time_of_day", None),
-            "season": getattr(world, "season", None),
-            "inventory": inventory_items,
-            "equipped": [
-                {"slot": row.slot, "name": row.name, "category": row.category, "color": row.color}
-                for row in equipped
-            ],
-            "saved_looks": [
-                {
-                    "name": look["name"],
-                    "items": [item.get("name") for item in look["items"] if item.get("name")][:6],
-                }
-                for look in _saved_look_summaries_for_luna(db, user_id)
-            ],
-            "crafting": [
-                {"recipe": row.recipe_id, "status": row.status, "output": row.output_item_id}
-                for row in jobs
-            ],
-            "recent_activity": [row.kind for row in activity],
-            "recent_messages": [{"role": row.role, "text": row.text} for row in reversed(recent_luna)],
-        }
-    finally:
-        db.close()
-
-
-async def _run_luna_chat_tool(
-    auth_user_id: str,
-    message: str,
-    context: Dict[str, Any],
-    wya_token: Optional[str],
-) -> Optional[Dict[str, Any]]:
-    """Route a clear chat request through the shared Luna tool registry.
-
-    Read-only requests run immediately. Consequential requests are staged and
-    return the usual confirmation token; nothing changes until the player
-    confirms. Unknown targets redirect to the honest read-only catalogue so
-    Luna never invents an item.
-    """
-    plan = luna_chat_actions.detect_chat_tool(message, context)
-    if plan is None:
-        return None
-    tool = plan.get("tool")
-    db = database.get_db_session()
-    try:
-        resolved = plan
-        if tool == "wear_outfit":
-            wardrobe = (context.get("wardrobe") or {}).get("value") if isinstance(context.get("wardrobe"), dict) else {}
-            garments = wardrobe.get("garments") if isinstance(wardrobe, dict) else None
-            if not garments:
-                lookup = await luna_tools.execute_tool("get_wardrobe", auth_user_id, db, {}, wya_token=wya_token)
-                if lookup.ok and isinstance(lookup.data, dict):
-                    context = {
-                        **context,
-                        "wardrobe": {"status": "available", "value": lookup.data},
-                    }
-        if tool == "buy_item":
-            shop = await luna_tools.execute_tool("get_shop", auth_user_id, db, {}, wya_token=wya_token)
-            products = shop.data.get("products") if shop.ok and isinstance(shop.data, dict) else []
-            resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context, products if isinstance(products, list) else [])
-        else:
-            resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context)
-        if not isinstance(resolved, dict) or not resolved.get("tool"):
-            return None
-        args = resolved.get("args") if isinstance(resolved.get("args"), dict) else {}
-        result = await luna_tools.execute_tool(
-            str(resolved["tool"]), auth_user_id, db, args, wya_token=wya_token
-        )
-        payload = result.model_dump()
-        payload["requested_tool"] = plan.get("tool")
-        if resolved.get("note"):
-            payload["note"] = str(resolved["note"])[:240]
-        if payload.get("confirmation_required"):
-            prompts = {
-                "wear_outfit": "Put this on your shared avatar?",
-                "buy_item": "Buy it with ORVYNE credits? No real money is used.",
-                "place_furniture": "Place it in your home?",
-                "style_home": "Apply this to your home?",
-                "set_memory": "Save this to Luna's memory?",
-            }
-            payload["confirmation_prompt"] = prompts.get(payload.get("tool"), payload.get("confirmation_prompt"))
-        return payload
-    except Exception as exc:
-        return {
-            "ok": False,
-            "tool": str(tool or "luna_action"),
-            "error": str(exc)[:160],
-            "confirmation_required": False,
-        }
-    finally:
-        db.close()
-
-
-def _luna_zone_label(zone: str) -> str:
-    labels = {
-        "orvyne-lane": "ORVYNE Lane",
-        "home": "BATISSE (home)",
-        "galleria-ground": "The Galleria (ground floor)",
-        "galleria-level-1": "The Galleria (level 1)",
-        "galleria-level-2": "The Galleria (level 2)",
-    }
-    if zone in labels:
-        return labels[zone]
-    if zone.startswith("venue:"):
-        slug = zone[6:].replace("-", " ").replace("_", " ").strip()
-        return slug.title() if slug else "a venue on ORVYNE Lane"
-    return zone
-
-
-async def _build_chat_payload(
-    auth_user_id: str,
-    message: str,
-    requested_intent: Optional[str],
-    activity: Optional[str] = None,
-    zone: Optional[str] = None,
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    wya_token = None
-    try:
-        wya_token = get_wya_token(auth_user_id)
-    except Exception:
-        wya_token = None
-
-    # ── Context snapshot (only domains relevant to the current turn) ──
-    include_domains = ["user", "world", "activity", "home", "core"]
-    if requested_intent in (None, "outfit_recommendation", "wardrobe_search", "general_conversation"):
-        include_domains.append("wardrobe")
-    if requested_intent in (None, "jewellery_design_assistance"):
-        include_domains.append("jewellery")
-    if requested_intent in (None, "tryon_assistance"):
-        include_domains.append("tryon")
-
-    try:
-        ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token, include=include_domains)
-    except Exception:
-        ctx = luna_context.LunaContext()
-    finally:
-        db.close()
-
-    # ── Intent detection (message + context + memories + capabilities) ──
-    if activity:
-        world_value = ctx.world.value if isinstance(ctx.world.value, dict) else {}
-        ctx.world.value = {**world_value, "player_activity": activity}
-        activity_value = ctx.activity.value if isinstance(ctx.activity.value, dict) else {}
-        ctx.activity.value = {**activity_value, "current_activity": activity}
-    if zone:
-        world_value = ctx.world.value if isinstance(ctx.world.value, dict) else {}
-        ctx.world.value = {**world_value, "zone": zone, "location_label": _luna_zone_label(zone)}
-        if ctx.world.status in (luna_context.RetrievalStatus.EMPTY, luna_context.RetrievalStatus.UNAVAILABLE):
-            ctx.world.status = luna_context.RetrievalStatus.AVAILABLE
-    ctx_dict = ctx.to_dict()
-    world_value = (ctx_dict.get("world") or {}).get("value") if (ctx_dict.get("world") or {}).get("status") == "available" else {}
-    activity_value = (ctx_dict.get("activity") or {}).get("value") if (ctx_dict.get("activity") or {}).get("status") == "available" else {}
-    home_value = (ctx_dict.get("home") or {}).get("value") if (ctx_dict.get("home") or {}).get("status") == "available" else {}
-    wardrobe_value = (ctx_dict.get("wardrobe") or {}).get("value") if (ctx_dict.get("wardrobe") or {}).get("status") == "available" else {}
-    tryon_value = (ctx_dict.get("tryon") or {}).get("value") if (ctx_dict.get("tryon") or {}).get("status") == "available" else {}
-    jewellery_value = (ctx_dict.get("jewellery") or {}).get("value") if (ctx_dict.get("jewellery") or {}).get("status") == "available" else {}
-    core_value = (ctx_dict.get("core") or {}).get("value") if (ctx_dict.get("core") or {}).get("status") == "available" else {}
-    memory_value = (ctx_dict.get("memory") or {}).get("value") if (ctx_dict.get("memory") or {}).get("status") == "available" else {}
-
-    ictx = luna_intent.IntentContext(
-        message=message,
-        world=world_value if isinstance(world_value, dict) else {},
-        activity=activity_value if isinstance(activity_value, dict) else {},
-        home=home_value if isinstance(home_value, dict) else {},
-        wardrobe=wardrobe_value if isinstance(wardrobe_value, dict) else {},
-        tryon=tryon_value if isinstance(tryon_value, dict) else {},
-        jewellery=jewellery_value if isinstance(jewellery_value, dict) else {},
-        core=core_value if isinstance(core_value, dict) else {},
-        memory=memory_value if isinstance(memory_value, dict) else {},
-        available_capabilities=[t.name for t in luna_tools.list_tools()],
-    )
-    intent_result = luna_intent.detect_intent(ictx)
-    # Provider-facing intent keeps the original supported set (outfit-help,
-    # gap-analysis, conversation) so WYA and existing fixtures keep working.
-    # The detailed detection is exposed as metadata for the frontend.
-    provider_intent = luna_service.resolve_intent(message, requested_intent)
-    resolved_intent = provider_intent if provider_intent in luna_service.LUNA_INTENTS else "conversation"
-
-    # ── Relevant memories (short_term + long_term + episodic) ──
-    memories = []
-    memory_status = "unavailable"
-    memory_enabled = False
-    try:
-        mem_db = database.get_db_session()
-        try:
-            memory_enabled = luna_memory.is_memory_enabled(mem_db, auth_user_id)
-            if memory_enabled:
-                listed = luna_memory.list_memory(mem_db, auth_user_id, limit=8)
-                memories = [m.model_dump() for m in listed.memories]
-                memory_status = "available"
-        finally:
-            mem_db.close()
-    except Exception:
-        memories = []
-        memory_status = "unavailable"
-
-    return {
-        "context": ctx_dict,
-        "intent": {
-            "resolved": resolved_intent,
-            "detected": intent_result.intent,
-            "confidence": intent_result.confidence,
-            "signals": intent_result.signals,
-            "should_clarify": intent_result.should_clarify,
-            "clarification": intent_result.clarification,
-        },
-        "memory": {
-            "enabled": memory_enabled,
-            "status": memory_status,
-            "memories": memories,
-        },
-        "tools": [t.model_dump() for t in luna_tools.list_tools()],
-    }
-
-
-async def _post_wya_luna_chat(token: str, payload: Dict[str, Any], forwarded_for: str | None) -> Dict[str, Any]:
-    headers = {"Authorization": f"Bearer {token}"}
-    if forwarded_for:
-        headers["X-Forwarded-For"] = forwarded_for
-    request_id = get_request_id()
-    if request_id:
-        headers[REQUEST_ID_HEADER] = request_id
-    async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
-        response = await client.post(
-            f"{config.WYA_BASE_URL}/api/luna/chat",
-            json=payload,
-            headers=headers,
-        )
-        response.raise_for_status()
-        return response.json()
-
-
-async def _get_wya_luna_history(token: str, forwarded_for: str | None) -> Dict[str, Any]:
-    headers = {"Authorization": f"Bearer {token}"}
-    if forwarded_for:
-        headers["X-Forwarded-For"] = forwarded_for
-    request_id = get_request_id()
-    if request_id:
-        headers[REQUEST_ID_HEADER] = request_id
-    async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
-        response = await client.get(
-            f"{config.WYA_BASE_URL}/api/luna/history",
-            headers=headers,
-        )
-        response.raise_for_status()
-        return response.json()
-
-
-@app.get("/api/luna/capabilities", tags=["luna"], summary="Get configured Luna chat capabilities")
-async def luna_capabilities(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Describe the configured Luna chat mode without contacting a provider."""
-    return luna_service.capabilities(config.LUNA_CHAT_MODE, config.LUNA_LIVE_PROVIDER)
-
-
-@app.get("/api/luna/history", tags=["luna"], summary="Get the persisted Luna conversation")
-async def luna_history(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Return persisted Luna turns from the configured provider or gateway memory."""
-    if config.LUNA_CHAT_MODE == "mock":
-        db = database.get_db_session()
-        try:
-            # Newest 24 turns, returned oldest-first for display.
-            rows = list(reversed(
-                db.query(database.LunaMessage)
-                .filter_by(user_id=auth_user_id)
-                .order_by(database.LunaMessage.id.desc())
-                .limit(24)
-                .all()
-            ))
-            return {
-                "messages": [
-                    {
-                        "role": r.role,
-                        "text": r.text,
-                        "intent": r.intent,
-                        "created_at": r.created_at.isoformat() if r.created_at else None,
-                    }
-                    for r in rows
-                ],
-                "mode": "mock",
-                "source": "mock-fixture",
-                "conversation_history": len(rows) > 0,
-            }
-        finally:
-            db.close()
-
-    async def run(token: str):
-        return await _get_wya_luna_history(token, client_ip_var.get())
-
-    data = await _wya_call(auth_user_id, run)
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=502, detail="WYA Luna history returned an invalid payload")
-    messages = data.get("messages")
-    if not isinstance(messages, list):
-        messages = []
-    return {
-        "messages": messages[:24],
-        "mode": "live",
-        "source": data.get("source") or "wya-conversation-memory",
-        "conversation_history": True,
-    }
-
-
-def _record_luna_turn(
-    user_id: str,
-    user_text: str,
-    assistant_text: str,
-    intent: str,
-    source: str,
-) -> None:
-    db = database.get_db_session()
-    try:
-        db.add(database.LunaMessage(user_id=user_id, role="user", text=user_text[:2000], intent=intent, source=source))
-        db.add(database.LunaMessage(user_id=user_id, role="assistant", text=assistant_text[:2000], intent=intent, source=source))
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        logger.warning("Failed to persist Luna turn: %s", exc)
-    finally:
-        db.close()
-
-
-@app.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
-async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Return a Luna turn from the configured provider with an explicit source label.
-
-    The turn is grounded in an authenticated context snapshot, detected intent
-    and relevant personal memory. Provider failures are reported honestly; no
-    silent fallback to fixtures.
-    """
-    payload = await _build_chat_payload(
-        auth_user_id, body.message, body.intent, body.activity, body.zone
-    )
-    resolved_intent = payload["intent"]["resolved"]
-    try:
-        wya_token = get_wya_token(auth_user_id)
-    except Exception:
-        wya_token = None
-    tool_action = await _run_luna_chat_tool(auth_user_id, body.message, payload["context"], wya_token)
-
-    def with_tool(reply: Dict[str, Any]) -> Dict[str, Any]:
-        if not tool_action:
-            return reply
-        text = str(reply.get("reply") or "")
-        if tool_action.get("confirmation_required") and tool_action.get("confirmation_prompt"):
-            prompt = str(tool_action["confirmation_prompt"])
-            if prompt.lower() not in text.lower():
-                text = f"{text} {prompt}".strip()
-        return {**reply, "reply": text, "tool_action": tool_action}
-
-    if config.LUNA_CHAT_MODE == "mock":
-        reply = luna_service.mock_chat(
-            body.message,
-            resolved_intent,
-            config.LUNA_MOCK_FIXTURE_PATH,
-            context=payload["context"],
-            memory=payload["memory"],
-        )
-        reply = with_tool(reply)
-        _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), resolved_intent, "mock-fixture")
-        _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent},
-                         dedupe_key=_activity_dedupe("luna_chat", {
-                             "date": datetime.now(timezone.utc).date().isoformat(), "message": body.message,
-                         }))
-        return {
-            **reply,
-            "intent": resolved_intent,
-            "intent_detail": payload["intent"],
-            "context": payload["context"],
-            "memory": payload["memory"],
-        }
-
-    hist_db = database.get_db_session()
-    try:
-        hist_rows = (
-            hist_db.query(database.LunaMessage)
-            .filter_by(user_id=auth_user_id)
-            .order_by(database.LunaMessage.id.desc())
-            .limit(12)
-            .all()
-        )
-        history = [{"role": row.role, "content": row.text} for row in reversed(hist_rows)]
-    finally:
-        hist_db.close()
-    wya_payload = {
-        "message": body.message,
-        "intent": resolved_intent,
-        "context": _luna_world_context(auth_user_id),
-        "history": history,
-    }
-    if body.zone:
-        wya_payload["context"] = {**wya_payload["context"], "zone": body.zone}
-    if body.activity:
-        wya_payload["context"] = {**wya_payload["context"], "player_activity": body.activity}
-
-    async def run(token: str):
-        return await _post_wya_luna_chat(token, wya_payload, client_ip_var.get())
-
-    data = await _wya_call(auth_user_id, run)
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
-    result = with_tool(luna_service.live_chat_response(data, resolved_intent))
-    _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), resolved_intent, str(result.get("source") or "wya-luna-router"))
-    _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent},
-                     dedupe_key=_activity_dedupe("luna_chat", {
-                         "date": datetime.now(timezone.utc).date().isoformat(), "message": body.message,
-                     }))
-    return {
-        **result,
-        "intent": resolved_intent,
-        "intent_detail": payload["intent"],
-        "context": payload["context"],
-        "memory": payload["memory"],
-    }
 
 
 # ── Luna personal memory ───────────────────────────────────────────────
@@ -2248,7 +1781,7 @@ async def luna_create_memory(
         row = luna_memory.create_memory(db, auth_user_id, req)
         return row.model_dump()
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         db.close()
 
@@ -2310,7 +1843,7 @@ async def luna_update_memory(
             raise HTTPException(status_code=404, detail="Memory not found")
         return row.model_dump()
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         db.close()
 
@@ -2475,7 +2008,7 @@ async def luna_get_companion(auth_user_id: str = Depends(get_current_user)) -> D
         return luna_companion.companion_to_dict(row)
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to load Luna companion: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to load Luna companion: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -2493,7 +2026,7 @@ async def luna_update_companion(
         return luna_companion.companion_to_dict(row)
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update Luna companion: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to update Luna companion: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -2521,10 +2054,10 @@ async def luna_create_reminder(body: ReminderCreateBody, auth_user_id: str = Dep
         return reminder
     except luna_reminders.ReminderError as e:
         db.rollback()
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to create reminder: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to create reminder: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -2550,7 +2083,7 @@ async def luna_complete_reminder(reminder_id: str, auth_user_id: str = Depends(g
         return luna_reminders.complete(db, auth_user_id, reminder_id)
     except luna_reminders.ReminderError as e:
         db.rollback()
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     finally:
         db.close()
 
@@ -2562,917 +2095,13 @@ async def luna_delete_reminder(reminder_id: str, auth_user_id: str = Depends(get
         return luna_reminders.delete(db, auth_user_id, reminder_id)
     except luna_reminders.ReminderError as e:
         db.rollback()
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     finally:
         db.close()
 
 
 # ── Extracted to app/routes_memories.py (registered below via include_router) ──
-# ── Luna state ───────────────────────────────────────────────────────────
-
-_LUNA_EXPRESSIONS = {"idle", "happy", "thinking", "walking", "sleepy"}
-_LUNA_INTERACTIONS = {"none", "idle", "providing_help"}
-
-
-def _luna_read_value(state: Any, field: str, default: Any) -> Any:
-    value = getattr(state, field, default)
-    return default if value is None else value
-
-
-def _sanitize_luna_state(state: Any | None) -> Dict[str, Any]:
-    if state is None:
-        return {
-            "state": "idle",
-            "is_following": True,
-            "following_offset": {"x": 0, "y": 0, "z": 0},
-            "voice_volume": 0.8,
-            "voice_muted": False,
-            "battery": 100,
-            "zone": "",
-            "interaction_status": "idle",
-            "speech_active": False,
-            "speech_text": "",
-            "dismissible": True,
-            "last_seen": None,
-        }
-
-    expression = _luna_read_value(state, "current_expression", "idle")
-    interaction = _luna_read_value(state, "interaction_status", "idle")
-    volume = _luna_read_value(state, "voice_volume", 0.8)
-    battery = _luna_read_value(state, "battery", 100)
-    following_offset = _luna_read_value(state, "following_offset", {})
-    zone = _luna_read_value(state, "zone", "")
-    speech_text = _luna_read_value(state, "speech_text", "")
-    is_following = _luna_read_value(state, "is_following", True)
-    voice_muted = _luna_read_value(state, "voice_muted", False)
-    speech_active = _luna_read_value(state, "speech_active", False)
-    dismissible = _luna_read_value(state, "dismissible", True)
-    last_seen = getattr(state, "last_seen", None)
-
-    return {
-        "state": expression if expression in _LUNA_EXPRESSIONS else "idle",
-        "is_following": is_following if isinstance(is_following, bool) else True,
-        "following_offset": following_offset if isinstance(following_offset, dict) else {},
-        "voice_volume": min(1.0, max(0.0, float(volume))) if isinstance(volume, (int, float)) and not isinstance(volume, bool) else 0.8,
-        "voice_muted": voice_muted if isinstance(voice_muted, bool) else False,
-        "battery": min(100, max(0, int(battery))) if isinstance(battery, (int, float)) and not isinstance(battery, bool) else 100,
-        "zone": zone if isinstance(zone, str) else "",
-        "interaction_status": interaction if interaction in _LUNA_INTERACTIONS else "idle",
-        "speech_active": speech_active if isinstance(speech_active, bool) else False,
-        "speech_text": speech_text if isinstance(speech_text, str) else "",
-        "dismissible": dismissible if isinstance(dismissible, bool) else True,
-        "last_seen": last_seen,
-    }
-
-
-@app.get("/api/luna/state/get_state", tags=["luna"], summary="Get Luna state")
-async def luna_get_state(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Get current Luna companion state for the authenticated user."""
-    db = database.get_db_session()
-    try:
-        state = db.query(database.LunaState).filter_by(user_id=auth_user_id).first()
-        return _sanitize_luna_state(state)
-    finally:
-        db.close()
-
-
-@app.post("/api/luna/state/toggle_following", tags=["luna"], summary="Toggle Luna following")
-async def luna_toggle_following(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Toggle Luna following preference for the authenticated user."""
-    db = database.get_db_session()
-    try:
-        state = db.query(database.LunaState).filter_by(user_id=auth_user_id).first()
-        if state:
-            # Toggle existing state
-            state.is_following = not state.is_following
-        else:
-            # For new users: default is True, toggle to False
-            state = database.LunaState(user_id=auth_user_id, is_following=False)
-            db.add(state)
-        db.commit()
-        return {"is_following": state.is_following}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to toggle following: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/luna/state/set_expression", tags=["luna"], summary="Set Luna expression")
-async def luna_set_expression(
-    expression: LunaExpression = Form(...),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Set Luna's current expression for the authenticated user."""
-    db = database.get_db_session()
-    try:
-        state = db.query(database.LunaState).filter_by(user_id=auth_user_id).first()
-        if not state:
-            state = database.LunaState(user_id=auth_user_id)
-            db.add(state)
-        state.current_expression = expression
-        state.last_seen = func.now()
-        db.commit()
-        return {"expression": state.current_expression}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to set expression: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/luna/state/set_state", tags=["luna"], summary="Update Luna full state")
-async def luna_set_state(
-    body: LunaStateUpdate,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Update full Luna state for the authenticated user (voice, battery, zone, etc)."""
-    db = database.get_db_session()
-    try:
-        state = db.query(database.LunaState).filter_by(user_id=auth_user_id).first()
-        if not state:
-            state = database.LunaState(user_id=auth_user_id)
-            db.add(state)
-
-        updates = body.model_dump(exclude_none=True)
-        field_map = {
-            "state": "current_expression",
-            "is_following": "is_following",
-            "voice_volume": "voice_volume",
-            "voice_muted": "voice_muted",
-            "battery": "battery",
-            "zone": "zone",
-            "interaction_status": "interaction_status",
-            "speech_active": "speech_active",
-            "speech_text": "speech_text",
-        }
-        for field, value in updates.items():
-            setattr(state, field_map[field], value)
-
-        state.last_seen = func.now()
-        db.commit()
-        return {"success": True, "state": state.current_expression}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update Luna state: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
 # ── Extracted to app/routes_pets.py (registered below via include_router) ──
-# ── Furniture persistence ─────────────────────────────────────────────────────
-
-def _validate_furniture_world_state(
-    db: Any,
-    user_id: str,
-    furniture_type: str,
-    world_state: Dict[str, Any],
-) -> Dict[str, Any]:
-    state = dict(world_state or {})
-    try:
-        reject_glb_data_uri(state, "world_state")
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    ftype = furniture_type.strip().lower()
-    if ftype == "framed memory" and state.get("capture_id"):
-        cid = str(state["capture_id"]).strip()
-        cap = db.query(database.Captures).filter_by(user_id=user_id, capture_id=cid).first()
-        if cap is None:
-            raise HTTPException(status_code=404, detail="Capture not found for framed memory")
-        state["capture_id"] = cid
-    elif ftype == "outfit mannequin" and state.get("look_id"):
-        lid = str(state["look_id"]).strip()
-        saves = db.query(database.OutfitSaves).filter_by(user_id=user_id).all()
-        if not any(_parse_complete_look_saved(s)["look_id"] == lid for s in saves):
-            raise HTTPException(status_code=404, detail="Saved look not found for mannequin")
-        state["look_id"] = lid
-    elif ftype == "atelier pedestal" and state.get("design_params") is not None:
-        if not isinstance(state["design_params"], dict):
-            raise HTTPException(status_code=422, detail="design_params must be an object")
-        CompleteLookItem.model_validate(state["design_params"])
-    elif ftype == "lamp" and state.get("tint"):
-        tint = str(state["tint"]).strip().lower()
-        tint_cosmetic = {
-            "amber": "lamp-warm-amber",
-            "rose": "lamp-rose-quartz",
-            "cool": "lamp-moonlight",
-            "emerald": "lamp-emerald-grove",
-        }.get(tint)
-        if tint_cosmetic is not None:
-            mastery = progression_service.get_or_create_mastery(db, user_id)
-            if tint_cosmetic not in (mastery.unlocked_cosmetics or []):
-                raise HTTPException(status_code=403, detail=f"Lamp tint '{tint}' is not unlocked yet")
-        state["tint"] = tint
-    return state
-
-
-@app.post(
-    "/api/furniture/save",
-    tags=["furniture"],
-    summary="Save a furniture placement for the user",
-)
-def furniture_save(
-    request: Request,
-    furniture: FurnitureSaveBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Save a furniture placement (type, room_id, position, rotation)."""
-    visit_ctx = get_visit_context(request, auth_user_id)
-    if visit_ctx is not None and not visit_ctx.can_edit:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    # Collaborators edit the host's home; owners edit their own.
-    owner_id = visit_ctx.host_user_id if visit_ctx is not None else auth_user_id
-    db = database.get_db_session()
-    try:
-        fid = furniture.furniture_id or f"furn-{int(time.time() * 1000)}"
-        validated_state = _validate_furniture_world_state(
-            db, owner_id, furniture.furniture_type, furniture.world_state
-        )
-        save = db.query(database.FurnitureSaves).filter_by(user_id=owner_id, furniture_id=fid).first()
-        created = save is None
-        refs = []
-        if furniture.product_id:
-            refs.append({"product_id": furniture.product_id, "kind": furniture.furniture_type})
-        for key in ("product_id", "mall_product_id"):
-            if validated_state.get(key):
-                refs.append({"product_id": str(validated_state[key]), "kind": furniture.furniture_type})
-        previous_state = (save.world_state or {}) if save is not None else {}
-        previous_refs = []
-        for key in ("product_id", "mall_product_id"):
-            if previous_state.get(key):
-                previous_refs.append({
-                    "product_id": str(previous_state[key]),
-                    "kind": save.furniture_type,
-                })
-        type_changed = (
-            save is not None
-            and str(save.furniture_type or "").strip().lower()
-            != furniture.furniture_type.strip().lower()
-        )
-        refs_changed = sorted((r["product_id"], r["kind"]) for r in refs) != sorted(
-            (r["product_id"], r["kind"]) for r in previous_refs
-        )
-        if created or type_changed or refs_changed:
-            # Ownership gate for purchasable pieces (bare starter kinds and
-            # rearranges of existing placements stay free). Runs after world
-            # state validation so its 404/422/403 precedence is preserved.
-            inventory_service.assert_furniture_ownership(db, owner_id, refs)
-            # Crafted-only pieces need the crafted item owned, unless this
-            # placement binds already-validated owned content
-            # (capture/look/design). A mall product reference never replaces
-            # the crafted item itself.
-            _bound = any(validated_state.get(k) for k in ("capture_id", "look_id", "design_params"))
-            if not _bound:
-                inventory_service.assert_crafted_furniture_ownership(db, owner_id, furniture.furniture_type)
-        if created:
-            save = database.FurnitureSaves(user_id=owner_id, furniture_id=fid)
-            db.add(save)
-        save.furniture_type = furniture.furniture_type
-        save.room_id = furniture.room_id
-        save.position_x = furniture.position_x
-        save.position_y = furniture.position_y
-        save.position_z = furniture.position_z
-        save.rotation_y = furniture.rotation_y
-        save.world_state = validated_state
-        db.commit()
-        if created:
-            _record_activity(auth_user_id, "furniture_placed", {"furniture_type": furniture.furniture_type}, db=db,
-                             dedupe_key=f"furniture_placed:{fid}")
-        if validated_state.get("capture_id"):
-            progression_service.emit_world_event(
-                db, auth_user_id, "memory_framed",
-                detail={"furniture_id": fid, "capture_id": validated_state["capture_id"]},
-                dedupe_key=f"memory_framed:{fid}",
-            )
-        if validated_state.get("look_id"):
-            progression_service.emit_world_event(
-                db, auth_user_id, "mannequin_bound",
-                detail={"furniture_id": fid, "look_id": validated_state["look_id"]},
-                dedupe_key=f"mannequin_bound:{fid}",
-            )
-        if validated_state.get("design_params"):
-            progression_service.emit_world_event(
-                db, auth_user_id, "jewellery_displayed",
-                detail={"furniture_id": fid},
-                dedupe_key=f"jewellery_displayed:{fid}",
-            )
-        harmony = harmony_service.recompute_room(db, owner_id, furniture.room_id)
-        db.commit()
-        return {"success": True, "furniture_id": save.furniture_id, "harmony": harmony}
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save furniture: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/furniture/restore",
-    tags=["furniture"],
-    summary="Restore saved furniture placements for the owner (or visited host)",
-)
-def furniture_restore(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Return furniture placements for the signed-in user, or for a host being visited."""
-    owner_id, visit = _resolve_home_owner(request, auth_user_id)
-    db = database.get_db_session()
-    try:
-        saves = db.query(database.FurnitureSaves) \
-            .filter_by(user_id=owner_id) \
-            .order_by(database.FurnitureSaves.created_at.desc()) \
-            .all()
-        return {
-            "success": True,
-            "count": len(saves),
-            "visiting_host_id": visit.host_user_id if visit else None,
-            "furniture": [
-                {
-                    "furniture_id": s.furniture_id,
-                    "furniture_type": s.furniture_type,
-                    "room_id": s.room_id,
-                    "position": {"x": s.position_x, "y": s.position_y, "z": s.position_z},
-                    "rotation_y": s.rotation_y,
-                    "world_state": s.world_state or {},
-                }
-                for s in saves
-            ],
-        }
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to restore furniture: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/furniture/delete",
-    tags=["furniture"],
-    summary="Remove a saved furniture placement for the user",
-)
-def furniture_delete(
-    request: Request,
-    payload: dict,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Remove one of the signed-in user's saved furniture placements."""
-    visit_ctx = get_visit_context(request, auth_user_id)
-    if visit_ctx is not None and not visit_ctx.can_edit:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    owner_id = visit_ctx.host_user_id if visit_ctx is not None else auth_user_id
-    fid = str(payload.get("furniture_id", ""))
-    if not fid:
-        raise HTTPException(status_code=422, detail="furniture_id is required")
-    db = database.get_db_session()
-    try:
-        save = db.query(database.FurnitureSaves).filter_by(
-            user_id=owner_id, furniture_id=fid
-        ).first()
-        deleted = save is not None
-        room_id = save.room_id if save is not None else None
-        if deleted:
-            db.delete(save)
-            db.commit()
-            if room_id:
-                harmony_service.recompute_room(db, owner_id, room_id)
-                db.commit()
-        return {"success": True, "furniture_id": fid, "deleted": deleted}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to delete furniture: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-# ── Sandbox inventory persistence ─────────────────────────────────────────────
-
-def _sanitize_inventory_stack(raw: Any) -> Dict[str, Any] | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise HTTPException(status_code=422, detail="Inventory entries must be objects or null")
-    item_id = str(raw.get("id", "")).strip()
-    if not item_id or len(item_id) > 120:
-        raise HTTPException(status_code=422, detail="Inventory item id is required")
-    quantity = raw.get("quantity", 1)
-    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1 or quantity > 999:
-        raise HTTPException(status_code=422, detail="Inventory quantity must be between 1 and 999")
-    source = raw.get("source")
-    source = source if source in {"batisse", "wya", "tryon", "velaris", "gathered", "crafted"} else None
-    metadata_raw = raw.get("metadata")
-    metadata: Dict[str, str] = {}
-    if isinstance(metadata_raw, dict):
-        for key, value in list(metadata_raw.items())[:12]:
-            metadata[str(key)[:50]] = str(value)[:500]
-    return {
-        "id": item_id,
-        "label": str(raw.get("label", item_id))[:120],
-        "icon": str(raw.get("icon", "▢"))[:12],
-        "category": str(raw.get("category", "materials"))[:40],
-        "quantity": quantity,
-        "placeable": bool(raw.get("placeable", False)),
-        "source": source,
-        "metadata": metadata,
-    }
-
-
-def _normalize_inventory_slots(raw: Any, size: int) -> list[Any]:
-    if not isinstance(raw, list):
-        raise HTTPException(status_code=422, detail="Inventory slots must be a list")
-    slots = [_sanitize_inventory_stack(entry) for entry in raw[:size]]
-    return slots + [None] * (size - len(slots))
-
-
-def _normalize_visited_rooms(raw: Any) -> list[str]:
-    visited: list[str] = []
-    if raw is None:
-        return visited
-    if not isinstance(raw, list):
-        raise HTTPException(status_code=422, detail="visited_rooms must be a list")
-    for room in raw[:200]:
-        if not isinstance(room, str):
-            continue
-        clean = room.strip()
-        if clean and len(clean) <= 120 and clean not in visited:
-            visited.append(clean)
-    return visited
-
-
-@app.get(
-    "/api/inventory/state",
-    tags=["inventory"],
-    summary="Restore the signed-in user's sandbox inventory",
-)
-def inventory_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        state = db.query(database.InventoryStates).filter_by(user_id=auth_user_id).first()
-        if state is None:
-            return {"saved": False, "slots": [], "storage": []}
-        return {"saved": True, "slots": state.slots or [], "storage": state.storage or []}
-    finally:
-        db.close()
-
-
-@app.put(
-    "/api/inventory/state",
-    tags=["inventory"],
-    summary="Save the signed-in user's sandbox inventory",
-)
-def inventory_state_put(
-    state: InventoryStateBody,
-    request: Request,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
-        raise HTTPException(status_code=403, detail="Cannot modify inventory while visiting a host home")
-    slots = _normalize_inventory_slots(state.slots, 9)
-    storage = _normalize_inventory_slots(state.storage, 24)
-    db = database.get_db_session()
-    try:
-        row = db.query(database.InventoryStates).filter_by(user_id=auth_user_id).first()
-        if row is None:
-            row = database.InventoryStates(user_id=auth_user_id)
-            db.add(row)
-        row.slots = slots
-        row.storage = storage
-        db.commit()
-        return {"success": True, "slots": slots, "storage": storage}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save inventory: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-# ── Server-authoritative mall wallet ──────────────────────────────────────────
-
-
-@app.get(
-    "/api/mall/wallet",
-    tags=["mall"],
-    summary="Get the signed-in user's Orvyne-credit wallet and mall stock",
-)
-def mall_wallet_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return {"success": True, "wallet": mall.get_wallet(db, auth_user_id)}
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/mall/transactions",
-    tags=["mall"],
-    summary="List the signed-in user's mall credit ledger",
-)
-def mall_transactions(
-    limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return mall.list_transactions(db, auth_user_id, limit=limit, offset=offset)
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to load mall transactions: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/mall/purchases",
-    tags=["mall"],
-    summary="List the signed-in user's completed mall purchases",
-)
-def mall_purchases(
-    limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return mall.list_purchases(db, auth_user_id, limit=limit, offset=offset)
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to load mall purchases: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/mall/catalog",
-    tags=["mall"],
-    summary="Browse the authored mall catalogue without buying",
-)
-def mall_catalog(
-    category: str | None = Query(default=None, max_length=40),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Public storefront rows (prices, stock, images) for the in-world shops.
-
-    Auth is required so the catalogue is not an anonymous data scrape, but the
-    response is the authored catalogue only; it carries no user state.
-    """
-    rows = []
-    for product in mall.PRODUCTS.values():
-        if category and str(product.get("category") or "") != category:
-            continue
-        rows.append(dict(product))
-    rows.sort(key=lambda r: (str(r.get("storeId", "")), str(r.get("name", ""))))
-    return {"success": True, "items": rows, "count": len(rows)}
-
-
-@app.get(
-    "/api/mall/owned",
-    tags=["mall"],
-    summary="List purchased mall products with catalogue details for the signed-in user",
-)
-def mall_owned(
-    destination: str | None = Query(default=None, max_length=40),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        wallet = mall.get_wallet(db, auth_user_id)
-        owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
-        items = []
-        for product_id, qty in owned.items():
-            product = mall.PRODUCTS.get(product_id)
-            if not product or not isinstance(qty, int) or qty < 1:
-                continue
-            row = dict(product)
-            row["owned_qty"] = qty
-            if destination and str(row.get("destination") or "") != destination and str(row.get("category") or "") != destination:
-                continue
-            items.append(row)
-        items.sort(key=lambda r: (str(r.get("storeId", "")), str(r.get("name", ""))))
-        return {"success": True, "items": items, "count": len(items)}
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/mall/purchase",
-    tags=["mall"],
-    summary="Buy mall goods with Orvyne credits (all-or-nothing, idempotent)",
-)
-def mall_purchase(
-    body: MallPurchaseBody,
-    idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return mall.purchase(
-            db,
-            auth_user_id,
-            body.store_id,
-            [item.model_dump() for item in body.items],
-            idempotency_key=body.idempotency_key or idempotency_header,
-        )
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to purchase mall goods: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/mall/clothing/purchase",
-    tags=["mall", "wardrobe"],
-    summary="Buy one clothing item, add it to WYA, and charge exactly once",
-)
-async def mall_clothing_purchase(
-    body: MallPurchaseBody,
-    idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Mall checkout for one wearable item.
-
-    WYA remains the wardrobe store. The item is added there first, then the
-    authoritative wallet checkout runs with the same idempotency key. If the
-    checkout fails, the new WYA item is removed again. Replays return the
-    original WYA item and never recharge.
-    """
-    raw_key = body.idempotency_key or idempotency_header
-    key = str(raw_key or "").strip()
-    if not key:
-        raise HTTPException(status_code=422, detail="An Idempotency-Key is required for clothing purchase.")
-    if len(key) > mall.MAX_IDEMPOTENCY_KEY:
-        raise HTTPException(status_code=422, detail="Idempotency key is too long.")
-    if len(body.items) != 1 or body.items[0].qty != 1:
-        raise HTTPException(status_code=422, detail="Buy one clothing item at a time.")
-
-    product_id = body.items[0].product_id
-    product = mall.PRODUCTS.get(product_id)
-    if product is None:
-        raise HTTPException(status_code=422, detail="That item is no longer sold here. Nothing was charged.")
-    if product["storeId"] != body.store_id:
-        raise HTTPException(status_code=422, detail="That item is not sold in this shop. Nothing was charged.")
-    if product.get("category") not in ("clothing", "footwear", "accessories") and product.get("destination") not in ("tryon", "avatar"):
-        raise HTTPException(status_code=422, detail="This item is not a wearable garment. Nothing was charged.")
-
-    db = database.get_db_session()
-    try:
-        prior = db.query(database.MallWardrobePurchase).filter_by(
-            user_id=auth_user_id, idempotency_key=key
-        ).first()
-        if prior is not None:
-            wallet = mall.get_wallet(db, auth_user_id)
-            return {
-                "success": True,
-                "replayed": True,
-                "wardrobe_item_id": prior.wya_item_id,
-                "wardrobe_source": "wya",
-                "product_id": prior.product_id,
-                "order_id": prior.order_id,
-                "wallet": wallet,
-            }
-
-        wallet = mall.get_wallet(db, auth_user_id)
-        wallet_state = mall.sanitise_wallet(wallet["credits"], wallet["stock"], wallet["owned"])
-        if wallet_state["stock"].get(product_id, 0) < 1:
-            raise HTTPException(status_code=409, detail=f"{product['name']} is out of stock. Nothing was charged.")
-        if wallet_state["credits"] < product["price"]:
-            raise HTTPException(status_code=409, detail="Not enough Orvyne credits. Nothing was charged.")
-
-        first_color = (product.get("colors") or [""])[0]
-        fields = {
-            "name": product["name"],
-            "category": product.get("subcategory") or product.get("category") or "clothing",
-            "color": first_color,
-            "fabric": "Mall purchase",
-            "image_url": product.get("image") or None,
-            "price": product["price"],
-            "brand": str(product.get("storeId", "")).replace("mall-", "").replace("-", " ").title(),
-            "sustainability_score": 0,
-        }
-        added = await _wya_call(
-            auth_user_id,
-            lambda token: get_wya_service().add_wardrobe_item(token, fields),
-        )
-        wardrobe_item_id = str(added["item_id"])
-
-        try:
-            result = mall.purchase(
-                db,
-                auth_user_id,
-                body.store_id,
-                [item.model_dump() for item in body.items],
-                idempotency_key=key,
-            )
-        except mall.MallError as error:
-            try:
-                await _wya_call(
-                    auth_user_id,
-                    lambda token: get_wya_service().delete_wardrobe_item(token, wardrobe_item_id),
-                )
-            except Exception as rollback_error:
-                logger.error("WYA rollback failed after checkout failure: %s", rollback_error)
-                raise HTTPException(
-                    status_code=502,
-                    detail="Checkout failed after the item was added to WYA, and the item could not be removed. No credits were charged.",
-                ) from error
-            db.rollback()
-            _raise_mall_error(error)
-        except Exception:
-            try:
-                await _wya_call(
-                    auth_user_id,
-                    lambda token: get_wya_service().delete_wardrobe_item(token, wardrobe_item_id),
-                )
-            except Exception as rollback_error:
-                logger.error("WYA rollback failed after checkout error: %s", rollback_error)
-            db.rollback()
-            raise
-
-        # Mirror the WYA garment id into the unified inventory in the same
-        # commit as the wardrobe link. The wallet purchase already wrote the
-        # authoritative mall:{product} row, so a mirror failure here must not
-        # fail the paid purchase — it is logged for reconciliation instead.
-        try:
-            inventory_service.record_wya_garment(
-                db, auth_user_id,
-                {"item_id": wardrobe_item_id, "name": product["name"], "image_url": product.get("image")},
-                category=str(fields["category"]), name=product["name"],
-                color=first_color, fabric="Mall purchase",
-            )
-        except Exception:
-            # grant() rolls back only its savepoint, so the session is usable.
-            # The purchase/link below still commit: the link row is the replay
-            # receipt that prevents a duplicate WYA garment on retry.
-            logger.warning(
-                "Failed to mirror mall-clothing WYA garment %s into unified inventory",
-                wardrobe_item_id, exc_info=True,
-            )
-        link = database.MallWardrobePurchase(
-            user_id=auth_user_id,
-            idempotency_key=key,
-            product_id=product_id,
-            wya_item_id=wardrobe_item_id,
-            order_id=str(result.get("order_id") or ""),
-        )
-        db.add(link)
-        try:
-            db.commit()
-        except Exception:
-            db.rollback()
-            prior = db.query(database.MallWardrobePurchase).filter_by(
-                user_id=auth_user_id, idempotency_key=key
-            ).first()
-            if prior is None:
-                raise
-            wardrobe_item_id = prior.wya_item_id
-        return {
-            **result,
-            "wardrobe_item_id": wardrobe_item_id,
-            "wardrobe_source": "wya",
-        }
-    finally:
-        db.close()
-
-
-# ── Resource collection, crafting and progression ──────────────────────────────
-
-def _raise_crafting_error(error: crafting_service.CraftingError) -> None:
-    raise HTTPException(status_code=error.status_code, detail=error.detail)
-
-
-@app.get(
-    "/api/crafting/state",
-    tags=["crafting"],
-    summary="Restore resource nodes, stations, crafting jobs and progression",
-)
-def crafting_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return crafting_service.full_state(db, auth_user_id)
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/crafting/nodes/sync",
-    tags=["crafting"],
-    summary="Register generated resource nodes for a signed-in user",
-)
-def crafting_nodes_sync(
-    body: ResourceSyncBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        result = crafting_service.sync_nodes(db, auth_user_id, body.nodes)
-        return {"success": True, **result}
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/crafting/stations/sync",
-    tags=["crafting"],
-    summary="Register generated crafting stations for a signed-in user",
-)
-def crafting_stations_sync(
-    body: CraftingStationSyncBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        result = crafting_service.sync_stations(db, auth_user_id, body.stations)
-        return {"success": True, **result}
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/crafting/collect",
-    tags=["crafting"],
-    summary="Collect a validated resource node into server-side inventory",
-)
-def crafting_collect(
-    body: ResourceCollectBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return crafting_service.collect_resource(db, auth_user_id, body)
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/crafting/craft",
-    tags=["crafting"],
-    summary="Start a validated crafting job at a nearby station",
-)
-def crafting_start(
-    body: CraftStartBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return crafting_service.start_craft(db, auth_user_id, body)
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/crafting/craft/cancel",
-    tags=["crafting"],
-    summary="Cancel a running crafting job and refund its inputs",
-)
-def crafting_cancel(
-    body: CraftActionBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return crafting_service.cancel_craft(db, auth_user_id, body)
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/crafting/craft/complete",
-    tags=["crafting"],
-    summary="Complete a finished crafting job and add its output",
-)
-def crafting_complete(
-    body: CraftActionBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return crafting_service.complete_craft(db, auth_user_id, body)
-    except crafting_service.CraftingError as error:
-        _raise_crafting_error(error)
-    finally:
-        db.close()
-
-
 # ── Activity history and personal progression ─────────────────────────────────
 
 # ── Exploration/world simulation persistence ──────────────────────────────────
@@ -3606,7 +2235,7 @@ def world_state_put(
         }
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save world state: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save world state: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -3696,7 +2325,7 @@ def collection_save(
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save collection: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save collection: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -3822,7 +2451,7 @@ def collection_restore(
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to restore collection: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to restore collection: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -3885,8 +2514,8 @@ def capture_save(
         raise HTTPException(status_code=422, detail="Capture must be a PNG data URL")
     try:
         png = base64.b64decode(capture.data_url[len(prefix):], validate=True)
-    except (binascii.Error, ValueError):
-        raise HTTPException(status_code=422, detail="Capture image data is invalid")
+    except (binascii.Error, ValueError) as __exc_1:
+        raise HTTPException(status_code=422, detail="Capture image data is invalid") from __exc_1
     if len(png) < 100 or len(png) > 2_000_000:
         raise HTTPException(status_code=422, detail="Capture image must be a PNG under 2 MB")
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -3925,7 +2554,7 @@ def capture_save(
         except OSError:
             pass
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save capture: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save capture: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4227,8 +2856,8 @@ def _validate_full_body_image_data_url(value: str | None) -> str | None:
         raise HTTPException(status_code=422, detail="full_body_image must be PNG, JPEG or WEBP")
     try:
         raw = base64.b64decode(b64, validate=True)
-    except (binascii.Error, ValueError):
-        raise HTTPException(status_code=422, detail="full_body_image has invalid base64 data")
+    except (binascii.Error, ValueError) as __exc_2:
+        raise HTTPException(status_code=422, detail="full_body_image has invalid base64 data") from __exc_2
     if len(raw) < 64 or len(raw) > 5 * 1024 * 1024:
         raise HTTPException(status_code=422, detail="full_body_image must be between 64 bytes and 5 MB")
     png = raw.startswith(b"\x89PNG\r\n\x1a\n")
@@ -4277,7 +2906,7 @@ def avatar_profile_put(body: AvatarProfileBody, request: Request, auth_user_id: 
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save avatar: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save avatar: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4345,7 +2974,7 @@ def avatar_generate(body: AvatarGenerateBody, request: Request, auth_user_id: st
         raise
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Avatar generation failed: {str(exc)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Avatar generation failed: {str(exc)[:120]}") from exc
     finally:
         db.close()
 
@@ -4410,7 +3039,7 @@ def avatar_model_put(body: AvatarModelBody, request: Request, auth_user_id: str 
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save avatar model: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save avatar model: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4430,7 +3059,7 @@ def avatar_glb_put(body: AvatarGlbBody, request: Request, auth_user_id: str = De
     try:
         url = avatar_generation.validate_glb_url(body.glb_url) if body.glb_url else None
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db = database.get_db_session()
     try:
         row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
@@ -4451,7 +3080,7 @@ def avatar_glb_put(body: AvatarGlbBody, request: Request, auth_user_id: str = De
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save GLB avatar: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save GLB avatar: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4839,7 +3468,7 @@ def avatar_outfit_put(body: AvatarOutfitBody, request: Request, auth_user_id: st
         return {"saved": bool(body.items), "items": [item.model_dump() for item in body.items]}
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save outfit: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to save outfit: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4859,7 +3488,7 @@ def avatar_outfit_delete(slot: str, request: Request, auth_user_id: str = Depend
         return {"success": True, "slot": slot, "removed": bool(deleted)}
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to clear outfit slot: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to clear outfit slot: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4911,7 +3540,7 @@ def garment_wear_post(body: GarmentWearBody, request: Request, auth_user_id: str
         }
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to record garment wear: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Failed to record garment wear: {str(e)[:100]}") from e
     finally:
         db.close()
 
@@ -4965,7 +3594,7 @@ def identity_set_title(body: TitleUpdateBody, auth_user_id: str = Depends(get_cu
     try:
         return progression_service.set_active_title(db, auth_user_id, body.title.strip())
     except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e))
+        raise HTTPException(status_code=409, detail=str(e)) from e
     finally:
         db.close()
 
@@ -5017,7 +3646,7 @@ def commissions_accept(commission_id: str, auth_user_id: str = Depends(get_curre
     try:
         return commission_service.accept_commission(db, auth_user_id, commission_id)
     except commission_service.CommissionError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         db.close()
 
@@ -5028,7 +3657,7 @@ def commissions_dismiss(commission_id: str, auth_user_id: str = Depends(get_curr
     try:
         return commission_service.dismiss_commission(db, auth_user_id, commission_id)
     except commission_service.CommissionError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         db.close()
 
@@ -5043,7 +3672,7 @@ def commissions_claim(
     try:
         return commission_service.claim_commission(db, auth_user_id, commission_id, body.request_id)
     except commission_service.CommissionError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
         db.close()
 
@@ -5082,7 +3711,7 @@ def vehicle_session_get(vehicle_id: str, auth_user_id: str = Depends(get_current
             return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
         return vehicle_sessions.get_session(db, vid, auth_user_id)
     except vehicle_sessions.VehicleError as error:
-        raise HTTPException(status_code=error.status_code, detail=error.detail)
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
     finally:
         db.close()
 
@@ -5114,7 +3743,7 @@ def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id
         db.commit(); db.refresh(row)
         return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
     except vehicle_sessions.VehicleError as error:
-        raise HTTPException(status_code=error.status_code, detail=error.detail)
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
     finally:
         db.close()
 
@@ -5301,313 +3930,6 @@ def npc_forget_relationship(npc_id: str, request: Request, auth_user_id: str = D
         db.close()
 
 
-# ── Cross-project integration endpoints ────────────────────────────────────────
-
-@app.post(
-    "/api/integrate/assign-room-function",
-    tags=["integration"],
-    summary="User assigns a function to a house room",
-)
-def assign_room_function(
-    assignment: RoomFunctionAssignmentBody,
-    request: Request,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Allow user to assign a validated virtual function to a house room."""
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    room_id = assignment.room_id.strip()
-    function = assignment.function
-    if not room_id:
-        raise HTTPException(status_code=422, detail="room_id must not be blank")
-    db = database.get_db_session()
-    try:
-        meta = db.query(database.IntegrationMetadata).filter_by(user_id=auth_user_id).first()
-        if not meta:
-            meta = database.IntegrationMetadata(
-                user_id=auth_user_id,
-                room_assignments={}
-            )
-            db.add(meta)
-
-        assignments = dict(meta.room_assignments or {})
-        assignments[room_id] = function
-        meta.room_assignments = assignments
-        progression_service.emit_world_event(
-            db, auth_user_id, "room_function_assigned",
-            detail={"room_id": room_id, "function": function},
-            dedupe_key=f"room_function_assigned:{room_id}",
-        )
-        harmony = harmony_service.recompute_room(db, auth_user_id, room_id, function)
-        db.commit()
-
-        return {
-            "success": True,
-            "room_id": room_id,
-            "assigned_function": function,
-            "harmony": harmony,
-            "note": "Room function assignment recorded. Original geometry unchanged.",
-        }
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to assign room function: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/integrate/room-assignments",
-    tags=["integration"],
-    summary="The signed-in user's saved room functions",
-)
-def get_room_assignments(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        meta = db.query(database.IntegrationMetadata).filter_by(user_id=auth_user_id).first()
-        assignments = dict(meta.room_assignments or {}) if meta else {}
-        return {"success": True, "assignments": assignments}
-    finally:
-        db.close()
-
-
-@app.delete(
-    "/api/integrate/room-assignments/{room_id}",
-    tags=["integration"],
-    summary="Remove a saved room function",
-)
-def delete_room_assignment(room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    db = database.get_db_session()
-    try:
-        meta = db.query(database.IntegrationMetadata).filter_by(user_id=auth_user_id).first()
-        assignments = dict(meta.room_assignments or {}) if meta else {}
-        if room_id not in assignments:
-            raise HTTPException(status_code=404, detail="No assignment for that room")
-        del assignments[room_id]
-        meta.room_assignments = assignments
-        db.commit()
-        return {"success": True, "assignments": assignments}
-    finally:
-        db.close()
-
-
-def _validate_complete_look_item(item: Any, path: str) -> Any:
-    if isinstance(item, dict):
-        return CompleteLookItem.model_validate(item).model_dump(exclude_none=True, mode="json")
-    reject_glb_data_uri(item, path)
-    return item
-
-
-def _normalize_legacy_complete_look_item(item: Any, kind: str, path: str) -> Any:
-    if isinstance(item, dict):
-        payload = dict(item)
-        payload.setdefault("kind", kind)
-        return _validate_complete_look_item(payload, path)
-    reject_glb_data_uri(item, path)
-    return {"kind": kind, "value": item}
-
-
-def _normalize_complete_look_items(body: CompleteLookSaveBody) -> list[Any]:
-    items = [
-        _validate_complete_look_item(item, f"items[{index}]")
-        for index, item in enumerate(body.items)
-    ]
-    if body.clothing_items:
-        items.extend(
-            _normalize_legacy_complete_look_item(item, "wya_garment", f"clothing_items[{index}]")
-            for index, item in enumerate(body.clothing_items)
-        )
-    if body.jewellery_item is not None:
-        items.append(
-            _normalize_legacy_complete_look_item(body.jewellery_item, "velaris_design", "jewellery_item")
-        )
-    if body.outfit:
-        for index, item in enumerate(body.outfit):
-            payload = item.model_dump(mode="json")
-            payload["kind"] = "avatar_outfit"
-            items.append(_validate_complete_look_item(payload, f"outfit[{index}]"))
-    return items
-
-
-def _sanitize_saved_complete_look_items(items: list[Any]) -> list[Any]:
-    sanitized: list[Any] = []
-    for index, item in enumerate(items):
-        try:
-            sanitized.append(_validate_complete_look_item(item, f"items[{index}]"))
-        except Exception:
-            sanitized.append({"kind": "invalid", "reason": "omitted"})
-    return sanitized
-
-
-def _parse_complete_look_saved(save: Any) -> Dict[str, Any]:
-    stored = getattr(save, "items_json", None)
-    parsed: Any = []
-    if stored:
-        try:
-            parsed = json.loads(stored)
-        except (TypeError, json.JSONDecodeError):
-            parsed = []
-
-    version = COMPLETE_LOOK_VERSION
-    look_id: str | None = None
-    items: list[Any] = []
-    if isinstance(parsed, dict):
-        stored_version = parsed.get("version")
-        if isinstance(stored_version, int) and stored_version >= 1:
-            version = stored_version
-        stored_look_id = parsed.get("look_id")
-        if isinstance(stored_look_id, str) and stored_look_id:
-            look_id = stored_look_id
-        stored_items = parsed.get("items")
-        if isinstance(stored_items, list):
-            items = stored_items
-    elif isinstance(parsed, list):
-        items = parsed
-
-    items = _sanitize_saved_complete_look_items(items)
-
-    if not look_id:
-        name = getattr(save, "outfit_name", "") or ""
-        prefix = "Saved Look - "
-        if name.startswith(prefix) and name[len(prefix):]:
-            look_id = name[len(prefix):]
-        else:
-            look_id = f"legacy-{getattr(save, 'id', 0)}"
-
-    created_at = getattr(save, "created_at", None)
-    if hasattr(created_at, "isoformat"):
-        created_at_value = created_at.isoformat()
-    elif created_at:
-        created_at_value = str(created_at)
-    else:
-        created_at_value = ""
-
-    return {
-        "look_id": look_id,
-        "name": getattr(save, "outfit_name", "") or "",
-        "garment_type": getattr(save, "garment_type", "outfit") or "outfit",
-        "items": items,
-        "rating": getattr(save, "rating", None),
-        "created_at": created_at_value,
-        "version": version,
-    }
-
-
-@app.post(
-    "/api/integrate/save-look",
-    tags=["integration"],
-    summary="Save a complete user look (clothing + jewellery)",
-)
-def save_complete_look(
-    look_data: CompleteLookSaveBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    look_id = look_data.look_id or f"look-{int(time.time())}"
-    items = _normalize_complete_look_items(look_data)
-    envelope = CompleteLookEnvelope(
-        version=COMPLETE_LOOK_VERSION,
-        look_id=look_id,
-        items=items,
-    ).model_dump(mode="json")
-
-    db = database.get_db_session()
-    try:
-        # A saved look may only reference gateway items the user owns (same
-        # gate as wearing them). Bare WYA/custom ids and generated VELARIS
-        # designs are not gateway references and stay permissive.
-        _look_refs = [
-            {
-                "item_id": entry.get("item_id") or entry.get("product_id"),
-                "name": entry.get("name"),
-                "metadata": entry.get("metadata"),
-            }
-            for entry in items
-            if isinstance(entry, dict)
-        ]
-        velaris_catalogue.assert_catalogue_ownership(db, auth_user_id, _look_refs)
-        inventory_service.assert_gateway_ownership(db, auth_user_id, _look_refs)
-        save = database.OutfitSaves(
-            user_id=auth_user_id,
-            outfit_name=look_data.name or f"Saved Look - {look_id}",
-            garment_type=look_data.garment_type,
-            items_json=json.dumps(envelope),
-            rating=look_data.rating,
-        )
-        db.add(save)
-        db.commit()
-        has_jewellery = any(isinstance(entry, dict) and entry.get("kind") == "velaris_design" for entry in items)
-        _record_activity(
-            auth_user_id,
-            "look_saved",
-            {"look_id": look_id, "has_jewellery": has_jewellery},
-            db=db,
-            dedupe_key=f"look_saved:{look_id}",
-        )
-        return {
-            "success": True,
-            "look_id": look_id,
-            "user_id": auth_user_id,
-            "note": "Complete look saved to database.",
-        }
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to save look: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/integrate/looks",
-    response_model=CompleteLookListResponse,
-    tags=["integration"],
-    summary="The signed-in user's saved complete looks",
-)
-def list_complete_looks(auth_user_id: str = Depends(get_current_user)) -> CompleteLookListResponse:
-    db = database.get_db_session()
-    try:
-        saves = db.query(database.OutfitSaves) \
-            .filter_by(user_id=auth_user_id) \
-            .order_by(database.OutfitSaves.created_at.desc(), database.OutfitSaves.id.desc()) \
-            .all()
-        return {
-            "success": True,
-            "looks": [_parse_complete_look_saved(save) for save in saves],
-        }
-    finally:
-        db.close()
-
-
-@app.delete(
-    "/api/integrate/looks/{look_id}",
-    tags=["integration"],
-    summary="Delete one of the signed-in user's saved complete looks",
-)
-def delete_complete_look(
-    look_id: str,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        saves = db.query(database.OutfitSaves).filter_by(user_id=auth_user_id).all()
-        matches = [
-            save for save in saves if _parse_complete_look_saved(save)["look_id"] == look_id
-        ]
-        if not matches:
-            raise HTTPException(status_code=404, detail="Saved look not found")
-        for match in matches:
-            db.delete(match)
-        db.commit()
-        return {"success": True, "look_id": look_id}
-    finally:
-        db.close()
-
-
 # ── Extracted to app/routes_world_objects.py (registered below via include_router) ──
 # ── Extracted to app/routes_creations.py (registered below via include_router) ──
 # ── Extracted to app/routes_marketplace.py (registered below via include_router) ──
@@ -5630,7 +3952,7 @@ async def experience_ai_generate(body: ExperienceAIBody, auth_user_id: str = Dep
     try:
         prompt = experience_ai.build_prompt(body.kind, body.prompt, body.context)
     except experience_ai.ExperienceAIError as error:
-        raise HTTPException(status_code=error.status_code, detail=error.detail)
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
 
     async def run(token: str):
         return await _post_wya_luna_chat(
@@ -5645,6 +3967,6 @@ async def experience_ai_generate(body: ExperienceAIBody, auth_user_id: str = Dep
     try:
         content = experience_ai.validate_output(data.get("text"))
     except experience_ai.ExperienceAIError as error:
-        raise HTTPException(status_code=error.status_code, detail=error.detail)
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
     _record_activity(auth_user_id, "ai_experience_generated", {"kind": body.kind})
     return {"kind": body.kind, "content": content, "mode": "live", "provider": "wya-luna-router"}

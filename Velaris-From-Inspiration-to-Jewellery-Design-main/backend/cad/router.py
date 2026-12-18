@@ -31,7 +31,7 @@ def cad_svg(req: CadRequest):
                                 req.ring_size_mm, req.stone_length_mm, req.stone_width_mm)
     except ValueError as e:
         from fastapi import HTTPException
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     return {"svg": svg, "params": {"carat": p.carat, "stone_r_mm": round(p.stone_r, 3),
                                    "band_w_mm": p.band_w, "band_r_mm": p.band_r}}
 
@@ -45,7 +45,7 @@ def cad_dxf(req: CadRequest):
                               req.ring_size_mm, req.stone_length_mm, req.stone_width_mm)
     except ValueError as e:
         from fastapi import HTTPException
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     import base64
     dxf = to_dxf_entities(p)
     return {"dxf_base64": base64.b64encode(dxf.encode()).decode(),

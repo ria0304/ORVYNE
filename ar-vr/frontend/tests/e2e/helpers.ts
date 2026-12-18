@@ -14,6 +14,78 @@ export async function openSignedIn(page: Page, token: string): Promise<void> {
   await page.goto('/')
 }
 
+export interface UiRegistration {
+  email: string
+  pageErrors: string[]
+}
+
+/**
+ * Submit the create-account form and wait for the title screen.
+ *
+ * Waits on what the UI actually depends on instead of an arbitrary
+ * "20 s should be enough" expect: the POST /api/auth/register response, then
+ * hydration finishing (the loading overlay clearing), then the title. Cold
+ * WYA/TryOn links can legitimately take longer; when they do, the failure
+ * names the HTTP status, the form error and any page errors instead of a
+ * bare "button not visible".
+ */
+export async function submitRegistrationAndWaitForTitle(page: Page, pageErrors: string[] = []): Promise<void> {
+  const registerResponse = page.waitForResponse(
+    response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/register',
+    { timeout: 60000 },
+  ).catch(() => null)
+  await page.getByRole('button', { name: 'Create account' }).click()
+
+  const response = await registerResponse
+  if (!response) {
+    const formError = await page.locator('.ory-error').textContent().catch(() => null)
+    throw new Error(
+      `Registration never reached the gateway. Form error: ${formError ?? 'none'}. ` +
+      `Page errors: ${pageErrors.join(' | ') || 'none'}`,
+    )
+  }
+  if (!response.ok()) {
+    const body = await response.text().catch(() => '')
+    throw new Error(`Registration failed with ${response.status()}: ${body}`)
+  }
+
+  // The title renders underneath the hydration overlay, so wait for the
+  // overlay to clear before asserting the title: that is the real condition.
+  await expect(page.locator('.ory-loading')).toHaveCount(0, { timeout: 60000 })
+  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 60000 })
+}
+
+/**
+ * Create an account through the sign-in UI and wait for the title screen.
+ *
+ * This waits on what the UI actually depends on instead of an arbitrary
+ * "20 s should be enough" expect: the POST /api/auth/register response, then
+ * hydration finishing (the loading overlay clearing), then the title.
+ * Cold WYA/TryOn links can legitimately take longer than 20 s; when they do,
+ * the failure names the HTTP status, the form error and any page errors
+ * instead of a bare "button not visible".
+ */
+export async function registerThroughUi(
+  page: Page,
+  name: string,
+  options: { email?: string; password?: string } = {},
+): Promise<UiRegistration> {
+  const pageErrors: string[] = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  const email = options.email ?? `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`
+  const password = options.password ?? 'lane-password-1'
+
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create an account' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Name').fill(name)
+  await page.getByLabel('Password').fill(password)
+
+  await submitRegistrationAndWaitForTitle(page, pageErrors)
+  return { email, pageErrors }
+}
+
 export async function enterWorld(page: Page): Promise<void> {
   const titleReady = page.getByRole('button', { name: 'New Game' })
   await expect(titleReady).toBeVisible({ timeout: 30000 })

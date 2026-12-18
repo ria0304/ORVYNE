@@ -79,7 +79,7 @@ async def echo_capture(body: EchoCaptureBody, auth_user_id: str = Depends(get_cu
                 pose_keyframes=body.pose_keyframes,
             )
         except echoes.EchoError as exc:
-            raise _handle(exc)
+            raise _handle(exc) from exc
         if not result.get("deduplicated"):
             _record_activity(auth_user_id, "echo_made", {"anchor_id": body.anchor_id, "activity": body.activity_id}, db=db)
         return result
@@ -141,7 +141,7 @@ async def echo_inspect(echo_id: str, auth_user_id: str = Depends(get_current_use
         try:
             return echoes.inspect(db, auth_user_id, echo_id)
         except echoes.EchoError as exc:
-            raise _handle(exc)
+            raise _handle(exc) from exc
     finally:
         db.close()
 
@@ -153,7 +153,7 @@ async def echo_save(echo_id: str, body: EchoSaveBody, auth_user_id: str = Depend
         try:
             return echoes.save_inspiration(db, auth_user_id, echo_id, body.saved)
         except echoes.EchoError as exc:
-            raise _handle(exc)
+            raise _handle(exc) from exc
     finally:
         db.close()
 
@@ -165,7 +165,7 @@ async def echo_report(echo_id: str, body: EchoReportBody, auth_user_id: str = De
         try:
             return echoes.report(db, auth_user_id, echo_id, body.reason)
         except echoes.EchoError as exc:
-            raise _handle(exc)
+            raise _handle(exc) from exc
     finally:
         db.close()
 

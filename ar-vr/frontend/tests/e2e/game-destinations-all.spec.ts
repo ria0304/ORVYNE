@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Priority 1 — Verify all 24 catalogue destinations can be entered and
@@ -13,9 +14,7 @@ async function enterWorld(page: Page) {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Destination Tester')
   await page.getByLabel('Password').fill('lane-password-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 20000 })
+  await submitRegistrationAndWaitForTitle(page)
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

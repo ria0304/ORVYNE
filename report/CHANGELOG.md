@@ -1,6 +1,6 @@
 # ORVYNE Changelog
 
-Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTATION_STATUS.md`. Counts, commit hashes and failure notes are snapshots from their date, not current claims. See `ORVYNE_IMPLEMENTATION_STATUS.md` for the current state.
+Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTATION_STATUS.md`. Counts, commit hashes and failure notes are snapshots from their date, not current claims. Paths named in older entries may refer to files that have since been retired. See `ORVYNE_IMPLEMENTATION_STATUS.md` for the current state.
 
 ---
 

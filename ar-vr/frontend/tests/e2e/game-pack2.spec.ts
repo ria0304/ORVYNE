@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { DAY_LENGTH_SECONDS, START_ELAPSED_SECONDS, weatherForDay } from '../../src/game/world/laneClock'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Pack 2 (Real Art & Cinematic Look) browser coverage.
@@ -24,8 +25,7 @@ async function register(page: Page, tag: string): Promise<string[]> {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Pack2 Tester')
   await page.getByLabel('Password').fill('pack2-password-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 30000 })
+  await submitRegistrationAndWaitForTitle(page)
   return pageErrors
 }
 

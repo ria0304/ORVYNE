@@ -50,7 +50,7 @@ async def npc_state(npc_id: str = Query(...), hour: float = 12.0, weather: str =
         try:
             return npc_depth.state_payload(db, auth_user_id, npc_id, hour=hour, weather=weather, district=district)
         except ValueError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         db.close()
 
@@ -65,7 +65,7 @@ async def npc_interact(body: NpcInteractBody, npc_id: str = Query(...),
             return npc_depth.interact(db, auth_user_id, npc_id, kind=body.kind, outfit=body.outfit,
                                       gift=body.gift, hour=body.hour, weather=body.weather, day=day)
         except ValueError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
         db.close()
 

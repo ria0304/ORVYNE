@@ -177,9 +177,9 @@ def buy_thrift(body: ThriftBuyBody, auth_user_id: str = Depends(get_current_user
     except HTTPException:
         db.rollback()
         raise
-    except IntegrityError:
+    except IntegrityError as __exc_1:
         db.rollback()
-        raise HTTPException(status_code=409, detail="That piece was just bought") from None
+        raise HTTPException(status_code=409, detail="That piece was just bought") from __exc_1
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Thrift purchase failed: {str(exc)[:120]}") from exc

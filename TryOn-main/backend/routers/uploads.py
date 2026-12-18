@@ -105,8 +105,8 @@ async def upload_garment(
         with Image.open(io.BytesIO(raw)) as probe:
             image_format = probe.format
             probe.verify()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
+    except Exception as __exc_1:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from __exc_1
 
     if image_format not in _FORMATS_BY_CONTENT_TYPE[content_type]:
         raise HTTPException(status_code=400, detail="Image format does not match content type")
@@ -115,8 +115,8 @@ async def upload_garment(
         with Image.open(io.BytesIO(raw)) as opened:
             image = ImageOps.exif_transpose(opened)
             image.load()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
+    except Exception as __exc_2:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from __exc_2
 
     width, height = image.size
     if (

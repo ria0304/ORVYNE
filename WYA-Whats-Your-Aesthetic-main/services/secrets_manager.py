@@ -38,7 +38,7 @@ class SecretsManager:
             secret_string = response['SecretString']
             return json.loads(secret_string)
         except Exception as e:
-            raise RuntimeError(f"Failed to retrieve secret {secret_id}: {e!s}")
+            raise RuntimeError(f"Failed to retrieve secret {secret_id}: {e!s}") from e
     
     def get_secret_value(self, secret_id: str, key: str, default: Optional[Any] = None) -> Any:
         """

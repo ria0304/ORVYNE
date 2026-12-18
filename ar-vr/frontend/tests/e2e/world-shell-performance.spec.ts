@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { getVenueBlueprint } from '../../src/lib/venues3d'
 import { localToWorld, siteForDestination } from '../../src/game/world/destinations'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Priority 6 performance budget for the current game shell (the older
@@ -22,9 +23,7 @@ async function enterWorld(page: Page): Promise<string[]> {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Perf Tester')
   await page.getByLabel('Password').fill('lane-password-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 20000 })
+  await submitRegistrationAndWaitForTitle(page)
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

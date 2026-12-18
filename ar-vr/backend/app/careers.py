@@ -377,7 +377,7 @@ def claim_project(db: Session, user_id: str, project_id: str) -> Dict[str, Any]:
                 )
             except mall.MallError as exc:
                 db.rollback()
-                raise CareerError(409, f"Reward could not be paid yet: {exc.detail}")
+                raise CareerError(409, f"Reward could not be paid yet: {exc.detail}") from exc
 
         progression_service.award_xp(
             db, user_id, career["pillar"], int(project.reward_xp),

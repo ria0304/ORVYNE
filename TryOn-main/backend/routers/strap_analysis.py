@@ -34,7 +34,7 @@ async def analyze_garment(request: GarmentAnalysisRequest):
     try:
         return PythonStrapCVAnalyzer.analyze_garment_image(image_input)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/api/reconstruct-3d")
@@ -91,4 +91,4 @@ async def reconstruct_3d(request: Reconstruct3DRequest):
             "straps": straps_spec,
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Pack 9 (Social & Creator) browser coverage for the game-shell surfaces:
@@ -19,8 +20,7 @@ async function enterWorld(page: Page): Promise<string[]> {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Pack9 Tester')
   await page.getByLabel('Password').fill('pack9-password-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 30000 })
+  await submitRegistrationAndWaitForTitle(page)
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

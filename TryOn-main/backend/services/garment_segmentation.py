@@ -23,7 +23,7 @@ import numpy as np
 
 try:
     import mediapipe as mp
-except ImportError:  # pragma: no cover - dependency is required in production
+except ImportError:  # pragma as __exc: no cover - dependency is required in production
     mp = None
 
 # Categories whose silhouette is roughly left/right symmetric, so symmetry

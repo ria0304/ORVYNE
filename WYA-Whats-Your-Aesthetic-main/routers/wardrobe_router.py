@@ -43,7 +43,7 @@ async def get_wardrobe(user: UserProfile = Depends(get_current_user)):
         return [dict(row) for row in items]
     except Exception as e:
         logger.error("Wardrobe fetch failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to fetch wardrobe")
+        raise HTTPException(500, "Failed to fetch wardrobe") from e
     finally:
         conn.close()
 
@@ -93,7 +93,7 @@ async def add_wardrobe_item(
         return {"success": True, "item_id": item_id}
     except Exception as e:
         logger.error("Add wardrobe item failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to add item")
+        raise HTTPException(500, "Failed to add item") from e
     finally:
         conn.close()
 
@@ -129,7 +129,7 @@ async def delete_wardrobe_item(item_id: str, user: UserProfile = Depends(get_cur
         raise
     except Exception as e:
         logger.error("Delete wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
-        raise HTTPException(500, "Failed to delete item")
+        raise HTTPException(500, "Failed to delete item") from e
     finally:
         conn.close()
 
@@ -165,7 +165,7 @@ async def wear_item(item_id: str, data: Dict[str, Any] = None, user: UserProfile
         raise
     except Exception as e:
         logger.error("Wear item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
-        raise HTTPException(500, "Failed to log wear")
+        raise HTTPException(500, "Failed to log wear") from e
     finally:
         conn.close()
 
@@ -219,7 +219,7 @@ async def update_wardrobe_item(
         raise
     except Exception as e:
         logger.error("Update wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
-        raise HTTPException(500, "Failed to update item")
+        raise HTTPException(500, "Failed to update item") from e
     finally:
         conn.close()
 
@@ -317,7 +317,7 @@ async def archive_item(item_id: str, data: Dict[str, Any], user: UserProfile = D
         raise
     except Exception as e:
         logger.error("Archive item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
-        raise HTTPException(500, "Failed to archive item")
+        raise HTTPException(500, "Failed to archive item") from e
     finally:
         conn.close()
 
@@ -339,7 +339,7 @@ async def get_archive(user: UserProfile = Depends(get_current_user)):
         } for item in archived]
     except Exception as e:
         logger.error("Archive fetch failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to fetch archive")
+        raise HTTPException(500, "Failed to fetch archive") from e
     finally:
         conn.close()
 
@@ -362,7 +362,7 @@ async def permanent_delete_archive(item_id: str, user: UserProfile = Depends(get
         raise
     except Exception as e:
         logger.error("Archive delete failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
-        raise HTTPException(500, "Failed to delete archive item")
+        raise HTTPException(500, "Failed to delete archive item") from e
     finally:
         conn.close()
 
@@ -390,7 +390,7 @@ async def get_wardrobe_analytics(user: UserProfile = Depends(get_current_user)):
         return analytics
     except Exception as e:
         logger.error("Wardrobe analytics failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to fetch wardrobe analytics")
+        raise HTTPException(500, "Failed to fetch wardrobe analytics") from e
     finally:
         conn.close()
 
@@ -417,6 +417,6 @@ async def get_style_evolution(user: UserProfile = Depends(get_current_user)):
         return style_profile.analyze_evolution_over_time(snapshot_list)
     except Exception as e:
         logger.error("Style evolution failed — user=%s error=%s", user.user_id[:8], e)
-        raise HTTPException(500, "Failed to fetch style evolution")
+        raise HTTPException(500, "Failed to fetch style evolution") from e
     finally:
         conn.close()

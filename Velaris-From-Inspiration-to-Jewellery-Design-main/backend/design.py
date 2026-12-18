@@ -2,6 +2,7 @@
 design flow, now routed through the OpenRouter fallback chain instead of
 a single hardcoded provider."""
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Dict, Optional, Tuple
@@ -19,7 +20,6 @@ from .schemas import (
     ManufacturingSpecs,
     RawDesignResponse,
 )
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -656,7 +656,7 @@ def generate_design(req: DesignRequest) -> FinalDesignPackage:
         raise HTTPException(
             status_code=502,
             detail=f"{model_used} returned a body that didn't match the expected schema: {exc}"
-        )
+        ) from exc
 
     # 🚨 VALIDATE: Check if the AI returned the correct design type
     # (expected_type was already resolved above — CNN classification for
@@ -678,7 +678,7 @@ def generate_design(req: DesignRequest) -> FinalDesignPackage:
             raise HTTPException(
                 status_code=502,
                 detail=f"Failed to override design type: {exc}"
-            )
+            ) from exc
 
     total_raw = raw_data.metalCost + raw_data.stoneCost + raw_data.laborCost
     markup_pct = 25

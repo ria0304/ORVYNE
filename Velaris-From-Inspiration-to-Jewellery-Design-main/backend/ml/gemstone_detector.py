@@ -25,10 +25,10 @@ Fails soft like Modules 1 and 2: neither backend available -> False.
 
 import base64
 import io
+import logging
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
-import logging
 
 logger = logging.getLogger(__name__)
 

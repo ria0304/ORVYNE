@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { DESTINATIONS } from '../../src/lib/worldDestinations'
 import { getVenueBlueprint } from '../../src/lib/venues3d'
 import { localToWorld, siteForDestination } from '../../src/game/world/destinations'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Priority 1 continuous-world regression: make the complete journey through all
@@ -24,9 +25,7 @@ async function enterWorld(page: Page): Promise<string[]> {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Journey Tester')
   await page.getByLabel('Password').fill('lane-password-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 60000 })
+  await submitRegistrationAndWaitForTitle(page)
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

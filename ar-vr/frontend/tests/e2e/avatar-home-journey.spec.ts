@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Photo-replica avatar and residential-home journey against the live gateway.
@@ -37,9 +38,7 @@ async function enterWorldViaCreator(page: Page, opts: { photo?: boolean } = {}) 
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Avatar Home')
   await page.getByLabel('Password').fill('correct-horse-1')
-  await page.getByRole('button', { name: 'Create account' }).click()
-
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 20000 })
+  await submitRegistrationAndWaitForTitle(page)
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   if (opts.photo) {

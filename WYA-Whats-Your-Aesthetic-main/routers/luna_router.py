@@ -198,7 +198,7 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
             )
         except Exception as e:
             logger.error("Luna conversation failed user=%s: %s", user_id[:8], e)
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Luna provider is unavailable")
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Luna provider is unavailable") from e
         _save_turn(user_id, payload.message, reply, intent)
         return LunaChatResponse(text=reply, source="wya-openrouter-luna-stylist")
 
@@ -210,7 +210,7 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
             outfits = await FashionAIModel.generate_outfits_from_wardrobe(items)
         except Exception as e:
             logger.error("Luna outfit-help failed user=%s: %s", user_id[:8], e)
-            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Outfit generation failed")
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Outfit generation failed") from e
         if not outfits:
             reply = f"I could not put together an outfit from your {len(items)} items yet."
             _save_turn(user_id, payload.message, reply, intent)
@@ -226,7 +226,7 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
             raise
         except Exception as e:
             logger.error("Luna gap-analysis failed user=%s: %s", user_id[:8], e)
-            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Gap analysis failed")
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Gap analysis failed") from e
         reply = f"I found {len(gaps.get('gaps', []))} gaps across {gaps.get('wardrobeCount', 0)} items."
         _save_turn(user_id, payload.message, reply, intent)
         return LunaChatResponse(text=reply, gapAnalysis=gaps, source="wya-luna-router")

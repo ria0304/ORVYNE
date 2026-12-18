@@ -237,9 +237,9 @@ async def export_design_pdf(request: PDFExportRequest, raw_request: Request):
 
     except HTTPException:
         raise
-    except Exception:
+    except Exception as __exc_1:
         logger.exception("PDF export failed")
-        raise HTTPException(status_code=500, detail="Failed to generate PDF")
+        raise HTTPException(status_code=500, detail="Failed to generate PDF") from __exc_1
 
 
 if RATE_LIMIT_AVAILABLE and limiter is not None:

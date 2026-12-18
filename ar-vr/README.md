@@ -2,7 +2,7 @@
 
 `ar-vr/` is the integration layer for ORVYNE. It provides a FastAPI gateway, a coordination database, and the unified React/Three.js frontend that connect BATISSE, WYA, TryOn, VELARIS, and Luna into one authenticated product.
 
-The original projects remain independent. This layer coordinates them; it does not merge their databases or business logic.
+The original projects remain independent. This layer coordinates them; it does not merge their databases or business logic. The product overview — what ORVYNE is and how the world is meant to feel — lives in the [root README](../README.md); this file is the integration-layer reference.
 
 > **Status: Active development.** Implementation status and test results live in [`../report/ORVYNE_IMPLEMENTATION_STATUS.md`](../report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
@@ -87,17 +87,7 @@ Gateway: http://127.0.0.1:8001 (`/docs`, `/api/health`)
 
 ## Port map
 
-| Service | Port |
-|---|---:|
-| ar-vr gateway | 8001 |
-| ar-vr frontend (Vite) | 5173 |
-| BATISSE | 9001 |
-| WYA | 9002 |
-| TryOn | 9003 |
-| VELARIS | 9004 |
-| Luna standalone (optional) | 8002 |
-
-The gateway defaults in `backend/app/config.py` and `backend/env.example` match this map.
+The canonical port table lives in the [root README](../README.md#port-map). Gateway defaults in `backend/app/config.py` and `backend/env.example` match it.
 
 ## Main API areas
 
@@ -180,19 +170,7 @@ Test status and known failures are tracked in [`../report/ORVYNE_IMPLEMENTATION_
 
 ## Docker
 
-`docker-compose.yml` starts:
-- Postgres
-- gateway (FastAPI/uvicorn)
-- frontend (Nginx serving the built app)
-
-It does not start BATISSE/WYA/TryOn/VELARIS. Provide:
-
-```bash
-POSTGRES_PASSWORD=...
-INTEGRATION_JWT_SECRET=...
-```
-
-Then run `docker compose up --build`.
+`docker-compose.yml` starts Postgres, the gateway and the built frontend; BATISSE/WYA/TryOn/VELARIS stay external. See [Option C in the root README](../README.md#option-c--docker-compose-gateway--frontend--postgres) for the required environment variables and command.
 
 ## Known limitations
 

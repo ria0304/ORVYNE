@@ -91,7 +91,7 @@ def run_ocr(gray: np.ndarray, timeout_s: int = 40) -> OcrOutcome:
     try:
         import pytesseract
         from pytesseract import Output
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa as __exc: BLE001
         return OcrOutcome([], "none", False, "pytesseract is not installed; text and dimensions were not read.")
     try:
         data = pytesseract.image_to_data(gray, config="--psm 11", output_type=Output.DICT, timeout=timeout_s)

@@ -78,10 +78,10 @@ async def call_huggingface(
             # Try to parse JSON from the response
             return parse_json_from_response(generated_text, model)
             
-        except httpx.TimeoutException:
-            raise HTTPException(status_code=504, detail="Hugging Face API timeout")
+        except httpx.TimeoutException as __exc_1:
+            raise HTTPException(status_code=504, detail="Hugging Face API timeout") from __exc_1
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Hugging Face error: {e!s}")
+            raise HTTPException(status_code=502, detail=f"Hugging Face error: {e!s}") from e
 
 
 async def call_huggingface_with_fallback(

@@ -128,8 +128,8 @@ async def import_asset(
             # .gltf must be JSON
             try:
                 json.loads(dest.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                raise ApiError(415, "invalid_model", "The .gltf file is not valid JSON.")
+            except (OSError, json.JSONDecodeError) as __exc_1:
+                raise ApiError(415, "invalid_model", "The .gltf file is not valid JSON.") from __exc_1
             if not _is_self_contained_gltf(dest):
                 raise ApiError(422, "external_dependencies",
                               "This .gltf references external buffers or images. Export a self-contained .glb or embed all resources as data URIs.")

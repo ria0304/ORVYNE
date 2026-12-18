@@ -53,7 +53,7 @@ async def memories_favourites_add(body: MemoryFavouriteBody, auth_user_id: str =
         return memory_service.add_favourite(db, auth_user_id, body.memory_id, body.snapshot.model_dump())
     except ValueError as e:
         db.rollback()
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
     finally:
         db.close()
 
@@ -93,7 +93,7 @@ async def agents_brief(name: str, auth_user_id: str = Depends(get_current_user))
             wya_token = None
         return await agents.build_brief(name, auth_user_id, db, wya_token)
     except agents.AgentError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     finally:
         db.close()
 
@@ -129,7 +129,7 @@ async def ai_adapter_infer(key: str, body: AdapterInferBody, auth_user_id: str =
         adapter.validate_input(body.payload)
         adapter.preprocess(body.payload)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return adapter.infer(body.payload).public()
 
 
@@ -139,8 +139,8 @@ async def ai_avatar_reconstruction(body: AvatarReconstructionBody, auth_user_id:
     try:
         return avatar_reconstruction.reconstruct(auth_user_id, body.image, body.consent)
     except avatar_reconstruction.ReconstructionError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

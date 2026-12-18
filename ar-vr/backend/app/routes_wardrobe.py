@@ -8,18 +8,15 @@ from datetime import datetime, timezone
 from typing import Any, Dict
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import FileResponse
-
-from fastapi import Body, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import config, database, inventory_service, mall
-from .services import garment_geometry
 from .auth import clear_wya_token, get_current_user, get_wya_token
 from .gateway_helpers import _activity_dedupe, _record_activity, downstream_error
+from .services import garment_geometry
 from .services.wya_service import get_wya_service
-
-from fastapi import APIRouter
 
 router = APIRouter()
 
@@ -36,7 +33,7 @@ async def _wya_call(user_id: str, fn):
         err = downstream_error("WYA", e)
         if err.status_code == 424:
             clear_wya_token(user_id)
-        raise err
+        raise err from e
 
 
 def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
@@ -157,7 +154,7 @@ def inventory_degrade(
         return {"ok": True, "item_id": item_id, "new_durability": new_durability}
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=400, detail=str(exc)[:120])
+        raise HTTPException(status_code=400, detail=str(exc)[:120]) from exc
     finally:
         db.close()
 
@@ -176,7 +173,7 @@ def inventory_repair(
         return {"ok": True, "item_id": item_id, "new_durability": result["new_durability"], "coins_charged": result["coins_charged"]}
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=400, detail=str(exc)[:120])
+        raise HTTPException(status_code=400, detail=str(exc)[:120]) from exc
     finally:
         db.close()
 
@@ -434,7 +431,7 @@ async def wardrobe_share(body: ShareWardrobeBody, auth_user_id: str = Depends(ge
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to share wardrobe: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to share wardrobe: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -458,7 +455,7 @@ async def wardrobe_unshare(body: UnshareWardrobeBody, auth_user_id: str = Depend
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to unshare wardrobe: {str(e)[:120]}")
+        raise HTTPException(status_code=500, detail=f"Failed to unshare wardrobe: {str(e)[:120]}") from e
     finally:
         db.close()
 
@@ -656,7 +653,7 @@ async def wardrobe_3d_sync(auth_user_id: str = Depends(get_current_user)) -> Dic
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Wardrobe synchronisation failed: {str(e)[:100]}")
+        raise HTTPException(status_code=500, detail=f"Wardrobe synchronisation failed: {str(e)[:100]}") from e
     finally:
         db.close()
 

@@ -12,6 +12,7 @@ Free model chain (tried in order, first success wins):
 Returns: { "svg": "<svg>...</svg>", "model_used": "..." }
 """
 
+import logging
 import re
 from typing import Any, Dict, Optional
 
@@ -20,7 +21,6 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .config import OPENROUTER_API_URL, get_app_url, get_openrouter_key
-import logging
 
 logger = logging.getLogger(__name__)
 

@@ -6,17 +6,14 @@ from typing import Any, Dict
 from urllib.parse import urlparse
 
 import httpx
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from fastapi import Depends, HTTPException
 
 from . import database, fitting_service
 from .auth import get_current_user, get_tryon_user_id
 from .gateway_helpers import _activity_dedupe, _record_activity, downstream_error
 from .inventory_service import _clean
 from .services.tryon_service import get_tryon_service
-
-from fastapi import APIRouter
 
 router = APIRouter()
 
@@ -96,7 +93,7 @@ async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_curren
             tryon_id = await get_tryon_user_id(auth_user_id, force_new=True)
             result = await svc.generate_tryon(body.garment_image_url, body.avatar, body.category, tryon_id)
     except Exception as e:
-        raise downstream_error("TryOn", e)
+        raise downstream_error("TryOn", e) from e
     _record_activity(auth_user_id, "tryon_generated", {"category": body.category},
                      dedupe_key=_activity_dedupe("tryon_generated", {
                           "garment": body.garment_image_url, "avatar": body.avatar, "category": body.category,
@@ -118,7 +115,7 @@ async def tryon_status(auth_user_id: str = Depends(get_current_user)) -> Dict[st
     try:
         return {"source": "tryon", "pipeline": "image-based", **await get_tryon_service().get_tryon_status()}
     except Exception as e:
-        raise downstream_error("TryOn", e)
+        raise downstream_error("TryOn", e) from e
 
 
 class TryOnFitBody(BaseModel):

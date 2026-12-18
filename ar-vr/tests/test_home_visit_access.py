@@ -338,6 +338,93 @@ def test_home_build_put_gates_new_crafted_only_furniture(client):
     assert free.status_code == 200, free.text
 
 
+def test_furniture_save_reusing_id_cannot_bypass_ownership(client):
+    from app import mall as mall_module
+
+    user = "reuse-furniture-user"
+    assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
+    products = [p for p in mall_module.PRODUCTS.values() if p.get('category') == 'home_decor']
+    owned_product, unowned_product = products[0], products[1]
+    buy = client.post('/api/mall/purchase', headers=_headers(user), json={
+        'store_id': owned_product['storeId'],
+        'items': [{'product_id': owned_product['id'], 'qty': 1}],
+    })
+    assert buy.status_code == 200, buy.text
+
+    # A mall reference does not replace crafted ownership of a crafted-only kind.
+    reference = client.post('/api/furniture/save', headers=_headers(user), json={
+        'furniture_id': 'reuse-mannequin', 'furniture_type': 'outfit mannequin',
+        'room_id': 'living', 'position_x': 1, 'position_y': 0, 'position_z': 1,
+        'rotation_y': 0, 'product_id': owned_product['id'],
+    })
+    assert reference.status_code == 409, reference.text
+    assert 'item-not-owned' in reference.text
+
+    starter = client.post('/api/furniture/save', headers=_headers(user), json={
+        'furniture_id': 'reuse-1', 'furniture_type': 'sofa',
+        'room_id': 'living', 'position_x': 1, 'position_y': 0, 'position_z': 1,
+        'rotation_y': 0,
+    })
+    assert starter.status_code == 200, starter.text
+    type_swap = client.post('/api/furniture/save', headers=_headers(user), json={
+        'furniture_id': 'reuse-1', 'furniture_type': 'outfit mannequin',
+        'room_id': 'living', 'position_x': 1, 'position_y': 0, 'position_z': 1,
+        'rotation_y': 0,
+    })
+    assert type_swap.status_code == 409, type_swap.text
+    ref_swap = client.post('/api/furniture/save', headers=_headers(user), json={
+        'furniture_id': 'reuse-1', 'furniture_type': 'sofa',
+        'room_id': 'living', 'position_x': 1, 'position_y': 0, 'position_z': 1,
+        'rotation_y': 0, 'product_id': unowned_product['id'],
+    })
+    assert ref_swap.status_code == 409, ref_swap.text
+
+
+def test_home_build_reusing_id_cannot_bypass_ownership(client):
+    from app import mall as mall_module
+
+    user = "reuse-build-user"
+    assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
+    placed = client.put('/api/game/home/build', headers=_headers(user), json={
+        'furniture': [
+            {'id': 'reuse-kind', 'kind': 'sofa', 'room_id': 'living', 'x': 1, 'z': 1, 'rotation': 0},
+            {'id': 'reuse-ref', 'kind': 'sofa', 'room_id': 'living', 'x': 2, 'z': 1, 'rotation': 0},
+        ],
+    })
+    assert placed.status_code == 200, placed.text
+    type_swap = client.put('/api/game/home/build', headers=_headers(user), json={
+        'furniture': [
+            {'id': 'reuse-kind', 'kind': 'workbench', 'room_id': 'living', 'x': 1, 'z': 1, 'rotation': 0},
+        ],
+    })
+    assert type_swap.status_code == 409, type_swap.text
+    assert 'Craft it first' in type_swap.text
+
+    product = next(p for p in mall_module.PRODUCTS.values() if p.get('category') == 'home_decor')
+    unowned = client.put('/api/game/home/build', headers=_headers(user), json={
+        'furniture': [
+            {'id': 'reuse-ref', 'kind': 'sofa', 'room_id': 'living', 'x': 2, 'z': 1,
+             'rotation': 0, 'product_id': product['id']},
+        ],
+    })
+    assert unowned.status_code == 409, unowned.text
+    assert 'Buy it first' in unowned.text
+
+    buy = client.post('/api/mall/purchase', headers=_headers(user), json={
+        'store_id': product['storeId'],
+        'items': [{'product_id': product['id'], 'qty': 1}],
+    })
+    assert buy.status_code == 200, buy.text
+    crafted = client.put('/api/game/home/build', headers=_headers(user), json={
+        'furniture': [
+            {'id': 'reuse-crafted-ref', 'kind': 'workbench', 'room_id': 'living',
+             'x': 3, 'z': 1, 'rotation': 0, 'product_id': product['id']},
+        ],
+    })
+    assert crafted.status_code == 409, crafted.text
+    assert 'Craft it first' in crafted.text
+
+
 def test_collections_gate_crafted_only_furniture(client):
     from app import inventory_service
 

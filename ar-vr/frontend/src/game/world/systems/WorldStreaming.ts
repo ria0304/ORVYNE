@@ -437,17 +437,19 @@ export class WorldStreaming {
   guidedThroughDoor(site: DestinationSite, outbound: boolean): void {
     const { player } = this.deps
     if (this.transitioning || this.guidedMove || this.deps.isDriving()) return
-    if (!this.activeVenue || this.activeVenue.site.destinationId !== site.destinationId) {
+    const hadActiveSame = this.activeVenue?.site.destinationId === site.destinationId
+    if (!hadActiveSame) {
       this.deactivateBuiltVenue()
       if (!this.buildVenueAtSite(site)) return
     }
     const venue = this.activeVenue
     if (!venue) return
+    if (!outbound && !hadActiveSame) venue.returnSpot = site.returnSpot
     const size = venue.size
     const doorCentre = { x: site.entrance.x, z: site.entrance.z }
     const insidePoint = localToWorld(site, size, { x: 0, z: size.depth / 2 - 2.4 })
     const points = outbound
-      ? [doorCentre, { x: site.returnSpot.x, z: site.returnSpot.z }]
+      ? [doorCentre, { x: venue.returnSpot.x, z: venue.returnSpot.z }]
       : [doorCentre, insidePoint]
     this.deps.standUpIfSeated()
     this.guidedMove = {

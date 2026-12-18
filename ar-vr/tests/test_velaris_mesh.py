@@ -65,6 +65,41 @@ def test_mesh_generation_persists_a_saved_design():
     assert rows[body["design_id"]]["times_generated"] == 2
 
 
+def test_mesh_asset_url_is_signed_reloadable_and_wearable():
+    from urllib.parse import urlparse
+
+    client = _client("mesh-wearer")
+    payload = {"jewelry_type": "ring", "gemstone": "emerald",
+               "metal": "white gold", "carat": 2.5, "shape": "oval"}
+    created = client.post("/api/velaris/mesh", json=payload)
+    assert created.status_code == 200, created.text
+    body = created.json()
+    asset_url = body.get("mesh_asset_url")
+    assert isinstance(asset_url, str) and asset_url.startswith("http")
+    assert "/api/velaris/mesh-files/" in asset_url and "key=" in asset_url
+
+    parsed = urlparse(asset_url)
+    reloaded = client.get(f"{parsed.path}?{parsed.query}")
+    assert reloaded.status_code == 200, reloaded.text
+    assert reloaded.headers["content-type"].startswith("model/gltf-binary")
+    assert reloaded.content[:4] == b"glTF"
+    scene = trimesh.load(io.BytesIO(reloaded.content), file_type="glb")
+    assert sum(len(g.faces) for g in scene.geometry.values()) == body["face_count"]
+    assert client.get(f"{parsed.path}?key=tampered").status_code == 403
+
+    worn = client.put("/api/identity/outfit", json={"items": [{
+        "slot": "ring", "source": "velaris", "item_id": "velaris:ring:white gold:emerald:oval",
+        "name": "Emerald ring", "category": "ring", "color": "#1f6b4a",
+        "asset_url": asset_url, "metadata": {"design_id": body["design_id"]},
+    }]})
+    assert worn.status_code == 200, worn.text
+    assert worn.json()["items"][0]["asset_url"] == asset_url
+    stored = client.get("/api/identity/outfit").json()["items"][0]
+    assert stored["asset_url"] == asset_url
+    appearance = client.get("/api/identity/appearance").json()["items"][0]
+    assert appearance["asset_url"] == asset_url
+
+
 def test_invalid_type_is_not_http_200():
     r = _client().post("/api/velaris/mesh", json={"jewelry_type": "tiara"})
     assert r.status_code == 422

@@ -636,23 +636,29 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
                 if explicit and room_floor and explicit != room_floor:
                     raise HTTPException(status_code=422, detail=f"Furniture {item.get('id')} is on {explicit} but its room is on {room_floor}.")
                 item["floor_id"] = explicit or room_floor or default_floor
-            # Ownership gate: newly placed purchasable pieces must be owned;
-            # pieces already placed in the saved build are grandfathered.
-            existing_ids = {
-                str(item.get("id") or "")
+            # Ownership gate: newly placed or modified purchasable pieces
+            # must be owned; unchanged pieces already placed in the saved
+            # build are grandfathered.
+            existing_by_id = {
+                str(item.get("id") or ""): item
                 for item in (row.furniture or [])
                 if isinstance(item, dict)
             }
-            added = [item for item in cleaned if str(item.get("id") or "") not in existing_ids]
+            to_gate = []
+            for item in cleaned:
+                previous = existing_by_id.get(str(item.get("id") or ""))
+                if (
+                    previous is None
+                    or str(previous.get("kind") or "") != str(item.get("kind") or "")
+                    or str(previous.get("product_id") or "") != str(item.get("product_id") or "")
+                ):
+                    to_gate.append(item)
             try:
-                inventory_service.assert_furniture_ownership(db, owner_id, added)
+                inventory_service.assert_furniture_ownership(db, owner_id, to_gate)
                 # Same crafted-only gate as /api/furniture/save: a workbench
-                # or decorative workshop placed for the first time must be in
-                # unified inventory, unless the piece carries a mall reference
-                # (gated above).
-                for item in added:
-                    if item.get("product_id"):
-                        continue
+                # placed for the first time (or changed to one) must be in
+                # unified inventory; a mall reference is not a substitute.
+                for item in to_gate:
                     inventory_service.assert_crafted_furniture_ownership(
                         db, owner_id, item.get("kind")
                     )

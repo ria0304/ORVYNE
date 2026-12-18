@@ -87,6 +87,22 @@ def test_place_furniture_requires_crafted_workbench_ownership(monkeypatch, tmp_p
         db.close()
 
 
+def test_place_furniture_reusing_id_cannot_bypass_crafted_gate(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        placed = _confirmed("place_furniture", "u", db, {
+            "id": "reuse-1", "kind": "sofa", "room_id": "living", "x": 2, "z": 2,
+        })
+        assert placed.ok is True, placed.error
+        blocked = _confirmed("place_furniture", "u", db, {
+            "id": "reuse-1", "kind": "workbench", "room_id": "living", "x": 2, "z": 2,
+        })
+        assert blocked.ok is False
+        assert "Craft it first" in (blocked.error or "")
+    finally:
+        db.close()
+
+
 def test_buy_item_uses_orvyne_credits_and_shop_reads_wallet(monkeypatch, tmp_path):
     db = _db(monkeypatch, tmp_path)
     try:

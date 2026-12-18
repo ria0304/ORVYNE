@@ -164,53 +164,6 @@ function textTexture(text: string, sub = ''): THREE.CanvasTexture {
   return texture
 }
 
-function buildSky(scene: THREE.Scene) {
-  const material = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {},
-    vertexShader: `
-      varying vec3 vWorld;
-      void main() {
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vWorld = world.xyz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vWorld;
-      void main() {
-        float h = clamp(normalize(vWorld).y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 low = vec3(0.055, 0.045, 0.075);
-        vec3 high = vec3(0.018, 0.028, 0.055);
-        vec3 col = mix(low, high, pow(h, 0.75));
-        float glow = pow(max(0.0, 1.0 - h), 3.0);
-        col += vec3(0.32, 0.17, 0.07) * glow;
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  })
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(80, 32, 20), material)
-  scene.add(sky)
-  const positions: number[] = []
-  for (let i = 0; i < 420; i += 1) {
-    const theta = Math.random() * Math.PI * 2
-    const phi = Math.acos(0.25 + Math.random() * 0.75)
-    const r = 62
-    positions.push(
-      Math.sin(phi) * Math.cos(theta) * r,
-      Math.cos(phi) * r,
-      Math.sin(phi) * Math.sin(theta) * r,
-    )
-  }
-  const starGeo = new THREE.BufferGeometry()
-  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
-    color: 0xdfe6ff, size: 0.18, sizeAttenuation: true, transparent: true, opacity: 0.65,
-  }))
-  scene.add(stars)
-}
-
 export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.background = new THREE.Color(0x090b12)
   // Fog starts past Studio 12 (~31 m from spawn) so the destination sign

@@ -4,9 +4,11 @@ import {
   computeNearTarget, craftingNearFor, InteractionSystem, nearestVenueInteractiveInfo, npcNearInfo,
   prioritizeNpcOverProps, resolveInteract, seatPromptFor,
 } from './InteractionSystem'
-import { DESTINATION_SITES, localToWorld } from '../destinations'
+import { DESTINATION_SITES, localToWorld, VENUE_DISPOSE_RADIUS, VENUE_PREFETCH_RADIUS } from '../destinations'
 import { vehicleCrashed, VehicleController } from './VehicleController'
 import { PlayerController } from './PlayerController'
+import { WorldStreaming } from './WorldStreaming'
+import type { WorldLayout } from '../scene'
 import { createPlayer } from '../../../lib/player'
 import type { SeatSpot } from '../scene'
 
@@ -284,5 +286,110 @@ describe('unified npc proximity (lane + venue sources)', () => {
     system.update({ ...baseCtx, sitting: seat } as never)
     expect(system.near).toBe('seat')
     expect(prompts.at(-1)).toBe('Stand up')
+  })
+})
+
+describe('WorldStreaming venue residency', () => {
+  function buildStreaming() {
+    const scene = new THREE.Scene()
+    const player = createPlayer(new THREE.Vector3(0, 0, 9))
+    const portal = new THREE.Mesh()
+    const layout = {
+      colliders: [],
+      destinationSites: DESTINATION_SITES,
+      districtPortals: new Map([[DESTINATION_SITES[0].destinationId, portal]]),
+    } as unknown as WorldLayout
+    const streaming = new WorldStreaming({
+      scene,
+      layout,
+      player,
+      worldObjects: {
+        list: async () => [],
+        interact: async () => ({
+          object_key: 'unused', location_id: 'lane', kind: 'door', state: {},
+          interaction_count: 0, version: 1,
+        }),
+      },
+      onPlace: () => undefined,
+      onNotice: () => undefined,
+      onVenueInteract: () => undefined,
+      onVenueObjectChange: () => undefined,
+      onVenueNearCleared: () => undefined,
+      onPortalFade: () => undefined,
+      isDriving: () => false,
+      parkCarIfDriving: () => undefined,
+      sitOnSeat: () => undefined,
+      standUpIfSeated: () => undefined,
+      clearSeat: () => undefined,
+      snapFollowers: () => undefined,
+      getElapsed: () => 0,
+      getCameraMode: () => 'follow',
+      getVehicleSnapshot: () => ({ driving: false, x: 0, z: 0, yaw: 0 }),
+      getCompanionPositions: () => ({
+        luna: { x: player.position.x + 1, z: player.position.z },
+        pet: { x: player.position.x - 1, z: player.position.z },
+      }),
+      getSeated: () => null,
+    })
+    return { scene, player, portal, streaming }
+  }
+
+  it('guided exit returns to the active venue returnSpot and survives the door transition', () => {
+    const { player, portal, streaming } = buildStreaming()
+    const site = DESTINATION_SITES[0]
+    const custom = {
+      x: site.entrance.x + site.outward.x * 4.2,
+      z: site.entrance.z + site.outward.z * 4.2,
+      yaw: site.returnSpot.yaw,
+    }
+    streaming.enterDestination(site, { returnSpot: custom })
+    expect(streaming.playerInsideVenue).toBe(true)
+    expect(streaming.activeVenue?.returnSpot).toEqual(custom)
+    expect(portal.visible).toBe(false)
+    streaming.useVenueInteractive({
+      destinationId: site.destinationId, key: 'exit', kind: 'exit', label: 'Exit',
+    })
+    for (let i = 0; i < 400 && streaming.guidedActive; i++) streaming.stepGuidedMove(0.05)
+    expect(streaming.guidedActive).toBe(false)
+    expect(streaming.playerInsideVenue).toBe(false)
+    expect(player.position.x).toBeCloseTo(custom.x, 3)
+    expect(player.position.z).toBeCloseTo(custom.z, 3)
+    streaming.dispose()
+    expect(portal.visible).toBe(true)
+  })
+
+  it('keeps a venue resident for hysteresis, deactivates beyond dispose range, and reuses it on return', () => {
+    const { scene, player, streaming } = buildStreaming()
+    const site = DESTINATION_SITES[1]
+    const atDistance = (d: number) => {
+      player.position.set(site.entrance.x + site.outward.x * d, 0, site.entrance.z + site.outward.z * d)
+    }
+    atDistance(0)
+    streaming.manageVenueStreaming()
+    expect(streaming.activeVenue?.site.destinationId).toBe(site.destinationId)
+    const venueGroups = () => scene.children.filter(child => child.name.startsWith('venue:'))
+    const built = venueGroups().length
+    expect(built).toBe(1)
+
+    // > prefetch radius but still < dispose radius, with no nearer venue.
+    player.position.set(62, 0, 21.5)
+    expect(Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z))
+      .toBeGreaterThan(VENUE_PREFETCH_RADIUS)
+    streaming.manageVenueStreaming()
+    expect(streaming.activeVenue?.site.destinationId).toBe(site.destinationId)
+
+    player.position.set(0, 0, 9)
+    expect(Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z))
+      .toBeGreaterThan(VENUE_DISPOSE_RADIUS)
+    streaming.manageVenueStreaming()
+    expect(streaming.activeVenue).toBeNull()
+    expect(venueGroups()).toHaveLength(built)
+
+    atDistance(0)
+    streaming.manageVenueStreaming()
+    expect(streaming.activeVenue?.site.destinationId).toBe(site.destinationId)
+    expect(venueGroups()).toHaveLength(built)
+    streaming.dispose()
+    expect(venueGroups()).toHaveLength(0)
   })
 })

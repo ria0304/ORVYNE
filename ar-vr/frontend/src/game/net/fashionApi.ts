@@ -217,6 +217,8 @@ export async function scorePreview(items: LookItem[], theme: string): Promise<Sc
 
 export interface JewelleryMeshResult {
   mesh_url?: string
+  /** Persistent signed GLB reference the shared avatar can wear and reload. */
+  mesh_asset_url?: string
   format?: string
   [key: string]: unknown
 }

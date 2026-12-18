@@ -80,8 +80,8 @@ def complete(client: TestClient, user: str, mission_id: str, items, **context) -
 
 
 def test_ten_missions_four_seasons_data_only():
-    # 12-mission main chain (Priority 5 cast) + 24 Pack 3.2 side-chain missions.
-    assert len(MISSIONS) == 36
+    # 12-mission main chain (Priority 5 cast) + 24 Pack 3.2 side-chain missions + 6 career missions.
+    assert len(MISSIONS) == 42
     assert list(MISSIONS)[:12] == [
         "lane-welcome", "cafe-colours", "mirror-memory", "market-bright",
         "boutique-brave", "studio-portrait", "market-morning", "harvest-layers",

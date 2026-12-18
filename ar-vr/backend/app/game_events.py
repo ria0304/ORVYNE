@@ -244,12 +244,13 @@ def attend_invitation(invitation_id: str, body: LookBody, auth_user_id: str = De
         if row is None:
             raise HTTPException(status_code=409, detail="Accept the invitation before attending it")
         rating = score_outfit(body.items, definition["dress_code"], theme_tags=definition["theme_tags"])
+        multiplier = _reward_multiplier(db, auth_user_id)
         xp_key = f"game:invitation:{invitation_id}:xp"
         coins_key = f"game:invitation:{invitation_id}:coins"
         stars = int(rating["stars"])
-        xp_awarded = _grant_xp(db, auth_user_id, 15 + stars * 5, xp_key,
+        xp_awarded = _grant_xp(db, auth_user_id, round((15 + stars * 5) * multiplier), xp_key,
                                {"invitation_id": invitation_id, "stars": stars})
-        coins = _grant_coins(db, auth_user_id, 20 + stars * 20, coins_key,
+        coins = _grant_coins(db, auth_user_id, round((20 + stars * 20) * multiplier), coins_key,
                              f"Invitation reward · {invitation_id}")
         unlock = None
         if definition.get("finale"):
@@ -292,10 +293,11 @@ def runway_submit(body: LookBody, auth_user_id: str = Depends(get_current_user))
         look_rating = score_outfit(body.items, "runway signature")
         total = round(look_rating["total"] * 0.6 + rhythm * 0.4)
         stars = 3 if total >= 78 else 2 if total >= 55 else 1
+        multiplier = _reward_multiplier(db, auth_user_id)
         day = game_clock.resolve_day(db, auth_user_id, body.day_index)
-        xp_awarded = _grant_xp(db, auth_user_id, 10 + stars * 5, f"game:runway-day{day}:xp",
+        xp_awarded = _grant_xp(db, auth_user_id, round((10 + stars * 5) * multiplier), f"game:runway-day{day}:xp",
                                {"day_index": day, "total": total, "rhythm": rhythm})
-        coins = _grant_coins(db, auth_user_id, 20 + stars * 20, f"game:runway-day{day}:coins",
+        coins = _grant_coins(db, auth_user_id, round((20 + stars * 20) * multiplier), f"game:runway-day{day}:coins",
                              f"Runway reward · day {day}")
         db.commit()
         return {
@@ -321,12 +323,13 @@ def battle_submit(body: LookBody, auth_user_id: str = Depends(get_current_user))
         if existing is not None:
             return {"success": True, "replayed": True, "entry": {"look": existing.look, "score": existing.score}}
         rating = score_outfit(body.items, "signature")
+        multiplier = _reward_multiplier(db, auth_user_id)
         row = database.GameBattleEntry(
             user_id=auth_user_id, week_index=week,
             look={"items": body.items}, score=rating,
         )
         db.add(row)
-        xp_awarded = _grant_xp(db, auth_user_id, 5, f"game:battle-week{week}:xp",
+        xp_awarded = _grant_xp(db, auth_user_id, round(5 * multiplier), f"game:battle-week{week}:xp",
                                {"week_index": week, "total": rating["total"]})
         db.commit()
         return {"success": True, "replayed": False, "xp_awarded": xp_awarded,

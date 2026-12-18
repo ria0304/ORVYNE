@@ -14,14 +14,15 @@ describe('city network bridge (active Lane path)', () => {
     }
   })
 
-  it('routes from the home spawn to a door and ends at the exact entrance', () => {
-    const site = DESTINATION_SITES[0]
-    const route = cityRouteTo({ x: 0, z: 9 }, site.destinationId)
-    expect(route).not.toBeNull()
-    const last = route!.path[route!.path.length - 1]
-    expect(Math.hypot(last.x - site.entrance.x, last.z - site.entrance.z)).toBeLessThan(0.05)
-    expect(route!.guide.remaining).toBeGreaterThan(0)
-    expect(route!.path.length).toBeGreaterThan(1)
+  it('routes from the home spawn to every door and ends at the exact entrance', () => {
+    for (const site of DESTINATION_SITES) {
+      const route = cityRouteTo({ x: 0, z: 9 }, site.destinationId)
+      expect(route, site.destinationId).not.toBeNull()
+      const last = route!.path[route!.path.length - 1]
+      expect(Math.hypot(last.x - site.entrance.x, last.z - site.entrance.z), site.destinationId).toBeLessThan(0.05)
+      expect(route!.guide.remaining, site.destinationId).toBeGreaterThan(0)
+      expect(route!.path.length, site.destinationId).toBeGreaterThan(1)
+    }
   })
 
   it('finds the destination when standing at its door', () => {

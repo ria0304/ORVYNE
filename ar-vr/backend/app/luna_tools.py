@@ -749,16 +749,27 @@ async def _tool_place_furniture(user_id: str, db, args: dict[str, Any], wya_toke
     try:
         row = home_build._state_row(db, user_id)
         existing = list(row.furniture or [])
-        # Same ownership gate as HTTP furniture saves for purchasable pieces.
+        # Same ownership gate as HTTP furniture saves for newly placed or
+        # modified purchasable/crafted pieces.
         from . import inventory_service
-        existing_ids = {str(item.get("id") or "") for item in existing if isinstance(item, dict)}
-        added = [item for item in cleaned if str(item.get("id") or "") not in existing_ids]
-        inventory_service.assert_furniture_ownership(db, user_id, added)
-        # Match the HTTP furniture gate: crafted-only pieces (e.g. a
-        # workbench) need unified ownership unless they carry a mall ref.
-        for item in added:
-            if item.get("product_id"):
-                continue
+        existing_by_id = {
+            str(item.get("id") or ""): item
+            for item in existing
+            if isinstance(item, dict)
+        }
+        to_gate = []
+        for item in cleaned:
+            previous = existing_by_id.get(str(item.get("id") or ""))
+            if (
+                previous is None
+                or str(previous.get("kind") or "") != str(item.get("kind") or "")
+                or str(previous.get("product_id") or "") != str(item.get("product_id") or "")
+            ):
+                to_gate.append(item)
+        inventory_service.assert_furniture_ownership(db, user_id, to_gate)
+        # Match the HTTP furniture gate: crafted-only pieces need unified
+        # ownership; a mall reference is not a substitute.
+        for item in to_gate:
             inventory_service.assert_crafted_furniture_ownership(
                 db, user_id, item.get("kind")
             )

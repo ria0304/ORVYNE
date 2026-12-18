@@ -231,6 +231,7 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
   const [shape, setShape] = useState(SHAPES[0])
   const [carat, setCarat] = useState(1)
   const [meshUrl, setMeshUrl] = useState('')
+  const [meshAssetUrl, setMeshAssetUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [trends, setTrends] = useState<string[]>([])
@@ -269,6 +270,7 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
         return
       }
       setMeshUrl(result.mesh_url)
+      setMeshAssetUrl(result.mesh_asset_url || '')
       // The gateway persisted this design (design_id in the result) — refresh
       // "my designs" so it can be worn/regenerated later.
       void loadSavedDesigns()
@@ -286,16 +288,17 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
     item_id: `velaris:${jewelryType}:${metal}:${gemstone}:${shape}`,
     name: `${gemstone} ${jewelryType}`,
     color: GEMS[gemstone] ?? '#e8eef2',
-    // The generated VELARIS mesh itself goes on the avatar (fitted by slot).
-    asset_url: meshUrl || undefined,
+    // The signed GLB reference goes on the shared avatar (fitted by slot) so
+    // the real VELARIS mesh survives reloads; the preview still uses mesh_url.
+    asset_url: meshAssetUrl || meshUrl || undefined,
     source: 'velaris',
     metadata: { metal, gemstone, shape, carat },
     ...overrides,
   })
   const tryOn = () => onTryPiece?.(designItem())
-  // Wearing a workshop design saves it to the shared outfit (the gateway
-  // keeps the parameters; the data-URI mesh renders in-session and the
-  // fitted parametric piece carries the saved design afterwards).
+  // Wearing a workshop design saves it to the shared outfit with the signed
+  // GLB reference when the gateway issued one (otherwise the fitted
+  // parametric piece carries the saved design).
   const wearCurrent = () => onWearPiece?.(designItem())
   const wearSaved = async (design: SavedJewelleryDesign) => {
     const type = (TYPES as readonly string[]).includes(design.jewelry_type ?? '')
@@ -315,13 +318,14 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
     try {
       const result = await runtime.services.velaris.generateMesh({ jewelry_type: type, gemstone: gem, metal: met, carat: crt, shape: shp })
       if (result.mesh_url) setMeshUrl(result.mesh_url)
+      setMeshAssetUrl(result.mesh_asset_url || '')
       onWearPiece?.({
         slot: type === 'pendant' ? 'necklace' : type,
         category: type,
         item_id: `velaris:${type}:${met}:${gem}:${shp}`,
         name: `${gem} ${type} (your design)`,
         color: GEMS[gem] ?? '#e8eef2',
-        asset_url: result.mesh_url || undefined,
+        asset_url: result.mesh_asset_url || undefined,
         source: 'velaris',
         metadata: { metal: met, gemstone: gem, shape: shp, carat: crt, design_id: design.design_id, design_source: 'saved-workshop' },
       })

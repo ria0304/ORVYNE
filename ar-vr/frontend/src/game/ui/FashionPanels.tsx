@@ -275,6 +275,7 @@ export function WardrobePanel({
         color: String(raw.color ?? '#888888'),
         fabric: typeof raw.fabric === 'string' ? raw.fabric : undefined,
         image_url: typeof raw.image_url === 'string' ? raw.image_url : undefined,
+        asset_url: typeof raw.asset_url === 'string' ? raw.asset_url : undefined,
         source: source === 'wya' || source === 'tryon' || source === 'velaris' || source === 'crafted' || source === 'custom' ? source : undefined,
         metadata: (raw.metadata && typeof raw.metadata === 'object' ? raw.metadata : undefined) as LookItem['metadata'],
       }]
@@ -301,6 +302,7 @@ export function WardrobePanel({
             color: piece.color,
             fabric: piece.fabric,
             image_url: piece.image_url,
+            asset_url: piece.asset_url,
             metadata: piece.metadata ?? {},
           })),
         }),

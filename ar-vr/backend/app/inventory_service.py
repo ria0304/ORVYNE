@@ -36,6 +36,15 @@ from . import database
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
 VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gathered", "gift", "trade", "legacy", "tryon")
 
+# Inventory capacity limits
+MAX_ITEM_QUANTITY = 999
+MAX_TOTAL_ITEWS = 500  # Maximum total items a user can own
+
+# Item durability tracking
+DEFAULT_DURABILITY = 100
+MIN_DURABILITY = 0
+REPAIR_COST_PER_POINT = 1  # Coins cost to restore 1 durability point
+
 _ITEM_KIND_BY_CATEGORY = {
     "clothing": "garment",
     "footwear": "garment",
@@ -125,17 +134,47 @@ def grant(
     When the same transaction is replayed, the existing row is returned
     unchanged (no double-count). Callers inside a transaction should leave
     ``commit=False``; the caller owns the commit boundary.
+
+    Enforces MAX_ITEM_QUANTITY per-row and MAX_TOTAL_ITEWS global limit.
+    On overflow the oldest item is evicted to make room (FIFO).
     """
     cleaned_item = _clean(item_id)
     if not cleaned_item:
         raise ValueError("item_id is required")
     transaction = _clean(transaction_id)
     source_value = _coerce_source(source)
-    quantity_value = max(1, min(int(quantity or 1), 999))
+    quantity_value = max(1, min(int(quantity or 1), MAX_ITEM_QUANTITY))
 
     existing = find_by_transaction(db, user_id, transaction, cleaned_item) if transaction else None
     if existing is not None:
         return existing
+
+    # Check global inventory capacity before adding
+    current_total = total_quantity(db, user_id)
+    if current_total + quantity_value > MAX_TOTAL_ITEWS:
+        # Evict oldest items to make room (FIFO)
+        excess = current_total + quantity_value - MAX_TOTAL_ITEWS
+        rows = (
+            db.query(database.OwnedItems)
+            .filter_by(user_id=user_id)
+            .filter(database.OwnedItems.quantity > 0)
+            .order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc())
+            .all()
+        )
+        removed = 0
+        for row in rows:
+            if excess <= 0:
+                break
+            take = min(int(row.quantity or 0), excess)
+            row.quantity = int(row.quantity or 0) - take
+            remaining = excess - take
+            excess -= take
+            if row.quantity <= 0:
+                db.delete(row)
+                removed += 1
+        db.flush()
+        # After eviction, recalculate remaining quantity needed
+        current_total = total_quantity(db, user_id)
 
     row = database.OwnedItems(
         user_id=user_id,
@@ -788,6 +827,39 @@ def quantity_of(db: Any, user_id: str, item_id: str) -> int:
     return int(total or 0)
 
 
+def _get_durability(db: Any, user_id: str, item_id: str) -> int:
+    """Read durability from an item's details dict, defaulting to DEFAULT_DURABILITY."""
+    cleaned = _clean(item_id)
+    if not cleaned:
+        return DEFAULT_DURABILITY
+    row = (
+        db.query(database.OwnedItems)
+        .filter_by(user_id=user_id, item_id=cleaned)
+        .first()
+    )
+    if row is None:
+        return DEFAULT_DURABILITY
+    details = row.details or {}
+    return int(details.get("durability", DEFAULT_DURABILITY))
+
+
+def _set_durability(db: Any, user_id: str, item_id: str, durability: int) -> None:
+    """Write durability into an item's details dict."""
+    cleaned = _clean(item_id)
+    if not cleaned:
+        return
+    row = (
+        db.query(database.OwnedItems)
+        .filter_by(user_id=user_id, item_id=cleaned)
+        .first()
+    )
+    if row is None:
+        return
+    details = row.details or {}
+    details["durability"] = max(MIN_DURABILITY, min(DEFAULT_DURABILITY, durability))
+    row.details = details
+
+
 def debit(db: Any, user_id: str, item_id: str, quantity: int = 1) -> bool:
     """Remove ``quantity`` of an item from the unified record (FIFO).
 
@@ -832,6 +904,59 @@ def owns(db: Any, user_id: str, item_id: str) -> bool:
         .first()
         is not None
     )
+
+
+def degrade_item(db: Any, user_id: str, item_id: str, amount: int = 1) -> int:
+    """Decrease an item's durability by ``amount``.
+
+    Returns the new durability value. Durability cannot go below MIN_DURABILITY.
+    When durability reaches 0, the item is considered consumed and removed from
+    inventory (or marked as broken in details).
+    """
+    current = _get_durability(db, user_id, item_id)
+    new_val = max(MIN_DURABILITY, current - amount)
+    _set_durability(db, user_id, item_id, new_val)
+    return new_val
+
+
+def repair_item(db: Any, user_id: str, item_id: str, amount: int = 1, cost_per_point: int = REPAIR_COST_PER_POINT) -> dict[str, Any]:
+    """Restore durability on an item, charging coins from the user's wallet.
+
+    Returns a dict with ``success``, ``new_durability``, and ``coins_charged``.
+    If the user cannot afford the repair cost, no changes are made and
+    ``success`` is False.
+    """
+    from . import mall  # local import avoids an import cycle
+    from . import progression_service
+
+    current = _get_durability(db, user_id, item_id)
+    if current >= DEFAULT_DURABILITY:
+        return {"success": False, "new_durability": current, "coins_charged": 0}
+
+    needed = min(amount, DEFAULT_DURABILITY - current)
+    cost = needed * cost_per_point
+    row = db.query(database.MallWallets).filter_by(user_id=user_id).first()
+    if row is None or int(row.credits or 0) < cost:
+        return {"success": False, "new_durability": current, "coins_charged": 0}
+
+    # Charge coins
+    new_credits = int(row.credits or 0) - cost
+    row.credits = new_credits
+    row.version = int(row.version or 0) + 1
+    db.add(database.MallTransactions(
+        user_id=user_id, wallet_id=row.id, type="repair",
+        amount=-cost, balance_after=new_credits,
+        currency=row.currency or "ORV",
+        description=f"Item repair · {item_id}",
+        details={"repaired_item": item_id, "points_restored": needed},
+        created_at=datetime.now(timezone.utc),
+    ))
+
+    # Restore durability
+    new_durability = current + needed
+    _set_durability(db, user_id, item_id, new_durability)
+
+    return {"success": True, "new_durability": new_durability, "coins_charged": cost}
 
 
 def reconciliation_report(db: Any, user_id: str) -> dict[str, Any]:

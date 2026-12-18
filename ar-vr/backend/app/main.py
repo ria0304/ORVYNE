@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -3889,12 +3890,28 @@ async def jewellery_list_designs(auth_user_id: str = Depends(get_current_user)) 
 
 # ── VELARIS — 3D jewellery mesh generation ──────────────────────────────────
 
+def _velaris_mesh_signature(design_id: str) -> str:
+    return hmac.new(
+        config.INTEGRATION_JWT_SECRET.encode("utf-8"),
+        f"velaris-mesh:{design_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _velaris_mesh_file_url(request: Request, design_id: str) -> str:
+    base = str(request.base_url).rstrip("/")
+    return (
+        f"{base}/api/velaris/mesh-files/{quote(design_id, safe='')}"
+        f"?key={_velaris_mesh_signature(design_id)}"
+    )
+
+
 @app.post(
     "/api/velaris/mesh",
     tags=["velaris"],
     summary="Generate 3D jewellery mesh",
 )
-async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def velaris_generate_3d_mesh(req: dict, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Generate a 3D jewellery mesh via VELARIS rendering pipeline.
 
     Uses trimesh + PBR-inspired material parameters to produce a watertight
@@ -3942,12 +3959,64 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
             }, req)
             result["design_id"] = design_id
             result["saved"] = True
+            result["mesh_asset_url"] = _velaris_mesh_file_url(request, design_id)
         except Exception as exc:  # best-effort mirror; the mesh itself succeeded
             db.rollback()
             logger.warning("Failed to persist velaris mesh design save: %s", exc)
         finally:
             db.close()
     return result
+
+
+@app.get(
+    "/api/velaris/mesh-files/{design_id}",
+    tags=["velaris"],
+    summary="Reload a generated VELARIS mesh as GLB by signed reference",
+)
+async def velaris_mesh_file(design_id: str, key: str = Query(default="")) -> Response:
+    """Serve a deterministic generated mesh for a saved design.
+
+    The signed URL (returned as ``mesh_asset_url``) lets the avatar GLTF loader
+    wear the real piece across reloads and sessions without storing raw GLB
+    data URIs in outfit records. The design id encodes the parameters, and
+    the saved row supplies them for regeneration; no private account data is
+    exposed by the mesh itself.
+    """
+    if not re.fullmatch(r"velaris-[0-9a-f]{16}", design_id or ""):
+        raise HTTPException(status_code=404, detail="VELARIS mesh not found")
+    expected = _velaris_mesh_signature(design_id)
+    if not hmac.compare_digest(str(key or ""), expected):
+        raise HTTPException(status_code=403, detail="Invalid VELARIS mesh reference")
+    db = database.get_db_session()
+    try:
+        row = db.query(database.DesignSaves).filter_by(design_id=design_id).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="VELARIS design not found")
+        payload = {
+            "jewelry_type": row.jewelry_type or "ring",
+            "gemstone": row.gemstone or "diamond",
+            "metal": row.metal or "yellow gold",
+            "shape": row.shape or "round",
+            "carat": float(row.carat or 1.0),
+        }
+    finally:
+        db.close()
+    result = await get_velaris_service().generate_3d_mesh(payload)
+    mesh_url = str(result.get("mesh_url") or "")
+    prefix = "data:model/gltf-binary;base64,"
+    if "error" in result or not mesh_url.startswith(prefix):
+        raise HTTPException(status_code=502, detail="VELARIS mesh could not be rendered")
+    try:
+        glb = base64.b64decode(mesh_url[len(prefix):], validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=502, detail="VELARIS mesh encoding was invalid")
+    if not glb.startswith(b"glTF"):
+        raise HTTPException(status_code=502, detail="VELARIS mesh was not a valid GLB")
+    return Response(
+        content=glb,
+        media_type="model/gltf-binary",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 # ── VELARIS — Jewellery type classification (with local fallback) ───────────
@@ -5193,22 +5262,41 @@ def furniture_save(
         )
         save = db.query(database.FurnitureSaves).filter_by(user_id=owner_id, furniture_id=fid).first()
         created = save is None
-        if created:
+        refs = []
+        if furniture.product_id:
+            refs.append({"product_id": furniture.product_id, "kind": furniture.furniture_type})
+        for key in ("product_id", "mall_product_id"):
+            if validated_state.get(key):
+                refs.append({"product_id": str(validated_state[key]), "kind": furniture.furniture_type})
+        previous_state = (save.world_state or {}) if save is not None else {}
+        previous_refs = []
+        for key in ("product_id", "mall_product_id"):
+            if previous_state.get(key):
+                previous_refs.append({
+                    "product_id": str(previous_state[key]),
+                    "kind": save.furniture_type,
+                })
+        type_changed = (
+            save is not None
+            and str(save.furniture_type or "").strip().lower()
+            != furniture.furniture_type.strip().lower()
+        )
+        refs_changed = sorted((r["product_id"], r["kind"]) for r in refs) != sorted(
+            (r["product_id"], r["kind"]) for r in previous_refs
+        )
+        if created or type_changed or refs_changed:
             # Ownership gate for purchasable pieces (bare starter kinds and
             # rearranges of existing placements stay free). Runs after world
             # state validation so its 404/422/403 precedence is preserved.
-            refs = []
-            if furniture.product_id:
-                refs.append({"product_id": furniture.product_id, "kind": furniture.furniture_type})
-            for key in ("product_id", "mall_product_id"):
-                if validated_state.get(key):
-                    refs.append({"product_id": str(validated_state[key]), "kind": furniture.furniture_type})
             inventory_service.assert_furniture_ownership(db, owner_id, refs)
             # Crafted-only pieces need the crafted item owned, unless this
-            # placement binds already-validated owned content or a mall ref.
+            # placement binds already-validated owned content
+            # (capture/look/design). A mall product reference never replaces
+            # the crafted item itself.
             _bound = any(validated_state.get(k) for k in ("capture_id", "look_id", "design_params"))
-            if not refs and not _bound:
+            if not _bound:
                 inventory_service.assert_crafted_furniture_ownership(db, owner_id, furniture.furniture_type)
+        if created:
             save = database.FurnitureSaves(user_id=owner_id, furniture_id=fid)
             db.add(save)
         save.furniture_type = furniture.furniture_type

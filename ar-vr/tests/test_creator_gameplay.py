@@ -145,6 +145,7 @@ def test_new_missions_join_the_chain_with_unique_unlocks():
     unlocks = [m["unlock_key"] for m in MISSIONS.values()]
     assert len(unlocks) == len(set(unlocks))
     # Since Pack 3.2 the catalogue is a branching graph, not one linear chain:
+    # 36 original + 6 career missions = 42 total; all unlock keys remain unique.
     # every requires target exists, no chain cycles, and the finale's ancestor
     # chain still terminates at the lane-welcome root.
     for mission_id, mission in MISSIONS.items():

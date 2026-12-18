@@ -146,18 +146,6 @@ const TITLES: Record<string, string> = {
   style: 'Style Daybook',
 }
 
-function Placeholder({ title, body, onClose }: { title: string; body: string; onClose: () => void }) {
-  return (
-    <>
-      <p>{body}</p>
-      <div className="ory-drawer-actions">
-        <button type="button" className="ory-btn ory-btn--ghost" onClick={onClose}>Back to the Lane</button>
-      </div>
-      <p className="ory-note">{title} is not simulated in this slice; nothing here pretends to be live.</p>
-    </>
-  )
-}
-
 function LookList({ look, onPick }: { look: Look | null; onPick: (look: Look) => void }) {
   return (
     <div className="ory-looks">

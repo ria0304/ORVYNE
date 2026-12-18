@@ -337,6 +337,11 @@ class LoginBody(BaseModel):
     avatar_image: str = Field(default="", description="Base64 data URL of full-body photo for 3D avatar (optional on login)")
 
 
+class AccountDeleteBody(BaseModel):
+    """Explicit confirmation so a stray request can never erase an account."""
+    confirm: str = Field(max_length=16)
+
+
 def _public_user(acct) -> Dict[str, Any]:
     return {"id": acct.id, "email": acct.email, "full_name": acct.full_name}
 
@@ -498,3 +503,22 @@ def logout(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     finally:
         db.close()
     return {"success": True}
+
+
+@router.delete("/account", summary="Permanently delete your account, avatar photos and personal world data")
+@limiter.limit("5/minute")
+def delete_account(
+    request: Request,
+    body: AccountDeleteBody,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    if body.confirm.strip().upper() != "DELETE":
+        raise HTTPException(status_code=400, detail="Type DELETE to confirm account deletion")
+    from . import account_deletion
+
+    db = database.get_db_session()
+    try:
+        result = account_deletion.delete_account(db, user_id)
+    finally:
+        db.close()
+    return result

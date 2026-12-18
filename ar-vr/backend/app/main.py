@@ -6171,9 +6171,8 @@ def _capture_safe_user(user_id: str) -> str:
 
 
 def _capture_user_dir(user_id: str) -> str:
-    path = os.path.join(config.CAPTURES_DIR, _capture_safe_user(user_id))
-    os.makedirs(path, exist_ok=True)
-    return path
+    os.makedirs(config.CAPTURES_DIR, exist_ok=True)
+    return config.CAPTURES_DIR
 
 
 def _capture_summary(row: Any) -> Dict[str, Any]:

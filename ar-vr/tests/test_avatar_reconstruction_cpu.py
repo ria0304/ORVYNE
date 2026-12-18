@@ -67,6 +67,16 @@ def reconstruct(client, user_id: str = "avatar-user", **overrides):
     return client.post("/api/avatar/reconstruct", headers=headers(user_id), json=payload)
 
 
+def test_same_photo_reconstructs_to_identical_avatar():
+    provider = avatar_cpu_provider.CPUReconstructionProvider()
+    prepared = avatar_reconstruction.preprocess(fixture_url())
+    first = provider.reconstruct(prepared)
+    second = provider.reconstruct(prepared)
+    assert first.metadata["spec"]["fingerprint"] == second.metadata["spec"]["fingerprint"]
+    assert first.metadata["spec"]["reconstruction"]["asset_sha256"] == second.metadata["spec"]["reconstruction"]["asset_sha256"]
+    assert first.vertices == second.vertices
+
+
 # ── quality gate ───────────────────────────────────────────────────────
 
 def test_quality_gate_rejects_unusable_photos():

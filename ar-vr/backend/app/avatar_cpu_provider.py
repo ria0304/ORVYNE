@@ -170,6 +170,9 @@ def _segment_person(rgb: np.ndarray) -> SegmentResult:
         gc[:, -2:] = cv2.GC_BGD
         bgd = np.zeros((1, 65), np.float64)
         fgd = np.zeros((1, 65), np.float64)
+        # GrabCut's k-means GMM init draws from OpenCV's global RNG; seed it
+        # from the pixels so the same photo always produces the same avatar.
+        cv2.setRNGSeed(int.from_bytes(hashlib.sha256(small.tobytes()).digest()[:4], "little") & 0x7FFFFFFF)
         try:
             cv2.grabCut(cv2.cvtColor(small, cv2.COLOR_RGB2BGR), gc, None, bgd, fgd, 3, cv2.GC_INIT_WITH_MASK)
             candidate = ((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD)).astype(np.uint8)

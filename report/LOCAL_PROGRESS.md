@@ -82,3 +82,10 @@
 - Backend (not modified by me): ran tests/test_world_sessions.py + test_story_world_wiring.py + test_careers.py -> 26 passed.
 - Concurrency note: 3 other opencode sessions are live; they actively edit game/world/worldTypes.ts, src/world/worldRuntime.ts, activityBridge.ts. I avoid those files entirely.
 - Next tasks: (1) worldTypes.ts breakage is blocked (owned by concurrent session); (2) continue P1: NPC/mission/activity UI wiring; (3) optionally address pre-existing garmentFit skirt-drape defect in a focused follow-up.
+
+## 2026-12-18 — five-step verification pass
+- E2E triage complete: all 18 batch failures fixed/verified standalone (mission count 36, car-prompt helper, perf-spec exit walk + bounded click).
+- Bespoke destination mechanics (garden, café cook, swim, wheel, climb) in `gameRuntime.ts`; `destination-activities.spec.ts` 5/5 in browser; WorldCanvas now dispatches yaw-only changes with a 0.3 s throttle so yaw-dependent gameplay sees fresh state at low fps.
+- Avatar CPU provider: `cv2.grabCut` RNG seeded from pixels → identical photo yields identical fingerprint/GLB (regression test). Validation matrix: lighting/flip invariance, IoU ~0.65, correct specific rejections for blur/crop/exposure/non-person/corrupt input. Real human photo and GPU/provider upgrade still unverified.
+- BATISSE/WYA manual health verified; two-context multiplayer suite 11/11.
+- Final: pytest 857 passed/9 skipped; Vitest 146 files/1148 passed; tsc clean. Weighted estimate 80.68 (was 80.14).

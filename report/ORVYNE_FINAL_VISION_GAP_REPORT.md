@@ -219,3 +219,27 @@ Honest limits / labels:
 - Browser Playwright photo flow was updated but **NOT TESTED** this session; backend + pure frontend tests passed (12 + 17 + 12). `tsc --noEmit` has one pre-existing unrelated error in `avatarIdentity.test.ts` (`AvatarSurface`); changed files are clean.
 
 Remaining to reach the next increment in this category: browser-verified photo journey on real hardware, real-photo quality tuning, optional GPU/provider checkpoint if ever licensed, face-embedding metric if a permissively licensed model is supplied, and an explicit user-facing account deletion entry point wired to `DELETE /api/avatar` plus account removal (avatar hard-delete endpoint exists).
+
+## Revision 2026-12-18 — destination mechanics, avatar determinism, E2E triage
+
+Evidence added this cycle (all local, no external resources):
+
+- **Full Playwright triage**: batch run 113 passed / 18 failed / 6 skipped; all 18 fixed and re-verified standalone (mission count 36; car-prompt helper `standByCarUntilPrompt` in vehicle specs 6/6; perf specs now walk the exit leg and bound the canvas click; multiplayer perf 3 clients / 14 fps SW-GL). All E2E specs touched this cycle pass.
+- **Destination activities verified in browser** (`destination-activities.spec.ts` 5/5): garden watering→growing→harvest, café cook (3 timed steps), beach swim (stroke rhythm `<2 s`), sports climb (turn yaw >0.5 rad between 3 grips), arcade timed presses in the gold zone. Runtime now has bespoke mechanics instead of the generic fallback (`gameRuntime.ts` `actDestinationActivity`), server-synced through `/api/world/activities`; unit tests added.
+- **WorldCanvas fix**: yaw-only changes now dispatch throttled (≤0.3 s) rather than waiting for the 0.12 s position clock, which lagged ~0.5 s at the software-GL test frame rate and made yaw-dependent activities (climb) read stale yaw from the store.
+- **Avatar CPU provider determinism**: `cv2.grabCut`'s k-means init drew from OpenCV's global RNG, so the same photo produced different fingerprints/meshes/versions run-to-run. Seeded from the image pixels in `_segment_person`; same-photo reconstruction is now byte-identical (regression test added).
+- **Avatar validation matrix** (no real human photo available; synthetic full-body fixture + perturbations): lighting 0.45×/1.6× and horizontal flip preserve body measurements; measured silhouette IoU ≈ 0.65, landmark reprojection error ≈ 0.064, colour ΔE skin ≈ 0.75–1.12. Rejections are specific and actionable (blur, over/under-exposure, head crop, non-person/plan image, too-small, corrupt/empty input). Still NOT TESTED: real-photo likeness, face-embedding metric, photoreal model or GPU checkpoint (external/optional).
+- **BATISSE/WYA harness health**: manual healthy-start confirmed for both (`/api/health`, `/health`); earlier harness failures were the exhausted `/tmp` tmpfs, not the services.
+- **Two-device multiplayer (two independent browser contexts, one machine)**: 11/11 across `multiplayer`, `multiplayer-reconnect`, `presence`, `game-venue-presence`, `home-visit` — shared venue scope, reconnect after socket loss, coarse presence without private data, server-authoritative shared activity, home visit + revocation. No physical second device/deployment tested.
+- **Unit/integration**: pytest 857 passed / 9 skipped; Vitest 146 files / 1148 passed; `tsc --noEmit` clean; `npm run build` not re-run this cycle.
+
+Revised subset of the weighted table (other categories unchanged from 2026-12-17):
+
+| Category | Weight | 2026-12-17 | 2026-12-18 | Earned | Why it moved |
+|---|---:|---:|---:|---:|---|
+| Avatar identity and reconstruction | 10% | 70% | 73% | 7.30 | deterministic same-photo reconstruction; validated rejections/invariance; still no real-photo or GPU evidence |
+| Destinations and exploration | 10% | 90% | 92% | 9.20 | five destination activities now have bespoke mechanics, E2E-verified and server-synced |
+| Performance, reliability and integration | 4% | 88% | 89% | 3.56 | settled E2E triage, responsive yaw dispatch, full unit suites green |
+| **Weighted total** | | **80.14** | **80.68** | | +0.54 |
+
+Remaining gap is unchanged in character: externally blocked model quality (photoreal reconstruction, trained VELARIS classifiers, live Luna), no real human photograph / physical second device test, cloth self-collision under fast motion, and the deliberate one-place-at-a-time session model. No category is claimed COMPLETE.

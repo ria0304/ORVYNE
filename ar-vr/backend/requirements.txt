@@ -11,7 +11,7 @@ psycopg2-binary==2.9.13
 python-dotenv==1.2.3
 slowapi==0.1.10
 PyJWT==2.15.0
-python-multipart==0.0.32
+python-multipart==0.0.34
 trimesh==5.2.1
 # Optional shared-presence transport (code guards on import; DB outbox is default)
 redis==8.2.1

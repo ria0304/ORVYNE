@@ -9,6 +9,7 @@ import { audioEngine, moodForContext, venueAmbienceFor } from '../../lib/audioEn
 import { rumbleGamepad } from '../../lib/haptics'
 import { seasonForDay } from '../world/trend'
 import { captionForChime, writeResumeSave } from '../settings'
+import { briefingSpeech, formatLunaBriefing, normalizeBriefing } from '../../lib/lunaBriefing'
 import { speakLuna } from '../luna/lunaVoice'
 import { useGameRuntime, useGameState } from './useGameRuntime'
 import { selectActiveMission, selectUnlockedCount } from './gameState'
@@ -200,7 +201,8 @@ export function useShellEffects(): void {
     briefedDayRef.current = clock.dayIndex
     runtime.gateway.luna.briefing()
       .then(data => {
-        const text = String(data.body ?? data.text ?? data.summary ?? '')
+        const briefing = normalizeBriefing(data)
+        const text = briefing ? briefingSpeech(briefing) : formatLunaBriefing(data)
         if (text) runtime.dispatch({ type: 'luna.spoke', text: `Luna: “${text}”` })
       })
       .catch(() => undefined)

@@ -13,6 +13,7 @@ import type { DrawerId, Look } from '../state/types'
 import { DESTINATIONS } from '../../lib/worldDestinations'
 import { speakLuna, type LunaVoiceSettings } from '../luna/lunaVoice'
 import { describeDue, isReminderRequest, parseReminderCommand } from '../../lib/lunaReminders'
+import { BRIEFING_ERROR_FALLBACK, EMPTY_BRIEFING_FALLBACK, formatLunaBriefing } from '../../lib/lunaBriefing'
 
 /**
  * Luna drawer (Pack 8): conversation wired to the gateway Luna layers
@@ -529,10 +530,10 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
   const loadBriefing = async () => {
     try {
       const data = await gw.luna.briefing()
-      const text = String(data.body ?? data.text ?? data.summary ?? data.briefing ?? '')
-      setBriefing(text || 'Luna has gathered your day: check Missions for the next chapter and the Lane for weather.')
+      const text = formatLunaBriefing(data)
+      setBriefing(text || EMPTY_BRIEFING_FALLBACK)
     } catch {
-      setBriefing('The briefing could not be loaded right now — your missions and Codex are up to date on the other drawers.')
+      setBriefing(BRIEFING_ERROR_FALLBACK)
     }
   }
 

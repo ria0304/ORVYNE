@@ -38,6 +38,10 @@ jobs:
           # two-process multiprocess suite run against the service above.
           REDIS_URL: redis://localhost:6379/0
         run: PYTHONPATH=backend python3 -m pytest -q
+      - name: Check shared contract is current
+        run: |
+          python3 scripts/export_openapi.py
+          git diff --exit-code contracts/openapi.json
 
   # Every sub-project's own test suite, so no service ships untested.
   # Suites verified locally on 2026-12-18: WYA 76, VELARIS 53, TryOn 126,

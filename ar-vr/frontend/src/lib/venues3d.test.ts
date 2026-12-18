@@ -136,6 +136,21 @@ describe('venue build', () => {
     build.dispose()
   })
 
+  it('instances repeated props into one draw call per asset part', () => {
+    const venue = getVenueBlueprint('orvyne-museum')!
+    const columns = venue.props.filter(entry => entry.assetId === 'column-marble').length
+    expect(columns).toBeGreaterThan(1)
+    const build = buildVenueScene(venue)
+    const instanced = build.group.children.filter(
+      (child): child is THREE.InstancedMesh => (child as THREE.InstancedMesh).isInstancedMesh,
+    )
+    expect(instanced.length).toBeGreaterThan(0)
+    const columnParts = instanced.filter(mesh => mesh.name.startsWith('column-marble:'))
+    expect(columnParts.length).toBeGreaterThan(0)
+    expect(columnParts[0].count).toBe(columns)
+    build.dispose()
+  })
+
   it('builds and disposes every venue with a clear spawn point', () => {
     for (const venue of VENUE_BLUEPRINTS) {
       const build = buildVenueScene(venue)

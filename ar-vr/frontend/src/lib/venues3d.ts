@@ -1446,6 +1446,61 @@ export function venueLocalColliders(blueprint: VenueBlueprint): WallCollider[] {
   return colliders
 }
 
+/**
+ * Add venue props, consolidating repeated asset ids into InstancedMesh.
+ *
+ * Each distinct asset id is built once as a prototype; every mesh part of
+ * that prototype becomes ONE InstancedMesh with a matrix per placement, so
+ * six marble columns or four planters cost the same draw calls as one.
+ * Asset ids placed a single time stay plain meshes (no instancing overhead).
+ */
+function addInstancedProps(group: THREE.Group, props: readonly VenueProp[]): void {
+  const byAsset = new Map<string, VenueProp[]>()
+  for (const entry of props) {
+    const list = byAsset.get(entry.assetId) ?? []
+    list.push(entry)
+    byAsset.set(entry.assetId, list)
+  }
+  for (const [assetId, entries] of byAsset) {
+    if (entries.length < 2) {
+      const entry = entries[0]
+      const mesh = createAssetMesh(assetId)
+      mesh.position.set(entry.position.x, entry.position.y, entry.position.z)
+      mesh.rotation.y = entry.rotationY ?? 0
+      mesh.scale.setScalar(entry.scale ?? 1)
+      group.add(mesh)
+      continue
+    }
+    const prototype = createAssetMesh(assetId)
+    prototype.updateMatrixWorld(true)
+    const parts: THREE.Mesh[] = []
+    prototype.traverse(child => {
+      if ((child as THREE.Mesh).isMesh) parts.push(child as THREE.Mesh)
+    })
+    const placement = new THREE.Matrix4()
+    for (const part of parts) {
+      const instanced = new THREE.InstancedMesh(part.geometry, part.material, entries.length)
+      instanced.name = `${assetId}:instanced`
+      instanced.castShadow = part.castShadow
+      instanced.receiveShadow = part.receiveShadow
+      // Instance matrices span the whole venue; the part's own bounding
+      // sphere no longer describes them, so skip frustum culling here.
+      instanced.frustumCulled = false
+      entries.forEach((entry, index) => {
+        placement.compose(
+          new THREE.Vector3(entry.position.x, entry.position.y, entry.position.z),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, entry.rotationY ?? 0, 0)),
+          new THREE.Vector3(1, 1, 1).multiplyScalar(entry.scale ?? 1),
+        )
+        placement.multiply(part.matrixWorld)
+        instanced.setMatrixAt(index, placement)
+      })
+      instanced.instanceMatrix.needsUpdate = true
+      group.add(instanced)
+    }
+  }
+}
+
 /** Build a complete explorable venue: shell, props, interactives and user objects. */
 export function buildVenueScene(blueprint: VenueBlueprint, options: BuildVenueOptions = {}): VenueBuild {
   const group = new THREE.Group()
@@ -1454,12 +1509,8 @@ export function buildVenueScene(blueprint: VenueBlueprint, options: BuildVenueOp
   group.add(shell.group)
   const colliders = [...shell.colliders]
 
+  addInstancedProps(group, blueprint.props)
   for (const entry of blueprint.props) {
-    const mesh = createAssetMesh(entry.assetId)
-    mesh.position.set(entry.position.x, entry.position.y, entry.position.z)
-    mesh.rotation.y = entry.rotationY ?? 0
-    mesh.scale.setScalar(entry.scale ?? 1)
-    group.add(mesh)
     const radius = ASSET_COLLISION_RADIUS[entry.assetId] ?? 0
     if (radius > 0) colliders.push({ ax: entry.position.x, az: entry.position.z, bx: entry.position.x, bz: entry.position.z, r: radius })
   }

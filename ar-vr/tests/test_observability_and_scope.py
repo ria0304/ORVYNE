@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
+import httpx
 from app import capabilities, feature_flags, metrics, request_context
 from app.main import app
+from app.services.http_client import downstream_event_hooks
 from fastapi.testclient import TestClient
 
 
@@ -29,12 +32,6 @@ def test_downstream_headers_carry_request_id_and_client_ip():
 
 
 def test_downstream_hooks_forward_request_id_and_record_service_metrics():
-    import asyncio
-
-    import httpx
-
-    from app.services.http_client import downstream_event_hooks
-
     seen = {}
 
     async def handler(request: httpx.Request) -> httpx.Response:

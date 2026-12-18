@@ -22,11 +22,12 @@ import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './scr
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { usePresence } from './state/usePresence'
 import {
-  clearResumeSave, keyBindingsOf, readResumeSave,
+  clearResumeSave, keyBindingsOf, readResumeSave, writeResumeSave,
 } from './settings'
 import { speakLuna } from './luna/lunaVoice'
 import type { PetRow } from './net/socialApi'
 import type { Look } from './state/types'
+import type { AvatarProps } from './avatar/types'
 import { locationForMission, locationIdNear, metersBetween, objectiveFor } from './state/mission'
 import { GameRuntimeProvider, useGameRuntime, useGameState } from './runtime/useGameRuntime'
 import { useShellEffects } from './runtime/useShellEffects'
@@ -37,6 +38,8 @@ import { EchoPanel } from './ui/EchoPanel'
 import { EchoSampler, type EchoAnchor, type EchoInspect, type EchoView } from './world/echoes'
 import { CraftingPanel } from './ui/CraftingPanel'
 import { StationWorkspace } from './ui/StationWorkspace'
+import PauseMenu from './ui/PauseMenu'
+import { DailyGoalsCard, useLocalGoals } from './ui/DailyGoals'
 import * as craftingApi from './net/craftingApi'
 import {
   buildResourceNodePayloads, emptyCraftingState, RESOURCE_DEFINITIONS, resourceLabel, type CraftingState,
@@ -54,7 +57,7 @@ const BUMP_LINES = [
 ]
 
 function GameShell() {
-  const { logout, user } = useAuth()
+  const { logout, user, isGuest } = useAuth()
   const runtime = useGameRuntime()
   const state = useGameState()
   useShellEffects()
@@ -91,6 +94,66 @@ function GameShell() {
   const echoDwellRef = useRef<{ anchorId: string; startedAt: number } | null>(null)
   const echoCapturedRef = useRef(new Set<string>())
   const echoCaptureBusyRef = useRef(false)
+
+  // Pause menu + local daily goals (offline progression loop; see localGoals.ts).
+  const [pauseOpen, setPauseOpen] = useState(false)
+  const [emoteNonce, setEmoteNonce] = useState(0)
+  const [talkNonce, setTalkNonce] = useState(0)
+  const goalInputs = useMemo(() => ({
+    x: player.x,
+    z: player.z,
+    driving: player.driving,
+    lookId: outfit.look?.id ?? null,
+    captures: companion.capturesCount,
+    missionsDone: (server?.missions ?? []).filter(m => m.status === 'completed').length,
+    insideHome: player.x >= -5 && player.x <= 5 && player.z >= 2 && player.z <= 20,
+    emoteNonce,
+    talkNonce,
+  }), [player.x, player.z, player.driving, outfit.look?.id, companion.capturesCount, server, emoteNonce, talkNonce])
+  const localGoals = useLocalGoals(goalInputs)
+  useEffect(() => {
+    if (screen !== 'play' || drawer !== null || pauseOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code === 'Escape') setPauseOpen(true)
+    }
+    globalThis.addEventListener('keydown', onKey)
+    return () => globalThis.removeEventListener('keydown', onKey)
+  }, [screen, drawer, pauseOpen])
+
+  // Guest avatar: with no gateway session the server save would throw, so a
+  // guest's self is kept on this device and restored on the next visit.
+  const guestRestoredRef = useRef(false)
+  useEffect(() => {
+    if (!isGuest || guestRestoredRef.current) return
+    guestRestoredRef.current = true
+    try {
+      const raw = globalThis.localStorage?.getItem('ory-guest-avatar')
+      if (!raw) return
+      const saved = JSON.parse(raw) as { name: string; type: AvatarProps['type']; primary: number; secondary: number; spec?: AvatarProps['modelSpec'] }
+      runtime.dispatch({ type: 'avatar.saved', name: saved.name, avatar: { type: saved.type, primary: saved.primary, secondary: saved.secondary, modelSpec: saved.spec ?? null } })
+    } catch { /* corrupted local save: fall back to creating a fresh self */ }
+  }, [isGuest, runtime])
+
+  const saveGuestAvatar = useCallback(async (input: {
+    name: string; type: AvatarProps['type']; primary: string; secondary: string
+    spec: AvatarProps['modelSpec']; photoDataUrl?: string | null
+  }) => {
+    const primary = Number.parseInt(input.primary.replace('#', ''), 16) || 0
+    const secondary = Number.parseInt(input.secondary.replace('#', ''), 16) || 0
+    try {
+      globalThis.localStorage?.setItem('ory-guest-avatar', JSON.stringify({
+        name: input.name, type: input.type, primary, secondary, spec: input.spec ?? null,
+      }))
+    } catch { /* session-only guest */ }
+    runtime.dispatch({
+      type: 'avatar.saved', name: input.name,
+      avatar: { type: input.type, primary, secondary, modelSpec: input.spec ?? null },
+    })
+    const starter = runtime.getState().avatar.starterPreview
+    if (starter) runtime.dispatch({ type: 'outfit.worn', look: starter })
+    runtime.dispatch({ type: 'luna.spoke', text: `Welcome home, ${input.name}. The mirror is on your left; Luna has a first mission for you — and your daily goals are in the corner.` })
+    runtime.dispatch({ type: 'screen.changed', screen: 'arrive' })
+  }, [runtime])
 
   // Crafting (restored shell UI): server state owns nodes/stations/jobs;
   // the shell only renders prompts/dialog and relays E/touch/gamepad targets.
@@ -422,6 +485,7 @@ function GameShell() {
   })
 
   const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
+    setEmoteNonce(nonce => nonce + 1)
     runtime.handleEmote(emote)
     if (emote !== 'sit') presence.sendEmote(emote)
   }
@@ -471,7 +535,7 @@ function GameShell() {
   }, [screen, player.x, player.z, place, presence.activity])
 
   const drawerActive = drawer !== null
-  const paused = screen !== 'play' || drawerActive || craftingStationOpen !== null
+  const paused = screen !== 'play' || drawerActive || craftingStationOpen !== null || pauseOpen
   const titleResumeHint = useMemo(() => {
     if (screen !== 'title') return ''
     const saved = readResumeSave()
@@ -544,7 +608,7 @@ function GameShell() {
         }}
         onClock={info => runtime.dispatch({ type: 'clock.changed', clock: info })}
         onNpcNear={npc => runtime.dispatch({ type: 'interaction.npcNearChanged', npc })}
-        onTalkNpc={() => runtime.talkToNpc()}
+        onTalkNpc={() => { setTalkNonce(nonce => nonce + 1); runtime.talkToNpc() }}
         onSeatPrompt={prompt => runtime.dispatch({ type: 'interaction.seatPromptChanged', prompt })}
         onBump={bumpInto}
         seatToggle={interaction.seatToggle}
@@ -645,6 +709,18 @@ function GameShell() {
             onPhotoSticker={sticker => runtime.dispatch({ type: 'ui.photoChanged', patch: { sticker } })}
           />
           <CoinArc flyKey={ui.coinFlyKey} />
+          <DailyGoalsCard state={localGoals} />
+          <PauseMenu
+            open={pauseOpen}
+            isGuest={isGuest}
+            onResume={() => setPauseOpen(false)}
+            onOpenSettings={() => { setPauseOpen(false); runtime.openDrawer('settings') }}
+            onSaveAndTitle={() => {
+              writeResumeSave(runtime.resumeSnapshot())
+              setPauseOpen(false)
+              runtime.dispatch({ type: 'screen.changed', screen: 'title' })
+            }}
+          />
           {stationNear && !craftingStationOpen && (
             <div role="status" aria-label="Station prompt" className="ory-station-prompt">
               E · {stationNear.label}
@@ -756,6 +832,7 @@ function GameShell() {
           <EdgeGlow glowKey={ui.edgeGlowKey} />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>
+            <button type="button" className="ory-signout-mini" onClick={() => setPauseOpen(true)} aria-label="Pause menu">☰ Menu</button>
             <button type="button" className="ory-signout-mini" onClick={() => { clearResumeSave(); void logout() }}>Sign out</button>
           </div>
         </>
@@ -785,7 +862,7 @@ function GameShell() {
           onScaleChange={(h, b) => runtime.choosePreviewScale(h, b)}
           onPreviewLook={(look: Look | null) => runtime.dispatch({ type: 'avatar.starterPreviewChanged', look })}
           onPreviewAvatar={patch => runtime.dispatch({ type: 'avatar.changed', avatar: { ...avatar.props, ...patch } })}
-          onSave={input => runtime.saveAvatar(input)}
+          onSave={input => (isGuest ? saveGuestAvatar(input) : runtime.saveAvatar(input))}
           onBack={() => runtime.dispatch({ type: 'screen.changed', screen: 'title' })}
         />
       )}
@@ -971,7 +1048,8 @@ function GameShell() {
         </div>
       )}
 
-      {ui.error && screen === 'play' && !drawerActive && (
+      {/* Guests have no gateway session: its 401s are expected, not actionable errors. */}
+      {ui.error && screen === 'play' && !drawerActive && !isGuest && (
         <div className="ory-toast ory-toast--error" role="alert">{ui.error}</div>
       )}
       {ui.busy && screen === 'play' && !drawerActive && (

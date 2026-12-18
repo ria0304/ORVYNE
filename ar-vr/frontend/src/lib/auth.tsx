@@ -19,19 +19,45 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>
   register: (email: string, password: string, fullName: string) => Promise<void>
   logout: () => Promise<void>
+  /** Local-only guest session: the Lane stays playable with the gateway down. */
+  isGuest: boolean
+  loginAsGuest: () => void
+}
+
+export const GUEST_KEY = 'orvyne_guest'
+export const GUEST_USER: OrvyneUser = { id: 'guest-local', email: 'guest@orvyne.local', full_name: 'Guest Neighbour' }
+
+export function isGuestSession(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(GUEST_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setGuestSession(on: boolean): void {
+  try {
+    if (on) globalThis.localStorage?.setItem(GUEST_KEY, '1')
+    else globalThis.localStorage?.removeItem(GUEST_KEY)
+  } catch {
+    /* storage unavailable: the guest session lasts until reload */
+  }
 }
 
 const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<OrvyneUser | null>(null)
+  const [user, setUser] = useState<OrvyneUser | null>(() => (isGuestSession() ? GUEST_USER : null))
   const [services, setServices] = useState<Record<string, ServiceLink>>({})
   const [checking, setChecking] = useState<boolean>(() => !!getToken())
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [restoreAttempt, setRestoreAttempt] = useState(0)
+  const [isGuest, setIsGuest] = useState<boolean>(() => isGuestSession())
 
   const apply = useCallback((res: { access_token?: string; user: OrvyneUser; services: Record<string, ServiceLink> }) => {
     if (res.access_token) setToken(res.access_token)
+    setGuestSession(false)
+    setIsGuest(false)
     setUser(res.user)
     setServices(res.services ?? {})
     setRestoreError(null)
@@ -79,10 +105,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [apply, restoreAttempt])
 
   // Any 401 elsewhere in the app (expired token) signs the user out.
+  // A guest session holds no token, so gateway 401s must never evict it.
   useEffect(() => {
     const onSignedOut = () => {
+      if (isGuestSession()) return
       setUser(null)
       setServices({})
+      setIsGuest(false)
     }
     globalThis.addEventListener(SIGNED_OUT_EVENT, onSignedOut)
     return () => globalThis.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
@@ -98,6 +127,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const retryRestore = useCallback(() => setRestoreAttempt(attempt => attempt + 1), [])
 
+  const loginAsGuest = useCallback(() => {
+    clearToken()
+    setGuestSession(true)
+    setIsGuest(true)
+    setUser(GUEST_USER)
+    setServices({})
+    setRestoreError(null)
+    setChecking(false)
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' })
@@ -105,14 +144,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* the local session is dropped either way */
     }
     clearToken()
+    setGuestSession(false)
+    setIsGuest(false)
     setUser(null)
     setServices({})
     setRestoreError(null)
   }, [])
 
   const value = useMemo(
-    () => ({ user, services, checking, restoreError, retryRestore, login, register, logout }),
-    [user, services, checking, restoreError, retryRestore, login, register, logout],
+    () => ({ user, services, checking, restoreError, retryRestore, login, register, logout, isGuest, loginAsGuest }),
+    [user, services, checking, restoreError, retryRestore, login, register, logout, isGuest, loginAsGuest],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

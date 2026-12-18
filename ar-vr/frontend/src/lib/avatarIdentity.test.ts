@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { AVATAR_SURFACES, avatarBodyKey, identityHash, bodyForSurface, lostSavedBody, sameBody } from './avatarIdentity'
+import { AVATAR_SURFACES, avatarBodyKey, identityHash, bodyForSurface, lostSavedBody, sameBody, type AvatarSurface } from './avatarIdentity'
 import { createAvatar } from './avatar'
 import { normalizeAvatarModel } from './avatarModel'
 import type { AvatarProps } from '../game/avatar/types'

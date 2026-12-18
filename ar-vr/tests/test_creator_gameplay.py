@@ -144,11 +144,19 @@ def test_new_missions_join_the_chain_with_unique_unlocks():
     assert MISSIONS["harvest-layers"]["requires"] == "market-morning"
     unlocks = [m["unlock_key"] for m in MISSIONS.values()]
     assert len(unlocks) == len(set(unlocks))
-    # The chain is still linear and ends at the finale.
-    seen = set()
+    # Since Pack 3.2 the catalogue is a branching graph, not one linear chain:
+    # every requires target exists, no chain cycles, and the finale's ancestor
+    # chain still terminates at the lane-welcome root.
+    for mission_id, mission in MISSIONS.items():
+        seen = set()
+        current = mission_id
+        while current is not None:
+            assert current not in seen, f"requires cycle through {mission_id}"
+            seen.add(current)
+            current = MISSIONS[current]["requires"]
+    finale_chain = set()
     current = "lane-icon"
     while current is not None:
-        assert current not in seen
-        seen.add(current)
+        finale_chain.add(current)
         current = MISSIONS[current]["requires"]
-    assert seen == set(MISSIONS)
+    assert "lane-welcome" in finale_chain

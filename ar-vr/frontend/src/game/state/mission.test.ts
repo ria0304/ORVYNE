@@ -22,6 +22,19 @@ const mission = (status: Mission['status']): Mission => ({
 })
 
 describe('mission state helpers', () => {
+  it('has a presenting spot for every destination-located mission', () => {
+    // Pack 3.2 side-chain missions live at destination venues; without a spot
+    // missionDistanceM() is null there and the look can never be presented.
+    for (const destinationId of ['mountain-retreats', 'orvyne-beach', 'botanical-gardens', 'entertainment-complex', 'cultural-festivals']) {
+      expect(MISSION_LOCATIONS[destinationId], destinationId).toBeDefined()
+      const located = { ...mission('accepted'), location_id: destinationId, location_label: destinationId }
+      const spot = MISSION_LOCATIONS[destinationId]
+      expect(atMissionSpot(spot.x, spot.z, located)).toBe(true)
+      expect(locationForMission(located).label).toBe(spot.label)
+    }
+  })
+
+
   it('walks the objective through availability, styling and travel', () => {
     expect(objectiveFor(null, false)).toBe('Explore ORVYNE Lane')
     expect(objectiveFor(mission('available'), false)).toContain('First Impression')

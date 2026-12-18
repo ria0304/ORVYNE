@@ -49,7 +49,7 @@ async function enterWorldViaCreator(page: Page, opts: { photo?: boolean } = {}) 
     await page.getByRole('button', { name: 'Build my avatar' }).click()
     await expect(page.getByText(/Photo-replica preview/)).toBeVisible({ timeout: 60000 })
     await expect(page.getByTestId('photo-avatar-turntable')).toBeVisible()
-    await expect(page.getByText(/Back and sides are estimated/)).toBeVisible()
+    await expect(page.locator('p[role="note"]', { hasText: /Back and sides are estimated/ })).toBeVisible()
     await expect(page.getByText(/Face-embedding likeness: NOT TESTED/)).toBeVisible()
   }
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

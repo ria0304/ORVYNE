@@ -74,6 +74,7 @@ export class PlayerController {
   private prevFootX: number
   private prevFootZ: number
   private stepAcc = 0
+  private turnAccum = 0
 
   constructor(scene: THREE.Scene, private readonly deps: PlayerControllerDeps) {
     this.player = createPlayer(deps.spawn)

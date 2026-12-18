@@ -184,3 +184,14 @@ def test_driver_exit_without_transform_keeps_last_position(client: TestClient):
     assert handed["driver_user_id"] == b
     assert handed["position"] == [6.0, 0.0, -3.0]
     assert handed["yaw"] == 0.5
+
+
+def test_reconnect_keeps_the_same_seat(client: TestClient):
+    driver = "recon-a"
+    first = act(client, driver, "recon-van", "enter", position=[1, 0, 1])
+    assert first["role"] == "driver"
+    # A reconnect is an idempotent enter: the seat is not duplicated or lost.
+    again = act(client, driver, "recon-van", "enter")
+    assert again["role"] == "driver"
+    assert again["occupants"] == [driver]
+    assert again["driver_user_id"] == driver

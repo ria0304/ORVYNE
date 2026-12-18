@@ -15,7 +15,7 @@ import { CoopStudioPanel } from './CoopStudioPanel'
 import { StoriesPanel } from './StoriesPanel'
 import { CommissionsSection, DailyMuseSection, DailyWeeklySection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
 import { PetSection } from './SocialPanel'
-import { MISSION_LOCATIONS, metersBetween } from '../state/mission'
+import { LANE_MISSION_LOCATIONS, metersBetween } from '../state/mission'
 import { trendForDay } from '../world/trend'
 import type { EffectiveTier, QualityTier } from '../world/quality'
 import type { LunaVoiceSettings } from '../luna/lunaVoice'
@@ -444,7 +444,7 @@ export function Drawers(props: Props) {
         {drawer === 'map' && (
           <>
             <p className="ory-lead">The Lane at a glance — distances update as you walk. “Guide me” asks Luna for the way; roads themselves are walked, never teleported.</p>
-            {Object.entries(MISSION_LOCATIONS).map(([id, place]) => {
+            {Object.entries(LANE_MISSION_LOCATIONS).map(([id, place]) => {
               const metres = props.playerPos ? metersBetween(props.playerPos.x, props.playerPos.z, place.x, place.z) : null
               return (
                 <div key={id} className="ory-codex-item">

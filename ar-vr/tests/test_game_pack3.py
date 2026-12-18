@@ -80,7 +80,13 @@ def complete(client: TestClient, user: str, mission_id: str, items, **context) -
 
 
 def test_ten_missions_four_seasons_data_only():
-    assert len(MISSIONS) == 12  # Priority 5 cast: Petra + Omar missions joined the chain
+    # 12-mission main chain (Priority 5 cast) + 24 Pack 3.2 side-chain missions.
+    assert len(MISSIONS) == 36
+    assert list(MISSIONS)[:12] == [
+        "lane-welcome", "cafe-colours", "mirror-memory", "market-bright",
+        "boutique-brave", "studio-portrait", "market-morning", "harvest-layers",
+        "gallery-evening", "winter-whites", "gala-rehearsal", "lane-icon",
+    ]
     assert list(MISSIONS)[0] == "lane-welcome"
     assert {m["season"] for m in MISSIONS.values()} == {"Spring", "Summer", "Autumn", "Winter"}
     for mission_id, mission in MISSIONS.items():
@@ -125,11 +131,17 @@ def test_prerequisite_gate_then_second_mission_reward_keys(client: TestClient):
 def test_rank_gate_on_finale(client: TestClient):
     user = "pack3-rank-1"
     headers(user)  # ensure the account exists before DB writes
-    # Mark the whole prerequisite chain complete in the DB (no XP earned),
-    # so only the rank gate can block the finale.
+    # Mark the finale's whole prerequisite chain complete in the DB (no XP
+    # earned), so only the rank gate can block the finale. (Chain ancestors
+    # only: since Pack 3.2 the finale is no longer the last catalogue entry.)
+    chain = []
+    current = MISSIONS["lane-icon"]["requires"]
+    while current is not None:
+        chain.append(current)
+        current = MISSIONS[current]["requires"]
     db = database.get_db_session()
     try:
-        for mission_id in list(MISSIONS)[:-1]:
+        for mission_id in chain:
             db.add(database.GameMissionProgress(
                 user_id=user, mission_id=mission_id, status="completed", step=3, score={},
             ))

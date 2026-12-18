@@ -281,6 +281,41 @@ describe('GameRuntime coordinator', () => {
     expect(raw.world.completeActivity).toHaveBeenCalledTimes(1)
     runtime.dispose()
   })
+
+  it('arcade marker sweeps on wall-clock time with a real gold-zone window', () => {
+    const { runtime } = makeRuntime()
+    // 15 s triangle wave: 0 at t=0, peak at 7.5 s, back to 0 at 15 s.
+    expect(runtime.arcadePhaseAt(0)).toBe(0)
+    expect(runtime.arcadePhaseAt(7500)).toBe(1)
+    expect(runtime.arcadePhaseAt(15000)).toBe(0)
+    // Gold zone is the peak window 0.4–0.6 only — early/late presses miss.
+    expect(runtime.arcadeZoneIsHit(2999)).toBe(false)
+    expect(runtime.arcadeZoneIsHit(3750)).toBe(true)
+    expect(runtime.arcadeZoneIsHit(4500)).toBe(true)
+    expect(runtime.arcadeZoneIsHit(7500)).toBe(false)
+    expect(runtime.arcadeZoneIsHit(11250)).toBe(true)
+    runtime.dispose()
+  })
+
+  it('garden plants need watering before they grow, and harvesting resets them', () => {
+    const { runtime } = makeRuntime()
+    runtime.interact('botanical-gardens')
+    // Freshly planted seeds are dry: no harvest is available yet.
+    expect(runtime.gardenActionIsHit()).toBe(false)
+    const t0 = 1_000_000
+    expect(runtime.gardenAct(t0)).toBe('watered')
+    // Watered seed grows after 4 s; still not ready.
+    runtime.tickGarden(t0 + 4001)
+    expect(runtime.gardenActionIsHit()).toBe(false)
+    // Water the growing plant, wait, and it becomes ready to harvest.
+    expect(runtime.gardenAct(t0 + 4001)).toBe('watered')
+    runtime.tickGarden(t0 + 8002)
+    expect(runtime.gardenActionIsHit()).toBe(true)
+    expect(runtime.gardenAct(t0 + 8002)).toBe('harvested')
+    // The harvested plant is a dry seed again; nothing else is ready.
+    expect(runtime.gardenActionIsHit()).toBe(false)
+    runtime.dispose()
+  })
 })
 
 describe('consolidated service facades (WYA / VELARIS)', () => {

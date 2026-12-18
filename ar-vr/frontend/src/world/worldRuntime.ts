@@ -115,7 +115,8 @@ export class WorldRuntime {
       status: this.status,
       destinationId: this.session.state.destinationId,
       lastEventId: this.lastEventId,
-      activities: this.activitiesSinceReset,
+      activities: this.activityCount,
+      activitiesSinceReset: this.activitiesSinceReset,
     }
   }
 

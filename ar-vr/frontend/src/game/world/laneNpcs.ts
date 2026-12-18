@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
-import { bondLineAt, LANE_NPCS, LANE_PLACES, placeAt, segmentAt, waypointFor, type LaneNpc, type LanePlace, type PlaceId } from './npcSchedule'
+import { bondLineAt, lineAt, LANE_NPCS, LANE_PLACES, placeAt, segmentAt, waypointFor, type LaneNpc, type LanePlace, type PlaceId } from './npcSchedule'
 import { siteForDestination } from './destinations'
 import { lookAngles } from './characterLife'
 import { seasonForDay } from './laneClock'
@@ -411,10 +411,10 @@ export class LaneNpcLayer {
       const needsRestock = archetype === 'shopkeeper' && shopOpen && typeof stock === 'number' && stock <= 2
       // Personality & affinity: affects how the NPC reacts to the player.
       const affinity = depth ? Math.max(-1, Math.min(1, depth.affinity)) : 0
-      const npcRelations = depth ? depth.npc_relations ?? {} : {}
+      const npcRelations = depth ? depth.npc_relationships ?? {} : {}
       const myRelations = npcRelations[walker.npc.id] ?? {}
       // Goal progress gives a subtle aim-directed wander when no schedule place is active.
-      const goalProgress = depth ? Math.max(0, Math.min(1, depth.goal_progress)) : 0
+      const goalProgress = depth ? Math.max(0, Math.min(1, depth.goal?.progress ?? 0)) : 0
 
       const dx = steer.x - walker.position.x
       const dz = steer.z - walker.position.z

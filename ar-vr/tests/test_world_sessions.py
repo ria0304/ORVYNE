@@ -155,6 +155,26 @@ def test_completing_an_activity_is_idempotent(isolated_client):
     assert filtered.json()["activities"] == []
 
 
+def test_completing_an_unknown_activity_is_rejected(isolated_client):
+    headers = auth_headers("activity-fake-user")
+    invented = isolated_client.post(
+        "/api/world/activities/complete",
+        headers=headers,
+        json={"destination_id": "orvyne-beach", "activity_id": "orvyne-beach:fly-to-the-moon"},
+    )
+    assert invented.status_code == 422, invented.text
+
+    mismatched = isolated_client.post(
+        "/api/world/activities/complete",
+        headers=headers,
+        json={"destination_id": "orvyne-museum", "activity_id": "orvyne-beach:swim"},
+    )
+    assert mismatched.status_code == 422, mismatched.text
+
+    listing = isolated_client.get("/api/world/activities", headers=headers)
+    assert listing.json()["activities"] == []
+
+
 def test_activity_endpoints_require_authentication(isolated_client):
     assert isolated_client.post("/api/world/activities/complete", json={"destination_id": "a", "activity_id": "b"}).status_code in (401, 403)
     assert isolated_client.get("/api/world/activities").status_code in (401, 403)

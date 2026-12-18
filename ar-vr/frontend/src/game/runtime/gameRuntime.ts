@@ -96,7 +96,13 @@ export class GameRuntime {
     { id: 'americano', name: 'Americano', ingredients: ['shot', 'hot water'] },
     { id: 'mocha', name: 'Mocha', ingredients: ['shot', 'chocolate syrup', 'steamed milk'] },
   ]
-  private gardenPlants: Map<string, { stage: 'seed'|'growing'|'ready'|'harvested'; progress: number }> = new Map()
+  private gardenPlants: Map<string, { stage: 'seed'|'growing'|'ready'|'harvested'; progress: number; watered?: boolean }> = new Map()
+  /** Wall-clock guards so button-spam cannot substitute for timing/sowing skill. */
+  private lastArcadeAttemptAt = 0
+  private lastCafeAttemptAt = 0
+  private lastGardenAttemptAt = 0
+  private lastSkillAttemptAt = 0
+  private activityTickTimer: ReturnType<typeof setInterval> | null = null
   /** Stable id of the currently active destination activity. */
   private currentActivityId: string | null = null
   /** The shopkeeper NPC the player is currently buying from, so purchases
@@ -130,6 +136,18 @@ export class GameRuntime {
       velaris: this.velarisService,
       batisse: this.batisseService,
     }
+    // Destination timers (arcade phase, café windows, garden growth, timed
+    // expiry) must advance while the player is simply standing there, not
+    // only when they happen to press E. A light 500 ms heartbeat drives the
+    // same tick path the interact handler uses; it no-ops when idle.
+    if (typeof setInterval === 'function') {
+      this.activityTickTimer = setInterval(() => {
+        if (this.hasActiveActivity() || this.cafeStep > 0 || this.gardenPlants.size > 0) {
+          this.tickDestinationActivities(Date.now())
+        }
+      }, 500)
+      ;(this.activityTickTimer as unknown as { unref?: () => void }).unref?.()
+    }
   }
 
   getState(): CentralGameState { return this.store.getState() }
@@ -161,11 +179,11 @@ export class GameRuntime {
 
   /** Tick all active activities (advance timers, check expirations). */
   tickDestinationActivities(now = Date.now()): ActivityState[] {
-    // Advance arcade minigame timing zone.
-    this.tickArcadeMinigame(16)
-    // Advance café order progression.
+    // Advance arcade minigame timing zone (wall-clock based, so it moves
+    // continuously whether or not the player is pressing anything).
+    this.tickArcadeMinigame(now)
+    // Advance café order windows and garden plant growth.
     this.tickCafeOrder(now)
-    // Advance garden plant growth.
     this.tickGarden(now)
     const results: ActivityState[] = []
     for (const [activityId, state] of this.activeActivities) {
@@ -173,55 +191,59 @@ export class GameRuntime {
       if (!activity) continue
       const newState = tickActivity(activity, state, now)
       this.activeActivities.set(activityId, newState)
-      if (newState.status !== state.status) results.push(newState)
+      if (newState.status !== state.status) {
+        results.push(newState)
+        if (newState.status === 'failed' && state.status === 'active') {
+          this.luna(newState.message)
+        }
+      }
     }
     return results
   }
 
-  /** Arcade zone state: oscillates through a 15-second cycle, gold zone window. */
-  private arcadeZonePhase = 0
-  private arcadeAccumulator = 0
+  /** Arcade marker phase (0..1) at a wall-clock instant: a 15 s triangle
+   *  wave 0→1→0. Derived from absolute time so the marker keeps sweeping
+   *  while the player watches it, instead of advancing 16 ms per press. */
+  arcadePhaseAt(now = Date.now()): number {
+    const cycleMs = 15000
+    const t = ((now % cycleMs) + cycleMs) % cycleMs
+    return t < cycleMs / 2 ? t / (cycleMs / 2) : 1 - (t - cycleMs / 2) / (cycleMs / 2)
+  }
 
-  /** Advance the arcade zone phase one step. */
-  tickArcadeMinigame(dt = 16): void {
-    this.arcadeAccumulator += dt
-    const cycle = this.arcadeAccumulator % (1000 * 15)
-    // Oscillate 0→1→0 over the first 7.5s, then 1→0→1 over the next 7.5s
-    if (cycle < 7500) {
-      this.arcadeZonePhase = cycle / 7500
-    } else {
-      this.arcadeZonePhase = 1 - (cycle - 7500) / 7500
-    }
+  /** Refresh the stored arcade phase for the current instant. */
+  tickArcadeMinigame(now = Date.now()): void {
+    this.arcadeZonePhase = this.arcadePhaseAt(now)
   }
 
   /** Determine if the current arcade zone position is a hit.
-   *  The gold zone is open for ~40% of the cycle (0.4 → 0.6), giving
-   *  the player a consistent window to press E. We consider a hit when
-   *  the phase is in the upper half of the wave OR near the peak for
-   *  a broader acceptable window.
+   *  The gold zone is the peak window (phase 0.4–0.6, ~1.5 s on the rise
+   *  and ~1.5 s on the fall per 15 s cycle). Pressing outside it misses.
    */
-  arcadeZoneIsHit(): boolean {
-    // Gold zone: phases 0.4-0.6 are the target window.
-    // Expand slightly to 0.35-0.65 for more forgiving timing.
-    return this.arcadeZonePhase > 0.3
+  arcadeZoneIsHit(now = Date.now()): boolean {
+    const phase = this.arcadePhaseAt(now)
+    return phase >= 0.4 && phase <= 0.6
   }
 
   /** Café order state: tracks steps through a multi-step drink preparation. */
   private cafeStep = 0
   private cafeStepStart = 0
+  private readonly cafeStepMessages: readonly string[] = [
+    'Starting your drink order',
+    'Adding the shot',
+    'Steaming the milk',
+    'Adding foam',
+    'Finalizing your drink',
+  ]
 
-  /** Advance the café order to the next step. */
+  /** Advance the café order clock. A step window is 8 s; if it lapses with
+   *  no well-timed press the window simply rolls over (retry the same step) —
+   *  time alone never completes a drink. Only a hit (see interact) moves the
+   *  order forward. */
   tickCafeOrder(now = Date.now()): void {
     if (this.cafeStep <= 0) return
-    const stepDuration = 8000 // 8 seconds per step
-    const elapsed = now - this.cafeStepStart
-    if (elapsed > stepDuration) {
-      this.cafeStep--
+    const stepDuration = 8000
+    if (now - this.cafeStepStart > stepDuration) {
       this.cafeStepStart = now
-      if (this.cafeStep <= 0) {
-        this.cafeStep = 0
-        this.cafeStepStart = now
-      }
     }
   }
 
@@ -233,37 +255,35 @@ export class GameRuntime {
     const stepDuration = 8000
     const elapsed = Date.now() - this.cafeStepStart
     return elapsed < stepDuration / 2
+  }
+
   /** Get the current café order step message. */
   cafeStepMessage(): string {
     const index = Math.max(0, Math.min(this.cafeStep - 1, this.cafeStepMessages.length - 1))
     return this.cafeStepMessages[index]
   }
 
-  /** Garden plant state: one entry per plant, tracking growth stage. */
-  private gardenPlants: Map<string, { stage: 'seed'|'growing'|'ready'|'harvested'; progress: number }> = new Map()
-
   /** Initialise garden plants when a botanical garden activity begins. */
   private initGardenPlants(): void {
     this.gardenPlants = new Map()
-    // Start with 3 seed plants for the player to tend.
+    // Start with 3 dry seed plants: nothing grows until the player waters it.
     for (let i = 0; i < 3; i++) {
-      this.gardenPlants.set(`garden-plant-${i}`, { stage: 'seed', progress: Date.now() })
+      this.gardenPlants.set(`garden-plant-${i}`, { stage: 'seed', progress: Date.now(), watered: false })
     }
   }
 
-  /** Advance plant growth stages (seed → growing → ready). */
+  /** Advance plant growth stages. A plant only grows after being watered
+   *  (seed → growing after 4 s watered, growing → ready after a further
+   *  watering + 4 s). Unwatered plants stay dormant. */
   tickGarden(now = Date.now()): void {
     if (this.gardenPlants.size === 0) return
-    const waterInterval = 6000 // 6 seconds between waterings
+    const growMs = 4000
     for (const [plantId, plant] of this.gardenPlants) {
-      if (plant.stage === 'seed') {
-        if (now - plant.progress > waterInterval * 3) {
-          this.gardenPlants.set(plantId, { ...plant, stage: 'growing', progress: now })
-        }
-      } else if (plant.stage === 'growing') {
-        if (now - plant.progress > waterInterval) {
-          this.gardenPlants.set(plantId, { ...plant, stage: 'ready', progress: now })
-        }
+      if (!plant.watered) continue
+      if (plant.stage === 'seed' && now - plant.progress > growMs) {
+        this.gardenPlants.set(plantId, { ...plant, stage: 'growing', progress: now, watered: false })
+      } else if (plant.stage === 'growing' && now - plant.progress > growMs) {
+        this.gardenPlants.set(plantId, { ...plant, stage: 'ready', progress: now, watered: false })
       }
     }
   }
@@ -276,11 +296,39 @@ export class GameRuntime {
     return false
   }
 
-  /** Harvest a ready plant, advancing progress and resetting it to seed. */
+  /** One garden interaction: harvest the oldest ready plant if there is one,
+   *  otherwise water the most advanced thirsty plant. Returns what happened
+   *  so the caller can score it. */
+  gardenAct(now = Date.now()): 'harvested' | 'watered' | 'none' {
+    this.tickGarden(now)
+    let harvestId: string | null = null
+    let waterId: string | null = null
+    let waterStageScore = -1
+    for (const [plantId, plant] of this.gardenPlants) {
+      if (plant.stage === 'ready' && harvestId === null) harvestId = plantId
+      const score = plant.stage === 'growing' ? 1 : plant.stage === 'seed' ? 0 : -1
+      if (score >= 0 && !plant.watered && score > waterStageScore) {
+        waterId = plantId
+        waterStageScore = score
+      }
+    }
+    if (harvestId !== null) {
+      this.harvestPlant(harvestId)
+      return 'harvested'
+    }
+    if (waterId !== null) {
+      const plant = this.gardenPlants.get(waterId)!
+      this.gardenPlants.set(waterId, { ...plant, progress: now, watered: true })
+      return 'watered'
+    }
+    return 'none'
+  }
+
+  /** Harvest a ready plant, resetting it to a dry seed for the next round. */
   private harvestPlant(plantId: string): void {
     const plant = this.gardenPlants.get(plantId)
     if (!plant || plant.stage !== 'ready') return
-    this.gardenPlants.set(plantId, { stage: 'seed', progress: Date.now() })
+    this.gardenPlants.set(plantId, { stage: 'seed', progress: Date.now(), watered: false })
   }
 
   /** Get an activity definition by its id. */
@@ -307,7 +355,7 @@ export class GameRuntime {
   private async syncCompletedActivity(activity: DestinationActivity): Promise<void> {
     try {
       const result = await this.gateway.world.completeActivity(activity.destinationId, activity.id)
-      if (result.newly_completed) {
+      if (result?.newly_completed) {
         recordCompletion(activity.destinationId, activity.id)
       }
       void this.refreshProgression().catch(() => undefined)
@@ -347,6 +395,8 @@ export class GameRuntime {
 
   /** Get the current state of an activity, if active. */
   getActiveActivityState(activityId: string): ActivityState | undefined {
+    return this.activeActivities.get(activityId)
+  }
 
   /** Check if any activity is currently active. */
   hasActiveActivity(): boolean {
@@ -439,6 +489,10 @@ export class GameRuntime {
   }
 
   dispose(): void {
+    if (this.activityTickTimer !== null) {
+      clearInterval(this.activityTickTimer)
+      this.activityTickTimer = null
+    }
     this.world.dispose()
   }
 
@@ -1059,7 +1113,7 @@ export class GameRuntime {
 
     // Time-based greeting with season
     const seasonLabels = { Spring: 'Spring', Summer: 'Summer', Autumn: 'Autumn', Winter: 'Winter' }
-    const season = this.getState().clock?.hour >= 5 && this.getState().clock?.hour < 19 ? 'Summer' : this.getState().clock?.hour >= 19 || this.getState().clock?.hour < 5 ? 'Winter' : 'Spring'
+    const season = hour >= 5 && hour < 19 ? 'Summer' : hour >= 19 || hour < 5 ? 'Winter' : 'Spring'
     const seasonText = seasonLabels[season as keyof typeof seasonLabels] || 'Season'
     if (isMorning) {
       this.luna(`Good morning — ${seasonText} has come to ORVYNE. The sun is rising over the Lane. Check your messages and prepare an outfit.`)
@@ -1201,10 +1255,17 @@ export class GameRuntime {
           this.luna('Activity error — could not load activity definition.')
           return
         }
-        // Arcade minigame: pressing interact during an active arcade skill
-        // activity triggers a hit/miss based on the current zone state.
+        // Arcade minigame: press E as the sweeping marker crosses the gold
+        // zone. One scored attempt per 750 ms, so mashing cannot substitute
+        // for watching the marker.
         if (activity.mechanic === 'skill' && target === 'arcade') {
-          const hit = this.arcadeZoneIsHit()
+          const now = Date.now()
+          if (now - this.lastArcadeAttemptAt < 750) {
+            this.luna('Watch the marker — one clean press in the gold zone counts.')
+            return
+          }
+          this.lastArcadeAttemptAt = now
+          const hit = this.arcadeZoneIsHit(now)
           const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
           if (newState) {
             if (newState.status === 'completed') {
@@ -1213,18 +1274,33 @@ export class GameRuntime {
             } else {
               this.luna(newState.message)
             }
-            // Re-tick activities after action
             this.tickDestinationActivities(Date.now())
           }
           return
         }
-        // Café minigame: pressing interact during an active café skill
-        // activity triggers order progression based on current state.
+        // Café minigame: each order step must be punched in during the first
+        // half of its 8 s window. A hit advances the drink; a late press is a
+        // miss and the same step restarts. One scored attempt per 1.2 s.
         if (activity.mechanic === 'skill' && target === 'cafe') {
-          this.tickCafeOrder(Date.now())
+          const now = Date.now()
+          if (now - this.lastCafeAttemptAt < 1200) {
+            this.luna('One step at a time — finish the current pour first.')
+            return
+          }
+          this.lastCafeAttemptAt = now
+          this.tickCafeOrder(now)
+          if (this.cafeStep <= 0) this.cafeStep = activity.goal
+          const hitAt = Date.now()
           const hit = this.cafeOrderIsHit()
           const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
           if (newState) {
+            if (hit) {
+              this.cafeStep = Math.max(0, this.cafeStep - 1)
+              this.cafeStepStart = hitAt
+            } else {
+              // Late press: the step is retried from a fresh window.
+              this.cafeStepStart = hitAt
+            }
             if (newState.status === 'completed') {
               this.luna(`Completed: ${activity.label}. ${newState.message}`)
               void this.refreshProgression().catch(() => undefined)
@@ -1235,22 +1311,49 @@ export class GameRuntime {
           }
           return
         }
-        // Botanical garden: pressing interact during an active garden skill
-        // activity triggers plant progression (plant, water, harvest).
-        if (activity.mechanic === 'skill' && target === 'botanical-gardens') {
-          this.tickGarden(Date.now())
-          const hit = this.gardenActionIsHit()
-          const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
+        // Botanical garden: tend the actual plants — water a thirsty plant,
+        // let it grow, then harvest it ready. Applies to whatever garden
+        // activity is running (the catalogue garden activities are timed /
+        // explore, not skill), so watering is never bypassed by a generic hit.
+        const inGarden = target === 'botanical-gardens'
+          || state.destination.place?.destinationId === 'botanical-gardens'
+        if (inGarden) {
+          const now = Date.now()
+          if (now - this.lastGardenAttemptAt < 800) {
+            this.luna('Give the soil a moment — tending lands once at a time.')
+            return
+          }
+          this.lastGardenAttemptAt = now
+          if (this.gardenPlants.size === 0) this.initGardenPlants()
+          const outcome = this.gardenAct(now)
+          const newState = this.performDestinationAction(
+            activeActivityId,
+            outcome === 'none' ? 'miss' : 'hit',
+          )
           if (newState) {
             if (newState.status === 'completed') {
               this.luna(`Completed: ${activity.label}. ${newState.message}`)
               void this.refreshProgression().catch(() => undefined)
+            } else if (outcome === 'harvested') {
+              this.luna(`Harvested a ready plant. ${newState.message}`)
+            } else if (outcome === 'watered') {
+              this.luna(`Watered. Give it a few seconds to grow. ${newState.message}`)
             } else {
               this.luna(newState.message)
             }
             this.tickDestinationActivities(Date.now())
           }
           return
+        }
+        // Other skill/timed activities cannot be button-mashed either: one
+        // scored action per second.
+        if (activity.mechanic === 'skill' || activity.mechanic === 'timed') {
+          const now = Date.now()
+          if (now - this.lastSkillAttemptAt < 1000) {
+            this.luna('Settle into it — actions land one at a time.')
+            return
+          }
+          this.lastSkillAttemptAt = now
         }
         // For other active activities, a single interact advances progress.
         const newState = this.performDestinationAction(activeActivityId, 'hit')
@@ -1307,7 +1410,7 @@ export class GameRuntime {
       if (skillCafeActivities.length > 0) {
         const activity = skillCafeActivities[0]
         this.beginDestinationActivity(activity)
-        this.cafeStep = 5 // 5-step drink order
+        this.cafeStep = activity.goal // one well-timed press per order step
         this.cafeStepStart = Date.now()
         this.luna(`Starting café activity: ${activity.label}. ${activity.description}`)
         return
@@ -1371,15 +1474,15 @@ export class GameRuntime {
       const activity = allDestinationActivities().find(a => a.mechanic === 'skill' && a.label.includes('arcade'))
       if (activity) {
         this.beginDestinationActivity(activity)
-        this.luna(`Starting arcade mini-game: ${activity.label}. ${activity.description}`)
-        this.initGardenPlants() // Initialize garden plants when beginning any activity
+        this.lastArcadeAttemptAt = 0
+        this.luna(`Starting arcade mini-game: ${activity.label}. ${activity.description} Press E when the marker crosses the gold zone.`)
       } else {
         const ecActivities = activitiesForDestination('entertainment-complex')
         const arcadeActivity = ecActivities.find(a => a.mechanic === 'skill')
         if (arcadeActivity) {
           this.beginDestinationActivity(arcadeActivity)
-          this.luna(`Starting arcade mini-game: ${arcadeActivity.label}. ${arcadeActivity.description}`)
-          this.initGardenPlants()
+          this.lastArcadeAttemptAt = 0
+          this.luna(`Starting arcade mini-game: ${arcadeActivity.label}. ${arcadeActivity.description} Press E when the marker crosses the gold zone.`)
         } else {
           this.luna('Arcade machine available — try your skill at the mini-game!')
         }
@@ -1407,17 +1510,6 @@ export class GameRuntime {
       }
       return
     }
-    // For other active activities, a single interact advances progress.
-    const newState = this.performDestinationAction(activeActivityId, 'hit')
-    if (newState === null) {
-      this.luna('That action had no effect right now.')
-    } else if (newState.status === 'completed') {
-      this.luna(`Completed: ${activity.label}. ${newState.message}`)
-      void this.refreshProgression().catch(() => undefined)
-    } else {
-      this.luna(newState.message)
-    }
-    this.tickDestinationActivities(Date.now())
     // Check for contextual activities when no active activity is running.
     // This allows beginning activities from NPC, seat, or interactive context
     // rather than only at dedicated stations.
@@ -1433,7 +1525,7 @@ export class GameRuntime {
       const opportunities = contextualActivityOpportunities(
         destinationActivities,
         context,
-        { completed: this.getCompletedActivityIds() }
+        { completed: [...this.getCompletedActivityIds()] }
       )
       if (opportunities.length > 0) {
         const opp = opportunities[0]

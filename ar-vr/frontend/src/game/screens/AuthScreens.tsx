@@ -36,7 +36,7 @@ export function LoadingPanel() {
  * logins, no embedded service frontends.
  */
 export function LoginPanel() {
-  const { login, register } = useAuth()
+  const { login, register, loginAsGuest } = useAuth()
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -70,6 +70,9 @@ export function LoginPanel() {
         </button>
         <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
           {mode === 'login' ? 'Create an account' : 'I already have an account'}
+        </button>
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={() => loginAsGuest()}>
+          Play as guest — offline, saves on this device
         </button>
         <p className="ory-note">No service logins, no embedded service frontends. ORVYNE talks to its gateway only.</p>
       </div>

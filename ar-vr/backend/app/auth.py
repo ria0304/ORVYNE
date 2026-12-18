@@ -233,6 +233,11 @@ async def _link_wya_inner(db: Session, user_id: str, email: str, password: str, 
         return _classify(e)
 
 
+async def link_wya(db: Session, user_id: str, email: str, password: str, full_name: str) -> str:
+    """Ensure a WYA identity exists for this user (public alias of the inner linker)."""
+    return await _link_wya_inner(db, user_id, email, password, full_name)
+
+
 async def link_tryon_background(user_id: str) -> None:
     """Background-safe TryOn linking: creates its own DB session."""
     from . import database

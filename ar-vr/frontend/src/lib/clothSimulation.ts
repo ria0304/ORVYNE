@@ -369,10 +369,26 @@ export function relaxCloth(
       if (options.collide) {
         for (let i = 0; i < count; i++) {
           if (pinned[i]) continue
-          const corrected = options.collide({ x: position[i * 3], y: position[i * 3 + 1], z: position[i * 3 + 2] })
+          const px = position[i * 3]
+          const py = position[i * 3 + 1]
+          const pz = position[i * 3 + 2]
+          const corrected = options.collide({ x: px, y: py, z: pz })
           position[i * 3] = corrected.x
           position[i * 3 + 1] = corrected.y
           position[i * 3 + 2] = corrected.z
+          // Frictional contact remembers the correction: carry the previous
+          // position by the same delta, so the correction itself adds no
+          // momentum. Without this, a vertex resting against a grippy
+          // collider is re-teleported every step and gains the full
+          // correction as new velocity each step, ratcheting outward until
+          // the cloth explodes. Frictionless contact (friction = 0) keeps
+          // the classic slick behaviour where the correction becomes
+          // sliding velocity, damped only by the friction term below.
+          if (friction > 0) {
+            previous[i * 3] += corrected.x - px
+            previous[i * 3 + 1] += corrected.y - py
+            previous[i * 3 + 2] += corrected.z - pz
+          }
           if (friction > 0) {
             // Bleed velocity on contact: pull the previous position toward the
             // corrected one so the vertex stops skating along the body.

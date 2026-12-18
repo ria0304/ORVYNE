@@ -211,6 +211,35 @@ export function clothPositionsHealthy(
   return true
 }
 
+/**
+ * Per-vertex version of the health check for build-time drape: vertices whose
+ * simulation drifted implausibly far from rest (or went non-finite) revert to
+ * their rest position individually, instead of discarding the whole drape.
+ * A handful of unstable vertices on a coarse cone must not silently turn the
+ * garment back into an undraped primitive.
+ */
+export function clampClothDrift(
+  candidate: ArrayLike<number>,
+  reference: ArrayLike<number>,
+  maxDrift = 0.6,
+): Float32Array {
+  const out = Float32Array.from(reference)
+  if (candidate.length !== reference.length) return out
+  for (let v = 0; v + 2 < reference.length; v += 3) {
+    const x = candidate[v]
+    const y = candidate[v + 1]
+    const z = candidate[v + 2]
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue
+    if (Math.abs(x - reference[v]) > maxDrift) continue
+    if (Math.abs(y - reference[v + 1]) > maxDrift) continue
+    if (Math.abs(z - reference[v + 2]) > maxDrift) continue
+    out[v] = x
+    out[v + 1] = y
+    out[v + 2] = z
+  }
+  return out
+}
+
 /** Combine the built-in body collider with any extra colliders, in order. */
 export function compositeBodyCollision(
   base: ClothCollider,
@@ -270,13 +299,13 @@ export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: 
     selfCollision: true,
     selfCollisionDistance: 0.012,
     selfCollisionStiffness: opts?.selfCollisionStiffness ?? 0.6,
-    friction: opts?.friction ?? preset.friction,
+    friction: opts?.friction ?? preset.friction ?? 0.2,
     spin: opts?.spin,
     inertia: opts?.inertia,
     wind: opts?.wind,
     gravity: opts?.gravity,
   })
-  ;(position.array as Float32Array).set(clothPositionsHealthy(draped, rest) ? draped : rest)
+  ;(position.array as Float32Array).set(clampClothDrift(draped, rest))
   position.needsUpdate = true
   geometry.computeVertexNormals()
   geometry.computeBoundingSphere()
@@ -317,13 +346,13 @@ export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: nu
     selfCollision: true,
     selfCollisionDistance: 0.014,
     selfCollisionStiffness: opts?.selfCollisionStiffness ?? 0.55,
-    friction: opts?.friction ?? preset.friction,
+    friction: opts?.friction ?? preset.friction ?? 0.2,
     spin: opts?.spin,
     inertia: opts?.inertia,
     wind: opts?.wind,
     gravity: opts?.gravity,
   })
-  ;(position.array as Float32Array).set(clothPositionsHealthy(draped, rest) ? draped : rest)
+  ;(position.array as Float32Array).set(clampClothDrift(draped, rest))
   position.needsUpdate = true
   geometry.computeVertexNormals()
   geometry.computeBoundingSphere()

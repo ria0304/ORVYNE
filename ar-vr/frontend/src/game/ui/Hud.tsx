@@ -36,6 +36,10 @@ interface Props {
   onPhotoFilter?: (filter: 'none' | 'warm' | 'mono') => void
   photoSticker?: string
   onPhotoSticker?: (sticker: string) => void
+  /** Nearest-NPC mood/energy/relationship status (optional; hidden when absent). */
+  mood?: number
+  energy?: number
+  relationship?: string
 }
 
 const EMOTES: { id: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit'; label: string; icon: string; angle: number }[] = [
@@ -126,7 +130,7 @@ function Minimap({ player, distance, completed, waypoint }: { player: Props['pla
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker, mood, energy, relationship }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker, mood, energy, relationship = 'neutral' }: Props) {
   const prompt = nearLabel
     ? 'E · ' + nearLabel
     : near === 'mirror'

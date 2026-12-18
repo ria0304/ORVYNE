@@ -87,7 +87,9 @@ def test_register_logs_in_and_links_downstream():
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["token_type"] == "bearer" and body["user"]["email"] == email
-    assert body["services"] == {"wya": "linked", "tryon": "linked"}
+    # Registration returns immediately and links downstream in the background
+    # (cold WYA/TryOn must not stall signup); the settled status is on /me.
+    assert body["services"] == {"wya": "linking", "tryon": "linking"}
     me = client.get("/api/auth/me", headers=_auth(body["access_token"])).json()
     assert me["user"]["email"] == email and me["services"] == {"wya": "linked", "tryon": "linked"}
 
@@ -142,8 +144,11 @@ def test_wya_down_at_signup_is_reported_then_relinked_on_next_login():
     with ds:
         email, pw, r = _register()
         assert r.status_code == 201
-        assert r.json()["services"]["wya"] == "unavailable"      # honest, not "linked"
+        assert r.json()["services"]["wya"] == "linking"          # queued in background
         tok = r.json()["access_token"]
+        # Once the background link settles it honestly reports not linked.
+        me = client.get("/api/auth/me", headers=_auth(tok)).json()
+        assert me["services"]["wya"] == "not_linked"
         assert client.post("/api/wardrobe/browse", headers=_auth(tok)).status_code == 424
         ds.wya = True                                              # WYA comes back
         login = client.post("/api/auth/login", json={"email": email, "password": pw}).json()

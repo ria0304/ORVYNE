@@ -1,5 +1,6 @@
 import type { Look, Mission, Rating, ScoreBreakdown } from './types'
 import type { AvatarOutfitItem } from '../../lib/avatarOutfit'
+import { DESTINATION_SITES } from '../world/destinations'
 
 export const STARTER_LOOKS: Look[] = [
   {
@@ -73,8 +74,10 @@ export function atMissionSpot(x: number, z: number, mission: Mission | null): bo
   return distance !== null && distance <= MISSION_PRESENT_RADIUS_M
 }
 
-/** World points for each mission location id (matches WorldCanvas interact spots). */
-export const MISSION_LOCATIONS: Record<string, { x: number; z: number; label: string }> = {
+/** Lane/home presenting spots (matches WorldCanvas interact spots). The Map
+ *  drawer lists these in its first section; destination venues are listed
+ *  separately below it, so they must not also appear here. */
+export const LANE_MISSION_LOCATIONS: Record<string, { x: number; z: number; label: string }> = {
   'neighbour-studio': { x: 0, z: -22, label: 'Studio 12' },
   'lane-cafe': { x: 6.9, z: -12, label: 'The Lane café' },
   'lane-boutique': { x: -9.5, z: -3.6, label: 'Lane Boutique' },
@@ -84,6 +87,20 @@ export const MISSION_LOCATIONS: Record<string, { x: number; z: number; label: st
   'fitting-room': { x: -12.5, z: -5.6, label: 'Fitting room' },
   'parked-car': { x: 3.4, z: -7, label: 'Your car' },
   'garden-secret': { x: 6.9, z: -16.8, label: 'Café garden corner' },
+}
+
+/** World points for each mission location id: the Lane spots above plus every
+ *  destination venue. Destination-venue missions (Pack 3.2 side chains)
+ *  present at the venue lobby just inside its street door — the same spot the
+ *  player passes on entry, within present radius of the front of the room.
+ *  Without these, missionDistanceM() returned null for every
+ *  destination-located mission and the look could never be presented. */
+export const MISSION_LOCATIONS: Record<string, { x: number; z: number; label: string }> = {
+  ...LANE_MISSION_LOCATIONS,
+  ...Object.fromEntries(DESTINATION_SITES.map(site => [
+    site.destinationId,
+    { x: site.lobbyPoint.x, z: site.lobbyPoint.z, label: site.name },
+  ])),
 }
 
 export function locationForMission(mission: Mission | null): { x: number; z: number; label: string } {

@@ -296,12 +296,75 @@ def _shared_neighbours(destination_id: str, user_id: str) -> int:
     return sum(1 for player in players if player.get("user_id") != user_id)
 
 
+# Canonical destination-activity catalogue (activity_id -> XP), mirroring the
+# frontend `worldDestinations` catalogue + `destinationActivities` slug/mechanic
+# rules exactly. The server is authoritative over rewards: a completion is only
+# accepted (and only pays XP) when the (destination, activity) pair is in this
+# catalogue, so clients cannot mint XP with invented activity ids.
+ACTIVITY_XP: Dict[str, int] = {
+    "luxury-residences:tour-a-residence": 6, "luxury-residences:decorate-a-room": 6,
+    "luxury-residences:host-a-home-visit": 10,
+    "apartment-towers:ride-the-elevator": 14, "apartment-towers:visit-the-rooftop": 6,
+    "apartment-towers:meet-a-neighbour": 10,
+    "waterfront-residences:walk-the-boardwalk": 16, "waterfront-residences:start-the-harbour-ledger": 16,
+    "waterfront-residences:photograph-the-harbour": 6,
+    "mountain-retreats:hike-the-trail": 14, "mountain-retreats:rest-by-the-fire": 6,
+    "mountain-retreats:start-the-long-ascent": 16,
+    "countryside-villas:tour-a-villa": 6, "countryside-villas:walk-the-orchard": 16,
+    "countryside-villas:garden-at-the-greenhouse": 14,
+    "luxury-shopping-avenue:browse-boutiques": 6, "luxury-shopping-avenue:inspect-a-window-display": 14,
+    "luxury-shopping-avenue:people-watch-on-a-bench": 10,
+    "jewellery-district:visit-the-velaris-atelier": 6, "jewellery-district:inspect-a-gem-display": 14,
+    "jewellery-district:attend-a-design-talk": 10,
+    "furniture-market:try-a-chair": 6, "furniture-market:compare-materials": 6,
+    "furniture-market:collect-a-furniture-design": 6,
+    "technology-centre:test-an-avatar-pose": 6, "technology-centre:read-a-tech-display": 14,
+    "technology-centre:ride-the-transit-loop": 14,
+    "libraries-bookstores:read-a-rare-book": 6, "libraries-bookstores:sit-in-the-reading-room": 6,
+    "libraries-bookstores:browse-the-poetry-shelf": 6,
+    "food-markets:taste-a-stall": 10, "food-markets:cook-at-the-counter": 14,
+    "food-markets:start-the-festival-story": 10,
+    "entertainment-complex:play-an-arcade-game": 14, "entertainment-complex:watch-a-short-film": 6,
+    "entertainment-complex:ride-the-escalator": 14,
+    "orvyne-beach:swim": 14, "orvyne-beach:photograph-the-sunset": 6, "orvyne-beach:walk-the-boardwalk": 16,
+    "island-getaway:take-the-ferry": 16, "island-getaway:explore-the-lagoon": 16,
+    "island-getaway:picnic-at-the-pavilion": 6,
+    "botanical-gardens:walk-the-glasshouse": 16, "botanical-gardens:photograph-a-rare-bloom": 6,
+    "botanical-gardens:rest-in-the-shade": 6,
+    "theme-parks:ride-the-wheel": 14, "theme-parks:play-a-booth-game": 14, "theme-parks:watch-the-parade": 6,
+    "sports-complex:join-a-match": 14, "sports-complex:climb-the-wall": 14,
+    "sports-complex:watch-from-the-stands": 6,
+    "wellness-centre:soak-in-the-pool": 6, "wellness-centre:rest-in-the-quiet-room": 6,
+    "wellness-centre:walk-the-garden": 14,
+    "orvyne-museum:attend-an-exhibition": 10, "orvyne-museum:view-a-collection": 6,
+    "orvyne-museum:photograph-an-exhibit": 6,
+    "art-galleries:view-a-show": 6, "art-galleries:attend-a-talk": 10,
+    "art-galleries:leave-a-guestbook-note": 6,
+    "historical-quarter:read-a-plaque": 6, "historical-quarter:walk-the-old-streets": 16,
+    "historical-quarter:photograph-the-square": 6,
+    "concert-venues:watch-a-performance": 14, "concert-venues:tune-the-lights": 14,
+    "concert-venues:meet-friends-at-the-stage": 10,
+    "theatres:see-a-play": 14, "theatres:read-the-programme": 6, "theatres:explore-the-foyer": 16,
+    "cultural-festivals:join-a-seasonal-activity": 6, "cultural-festivals:try-festival-food": 6,
+    "cultural-festivals:watch-a-procession": 10,
+}
+
+
 def complete_activity(db: Session, user_id: str, destination_id: str, activity_id: str) -> Dict[str, Any]:
-    """Record one destination activity completion. Idempotent per activity."""
+    """Record one destination activity completion. Idempotent per activity.
+
+    The pair must exist in ACTIVITY_XP (a known destination and one of its
+    advertised activities); anything else is rejected so the client cannot
+    farm XP with invented ids. XP is awarded server-side, once, at the
+    catalogue rate for that activity.
+    """
     destination = _clean(destination_id, MAX_ID)
     activity = _clean(activity_id, 120)
     if not destination or not activity:
         raise ValueError("destination_id and activity_id are required")
+    xp = ACTIVITY_XP.get(activity)
+    if xp is None or not activity.startswith(f"{destination}:"):
+        raise ValueError("unknown destination activity")
     existing = (
         db.query(database.WorldActivityCompletions)
         .filter_by(user_id=user_id, activity_id=activity)
@@ -334,6 +397,7 @@ def complete_activity(db: Session, user_id: str, destination_id: str, activity_i
         "destination_activity_completed",
         detail={"destination_id": destination, "activity_id": activity},
         dedupe_key=f"activity:{activity}",
+        xp_override=xp,
     )
     db.commit()
     return {"activity": _activity_payload(row), "newly_completed": True}

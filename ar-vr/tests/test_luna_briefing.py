@@ -51,7 +51,12 @@ def section(data, key):
 def seed_all(user_id: str) -> None:
     db = database.get_db_session()
     try:
-        luna_reminders.create(db, user_id, "Water the plants", datetime.now(timezone.utc) + timedelta(hours=1))
+        # Due within today (briefing counts "due today"): now+1h crosses
+        # midnight when the suite runs after 23:00 UTC, which made this
+        # fixture fail for 1h/day. Clamp to just before end of today.
+        _now = datetime.now(timezone.utc)
+        _today_end = _now.replace(hour=23, minute=58, second=0, microsecond=0)
+        luna_reminders.create(db, user_id, "Water the plants", min(_now + timedelta(hours=1), _today_end))
         pet = pet_service.adopt(db, user_id, "dog", "Biscuit")
         row = db.query(database.Pets).filter_by(pet_id=pet["pet_id"]).one()
         row.needs = {"fullness": 10, "happiness": 20, "energy": 30, "hygiene": 60, "bond": 15}

@@ -554,3 +554,37 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
   display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
   max-height: 180px; overflow-y: auto;
 }
+
+/* Pause menu + local daily goals (guest/offline progression loop). */
+.ory-pause-backdrop {
+  position: absolute; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(8, 10, 18, 0.72); backdrop-filter: blur(6px);
+}
+.ory-pause-card {
+  display: flex; flex-direction: column; gap: 10px; align-items: stretch;
+  min-width: 280px; max-width: 360px; padding: 26px 28px;
+  border-radius: var(--ory-radius, 16px); border: 1px solid var(--ory-line);
+  background: var(--ory-glass-strong, rgba(16, 18, 28, 0.94)); color: var(--ory-ivory);
+  text-align: center;
+}
+.ory-pause-card h2 { margin: 2px 0 4px; letter-spacing: 0.22em; }
+.ory-pause-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.ory-goals {
+  position: absolute; left: 228px; bottom: 18px; z-index: 30;
+  width: 230px; border-radius: 12px; border: 1px solid var(--ory-line);
+  background: rgba(10, 12, 20, 0.82); color: var(--ory-ivory); overflow: hidden;
+}
+@media (max-width: 760px) {
+  .ory-goals { left: 12px; bottom: 76px; width: 200px; }
+}
+.ory-goals-head {
+  display: flex; width: 100%; justify-content: space-between; gap: 8px;
+  padding: 9px 11px; background: none; border: 0; color: var(--ory-ivory);
+  font-size: 11px; cursor: pointer; text-align: left;
+}
+.ory-goals-list { list-style: none; margin: 0; padding: 4px 11px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ory-goals-list li { display: flex; flex-direction: column; font-size: 12px; }
+.ory-goals-list li small { color: var(--ory-dim); font-size: 10px; }
+.ory-goals-list li.is-done { color: var(--ory-gold, #e8c37a); }
+.ory-goals-foot { border-top: 1px solid var(--ory-line); padding-top: 6px; }

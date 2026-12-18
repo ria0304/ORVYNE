@@ -34,6 +34,8 @@ from sqlalchemy.exc import IntegrityError
 from . import database
 from sqlalchemy import select, update
 
+VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
+
 # ─── Sync job tracking ──────────────────────────────────────────────
 # Tracks failed synchronization attempts across services (WYA, BATISSE, TryOn, VELARIS).
 # Enables automatic reconciliation rather than relying on manual browsing.

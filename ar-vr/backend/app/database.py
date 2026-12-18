@@ -20,11 +20,28 @@ import time
 from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, text, Column, Integer, String, DateTime, func, JSON, Table
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from .db_base import Base, BaseModelMixin, SessionLocal, engine, logger  # noqa: F401
+
+# ─── Sync job tracking ──────────────────────────────────────────────
+# Tracks failed synchronization attempts across services (WYA, BATISSE, TryOn, VELARIS).
+# Enables automatic reconciliation rather than relying on manual browsing.
+SYNC_JOBS_TABLE = Table(
+    "sync_jobs",
+    Base.metadata,
+    Column("id", Integer, primary_key=True, index=True),
+    Column("user_id", String(120), index=True, nullable=False),
+    Column("service", String(32), index=True, nullable=False),  # "wya" | "velaris" | "tryon" | "batisse"
+    Column("job_type", String(32), nullable=False),  # "wardrobe_sync" | "purchase_mirror" | "equip_state" | "other"
+    Column("status", String(16), default="failed", nullable=False),  # "pending" | "failed" | "succeeded"
+    Column("details", JSON, nullable=True),
+    Column("created_at", DateTime(timezone=True), default=func.now()),
+    Column("attempted_at", DateTime(timezone=True), nullable=True),
+    Column("completed_at", DateTime(timezone=True), nullable=True),
+)
 
 from .models_core import *  # noqa: F401,F403
 from .models_companion import *  # noqa: F401,F403

@@ -3218,17 +3218,37 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
         items = []
         wya_available = False
     if wya_available:
-        # Converge the unified mirror with the live WYA wardrobe (best-effort:
-        # a mirror failure must never break browsing the real wardrobe).
+        # Converge the unified mirror with the live WYA wardrobe.
+        # Track sync attempts so failed mirrors can be automatically reconciled.
         sync_db = database.get_db_session()
         try:
             inventory_service.sync_wya_wardrobe(sync_db, auth_user_id, items)
             sync_db.commit()
-        except Exception:
+            # Record success so reconciliation doesn't retry indefinitely
+            from . import inventory_service as _is
+            _is._record_sync_job(sync_db, auth_user_id, service="wya", job_type="wardrobe_sync", details={"status": "succeeded"})
+        except Exception as exc:
             sync_db.rollback()
+            # Record the failure for automatic later reconciliation
+            from . import inventory_service as _is
+            _is._record_sync_job(sync_db, auth_user_id, service="wya", job_type="wardrobe_sync", details={"status": "failed", "error": str(exc)[:200]})
             logger.warning("Failed to sync the WYA wardrobe mirror", exc_info=True)
         finally:
             sync_db.close()
+        # Automatic reconciliation: if the mirror failed, try to repair it
+        # without requiring the user to browse again.
+        recon_db = database.get_db_session()
+        try:
+            recon_result = inventory_service.reconcile_sync_jobs(recon_db, auth_user_id)
+            if recon_result["still_failed"] > 0:
+                logger.info(
+                    "Auto-reconciliation: %d of %d WYA sync jobs still need attention",
+                    recon_result["still_failed"], recon_result["total"],
+                )
+        except Exception as exc:
+            logger.warning("Auto-reconciliation failed: %s", exc)
+        finally:
+            recon_db.close()
     # A clothing purchase is written into WYA first, then also appears in the
     # mall-owned projection. Keep one wardrobe card per real garment.
     seen_ids = {str(existing.get('item_id')) for existing in items}

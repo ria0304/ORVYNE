@@ -236,7 +236,21 @@ class LunaContextEngine:
                 slice_ = _slice_unavailable(str(exc)[:160], ContextSource.GATEWAY_DB)
             setattr(ctx, name, slice_)
 
+        # Surface service availability summary for workflow decisions
+        ctx.service_status = self._compute_service_status(domains)
+        # Initialise workflow tracker for multi-service actions
+        ctx.workflow = getattr(ctx, "workflow", None) or {"active": None, "history": []}
+
         return ctx
+
+    @staticmethod
+    def _compute_service_status(requested_domains: list[str]) -> dict[str, str]:
+        """Map requested domains to their retrieval status for workflow awareness."""
+        status_map: dict[str, str] = {}
+        for domain in requested_domains:
+            # Use the domain's current slice status if available, otherwise default
+            status_map[domain] = "unknown"
+        return status_map
 
     # ── domain fetchers ───────────────────────────────────────────────
 

@@ -1,8 +1,10 @@
 """Coverage for the CAD / realistic / beauty / board / PDF pipeline (no API keys)."""
 import base64
+import glob
 import io
 import os
 import re
+from pathlib import Path
 
 import main
 import pytest
@@ -15,10 +17,33 @@ PHOENIX = {"type": "animal",
            "description": "phoenix with spread wings and ruby eye, standing on hind legs"}
 TYPES = ["Ring", "Necklace", "Earrings", "Bracelet", "Brooch", "Tiara", "Pendant"]
 VIEWS = ["front", "perspective", "side", "back"]
+REPO_DIR = Path(__file__).resolve().parents[1]
+CHECKPOINT_DIR = REPO_DIR / "backend" / "ml" / "checkpoints"
+LIVE_MODEL_FILES = [
+    CHECKPOINT_DIR / "type_classifier.pt",
+    CHECKPOINT_DIR / "class_to_idx.json",
+    CHECKPOINT_DIR / "style_classifier.pt",
+    CHECKPOINT_DIR / "style_class_to_idx.json",
+    CHECKPOINT_DIR / "similarity_embeddings.npy",
+    CHECKPOINT_DIR / "similarity_metadata.json",
+]
 
 
 def _client():
     return TestClient(main.app)
+
+
+def _require_live_models():
+    missing = [path.name for path in LIVE_MODEL_FILES if not path.exists()]
+    if missing:
+        pytest.skip(f"live ML checkpoints not available: {', '.join(missing)}")
+
+
+def _ring_photos():
+    photos = sorted(glob.glob(str(REPO_DIR / "ml_training/data/test/ring/*.jpg")))
+    if not photos:
+        pytest.skip("ring test photos not available")
+    return photos
 
 
 # ── CAD engine ──────────────────────────────────────────────────────────────
@@ -203,6 +228,8 @@ def test_board_all_types():
 
 # ── ML modules 1, 2, 4 (live checkpoints) ────────────────────────────────────
 def test_ml_health_flags():
+    _require_live_models()
+    photos = _ring_photos()
     c = _client()
     before = c.get("/api/health").json()
     assert all(value in {"deferred", "ready", "unavailable"} for value in before["ml_status"].values())
@@ -211,10 +238,7 @@ def test_ml_health_flags():
     assert c.post("/api/classify-type", json={"image": image}).status_code == 200
     assert c.post("/api/classify-style", json={"image": image}).status_code == 200
     assert c.post("/api/find-similar", json={"image": image, "top_k": 3}).status_code == 200
-    import glob
-    photo = sorted(glob.glob("ml_training/data/test/ring/*.jpg"))[0]
-    with open(photo, "rb") as handle:
-        import base64
+    with open(photos[0], "rb") as handle:
         ring = base64.b64encode(handle.read()).decode()
     assert c.post("/api/detect-gemstones", json={"image": ring}).status_code == 200
 
@@ -236,12 +260,14 @@ def _sample_b64():
 
 
 def test_classify_type_live():
+    _require_live_models()
     c = _client()
     r = c.post("/api/classify-type", json={"image": _sample_b64()})
     assert r.status_code == 200 and r.json()["available"] is True
 
 
 def test_classify_style_live():
+    _require_live_models()
     c = _client()
     r = c.post("/api/classify-style", json={"image": _sample_b64()})
     assert r.status_code == 200
@@ -249,6 +275,7 @@ def test_classify_style_live():
 
 
 def test_find_similar_live():
+    _require_live_models()
     c = _client()
     r = c.post("/api/find-similar", json={"image": _sample_b64(), "top_k": 3})
     assert r.status_code == 200
@@ -261,9 +288,7 @@ def _first_detection_over_ring_photos(post):
     A single fixture photo may show a plain band (nothing to detect), so the
     live contract is: across real ring photos the hybrid backend
     (yolo/owlvit/cv-color) localises at least one gemstone."""
-    import glob
-
-    for photo in sorted(glob.glob("ml_training/data/test/ring/*.jpg"))[:8]:
+    for photo in _ring_photos()[:8]:
         with open(photo, "rb") as f:
             img = base64.b64encode(f.read()).decode()
         body = post(img)
@@ -275,6 +300,7 @@ def _first_detection_over_ring_photos(post):
 
 def test_detect_gemstones_live():
     """Module 3 hybrid backend: detects a gemstone in a real ring photo."""
+    _ring_photos()
     c = _client()
 
     def post(img):
@@ -289,13 +315,12 @@ def test_detect_gemstones_live():
 
 
 def test_gemstone_hint_flows_to_design():
-    import glob
-
+    photos = _ring_photos()
     from backend.design import resolve_gemstone_hint
     from backend.schemas import DesignRequest
 
     hint = None
-    for photo in sorted(glob.glob("ml_training/data/test/ring/*.jpg"))[:8]:
+    for photo in photos[:8]:
         with open(photo, "rb") as f:
             img = base64.b64encode(f.read()).decode()
         hint = resolve_gemstone_hint(DesignRequest(prompt="ring", inputType="photo", image=img))

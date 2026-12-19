@@ -7,7 +7,7 @@ httpx==0.29.0
 numpy==2.5.5
 pillow==13.0.0
 requests>=2.31.0
-rembg==2.0.94
+rembg[cpu]==2.0.94
 mediapipe==0.10.35
 opencv-python-headless==4.13.0.92
 scipy==1.18.1

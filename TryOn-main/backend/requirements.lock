@@ -51,7 +51,9 @@ filelock==4.6.2
     #   huggingface-hub
     #   torch
 flatbuffers==25.12.19
-    # via mediapipe
+    # via
+    #   mediapipe
+    #   onnxruntime
 fonttools==4.69.1
     # via matplotlib
 fsspec==2026.9.0
@@ -121,6 +123,7 @@ numpy==2.5.5
     #   matplotlib
     #   mediapipe
     #   numba
+    #   onnxruntime
     #   opencv-contrib-python
     #   opencv-python-headless
     #   pymatting
@@ -169,6 +172,8 @@ nvidia-nvshmem-cu13==3.8.0
     # via torch
 nvidia-nvtx==13.2.86
     # via cuda-toolkit
+onnxruntime==1.32.0
+    # via rembg
 opencv-contrib-python==5.1.0.95
     # via mediapipe
 opencv-python-headless==4.13.0.92
@@ -178,6 +183,7 @@ packaging==26.4
     #   huggingface-hub
     #   kernels
     #   matplotlib
+    #   onnxruntime
     #   pytest
     #   transformers
 pillow==13.0.0
@@ -190,6 +196,8 @@ pluggy==1.7.0
     # via
     #   pytest
     #   pytest-cov
+protobuf==7.37.1
+    # via onnxruntime
 pycparser==3.12
     # via cffi
 pydantic==2.13.5

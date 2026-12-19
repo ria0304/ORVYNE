@@ -81,6 +81,20 @@ export interface OwnedRow {
   [key: string]: unknown
 }
 
+export interface RefundRow {
+  refund_id: string
+  purchase_id: string
+  listing_id: string
+  creation_id: string
+  amount: number
+  reason?: string
+  status: string
+  resolution_reason?: string
+  created_at?: string | null
+  resolved_at?: string | null
+  [key: string]: unknown
+}
+
 export const CREATION_KINDS = [
   'home-design', 'environment', 'building', 'object',
   'fashion-collection', 'jewellery', 'artwork', 'experience',
@@ -184,6 +198,20 @@ export async function purchaseListing(listingId: string): Promise<unknown> {
 export async function listOwned(): Promise<OwnedRow[]> {
   const response = await api<{ owned: OwnedRow[] }>('/api/marketplace/owned')
   return response.owned ?? []
+}
+
+/** Open a refund request for one of my marketplace purchases (admin resolves it). */
+export async function requestRefund(purchaseId: string, reason = ''): Promise<RefundRow> {
+  return api<RefundRow>(`/api/marketplace/purchases/${encodeURIComponent(purchaseId)}/refund`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
+}
+
+/** My marketplace refund requests and their dispute status. */
+export async function listRefunds(): Promise<RefundRow[]> {
+  const response = await api<{ refunds: RefundRow[] }>('/api/marketplace/refunds')
+  return response.refunds ?? []
 }
 
 /**

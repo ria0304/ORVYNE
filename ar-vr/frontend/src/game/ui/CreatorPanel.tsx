@@ -9,6 +9,7 @@ import type { CareerProjectRow, CareerRow, CommissionRow, CommunityDetail, Commu
 import {
   CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, creationSceneToFurniture,
   type CreationRow, type CreationSceneData, type DiscoveryRow, type ListingRow, type OwnedRow,
+  type RefundRow,
 } from '../net/creatorApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeFurnitureItem } from '../state/types'
@@ -360,6 +361,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [creations, setCreations] = useState<CreationRow[]>([])
   const [listings, setListings] = useState<ListingRow[]>([])
   const [owned, setOwned] = useState<OwnedRow[]>([])
+  const [refunds, setRefunds] = useState<RefundRow[]>([])
   const [discover, setDiscover] = useState<DiscoveryRow[]>([])
   const [discoverQuery, setDiscoverQuery] = useState('')
   const [discoverSort, setDiscoverSort] = useState<'recent' | 'featured' | 'popular'>('featured')
@@ -430,6 +432,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     gw.creator.listCreations(true).then(setCreations).catch(() => setCreations([]))
     gw.creator.searchListings().then(setListings).catch(() => setListings([]))
     gw.creator.listOwned().then(setOwned).catch(() => setOwned([]))
+    gw.creator.listRefunds().then(setRefunds).catch(() => setRefunds([]))
     gw.creator.discoverCreations('', undefined, 'featured').then(result => setDiscover(result.creations)).catch(() => setDiscover([]))
   }
   useEffect(() => { load(); loadCollections() }, [])
@@ -481,6 +484,13 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     void run(
       () => gw.creator.purchaseListing(listing.listing_id),
       `Bought “${listing.title}” — it is in “I own these” below, ready to place in your home.`,
+    )
+  }
+
+  const requestRefundFor = (row: OwnedRow) => {
+    void run(
+      () => gw.creator.requestRefund(row.purchase_id, 'Requested from Creator Panel'),
+      'Refund requested — an admin reviews disputes. Nothing changes until it is approved.',
     )
   }
 
@@ -717,10 +727,11 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
           {owned.slice(0, 8).map(row => {
             const title = creations.find(creation => creation.creation_id === row.creation_id)?.title
               ?? listings.find(listing => listing.creation_id === row.creation_id)?.title
+            const pendingRefund = refunds.some(refund => refund.purchase_id === row.purchase_id && refund.status === 'pending')
             return (
             <div key={row.purchase_id} className="ory-friend-row">
               <strong>{title ?? row.creation_id}</strong>
-              <small>bought for {row.price_credits} ORV{title ? ` · ${row.creation_id}` : ''}</small>
+              <small>bought for {row.price_credits} ORV{title ? ` · ${row.creation_id}` : ''}{pendingRefund ? ' · refund pending review' : ''}</small>
               {onImportToHome && (
                 <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || importDisabled}
                   onClick={() => placeInHome(row.creation_id, title ?? 'Purchased creation')}>
@@ -733,9 +744,26 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
                   Visit
                 </button>
               )}
+              {!pendingRefund && (
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => requestRefundFor(row)}>
+                  Request refund
+                </button>
+              )}
             </div>
             )
           })}
+          {refunds.length > 0 && (
+            <>
+              <h4 className="ory-mission-season">Refund requests</h4>
+              {refunds.slice(0, 8).map(refund => (
+                <div key={refund.refund_id} className="ory-friend-row">
+                  <strong>{refund.status === 'pending' ? 'Refund pending review' : refund.status === 'approved' ? 'Refund approved' : 'Refund declined'}</strong>
+                  <small>{refund.amount} ORV{refund.resolution_reason ? ` · ${refund.resolution_reason}` : ''}</small>
+                </div>
+              ))}
+            </>
+          )}
         </>
       )}
 

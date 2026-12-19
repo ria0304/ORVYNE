@@ -44,6 +44,19 @@ class Account(Base):
     session_ids = Column(JSON, nullable=True, default=dict)
 
 
+class PasswordResetToken(Base):
+    """A single-use, expiring account-recovery token (only its hash is stored)."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    account_id = Column(String(64), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class DownstreamLink(Base):
     """Maps an ORVYNE account to its account inside one downstream project.
 

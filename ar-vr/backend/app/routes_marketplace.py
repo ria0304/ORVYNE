@@ -9,7 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from . import creation_studio, database
 from .auth import get_current_user
 from .gateway_helpers import _record_activity, _require_admin
-from .schemas import ListingCreateBody, ListingModerateBody, ListingReportBody, ListingReviewBody
+from .schemas import (
+    ListingCreateBody,
+    ListingModerateBody,
+    ListingReportBody,
+    ListingReviewBody,
+    RefundRequestBody,
+    RefundResolveBody,
+)
 
 router = APIRouter()
 
@@ -84,6 +91,40 @@ async def marketplace_purchase(listing_id: str, auth_user_id: str = Depends(get_
     try:
         result = creation_studio.purchase_listing(db, auth_user_id, listing_id)
         _record_activity(auth_user_id, "marketplace_purchase", {"listing_id": listing_id, "price": result["price_credits"]}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@router.post("/api/marketplace/purchases/{purchase_id}/refund", tags=["marketplace"], summary="Request a refund for one of my marketplace purchases")
+async def marketplace_request_refund(purchase_id: str, body: RefundRequestBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = creation_studio.request_refund(db, auth_user_id, purchase_id, body.reason)
+        _record_activity(auth_user_id, "marketplace_refund_requested", {"purchase_id": purchase_id, "refund_id": result["refund_id"]}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@router.get("/api/marketplace/refunds", tags=["marketplace"], summary="My marketplace refund requests")
+async def marketplace_refunds(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        refunds = creation_studio.list_refunds(db, auth_user_id)
+        return {"refunds": refunds, "total": len(refunds)}
+    finally:
+        db.close()
+
+
+@router.post("/api/marketplace/refunds/{refund_id}/resolve", tags=["marketplace", "moderation"], summary="Approve or reject a refund request (admin)")
+async def marketplace_resolve_refund(refund_id: str, body: RefundResolveBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        result = creation_studio.resolve_refund(db, auth_user_id, refund_id, body.decision, body.reason)
+        if result.get("status") == "approved":
+            _record_activity(result["buyer_id"], "marketplace_refund_approved", {"refund_id": refund_id}, db=db)
         return result
     finally:
         db.close()

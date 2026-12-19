@@ -18,6 +18,7 @@ import json
 import math
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import func, or_
@@ -59,6 +60,7 @@ MAX_VERSIONS = 50
 MAX_PRICE = 100_000
 MAX_TITLE = 120
 MAX_DESCRIPTION = 1000
+REFUND_WINDOW_DAYS = 7
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
 _ASSET_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -1015,6 +1017,12 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
         raise StudioError(403, "You cannot purchase from this creator")
     if db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first() is not None:
         raise StudioError(409, "You already own this creation")
+    # Each purchase cycle gets its own ledger key: after a refund the same
+    # buyer may buy the listing again and must be charged again. A retry of
+    # the same purchase still replays the same key (no double charge).
+    refunded_count = int(db.query(func.count(database.MarketplaceRefunds.id)).filter_by(
+        listing_id=row.listing_id, buyer_id=user_id, status="approved",
+    ).scalar() or 0)
     try:
         transfer = mall.transfer_credits(
             db,
@@ -1023,7 +1031,7 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
             amount=int(row.price_credits),
             kind="marketplace_purchase",
             description=f"ORVYNE marketplace purchase {row.listing_id}",
-            idempotency_key=f"marketplace:{row.listing_id}:{user_id}",
+            idempotency_key=f"marketplace:{row.listing_id}:{user_id}:{refunded_count}",
             details={"listing_id": row.listing_id, "creation_id": row.creation_id},
         )
     except mall.MallError as error:
@@ -1177,6 +1185,131 @@ def creator_reputation(db: Session, user_id: str) -> Dict[str, Any]:
         "total_likes": total_likes,
     })
     return enhanced
+
+
+# ── Refunds and disputes ────────────────────────────────────────────────────
+
+def _refund_payload(row: database.MarketplaceRefunds) -> Dict[str, Any]:
+    return {
+        "refund_id": row.refund_id,
+        "purchase_id": row.purchase_id,
+        "listing_id": row.listing_id,
+        "creation_id": row.creation_id,
+        "buyer_id": row.buyer_id,
+        "seller_id": row.seller_id,
+        "amount": int(row.amount or 0),
+        "currency": "ORV",
+        "reason": row.reason or "",
+        "status": row.status,
+        "resolution_reason": row.resolution_reason or "",
+        "resolved_by": row.resolved_by,
+        "refund_transaction_id": row.refund_transaction_id,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
+    }
+
+
+def request_refund(db: Session, user_id: str, purchase_id: str, reason: str = "") -> Dict[str, Any]:
+    """Open a refund request for one of the caller's marketplace purchases."""
+    purchase = db.query(database.MarketplacePurchases).filter_by(purchase_id=purchase_id).first()
+    if purchase is None or purchase.buyer_id != user_id:
+        raise StudioError(404, "Purchase not found")
+    pending = db.query(database.MarketplaceRefunds).filter_by(
+        purchase_id=purchase_id, status="pending",
+    ).first()
+    if pending is not None:
+        raise StudioError(409, "A refund request for this purchase is already pending")
+    created = purchase.created_at
+    if created is not None:
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - created > timedelta(days=REFUND_WINDOW_DAYS):
+            raise StudioError(409, "The refund window for this purchase has closed")
+    row = database.MarketplaceRefunds(
+        refund_id=f"ref_{uuid.uuid4().hex[:16]}",
+        purchase_id=purchase.purchase_id,
+        listing_id=purchase.listing_id,
+        creation_id=purchase.creation_id,
+        buyer_id=purchase.buyer_id,
+        seller_id=purchase.seller_id,
+        amount=int(purchase.price_credits),
+        reason=_clean_text(reason, 500),
+        status="pending",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _refund_payload(row)
+
+
+def list_refunds(db: Session, user_id: str) -> list[Dict[str, Any]]:
+    """The caller's own refund requests, newest first."""
+    rows = db.query(database.MarketplaceRefunds).filter_by(buyer_id=user_id).order_by(
+        database.MarketplaceRefunds.created_at.desc(),
+    ).all()
+    return [_refund_payload(row) for row in rows]
+
+
+def resolve_refund(db: Session, admin_id: str, refund_id: str, decision: str, reason: str = "") -> Dict[str, Any]:
+    """Approve or reject a refund request (admin only; enforced by the route).
+
+    Approval returns the credits from the seller to the buyer through the
+    ledger and revokes the buyer's ownership so the creation is no longer
+    accessible (and can be purchased again). The transfer is idempotent per
+    purchase, and a resolved request can never be resolved twice.
+    """
+    if decision not in ("approve", "reject"):
+        raise StudioError(422, "decision must be approve or reject")
+    row = db.query(database.MarketplaceRefunds).filter_by(refund_id=refund_id).first()
+    if row is None:
+        raise StudioError(404, "Refund request not found")
+    if row.status != "pending":
+        raise StudioError(409, "This refund request was already resolved")
+    if decision == "reject":
+        row.status = "rejected"
+        row.resolution_reason = _clean_text(reason, 500)
+        row.resolved_by = admin_id
+        row.resolved_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(row)
+        return _refund_payload(row)
+
+    purchase = db.query(database.MarketplacePurchases).filter_by(purchase_id=row.purchase_id).first()
+    if purchase is None:
+        raise StudioError(409, "This purchase has already been refunded")
+    key = f"marketplace-refund:{purchase.purchase_id}"
+    try:
+        transfer = mall.transfer_credits(
+            db,
+            sender_id=row.seller_id,
+            receiver_id=row.buyer_id,
+            amount=int(row.amount),
+            kind="marketplace_refund",
+            description=f"ORVYNE marketplace refund {row.listing_id}",
+            idempotency_key=key,
+            details={"listing_id": row.listing_id, "creation_id": row.creation_id, "refund_id": row.refund_id},
+        )
+    except mall.MallError as error:
+        raise StudioError(error.status_code, error.detail) from error
+    inventory_service.revoke_marketplace_purchase(db, row.buyer_id, row.creation_id)
+    db.delete(purchase)
+    listing = db.query(database.MarketplaceListings).filter_by(listing_id=row.listing_id).first()
+    if listing is not None and int(listing.purchase_count or 0) > 0:
+        listing.purchase_count = int(listing.purchase_count) - 1
+    tx = db.query(database.MallTransactions).filter_by(
+        user_id=row.seller_id, idempotency_key=key,
+    ).first()
+    row.status = "approved"
+    row.resolution_reason = _clean_text(reason, 500)
+    row.resolved_by = admin_id
+    row.resolved_at = datetime.now(timezone.utc)
+    row.refund_transaction_id = int(tx.id) if tx is not None else None
+    db.commit()
+    db.refresh(row)
+    payload = _refund_payload(row)
+    payload["wallet"] = transfer.get("receiver_wallet")
+    payload["seller_wallet"] = transfer.get("sender_wallet")
+    return payload
 
 
 def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = None, bio: Optional[str] = None, attribution_name: Optional[str] = None, website: Optional[str] = None, location: Optional[str] = None, portfolio_type: Optional[str] = None, creative_fields: Optional[List[str]] = None, social_links: Optional[Dict[str, str]] = None) -> Dict[str, Any]:

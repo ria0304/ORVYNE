@@ -208,6 +208,8 @@ export interface GameGateway {
     searchListings: typeof creatorApi.searchListings
     purchaseListing: typeof creatorApi.purchaseListing
     listOwned: typeof creatorApi.listOwned
+    requestRefund: typeof creatorApi.requestRefund
+    listRefunds: typeof creatorApi.listRefunds
     updateCreation: typeof creatorApi.updateCreation
     mergeCreationScene: typeof creatorApi.mergeCreationScene
     discoverCreations: typeof creatorApi.discoverCreations
@@ -457,6 +459,8 @@ export function createGameGateway(): GameGateway {
       searchListings: creatorApi.searchListings,
       purchaseListing: creatorApi.purchaseListing,
       listOwned: creatorApi.listOwned,
+      requestRefund: creatorApi.requestRefund,
+      listRefunds: creatorApi.listRefunds,
       updateCreation: creatorApi.updateCreation,
       mergeCreationScene: creatorApi.mergeCreationScene,
       discoverCreations: creatorApi.discoverCreations,

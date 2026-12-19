@@ -1184,6 +1184,19 @@ class ListingReviewBody(BaseModel):
     body: str = Field(default="", max_length=1000)
 
 
+class RefundRequestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(default="", max_length=500)
+
+
+class RefundResolveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+    reason: str = Field(default="", max_length=500)
+
+
 class CreationIntegrateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

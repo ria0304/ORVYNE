@@ -1,6 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useAuth } from '../../lib/auth'
-import { ApiError } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
+
+function recoveryTokenFromUrl(): string {
+  try {
+    return new URLSearchParams(globalThis.location?.search ?? '').get('recovery_token') ?? ''
+  } catch {
+    return ''
+  }
+}
 
 const STYLE_TIPS = [
   'Warm neutrals read smart-casual at Studio 12.',
@@ -37,15 +45,20 @@ export function LoadingPanel() {
  */
 export function LoginPanel() {
   const { login, register, loginAsGuest } = useAuth()
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'register' | 'recover' | 'reset'>(() => (recoveryTokenFromUrl() ? 'reset' : 'login'))
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
+  const [recoveryToken, setRecoveryToken] = useState(recoveryTokenFromUrl)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const submit = async () => {
     setBusy(true)
     setError('')
+    setNote('')
     try {
       if (mode === 'login') await login(email, password)
       else await register(email, password, fullName || email.split('@')[0])
@@ -55,22 +68,102 @@ export function LoginPanel() {
       setBusy(false)
     }
   }
+  const submitRecoveryRequest = async () => {
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      const res = await api<{ message?: string }>('/api/auth/recover/request', {
+        method: 'POST', body: JSON.stringify({ email }),
+      })
+      setNote(res.message ?? 'If that email is registered, a recovery link has been sent.')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The recovery request could not be sent.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const submitRecoveryConfirm = async () => {
+    if (newPassword.length < 8) { setError('Use at least 8 characters for your new password.'); return }
+    if (newPassword !== confirmPassword) { setError('The two passwords do not match.'); return }
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      await api('/api/auth/recover/confirm', {
+        method: 'POST', body: JSON.stringify({ token: recoveryToken.trim(), new_password: newPassword }),
+      })
+      setMode('login')
+      setPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setRecoveryToken('')
+      setNote('Password updated — sign in with your new password.')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'The password could not be updated.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const showEmail = mode === 'login' || mode === 'register' || mode === 'recover'
   return (
     <main className="ory-login">
       <div className="ory-login-card">
         <p className="ory-eyebrow">One login · one avatar · one world</p>
         <h1>ORVYNE</h1>
-        <p>{mode === 'login' ? 'Return to your Lane.' : 'Create one ORVYNE account and keep everything in the world.'}</p>
-        <label><span>Email</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" /></label>
+        <p>
+          {mode === 'login' ? 'Return to your Lane.'
+            : mode === 'register' ? 'Create one ORVYNE account and keep everything in the world.'
+            : mode === 'recover' ? 'Enter your account email to request a recovery link.'
+            : 'Choose a new password for your ORVYNE account.'}
+        </p>
+        {showEmail && <label><span>Email</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" /></label>}
         {mode === 'register' && <label><span>Name</span><input value={fullName} onChange={e => setFullName(e.target.value)} autoComplete="name" /></label>}
-        <label><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
+        {(mode === 'login' || mode === 'register') && <label><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>}
+        {mode === 'reset' && (
+          <>
+            <label><span>Recovery code</span><input value={recoveryToken} onChange={e => setRecoveryToken(e.target.value)} autoComplete="one-time-code" /></label>
+            <label><span>New password</span><input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} autoComplete="new-password" /></label>
+            <label><span>Confirm new password</span><input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" /></label>
+          </>
+        )}
+        {note && <p className="ory-note" role="status">{note}</p>}
         {error && <p className="ory-error" role="alert">{error}</p>}
-        <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !email || !password} onClick={() => void submit()}>
-          {busy ? 'Connecting…' : mode === 'login' ? 'Sign in' : 'Create account'}
-        </button>
-        <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
-          {mode === 'login' ? 'Create an account' : 'I already have an account'}
-        </button>
+        {(mode === 'login' || mode === 'register') && (
+          <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !email || !password} onClick={() => void submit()}>
+            {busy ? 'Connecting…' : mode === 'login' ? 'Sign in' : 'Create account'}
+          </button>
+        )}
+        {mode === 'recover' && (
+          <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !email} onClick={() => void submitRecoveryRequest()}>
+            {busy ? 'Sending…' : 'Send recovery link'}
+          </button>
+        )}
+        {mode === 'reset' && (
+          <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !recoveryToken || !newPassword} onClick={() => void submitRecoveryConfirm()}>
+            {busy ? 'Saving…' : 'Set new password'}
+          </button>
+        )}
+        {mode === 'login' && (
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode('recover'); setError(''); setNote('') }}>
+            Forgot password?
+          </button>
+        )}
+        {(mode === 'login' || mode === 'register') && (
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNote('') }}>
+            {mode === 'login' ? 'Create an account' : 'I already have an account'}
+          </button>
+        )}
+        {(mode === 'recover' || mode === 'reset') && (
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode('login'); setError(''); setNote('') }}>
+            Back to sign in
+          </button>
+        )}
+        {mode === 'recover' && (
+          <button type="button" className="ory-btn ory-btn--link" onClick={() => { setMode('reset'); setError(''); setNote('') }}>
+            I already have a recovery code
+          </button>
+        )}
         <button type="button" className="ory-btn ory-btn--ghost" onClick={() => loginAsGuest()}>
           Play as guest — offline, saves on this device
         </button>

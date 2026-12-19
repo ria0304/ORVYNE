@@ -152,6 +152,38 @@ class MarketplacePurchases(Base):
     )
 
 
+class MarketplaceRefunds(Base):
+    """A buyer's refund request against a marketplace purchase (virtual credits).
+
+    One purchase can have at most one pending request; approved/rejected
+    requests are kept as the dispute history. Approving a refund moves the
+    credits back from the seller to the buyer and removes the buyer's
+    ownership of the creation.
+    """
+
+    __tablename__ = "marketplace_refunds"
+
+    id = Column(Integer, primary_key=True, index=True)
+    refund_id = Column(String(64), nullable=False, unique=True, index=True)
+    purchase_id = Column(String(64), nullable=False, index=True)
+    listing_id = Column(String(64), nullable=False, index=True)
+    creation_id = Column(String(64), nullable=False)
+    buyer_id = Column(String(64), nullable=False, index=True)
+    seller_id = Column(String(64), nullable=False, index=True)
+    amount = Column(Integer, nullable=False)
+    reason = Column(String(500), nullable=False, default="")
+    status = Column(String(20), nullable=False, default="pending")  # pending | approved | rejected
+    resolution_reason = Column(String(500), nullable=False, default="")
+    resolved_by = Column(String(64), nullable=True)
+    refund_transaction_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_marketplace_refund_purchase", "purchase_id", "status"),
+    )
+
+
 class CreatorProfiles(BaseModelMixin, Base):
     __tablename__ = "creator_profiles"
 

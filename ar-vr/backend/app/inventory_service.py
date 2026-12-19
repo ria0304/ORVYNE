@@ -825,6 +825,19 @@ def record_marketplace_purchase(
     )
 
 
+def revoke_marketplace_purchase(db: Any, user_id: str, creation_id: str) -> int:
+    """Remove the buyer's owned-item mirror when a marketplace purchase is refunded."""
+    cleaned = _clean(creation_id)
+    if not cleaned:
+        return 0
+    deleted = (
+        db.query(database.OwnedItems)
+        .filter_by(user_id=user_id, item_id=f"creation:{cleaned}", source="creator")
+        .delete(synchronize_session=False)
+    )
+    return int(deleted or 0)
+
+
 def _reward_kind(unlock_kind: Any, unlock_key: str) -> str:
     kind = _clean(unlock_kind, 32).lower()
     if kind == "furniture":

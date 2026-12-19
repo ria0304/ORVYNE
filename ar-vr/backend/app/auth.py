@@ -912,3 +912,180 @@ def delete_account(
     finally:
         db.close()
     return result
+
+# ── Account recovery (password reset) ────────────────────────────────────────
+
+_RECOVERY_GENERIC_MESSAGE = "If that email is registered, a recovery link has been sent."
+
+
+class RecoveryRequestBody(BaseModel):
+    email: str = Field(max_length=255)
+
+
+class RecoveryConfirmBody(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+def _recovery_delivery_configured() -> bool:
+    return bool(config.SMTP_HOST and config.SMTP_FROM)
+
+
+def _deliver_recovery_email(to_email: str, reset_link: str) -> None:
+    """Send the recovery email through the configured SMTP server.
+
+    Tests replace this function; production uses a real SMTP connection. A
+    delivery failure raises, and the caller removes the token and reports 503
+    rather than pretending the email was sent.
+    """
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+
+    message = EmailMessage()
+    message["Subject"] = "Reset your ORVYNE password"
+    message["From"] = config.SMTP_FROM
+    message["To"] = to_email
+    message.set_content(
+        "A password reset was requested for your ORVYNE account.\n\n"
+        f"Open this link to choose a new password:\n{reset_link}\n\n"
+        f"The link expires in {config.ACCOUNT_RECOVERY_TTL_MINUTES} minutes and works once. "
+        "If you did not request this, ignore this email — your password stays the same."
+    )
+    mode = config.SMTP_TLS_MODE
+    if mode == "ssl":
+        with smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=15,
+                              context=ssl.create_default_context()) as smtp:
+            if config.SMTP_USERNAME:
+                smtp.login(config.SMTP_USERNAME, config.SMTP_PASSWORD)
+            smtp.send_message(message)
+        return
+    with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=15) as smtp:
+        if mode == "starttls":
+            smtp.starttls(context=ssl.create_default_context())
+        if config.SMTP_USERNAME:
+            smtp.login(config.SMTP_USERNAME, config.SMTP_PASSWORD)
+        smtp.send_message(message)
+
+
+@router.post(
+    "/recover/request",
+    status_code=202,
+    summary="Request a password-recovery email (generic response; no account enumeration)",
+)
+@limiter.limit("5/minute")
+def request_recovery(
+    request: Request,
+    response: Response,
+    body: RecoveryRequestBody,
+) -> Dict[str, Any]:
+    import secrets as _secrets
+    from urllib.parse import quote
+
+    email = body.email.strip().lower()
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(status_code=422, detail="A valid email address is required")
+    if not _recovery_delivery_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Account recovery email delivery is not configured on this gateway",
+        )
+    db = database.get_db_session()
+    try:
+        acct = db.query(database.Account).filter_by(email=email).first()
+        if acct is None or not acct.is_active:
+            # Same response as a known account: never reveal whether it exists.
+            return {"success": True, "message": _RECOVERY_GENERIC_MESSAGE}
+        now = datetime.now(timezone.utc)
+        # Only the newest link works: invalidate older unused tokens first.
+        db.query(database.PasswordResetToken).filter_by(account_id=acct.id).delete()
+        token = _secrets.token_urlsafe(32)
+        row = database.PasswordResetToken(
+            account_id=acct.id,
+            token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(minutes=max(1, int(config.ACCOUNT_RECOVERY_TTL_MINUTES))),
+        )
+        db.add(row)
+        db.commit()
+        reset_link = f"{config.ORVYNE_PUBLIC_URL}/?recovery_token={quote(token)}"
+        try:
+            _deliver_recovery_email(email, reset_link)
+        except Exception:
+            logger.warning("Account recovery email delivery failed", exc_info=True)
+            db.query(database.PasswordResetToken).filter_by(id=row.id).delete()
+            db.commit()
+            raise HTTPException(
+                status_code=503,
+                detail="The recovery email could not be sent; try again later",
+            )
+        log_audit_event(
+            AuditEvent(
+                event_type="account_recovery_requested",
+                user_id=acct.id,
+                details={"expires_in_minutes": int(config.ACCOUNT_RECOVERY_TTL_MINUTES)},
+                outcome="success",
+            )
+        )
+        return {"success": True, "message": _RECOVERY_GENERIC_MESSAGE}
+    finally:
+        db.close()
+
+
+@router.post(
+    "/recover/confirm",
+    summary="Set a new password with a single-use recovery token (revokes all sessions)",
+)
+@limiter.limit("10/minute")
+def confirm_recovery(
+    request: Request,
+    response: Response,
+    body: RecoveryConfirmBody,
+) -> Dict[str, Any]:
+    token_hash = hashlib.sha256(body.token.encode("utf-8")).hexdigest()
+    db = database.get_db_session()
+    try:
+        now = datetime.now(timezone.utc)
+        row = db.query(database.PasswordResetToken).filter_by(token_hash=token_hash).first()
+        if row is None or row.used_at is not None:
+            raise HTTPException(status_code=422, detail="Invalid or expired recovery token")
+        expires = row.expires_at
+        if expires is not None and expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires is None or expires < now:
+            raise HTTPException(status_code=422, detail="Invalid or expired recovery token")
+        acct = db.query(database.Account).filter_by(id=row.account_id).first()
+        if acct is None or not acct.is_active:
+            raise HTTPException(status_code=422, detail="Invalid or expired recovery token")
+        # Atomic single-use consume: a concurrent request cannot reuse the token.
+        consumed = (
+            db.query(database.PasswordResetToken)
+            .filter(database.PasswordResetToken.id == row.id,
+                    database.PasswordResetToken.used_at.is_(None))
+            .update({"used_at": now}, synchronize_session=False)
+        )
+        if not consumed:
+            db.rollback()
+            raise HTTPException(status_code=422, detail="Invalid or expired recovery token")
+        acct.password_hash = hash_password(body.new_password)
+        acct.token_version = int(acct.token_version or 0) + 1
+        acct.session_ids = {}
+        db.query(database.PasswordResetToken).filter_by(account_id=acct.id).delete()
+        from .session_manager import revoke_all_sessions
+
+        # Revoke every device session; bumping token_version also invalidates
+        # any access/refresh token issued before the reset.
+        revoke_all_sessions(db, acct.id)
+        db.commit()
+        log_audit_event(
+            AuditEvent(
+                event_type="account_recovery_completed",
+                user_id=acct.id,
+                outcome="success",
+            )
+        )
+        return {"success": True, "message": "Password updated. Sign in with your new password."}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()

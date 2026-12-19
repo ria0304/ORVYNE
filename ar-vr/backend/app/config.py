@@ -213,6 +213,19 @@ os.makedirs(CAPTURES_DIR, exist_ok=True)
 os.makedirs(GARMENTS_DIR, exist_ok=True)
 
 
+# ─── Account recovery (password reset by email) ───────────────────────────────
+# A recovery link is only sent through a configured SMTP server. Without one,
+# the gateway reports recovery as unavailable instead of pretending to send.
+ORVYNE_PUBLIC_URL = os.getenv("ORVYNE_PUBLIC_URL", "http://127.0.0.1:5173").rstrip("/")
+ACCOUNT_RECOVERY_TTL_MINUTES = int(os.getenv("ACCOUNT_RECOVERY_TTL_MINUTES", "30"))
+SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip() or SMTP_USERNAME
+SMTP_TLS_MODE = os.getenv("SMTP_TLS_MODE", "starttls").strip().lower()  # starttls | ssl | none
+
+
 def ensure_dirs():
     """Ensure all required directories exist."""
     os.makedirs(ASSETS_DIR, exist_ok=True)

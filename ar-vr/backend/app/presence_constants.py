@@ -32,7 +32,9 @@ ALLOWED_SCOPES = frozenset({"mall", "city"})
 # Interest management: position updates are only fanned out to players within
 # this many world units (metres) of the sender. Chat/emotes/activities are not
 # distance-filtered. Private home scopes are small and exempt in practice.
-INTEREST_RADIUS = 120.0
+# 200 m spans a full destination, so players still see each other across the
+# public lane while updates far outside the local area are dropped.
+INTEREST_RADIUS = 200.0
 
 # Home movement scopes: private homes use "home:<host_user_id>" and require
 # server-side session validation. These are shared within a single host's

@@ -35,6 +35,25 @@ COSMETIC_RULES: tuple[tuple[str, str, int], ...] = (
     ("avatar-orvyne-crown", "global", 5),
 )
 
+# Milestone goals for long-term player engagement
+MILESTONE_RULES: tuple[tuple[str, str, int, str], ...] = (
+    ("First Steps", "completed_1_mission", 1, "Complete your first mission"),
+    ("Lane Regular", "completed_3_missions", 3, "Complete 3 missions on the Lane"),
+    ("Tastemaker", "completed_6_missions", 6, "Complete 6 missions on the Lane"),
+    ("Season Collector", "seasons_completed", 4, "Complete missions in all 4 seasons"),
+    ("Star Collector", "stars_total", 10, "Earn 10 mission stars in total"),
+    ("Perfect Season", "stars_total", 25, "Earn 25 mission stars in total"),
+    ("Full Wardrobe", "distinct_categories", 8, "Try 8 different garment categories"),
+    ("Collector", "owned_count", 50, "Own 50 items in your inventory"),
+    ("Reputation Regular", "global_level", 2, "Reach Regular reputation rank"),
+    ("Reputation Tastemaker", "global_level", 3, "Reach Tastemaker reputation rank"),
+    ("Reputation Muse", "global_level", 4, "Reach Muse reputation rank"),
+    ("Reputation Icon", "global_level", 5, "Reach Icon reputation rank"),
+    ("Master Craftsman", "items_crafted", 20, "Craft 20 items"),
+    ("Social Butterfly", "total_talks", 50, "Have 50 conversations with neighbours"),
+    ("Photographer", "captures", 20, "Capture 20 photo moments"),
+)
+
 # Event -> (pillar, default_xp, dedupe_prefix_or_none)
 EVENT_XP_RULES: dict[str, tuple[str, int]] = {
     "batisse_home_built": ("architect", 30),
@@ -142,7 +161,160 @@ def get_or_create_mastery(db: Session, user_id: str) -> database.MasteryProgress
     return row
 
 
-def _recompute_unlocks(row: database.MasteryProgress) -> dict[str, list[str]]:
+def _check_milestones(row: database.MasteryProgress, db: Any) -> list[dict[str, Any]]:
+    """Check which long-term milestones have been achieved."""
+    milestones: list[dict[str, Any]] = []
+    completed: set[str] = set(row.milestones_claimed or [])
+
+    # Count current progress toward each milestone
+    completed_missions = (
+        db.query(database.GameMissionProgress)
+        .filter_by(user_id=row.user_id, status="completed")
+        .count()
+    ) if db else 0
+
+    stars_total = 0
+    if db:
+        completed = (
+            db.query(database.GameMissionProgress)
+            .filter_by(user_id=row.user_id, status="completed")
+            .all()
+        )
+        stars_total = sum(int(r.stars or 0) for r in completed)
+
+    distinct_categories = len(set(
+        str(item.get("color") or item.get("slot") or "").strip().lower().lstrip("#")
+        for r in completed
+        for item in (r.score or {}).get("items") or []
+        if isinstance(item, dict)
+    )) if completed else 0
+
+    owned_count = total_quantity(db, row.user_id) if db else 0
+
+    milestone_checks: dict[str, int] = {
+        "completed_1_mission": completed_missions,
+        "completed_3_missions": completed_missions,
+        "completed_6_missions": completed_missions,
+    }
+    if db:
+        completed = (
+            db.query(database.GameMissionProgress)
+            .filter_by(user_id=row.user_id, status="completed")
+            .all()
+        )
+        seasons = set()
+        stars_total = 0
+        for r in completed:
+            mission = MISSIONS.get(r.mission_id) or {}
+            if mission.get("season"):
+                seasons.add(mission["season"])
+            stars_total += int(r.stars or 0)
+        milestone_checks["seasons_completed"] = len(seasons)
+        milestone_checks["stars_total"] = stars_total
+        milestone_checks["distinct_categories"] = len(set(
+            str(item.get("color") or item.get("slot") or "").strip().lower().lstrip("#")
+            for r in completed
+            for item in (r.score or {}).get("items") or []
+            if isinstance(item, dict)
+        ))
+        milestone_checks["owned_count"] = total_quantity(db, row.user_id)
+    else:
+        milestone_checks["seasons_completed"] = 0
+        milestone_checks["stars_total"] = 0
+        milestone_checks["distinct_categories"] = 0
+        milestone_checks["owned_count"] = 0
+
+    # Global level-based milestones
+    g_level = max(1, int(row.global_level or 1))
+    level_checks: dict[str, int] = {
+        "reputation_regular": 2 if g_level >= 2 else 0,
+        "reputation_tastemaker": 3 if g_level >= 3 else 0,
+        "reputation_muse": 4 if g_level >= 4 else 0,
+        "reputation_icon": 5 if g_level >= 5 else 0,
+    }
+
+    # Check crafted items count - need progression progress
+    items_crafted = 0
+    if db:
+        crafting_row = db.query(database.CraftingProgress).filter_by(user_id=row.user_id).first()
+        if crafting_row and isinstance(crafting_row.items_crafted, (int, float)):
+            items_crafted = int(crafting_row.items_crafted)
+
+    # Check total talks with NPCs
+    total_talks = 0
+    if db:
+        npc_rows = db.query(database.NpcFriendship).filter_by(user_id=row.user_id).all()
+        total_talks = sum(int(r.talks or 0) for r in npc_rows)
+
+    # Check captures
+    captures_count = 0
+    if db:
+        captures_count = db.query(database.Captures).filter_by(user_id=row.user_id).count()
+
+    all_checks = {**milestone_checks, **level_checks, "items_crafted": items_crafted, "total_talks": total_talks, "captures": captures_count}
+
+    for key, current in all_checks.items():
+        if key in completed:
+            continue
+        # Find matching milestone rule
+        for rule_id, rule_scope, rule_target, rule_desc in MILESTONE_RULES:
+            if rule_id == key:
+                # Check scope
+                if rule_scope == "global":
+                    if current >= rule_target and rule_target > 0:
+                        if rule_id not in completed:
+                            # Mark as achieved
+                            claimed = list(row.milestones_claimed or []) + [rule_id]
+                            row.milestones_claimed = claimed
+                            db.flush()
+                            milestones.append({
+                                "id": rule_id,
+                                "description": rule_desc,
+                                "target": rule_target,
+                                "achieved": True,
+                            })
+                elif rule_scope == "crafted":
+                    if current >= rule_target and rule_target > 0:
+                        if rule_id not in completed:
+                            claimed = list(row.milestones_claimed or []) + [rule_id]
+                            row.milestones_claimed = claimed
+                            db.flush()
+                            milestones.append({
+                                "id": rule_id,
+                                "description": rule_desc,
+                                "target": rule_target,
+                                "achieved": True,
+                            })
+                elif rule_scope == "talks":
+                    if current >= rule_target and rule_target > 0:
+                        if rule_id not in completed:
+                            claimed = list(row.milestones_claimed or []) + [rule_id]
+                            row.milestones_claimed = claimed
+                            db.flush()
+                            milestones.append({
+                                "id": rule_id,
+                                "description": rule_desc,
+                                "target": rule_target,
+                                "achieved": True,
+                            })
+                elif rule_scope == "captures":
+                    if current >= rule_target and rule_target > 0:
+                        if rule_id not in completed:
+                            claimed = list(row.milestones_claimed or []) + [rule_id]
+                            row.milestones_claimed = claimed
+                            db.flush()
+                            milestones.append({
+                                "id": rule_id,
+                                "description": rule_desc,
+                                "target": rule_target,
+                                "achieved": True,
+                            })
+                break
+
+    return milestones
+
+
+def _recompute_unlocks(row: database.MasteryProgress, db: Any | None = None) -> dict[str, list[str]]:
     pillar_levels = _normalize_pillar_map(row.pillar_levels, 1)
     g_level = max(1, int(row.global_level or 1))
     titles = set(row.unlocked_titles or ["Newcomer"])

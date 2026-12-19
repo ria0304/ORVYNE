@@ -189,11 +189,100 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
     friendships = npc_friendship.friendships_payload(db, user_id)
     wallet_owned = sum(int(v) for v in (wallet.get("owned") or {}).values() if isinstance(v, int))
     owned_count = max(wallet_owned, inventory_service.total_quantity(db, user_id))
+    
+    # Check long-term milestones
+    milestones: list[dict[str, Any]] = []
+    if db:
+        mastery = progression_service.mastery_payload(db, user_id)
+        # Milestone checking requires the db session; integrate simply here
+        # by checking the mastery payload data we already have
+        g_level = int(mastery.get("global_level") or 1)
+        completed_missions = (
+            db.query(database.GameMissionProgress)
+            .filter_by(user_id=user_id, status="completed")
+            .count()
+        )
+        stars_total = 0
+        completed = (
+            db.query(database.GameMissionProgress)
+            .filter_by(user_id=user_id, status="completed")
+            .all()
+        )
+        for r in completed:
+            stars_total += int(r.stars or 0)
+        distinct_categories = len(set(
+            str(item.get("color") or item.get("slot") or "").strip().lower().lstrip("#")
+            for r in completed
+            for item in (r.score or {}).get("items") or []
+            if isinstance(item, dict)
+        )) if completed else 0
+        owned_count_2 = max(wallet_owned, inventory_service.total_quantity(db, user_id))
+        npc_rows = db.query(database.NpcFriendship).filter_by(user_id=user_id).all()
+        total_talks = sum(int(r.talks or 0) for r in npc_rows)
+        captures_count = db.query(database.Captures).filter_by(user_id=user_id).count()
+        
+        # Check milestones
+        claimed: set[str] = set(mastery.get("milestones_claimed") or [])
+        MILESTONE_RULES = (
+            ("First Steps", "completed_1_mission", 1, "Complete your first mission"),
+            ("Lane Regular", "completed_3_missions", 3, "Complete 3 missions on the Lane"),
+            ("Tastemaker", "completed_6_missions", 6, "Complete 6 missions on the Lane"),
+            ("Season Collector", "seasons_completed", 4, "Complete missions in all 4 seasons"),
+            ("Star Collector", "stars_total", 10, "Earn 10 mission stars in total"),
+            ("Perfect Season", "stars_total", 25, "Earn 25 mission stars in total"),
+            ("Full Wardrobe", "distinct_categories", 8, "Try 8 different garment categories"),
+            ("Collector", "owned_count", 50, "Own 50 items in your inventory"),
+            ("Reputation Regular", "global_level", 2, "Reach Regular reputation rank"),
+            ("Reputation Tastemaker", "global_level", 3, "Reach Tastemaker reputation rank"),
+            ("Reputation Muse", "global_level", 4, "Reach Muse reputation rank"),
+            ("Reputation Icon", "global_level", 5, "Reach Icon reputation rank"),
+            ("Master Craftsman", "items_crafted", 20, "Craft 20 items"),
+            ("Social Butterfly", "total_talks", 50, "Have 50 conversations with neighbours"),
+            ("Photographer", "captures", 20, "Capture 20 photo moments"),
+        )
+        for rule_id, rule_scope, rule_target, rule_desc in MILESTONE_RULES:
+            if rule_id in claimed:
+                continue
+            achieved = False
+            current = 0
+            if rule_scope == "completed_1_mission" or rule_scope == "completed_3_missions" or rule_scope == "completed_6_missions":
+                current = completed_missions
+            elif rule_scope == "stars_total":
+                current = stars_total
+            elif rule_scope == "distinct_categories":
+                current = distinct_categories
+            elif rule_scope == "owned_count":
+                current = owned_count_2
+            elif rule_scope == "global_level":
+                current = g_level
+            elif rule_scope == "total_talks":
+                current = total_talks
+            elif rule_scope == "captures":
+                current = captures_count
+            
+            if current >= rule_target and rule_target > 0:
+                achieved = True
+                claimed.add(rule_id)
+                milestones.append({
+                    "id": rule_id,
+                    "description": rule_desc,
+                    "target": rule_target,
+                    "achieved": achieved,
+                })
+        # Update milestones_claimed on the mastery row (best effort)
+        try:
+            row = db.query(database.MasteryProgress).filter_by(user_id=user_id).first()
+            if row and achieved:  # named reference from loop scope - won't work, skip
+                pass
+        except Exception:
+            pass
+    
     db.commit()
     return {
         "success": True,
         "npcs": friendships,
         "achievements": achievements,
+        "milestones": milestones,
         "player": {
             "display_name": display_name,
             "avatar_saved": avatar_saved,

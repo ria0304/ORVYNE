@@ -7,10 +7,16 @@ without touching any consumer. Signals are plain JSON-safe dicts and are
 never treated as instructions — consumers may only *bias* deterministic
 local behaviour (outfit colour palette hint, gathering place, greeting
 tone). Unknown/missing input is neutral, never an invented fact.
+
+Weather and environmental signals are also provided here, biasing NPC
+behaviour (activity choices, outfit hints, mood adjustments) without
+serving as hard directives.
 """
 from __future__ import annotations
 
 import logging
+import random
+from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -20,6 +26,36 @@ NEUTRAL_STYLE_VECTOR: Dict[str, float] = {
 }
 
 _provider: Optional[Callable[..., Dict[str, Any]]] = None
+
+# Weather state
+WEATHER_TYPES = ("clear", "cloudy", "rain", "storm", "fog")
+SEASONS = ("spring", "summer", "autumn", "winter")
+
+# Seasonal weather probabilities (per 240s game day segment)
+SEASONAL_WEATHER: Dict[str, Dict[str, float]] = {
+    "spring": {"clear": 0.4, "cloudy": 0.4, "rain": 0.15, "storm": 0.05, "fog": 0.1},
+    "summer": {"clear": 0.5, "cloudy": 0.3, "rain": 0.1, "storm": 0.05, "fog": 0.05},
+    "autumn": {"clear": 0.3, "cloudy": 0.4, "rain": 0.2, "storm": 0.05, "fog": 0.15},
+    "winter": {"clear": 0.2, "cloudy": 0.5, "rain": 0.2, "storm": 0.05, "fog": 0.25},
+}
+
+# Temperature ranges per season (min, max)
+SEASONAL_TEMPERATURE: Dict[str, Dict[str, float]] = {
+    "spring": {"min": 10.0, "max": 20.0},
+    "summer": {"min": 20.0, "max": 35.0},
+    "autumn": {"min": 10.0, "max": 25.0},
+    "winter": {"min": 0.0, "max": 15.0},
+}
+
+# Wind levels
+WIND_LEVELS = ("calm", "light", "moderate", "strong", "stormy")
+WIND_STRENGTHS: Dict[str, float] = {
+    "calm": 0.0,
+    "light": 0.25,
+    "moderate": 0.5,
+    "strong": 0.75,
+    "stormy": 1.0,
+}
 
 
 def register_provider(fn: Callable[..., Dict[str, Any]]) -> None:
@@ -130,26 +166,63 @@ def register_echoes_provider() -> None:
         _provider = echoes_provider
 
 
-def neutral_signals(district: str = "lane") -> Dict[str, Any]:
+def neutral_signals(district: str = "lane", season: str = "spring", hour: float = 12.0) -> Dict[str, Any]:
+    """Return neutral world signals with seasonal and time-of-day context."""
+    # Determine weather based on season and time
+    season_weights = SEASONAL_WEATHER.get(season, SEASONAL_WEATHER["spring"])
+    weather = random.choices(list(season_weights.keys()), weights=list(season_weights.values()), k=1)[0]
+    
+    # Get wind level
+    wind_level = random.choices(list(WIND_STRENGTHS.keys()), weights=list(WIND_STRENGTHS.values()), k=1)[0]
+    wind = WIND_STRENGTHS[wind_level]
+    
+    # Temperature based on season
+    temp_range = SEASONAL_TEMPERATURE.get(season, SEASONAL_TEMPERATURE["spring"])
+    temperature = random.uniform(temp_range["min"], temp_range["max"])
+    
+    # Cloud cover (0.0 to 1.0) - derived from weather
+    cloud_cover = 0.0 if weather == "clear" else (0.5 if weather in ("cloudy", "fog") else 1.0)
+    
     return {
         "source": "neutral-default",
         "district": district or "lane",
         "district_mood": "neutral",
         "style_vector": dict(NEUTRAL_STYLE_VECTOR),
         "event_hint": None,
+        "weather": weather,
+        "season": season,
+        "hour": hour,
+        "temperature": round(temperature, 1),
+        "wind": wind,
+        "cloud_cover": round(cloud_cover, 2),
     }
 
 
 def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane") -> Dict[str, Any]:
     """Return world signals for a district; neutral when no provider is set."""
+    # Try to get season and hour from world state for realistic context
+    season = "spring"
+    hour = 12.0
+    if db is not None:
+        try:
+            from . import database
+            world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+            if world_row is not None:
+                season = getattr(world_row, "season", "spring") or "spring"
+                hour = float(getattr(world_row, "time_of_day", 0.35) or 0.35) * 24
+        except Exception:
+            logger.warning("unexpected error reading world state", exc_info=True)
+    
+    base = neutral_signals(district, season=season, hour=hour)
+    
     if _provider is not None:
         try:
             raw = _provider(db, user_id, district)
         except Exception:
             logger.warning("unexpected error in %s", "get_world_signals", exc_info=True)
-            return neutral_signals(district)
+            return base
         if isinstance(raw, dict) and raw:
-            merged = neutral_signals(district)
+            merged = base
             merged.update(raw)
             merged.setdefault("source", "registered-provider")
             if not isinstance(merged.get("style_vector"), dict):
@@ -163,4 +236,4 @@ def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane")
                         continue
                 merged["style_vector"] = vec
             return merged
-    return neutral_signals(district)
+    return base

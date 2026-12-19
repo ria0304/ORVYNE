@@ -32,7 +32,7 @@ from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String, Table, func, inspect, text, event, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String, Table, func, inspect, select, text, event, Text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -81,12 +81,168 @@ MIGRATION_HISTORY_TABLE = Table(
 )
 
 
+# ─── Distributed job delivery ──────────────────────────────────────────────
+# Durable job table: every job has a unique ID, status, retry count,
+# execution deadline, error info, and idempotency key.
+# Restarting the gateway does not lose work because jobs are persisted.
+
+JOBS_TABLE = Table(
+    "jobs",
+    Base.metadata,
+    Column("id", Integer, primary_key=True, index=True),
+    Column("job_id", String(128), unique=True, index=True, nullable=False),  # caller-generated UUID
+    Column("status", String(16), default="pending", nullable=False),  # pending|running|succeeded|failed|cancelled
+    Column("retry_count", Integer, default=0, nullable=False),
+    Column("max_retries", Integer, default=3, nullable=False),
+    Column("execution_deadline", DateTime(timezone=True), nullable=True),
+    Column("error_info", JSON, nullable=True),
+    Column("idempotency_key", String(128), nullable=True, index=True),  # for deduplication
+    Column("completed_at", DateTime(timezone=True), nullable=True),
+    Column("result_data", JSON, nullable=True),
+    Column("created_at", DateTime(timezone=True), default=func.now(), nullable=False),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False),
+)
+
+
 def get_migration_version(db: Session) -> Optional[str]:
     """Get the current Alembic migration version from the version table."""
     row = db.query(MIGRATION_VERSION_TABLE).order_by(MIGRATION_VERSION_TABLE.c.version_num.desc()).first()
     if row:
         return row.version_num
     return None
+
+
+def submit_job(
+    db: Session,
+    *,
+    job_id: str,
+    idempotency_key: str | None = None,
+    max_retries: int = 3,
+    execution_deadline_days: int | None = None,
+) -> dict[str, Any]:
+    """Submit a new job for durable background processing.
+
+    The job starts in "pending" status. The caller can then:
+    1. Mark it as "running" when work begins
+    2. Update status to "succeeded" or "failed" when done
+    3. On restart, pending jobs are automatically picked up
+
+    Returns the job record dict.
+    """
+    deadline = None
+    if execution_deadline_days is not None:
+        from datetime import timedelta
+        deadline = datetime.now(timezone.utc) + timedelta(days=execution_deadline_days)
+
+    job = JOBS_TABLE.insert().values(
+        job_id=job_id,
+        status="pending",
+        retry_count=0,
+        max_retries=max_retries,
+        execution_deadline=deadline,
+        idempotency_key=idempotency_key,
+        created_at=datetime.now(timezone.utc),
+    ).returning(
+        JOBS_TABLE.c.id,
+        JOBS_TABLE.c.job_id,
+        JOBS_TABLE.c.status,
+        JOBS_TABLE.c.retry_count,
+        JOBS_TABLE.c.created_at,
+    )
+
+    row = db.execute(job).mappings().first()
+    db.commit()
+    return dict(row) if row else {}
+
+
+def get_pending_jobs(
+    db: Session,
+    *,
+    max_age_hours: int | None = None,
+    status: str | None = "pending",
+) -> list[dict[str, Any]]:
+    """Get pending jobs, optionally filtered by age.
+
+    Jobs older than max_age_hours (without being picked up) are returned
+    first so they can be re-queued or their deadlines checked.
+    """
+    stmt = select(database.JOBS_TABLE).filter_by(status=status)
+    if max_age_hours is not None:
+        from datetime import timedelta
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
+        stmt = stmt.filter(database.JOBS_TABLE.c.execution_deadline < cutoff)
+    stmt = stmt.order_by(database.JOBS_TABLE.c.created_at.asc())
+    rows = db.execute(stmt).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def update_job_status(
+    db: Session,
+    *,
+    job_id: str,
+    status: str,
+    error_info: dict[str, Any] | None = None,
+    result_data: dict[str, Any] | None = None,
+) -> bool:
+    """Update a job's status.
+
+    Returns True if the row was updated, False if job not found.
+    """
+    now = datetime.now(timezone.utc)
+    update_vals: dict[str, Any] = {
+        "status": status,
+        "updated_at": now,
+    }
+    if error_info is not None:
+        update_vals["error_info"] = error_info
+    if result_data is not None:
+        update_vals["result_data"] = result_data
+    if status in ("succeeded", "failed", "cancelled"):
+        update_vals["completed_at"] = now
+
+    result = db.execute(
+        database.JOBS_TABLE.update()
+        .where(database.JOBS_TABLE.c.job_id == job_id)
+        .values(**update_vals)
+    )
+    db.commit()
+    return result.rowcount > 0
+
+
+def get_job(
+    db: Session,
+    job_id: str,
+) -> Optional[dict[str, Any]]:
+    """Get a job by its job_id."""
+    row = db.execute(
+        select(database.JOBS_TABLE).filter_by(job_id=job_id)
+    ).mapping().first()
+    if row:
+        return dict(row)
+    return None
+
+
+def mark_job_running(db: Session, job_id: str) -> bool:
+    """Mark a job as running (called when worker picks it up)."""
+    return update_job_status(db, job_id=job_id, status="running")
+
+
+def check_job_deadlines(db: Session) -> list[dict[str, Any]]:
+    """Check for jobs that have exceeded their execution deadline.
+
+    Returns a list of job_ids that need attention (retry or failure).
+    """
+    now = datetime.now(timezone.utc)
+    stmt = select(database.JOBS_TABLE).filter(
+        database.JOBS_TABLE.c.status == "running",
+        database.JOBS_TABLE.c.execution_deadline < now,
+    )
+    rows = db.execute(stmt).mappings().all()
+    return [dict(row) for row in rows]
+
+
+# Export job table for use by services
+JOBS = JOBS_TABLE
 
 
 def record_migration(
@@ -590,7 +746,8 @@ def init_db() -> None:
                     "Database schema is missing: run `alembic upgrade head` before starting the gateway in production."
                 )
             # In production, verify migration compatibility and record the version
-            db = database.get_db_session()
+            from .db_base import SessionLocal as _ProdSessionLocal
+            db = _ProdSessionLocal()
             try:
                 version = get_migration_version(db)
                 compat = validate_schema_compatibility(db, version or "base")
@@ -644,7 +801,8 @@ def init_db() -> None:
                 logger.warning("Backup creation failed during init_db; continuing anyway")
 
             # Validate schema compatibility after migrations
-            db = database.get_db_session()
+            from .db_base import SessionLocal as _DevSessionLocal
+            db = _DevSessionLocal()
             try:
                 version = get_migration_version(db)
                 if version:
@@ -662,7 +820,8 @@ def init_db() -> None:
             redact_email_usernames()
 
         # Record initialization as a migration-like event
-        db = database.get_db_session()
+        from .db_base import SessionLocal as _InitSessionLocal
+        db = _InitSessionLocal()
         try:
             from .models_accounts import MigrationHistory
             existing = (

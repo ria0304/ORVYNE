@@ -23,7 +23,6 @@ from typing import Any, Dict, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from . import database
-from .auth import user_id_from_token
 from .models_accounts import Permission, Account
 
 logger = logging.getLogger(__name__)

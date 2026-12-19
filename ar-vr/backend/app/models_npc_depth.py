@@ -42,6 +42,9 @@ class NpcDepthState(Base):
     personal_history = Column(JSON, nullable=False, default=list)  # significant events
     long_term_ambitions = Column(JSON, nullable=False, default=list)  # multi-stage goals
     current_activity = Column(String(64), nullable=False, default="idle")
+    # Event system fields
+    active_events = Column(JSON, nullable=False, default=list)  # currently active events
+    event_history = Column(JSON, nullable=False, default=list)  # historical events
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_npc_depth_user_npc", "user_id", "npc_id", unique=True),)

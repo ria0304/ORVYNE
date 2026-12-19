@@ -233,6 +233,22 @@ class Permission(Base):
     )
 
 
+class MigrationHistory(Base):
+    __tablename__ = "migration_history"
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    version_num = Column(String(32), index=True, nullable=False)
+    migration_name = Column(String(128), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    duration_seconds = Column(Integer, nullable=True)
+    status = Column(String(16), nullable=False)  # "success" | "failed" | "rolled_back"
+    error_message = Column(Text, nullable=True)
+    backup_created = Column(Boolean, default=False, nullable=False)
+    backup_path = Column(String(512), nullable=True)
+
+
 class GiftTransfer(Base):
     __tablename__ = "gift_transfers"
 

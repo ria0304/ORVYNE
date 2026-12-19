@@ -129,6 +129,11 @@ def huggingface_weights_cached(name_fragment: str) -> Check:
         return Check("checkpoint", f"hf:{name_fragment}", False, True, "cache could not be inspected")
 
 
+# Module-level repo root resolution (same pattern as _HERE in this file)
+_HERE = Path(__file__).resolve()
+REPO_ROOT = _HERE.parents[3] if len(_HERE.parents) > 3 else _HERE.parents[-1]
+
+
 def checkpoint_check(name: str, path: Optional[Path | str] = None, required: bool = True) -> Check:
     """Check if a model checkpoint file exists at the given path.
 
@@ -140,8 +145,7 @@ def checkpoint_check(name: str, path: Optional[Path | str] = None, required: boo
     if target and target.exists():
         return Check("checkpoint", name, True, required, "present")
     # fallback locations
-    repo_root = Path(__file__).resolve().parents[3] if len(__file__.parents) > 3 else Path(__file__).resolve().parents[-1]
-    fallback_dir = repo_root / "Velaris-From-Inspiration-to-Jewellery-Design-main" / "backend" / "ml" / "checkpoints"
+    fallback_dir = REPO_ROOT / "Velaris-From-Inspiration-to-Jewellery-Design-main" / "backend" / "ml" / "checkpoints"
     if fallback_dir.is_dir():
         for p in fallback_dir.glob("*.pt"):
             if name in p.name.lower():
@@ -226,7 +230,7 @@ def avatar_reconstruction() -> Capability:
         package_check("PIL"),
         package_check("trimesh"),
         package_check("scipy"),
-        file_check("checkpoint", "gpu_reconstruction_model_optional", checkpoint, required=False),
+        checkpoint_check("gpu_reconstruction_model_optional", checkpoint, required=False),
         file_check("dataset", "reconstruction_dataset_optional", dataset, required=False),
         gpu_check(),
     ]
@@ -241,6 +245,7 @@ def avatar_reconstruction() -> Capability:
             "GPU single-image-to-3D provider: BLOCKED (no CUDA GPU and no trained permissively licensed checkpoint installed).",
             "Per-request status becomes READY only after inference, mesh/GLB validation and persistence succeed.",
             "Face-embedding likeness metric: NOT TESTED (no permissively licensed embedding model installed).",
+            "Checkpoint presence is verified by file_check; actual reconstruction is executed by the avatar reconstruction provider.",
         ],
     )
     if capability.status == "CHECKPOINT_MISSING":

@@ -8,10 +8,11 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from . import database, mall
+from . import database, mall, npc_friendship
 from .auth import get_current_user
 from .gateway_helpers import _raise_mall_error, _require_admin
 from .routes_social import _account_public, _are_friends, _create_notification, _is_blocked
+from .npc_friendship import level_for_points, PERSONAS
 from .schemas import (
     CreditAdjustmentBody,
     DailyEarnBody,
@@ -47,6 +48,19 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
             if body.amount < 1:
                 raise HTTPException(status_code=422, detail="Credit gift amount must be >= 1")
             transfer = mall.transfer_credits(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, amount=body.amount, kind="gift_sent", description=f"Gift to {body.receiver_user_id}", idempotency_key=idem, details={"gift_kind":"credits"})
+            # Also update NPC friendship when gifting credits to a neighbour
+            try:
+                npc_id = body.receiver_user_id
+                if npc_id in npc_friendship.PERSONAS:
+                    row = db.query(database.NpcFriendship).filter_by(user_id=auth_user_id, npc_id=npc_id).first()
+                    if row is None:
+                        row = database.NpcFriendship(user_id=auth_user_id, npc_id=npc_id, points=0, talks=0, topics=[], seen_looks=[], memories=[])
+                        db.add(row)
+                    row.points = int(row.points or 0) + 1
+                    row.talks = int(row.talks or 0) + 1
+                    db.flush()
+            except Exception:
+                logger.warning("NPC friendship update failed during credit gift", exc_info=True)
             db2 = database.get_db_session()
             try:
                 if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
@@ -60,6 +74,19 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
         if not body.product_id:
             raise HTTPException(status_code=422, detail="product_id is required for item gifts")
         transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1, inventory_transaction_id=idem)
+        # Also update NPC friendship when gifting an item to a neighbour
+        try:
+            npc_id = body.receiver_user_id
+            if npc_id in npc_friendship.PERSONAS:
+                row = db.query(database.NpcFriendship).filter_by(user_id=auth_user_id, npc_id=npc_id).first()
+                if row is None:
+                    row = database.NpcFriendship(user_id=auth_user_id, npc_id=npc_id, points=0, talks=0, topics=[], seen_looks=[], memories=[])
+                    db.add(row)
+                row.points = int(row.points or 0) + 2
+                row.talks = int(row.talks or 0) + 1
+                db.flush()
+        except Exception:
+            logger.warning("NPC friendship update failed during item gift", exc_info=True)
         db2 = database.get_db_session()
         try:
             if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:

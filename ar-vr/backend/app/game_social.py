@@ -406,6 +406,116 @@ def list_group_events(group_id: str, auth_user_id: str = Depends(get_current_use
         db.close()
 
 
+# ─── Community Events ──────────────────────────────────────────────────
+
+class CommunityEventCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=500)
+    start_at: str = Field(default="", max_length=32)  # ISO format datetime
+    end_at: str = Field(default="", max_length=32)      # ISO format datetime, optional
+    location_id: str = Field(default="", max_length=120)  # optional
+    kind: str = Field(default="event", max_length=32)   # festival|competition|celebration|challenge
+
+
+@router.post("/community-events", summary="Create a community event")
+def create_community_event(body: CommunityEventCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        kind = body.kind or "event"
+        start_str = (body.start_at or "").strip()
+        end_str = (body.end_at or "").strip()
+        location_id = (body.location_id or "").strip() or None
+        if not start_str:
+            raise HTTPException(status_code=422, detail="start_at is required (ISO format)")
+        try:
+            start_at = datetime.fromisoformat(start_str)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="start_at must be ISO format datetime")
+        end_at = datetime.fromisoformat(end_str) if end_str else None
+        if end_at and end_at < start_at:
+            raise HTTPException(status_code=422, detail="end_at must be after start_at")
+        event_id = f"comm-event:{uuid.uuid4().hex[:12]}"
+        db.add(CommunityEvents(
+            event_id=event_id,
+            title=body.title[:120] or "Community Event",
+            description=body.description[:500],
+            start_at=start_at,
+            end_at=end_at,
+            location_id=location_id,
+            kind=kind,
+            status="scheduled",
+            max_participants=None,
+            current_participants=0,
+            metadata={},
+        ))
+        db.commit()
+        return {"success": True, "event_id": event_id}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create event: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.post("/community-events/{event_id}/participate", summary="Mark participation in a community event")
+def participate_community_event(event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        clean_id = event_id.strip()
+        event = db.query(CommunityEvents).filter_by(event_id=clean_id).first()
+        if event is None:
+            raise HTTPException(status_code=404, detail="Community event not found")
+        if event.status != "active":
+            raise HTTPException(status_code=400, detail="Event is not currently active")
+        # Track participation via metadata
+        participants = event.metadata.get("participants", []) if isinstance(event.metadata, dict) else []
+        if auth_user_id in participants:
+            return {"success": True, "already_participated": True}
+        participants.append(auth_user_id)
+        event.metadata = {"participants": participants}
+        event.current_participants = len(participants)
+        db.commit()
+        return {"success": True, "already_participated": False, "current_participants": event.current_participants}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to participate: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.get("/community-events", summary="List community events")
+def list_community_events(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        now = datetime.now(timezone.utc)
+        rows = db.query(CommunityEvents).all()
+        events = []
+        for row in rows:
+            # Check if event is active
+            is_active = (row.start_at <= now <= row.end_at) if row.end_at else (row.start_at <= now)
+            events.append({
+                "event_id": row.event_id,
+                "title": row.title,
+                "description": row.description,
+                "start_at": row.start_at.isoformat() if row.start_at else None,
+                "end_at": row.end_at.isoformat() if row.end_at else None,
+                "location_id": row.location_id,
+                "kind": row.kind,
+                "status": row.status,
+                "current_participants": row.current_participants,
+                "max_participants": row.max_participants,
+                "is_active": is_active,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            })
+        return {"success": True, "events": events}
+    finally:
+        db.close()
+
+
 @router.post("/swaps", summary="Lend a cosmetic copy of a look to a friend for the day")
 def create_swap(body: SwapCreateBody, auth_user_id: str = Depends(get_current_user)):
     friend_id = body.friend_id.strip()

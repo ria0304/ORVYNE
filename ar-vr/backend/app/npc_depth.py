@@ -260,6 +260,7 @@ def _row(db: Any, user_id: str, npc_id: str) -> Any:
             needs=life["needs"], preferences=life["preferences"], skills=life["skills"],
             social_connections=life["social_connections"], personal_history=life["personal_history"],
             long_term_ambitions=life["long_term_ambitions"], current_activity=life["current_activity"],
+            active_events=life.get("active_events", []), event_history=life.get("event_history", []),
         )
         db.add(row)
         db.flush()
@@ -297,12 +298,32 @@ def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals:
         energy = 0.45
     if weather == "rain":
         energy -= 0.1
-    mood = 0.5 + (float(getattr(state, "affinity", 0.0)) * 0.3)
+    if weather == "storm":
+        energy -= 0.15
+    # Wind affects energy
+    wind = float(signals.get("wind", 0.0))
+    if wind > 0.7:
+        energy -= 0.05
+    # Temperature affects mood
+    temperature = float(signals.get("temperature", 20.0))
+    if temperature < 5.0:
+        mood = 0.5 + (float(getattr(state, "affinity", 0.0)) * 0.3) - 0.1
+    elif temperature > 30.0:
+        mood = 0.5 + (float(getattr(state, "affinity", 0.0)) * 0.3) - 0.05
+    else:
+        mood = 0.5 + (float(getattr(state, "affinity", 0.0)) * 0.3)
+    # Weather affects mood
     if weather in ("rain", "storm"):
         mood -= 0.08
+    # Cloud cover affects lighting/mood
+    cloud_cover = float(signals.get("cloud_cover", 0.0))
+    if cloud_cover > 0.8:
+        mood -= 0.03
+    # Playfulness from style vector
     playfulness = float((signals.get("style_vector") or {}).get("playfulness", 0.5))
     if playfulness > 0.7:
         mood += 0.05
+    # District mood
     if signals.get("district_mood") in ("festive", "celebratory"):
         mood += 0.1
     elif signals.get("mood_family") in ("warm", "bright"):
@@ -595,6 +616,72 @@ def _update_long_term_ambitions(db: Any, row: Any, activity: str, goal_progress:
     row.long_term_ambitions = ambitions
 
 
+def _add_event(db: Any, row: Any, event_id: str, event_name: str, kind: str,
+               requirements: Dict[str, Any], objectives: Dict[str, Any],
+               rewards: Dict[str, Any], location: str) -> None:
+    """Add a new active event to an NPC's state."""
+    events = list(row.active_events)
+    events.append({
+        "event_id": event_id,
+        "name": event_name,
+        "kind": kind,
+        "requirements": requirements,
+        "objectives": objectives,
+        "rewards": rewards,
+        "location": location,
+        "started": int(db.query(database.WorldStates)
+                      .filter_by(user_id=row.user_id).first().game_clock_anchor_at
+                      .day if db.query(database.WorldStates).filter_by(user_id=row.user_id).first() else 0),
+    })
+    row.active_events = events[-10:]  # Keep last 10 active events
+
+
+def _complete_event(db: Any, row: Any, event_id: str) -> None:
+    """Mark an event as completed and move it to history."""
+    events = list(row.active_events)
+    events = [e for e in events if e.get("event_id") != event_id]
+    history = list(row.event_history)
+    history.append({
+        "event_id": event_id,
+        "completed": True,
+        "completed_at": int(datetime.now(timezone.utc).timestamp()),
+    })
+    row.event_history = history[-20:]  # Keep last 20 historical events
+    row.active_events = events
+
+
+def _check_event_requirements(db: Any, row: Any, event: Dict[str, Any]) -> bool:
+    """Check if an NPC meets the requirements to participate in an event."""
+    requirements = event.get("requirements", {})
+    # Check needs
+    needs = row.needs
+    for need, threshold in requirements.get("needs", {}).items():
+        if float(needs.get(need, 0.0)) < threshold:
+            return False
+    # Check skills
+    skills = row.skills
+    for skill, level in requirements.get("skills", {}).items():
+        if float(skills.get(skill, 0.0)) < level:
+            return False
+    # Check relationship requirements
+    rel_reqs = requirements.get("relationships", {})
+    for target_id, rel_type in rel_reqs.items():
+        rel = row.social_connections.get(target_id, "neutral")
+        if rel_type == "friend" and rel != "friend":
+            return False
+    return True
+
+
+def _update_event_objectives(db: Any, row: Any, event: Dict[str, Any], activity: str) -> None:
+    """Update event objectives based on NPC activity."""
+    objectives = event.get("objectives", {})
+    # Track activity progress toward objectives
+    if "activity" in objectives and objectives["activity"] == activity:
+        # Increment progress for matching activity
+        pass  # Objectives tracked separately
+    row.active_events = list(row.active_events)
+
+
 def _check_social_connections(db: Any, row: Any, npc_rows: list[Any]) -> None:
     """Update social connections based on interactions with other NPCs."""
     connections = dict(row.social_connections)
@@ -736,12 +823,21 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             "current_activity": activity,
         })
 
+        # Record activity for multiplayer synchronization
+        _record_activity(
+            user_id, "npc_autonomy_tick",
+            {"npc_id": row.npc_id, "activity": activity, "day_index": day_index},
+            db=db,
+            dedupe_key=f"npc_autonomy_tick:{user_id}:{day_index}",
+        )
+
     # Persist all changed rows in one commit.
     try:
         db.commit()
     except Exception:
         db.rollback()
         raise
+
 
     return {
         "day_index": day_index,

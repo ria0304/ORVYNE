@@ -175,7 +175,7 @@ def claim_job(db: Session, worker_id: str, *, max_attempts: int = 5) -> Optional
         )
         try:
             dialect = db.get_bind().dialect.name
-        except Exception:
+        except Exception:  # noqa: BLE001 - dialect probing falls back to the configured engine
             dialect = database.engine.dialect.name
         if dialect == "postgresql":
             candidate_query = candidate_query.with_for_update(skip_locked=True)

@@ -461,28 +461,35 @@ export class WorldStreaming {
   }
 
   stepGuidedMove(dt: number): void {
-    if (!this.guidedMove) return
+    if (!this.guidedMove || !(dt > 0)) return
     const { player } = this.deps
-    const from = this.guidedMove.points[this.guidedMove.segment]
-    const to = this.guidedMove.points[this.guidedMove.segment + 1]
-    if (!from || !to) {
-      this.finishGuidedMove()
-      return
-    }
-    const segLen = Math.max(0.2, Math.hypot(to.x - from.x, to.z - from.z))
-    this.guidedMove.t += dt / Math.max(0.22, segLen / 4.5)
-    const t = Math.min(1, this.guidedMove.t)
-    const eased = t * t * (3 - 2 * t)
-    player.position.x = from.x + (to.x - from.x) * eased
-    player.position.z = from.z + (to.z - from.z) * eased
-    player.position.y = 0
-    player.velocityY = 0
-    player.onGround = true
-    if (t >= 1) {
-      this.guidedMove.segment += 1
-      this.guidedMove.t = 0
-      if (this.guidedMove.segment >= this.guidedMove.points.length - 1) {
+    let remaining = dt
+    while (remaining > 0) {
+      const move = this.guidedMove
+      if (!move) return
+      const from = move.points[move.segment]
+      const to = move.points[move.segment + 1]
+      if (!from || !to) {
         this.finishGuidedMove()
+        return
+      }
+      const segLen = Math.max(0.2, Math.hypot(to.x - from.x, to.z - from.z))
+      const duration = Math.max(0.22, segLen / 4.5)
+      move.t += remaining / duration
+      const t = Math.min(1, move.t)
+      const eased = t * t * (3 - 2 * t)
+      player.position.x = from.x + (to.x - from.x) * eased
+      player.position.z = from.z + (to.z - from.z) * eased
+      player.position.y = 0
+      player.velocityY = 0
+      player.onGround = true
+      if (t < 1) return
+      remaining = (move.t - 1) * duration
+      move.segment += 1
+      move.t = 0
+      if (move.segment >= move.points.length - 1) {
+        this.finishGuidedMove()
+        return
       }
     }
   }

@@ -194,15 +194,20 @@ export class PlayerController {
   ): void {
     const beforeX = this.player.position.x
     const beforeZ = this.player.position.z
-    stepPlayer(this.player, input, dt, {
-      canJump: true, canSprint: true, canCrouch: true, bounds: opts.bounds,
-      groundHeight: opts.groundHeight,
-    }, opts.colliders)
+    const totalDt = Math.max(0, dt)
+    const steps = Math.max(1, Math.ceil(totalDt / 0.05))
+    const stepDt = totalDt > 0 ? totalDt / steps : 0
+    for (let i = 0; i < steps; i++) {
+      stepPlayer(this.player, input, stepDt, {
+        canJump: true, canSprint: true, canCrouch: true, bounds: opts.bounds,
+        groundHeight: opts.groundHeight,
+      }, opts.colliders)
+    }
     if (opts.wantsMove) {
       const moved = Math.hypot(this.player.position.x - beforeX, this.player.position.z - beforeZ)
-      const expected = (input.sprint ? 7 : 4) * dt
-      if (moved < expected * 0.3) this.bumpTime += dt
-      else this.bumpTime = Math.max(0, this.bumpTime - dt * 2)
+      const expected = (input.sprint ? 7 : 4) * totalDt
+      if (moved < expected * 0.3) this.bumpTime += totalDt
+      else this.bumpTime = Math.max(0, this.bumpTime - totalDt * 2)
       if (this.bumpTime > 0.22 && opts.elapsed - this.lastBumpAt > 3.5) {
         this.lastBumpAt = opts.elapsed
         this.bumpTime = 0

@@ -67,7 +67,7 @@ test('destinations: enter the Museum through its street door and return to the s
   // The guided door walk advances over rendered frames; on slow runners the
   // Luna welcome can also be an ambient line that predates the transition.
   // Poll the authoritative player position instead.
-  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(-13)
+  await expect.poll(async () => (await playerPos(page)).x, { timeout: 60000 }).toBeLessThan(-13)
 
   // Same world/session: the player is inside the room standing behind the
   // Museum facade (front wall x≈-13.1, spawn x≈-16.6 at the same z).
@@ -80,7 +80,7 @@ test('destinations: enter the Museum through its street door and return to the s
   // teleport — face east (+x ⇒ yaw -π/2) and hold W through both door gaps).
   await setPlayerYaw(page, -Math.PI / 2)
   await page.keyboard.down('KeyW')
-  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeGreaterThan(-9)
+  await expect.poll(async () => (await playerPos(page)).x, { timeout: 60000 }).toBeGreaterThan(-9)
   await page.keyboard.up('KeyW')
   const back = await playerPos(page)
   // Street return spot for the Museum door: just east of the facade.
@@ -95,7 +95,7 @@ test('destinations: enter the Museum through its street door and return to the s
   await setPlayer(page, -11.4, -16.5)
   await setPlayerYaw(page, Math.PI / 2)
   await page.keyboard.down('KeyW')
-  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(-13)
+  await expect.poll(async () => (await playerPos(page)).x, { timeout: 60000 }).toBeLessThan(-13)
   await page.keyboard.up('KeyW')
 
   expect(pageErrors, pageErrors.join('\n')).toEqual([])

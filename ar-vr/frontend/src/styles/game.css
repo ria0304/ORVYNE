@@ -114,7 +114,7 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
   animation: ory-breathe 12s ease-in-out infinite alternate;
 }
 @keyframes ory-breathe { from { transform: scale(0.95); opacity: 0.55; } to { transform: scale(1.08); opacity: 0.9; } }
-.ory-title > * { position: relative; }
+.ory-title > :not(.ory-title-glow) { position: relative; }
 .ory-title h1 {
   font-size: clamp(4rem, 15vw, 11rem);
   line-height: 0.9;

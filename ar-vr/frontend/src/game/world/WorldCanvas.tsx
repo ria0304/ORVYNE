@@ -650,7 +650,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
     const animate = (now: number) => {
       frame = requestAnimationFrame(animate)
-      const dt = Math.min(0.05, (now - last) / 1000)
+      const frameDt = Math.max(0, (now - last) / 1000)
+      const dt = Math.min(0.05, frameDt)
       last = now
       elapsed += dt
       furnitureClock = elapsed
@@ -674,11 +675,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         playerController.reportSeat()
       }
       if (!pausedRef.current && streaming.guidedActive && !photoActive) {
-        streaming.stepGuidedMove(dt)
+        streaming.stepGuidedMove(Math.min(5, frameDt))
       } else if (!pausedRef.current && !streaming.transitioning && vehicleController.driving && !photoActive) {
         vehicleController.step(dt, input, streaming.vehicleColliders, waypointRef.current, elapsed, npcSim.pedestrianPositions())
       } else if (!pausedRef.current && !streaming.transitioning && !playerController.sittingSeat && !photoActive) {
-        playerController.stepOnFoot(input, dt, {
+        playerController.stepOnFoot(input, Math.min(0.5, frameDt), {
           elapsed,
           colliders: streaming.colliders,
           bounds: streaming.bounds,

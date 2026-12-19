@@ -13,7 +13,7 @@ whether a proposed action is within Luna's permitted autonomy scope.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence
 
 # Physical modes: follow | wait | ride | approach | stay
 # ride = travels with the vehicle; wait = holds the vehicle/home position.

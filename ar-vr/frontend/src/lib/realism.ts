@@ -256,11 +256,10 @@ export function createRealism(options: RealismOptions): Realism {
   const grade = new ShaderPass(GradeShader)
   composer.addPass(renderPass)
   composer.addPass(bloom)
-  const ssaoPass = new SSAOPass(options.width, options.height, camera, scene)
-  ssaoPass.kernelSize = 32
+  const ssaoPass = new SSAOPass(scene, camera, options.width, options.height)
+  ssaoPass.kernelRadius = 32
   ssaoPass.minDistance = 0.01
   ssaoPass.maxDistance = 1.0
-  ssaoPass.onlyAO = true
   composer.addPass(ssaoPass)
   composer.addPass(output)
   composer.addPass(grade)

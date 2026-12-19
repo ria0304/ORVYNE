@@ -62,6 +62,7 @@ module = [
     "app.mall",
     "app.memory_service",
     "app.metrics",
+    "app.npc_autonomy",
     "app.npc_depth",
     "app.pet_service",
     "app.presence",

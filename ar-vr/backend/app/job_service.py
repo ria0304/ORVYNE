@@ -23,13 +23,16 @@ Typical usage:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, List
+from typing import Any, Optional
 
-from sqlalchemy import select
-
-from . import database
-from .database import JOBS_TABLE, submit_job, get_pending_jobs, update_job_status, get_job, mark_job_running, check_job_deadlines
+from .database import (
+    check_job_deadlines,
+    get_job,
+    get_pending_jobs,
+    mark_job_running,
+    submit_job,
+    update_job_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -141,8 +144,8 @@ def submit_and_run(
     )
     # Mark as running
     mark_job_running(db, job_id=job_id)
-    # Return current job state
-    return get_job(db, job_id=job_id)
+    # Return current job state (the job was just inserted, so it always exists)
+    return get_job(db, job_id=job_id) or {}
 
 
 # EOF

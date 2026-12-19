@@ -19,26 +19,19 @@ from __future__ import annotations
 import base64
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .image_inputs import preprocess_image, decode_image_data_url, ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES, MIN_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION, PreprocessedImage
-from .ml_adapters import ModelAdapter, AvatarReconstructionAdapter, VelarisImageClassifierAdapter, REGISTRY, AdapterResult
-from .model_readiness import (
-    CAPABILITY_BUILDERS,
-    resolve_status,
-    Check,
-    Capability,
-    environment_facts,
-    readiness_report,
-    package_check,
-    file_check,
-    huggingface_weights_cached,
-    inference_run_check,
-    CAPABILITY_BUILDERS as _CAPB,
-    REPO_ROOT,  # type: ignore
+from .image_inputs import (
+    ALLOWED_IMAGE_MIME,
+    MAX_IMAGE_DIMENSION,
+    MIN_IMAGE_DIMENSION,
+)
+from .ml_adapters import (
+    REGISTRY,
+    AdapterResult,
+    ModelAdapter,
 )
 
 
@@ -54,7 +47,6 @@ def make_test_image_data_url(
     arr = rng.integers(0, 256, size=(height, width), dtype=np.uint8)
     import PIL.Image as PILImage
     img = PILImage.fromarray(arr, mode="L")
-    buf = base64.b64encode  # placeholder
     import io
     b = io.BytesIO()
     img.save(b, format="PNG")
@@ -73,7 +65,7 @@ class VerificationResult:
     passed: bool
     detail: str
     duration_ms: float
-    meta: Dict[str, Any] = None
+    meta: Dict[str, Any] | None = None
 
 
 def verify_weights(
@@ -142,7 +134,7 @@ def verify_preprocessing(
                 return VerificationResult(
                     name="preprocessing_verification",
                     passed=True,
-                    detail=f"dict preprocessed with image and consent keys",
+                    detail="dict preprocessed with image and consent keys",
                     duration_ms=round(duration_ms, 2),
                     meta=preprocessed,
                 )
@@ -155,7 +147,7 @@ def verify_preprocessing(
             duration_ms=round(duration_ms, 2),
         )
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - best-effort fallback must not abort the request
         return VerificationResult(
             name="preprocessing_verification",
             passed=False,
@@ -172,7 +164,7 @@ def validate_input(
     try:
         adapter.validate_input(payload)
         return True, None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - best-effort fallback must not abort the request
         return False, str(exc)
 
 
@@ -257,17 +249,18 @@ def run_inference_pipeline(
     mock_result, verification = run_mock_inference(adapter, payload)
 
         # Build the report
+    meta: Dict[str, Any] = verification.meta or {}
     report: Dict[str, Any] = {
         "ok": verification.passed,
         "adapter_key": adapter_key,
         "step": "full_pipeline",
         "weights_verification": {
-            "passed": verification.meta.get("weights_status", "").startswith("status="),
-            "detail": verification.meta.get("weights_status", ""),
+            "passed": meta.get("weights_status", "").startswith("status="),
+            "detail": meta.get("weights_status", ""),
         },
         "preprocessing": {
-            "passed": verification.meta.get("preprocessing", "").startswith("preprocessed"),
-            "detail": verification.meta.get("preprocessing", ""),
+            "passed": meta.get("preprocessing", "").startswith("preprocessed"),
+            "detail": meta.get("preprocessing", ""),
         },
         "inference": {
             "ok": mock_result.ok,
@@ -465,13 +458,13 @@ def get_benchmarks() -> MLBenchmarks:
 # ── public API ───────────────────────────────────────────────────────────
 
 __all__ = [
-    "VerificationResult",
-    "verify_weights",
-    "verify_preprocessing",
-    "validate_input",
-    "run_mock_inference",
-    "run_inference_pipeline",
-    "MLBenchmarks",
-    "get_benchmarks",
     "BenchmarkRecord",
+    "MLBenchmarks",
+    "VerificationResult",
+    "get_benchmarks",
+    "run_inference_pipeline",
+    "run_mock_inference",
+    "validate_input",
+    "verify_preprocessing",
+    "verify_weights",
 ]

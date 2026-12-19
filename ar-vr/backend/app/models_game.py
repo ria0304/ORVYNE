@@ -525,9 +525,9 @@ class PersonalProjects(BaseModelMixin, Base):
     title = Column(String(120), nullable=False)
     description = Column(String(500), nullable=True)
     kind = Column(String(32), nullable=False)  # decoration|fashion|crafting|social|exploration
-    goal_value: int = Column(Integer, nullable=False, default=0)
-    current_value: int = Column(Integer, nullable=False, default=0)
-    target_value: int = Column(Integer, nullable=False, default=0)
+    goal_value = Column(Integer, nullable=False, default=0)
+    current_value = Column(Integer, nullable=False, default=0)
+    target_value = Column(Integer, nullable=False, default=0)
     unit = Column(String(32), nullable=False, default="")  # e.g., "items", "missions", "stars"
     started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)

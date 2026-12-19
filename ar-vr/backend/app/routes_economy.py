@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
@@ -12,7 +13,6 @@ from . import database, mall, npc_friendship
 from .auth import get_current_user
 from .gateway_helpers import _raise_mall_error, _require_admin
 from .routes_social import _account_public, _are_friends, _create_notification, _is_blocked
-from .npc_friendship import level_for_points, PERSONAS
 from .schemas import (
     CreditAdjustmentBody,
     DailyEarnBody,
@@ -20,6 +20,8 @@ from .schemas import (
     TradeActionBody,
     TradeOfferBody,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 

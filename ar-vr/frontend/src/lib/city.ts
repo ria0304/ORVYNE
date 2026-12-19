@@ -286,10 +286,6 @@ const TREE_SPECIES = [
   { canopyColor: 0x94a3b8, trunkColor: 0x5c4033, name: 'pine' },
 ]
 
-export const SIGN_HEIGHT = 0.8
-export const SIGN_WIDTH = 0.6
-export const SIGN_DEPTH = 0.02
-
 function facadeTextures(seed: number): { map: THREE.CanvasTexture; emissive: THREE.CanvasTexture } | null {
   if (typeof document === 'undefined') return null
   const rng = mulberry32(seed)
@@ -629,7 +625,7 @@ for (const b of parkBlocks) {
 const trashMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.6 })
 const trashGeo = new THREE.BoxGeometry(0.3, 0.6, 0.3)
 const trashLidGeo = new THREE.BoxGeometry(0.35, 0.05, 0.35)
-for (const b of blocks) {
+for (const b of plan.blocks) {
   if (b.kind === 'park') continue
   const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2
   for (const corner of [{x: b.x0, z: b.z0}, {x: b.x1, z: b.z0}, {x: b.x0, z: b.z1}, {x: b.x1, z: b.z1}]) {

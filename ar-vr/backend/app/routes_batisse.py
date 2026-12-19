@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import database, home_generation, home_glb_export
 from .auth import get_current_user
 from .gateway_helpers import downstream_error
-from .permissions import log_audit_event, AuditEvent
+from .permissions import AuditEvent, log_audit_event
 from .routes_navigation import _player_to_dict
 from .routes_social import (
     _active_home_visit_session,
@@ -24,7 +24,7 @@ from .routes_social import (
     _resolve_home_owner,
 )
 from .services.batisse_service import get_batisse_service
-from .upload_security import validate_avatar_upload, validate_upload_file
+from .upload_security import validate_upload_file
 
 router = APIRouter()
 

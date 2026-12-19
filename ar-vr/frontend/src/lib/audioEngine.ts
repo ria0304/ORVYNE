@@ -15,153 +15,6 @@
  * is driven by the camera's horizontal yaw so the room rotates around
  * the player as they turn.
  */
-
-import { spatialGain, spatialPan, type ChimeKind, type ListenerPose, type Vec3Like } from './audio'
-import type { FootstepSurface } from '../game/world/footsteps'
-
-export type MusicMood = 'calm' | 'upbeat' | 'dreamy' | 'event'
-
-export interface AudioSettings {
-  music: { on: boolean; volume: number }
-  ambience: { on: boolean; volume: number }
-  sfx: { on: boolean; volume: number }
-}
-
-export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
-  music: { on: true, volume: 0.5 },
-  ambience: { on: true, volume: 0.6 },
-  sfx: { on: true, volume: 0.9 },
-}
-
-const STORAGE_KEY = 'ory-audio-buses'
-const clamp01 = (value: unknown, fallback: number): number => {
-  const n = Number(value)
-  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback
-}
-
-function sanitiseBus(raw: unknown, fallback: { on: boolean; volume: number }) {
-  const bus = (raw ?? {}) as { on?: unknown; volume?: unknown }
-  return {
-    on: typeof bus.on === 'boolean' ? bus.on : fallback.on,
-    volume: clamp01(bus.volume, fallback.volume),
-  }
-}
-
-export function sanitiseAudioSettings(value: unknown): AudioSettings {
-  const raw = (value ?? {}) as Partial<AudioSettings>
-  return {
-    music: sanitiseBus(raw.music, DEFAULT_AUDIO_SETTINGS.music),
-    ambience: sanitiseBus(raw.ambience, DEFAULT_AUDIO_SETTINGS.ambience),
-    sfx: sanitiseBus(raw.sfx, DEFAULT_AUDIO_SETTINGS.sfx),
-  }
-}
-
-export function loadAudioSettings(): AudioSettings {
-  try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY)
-    if (raw) return sanitiseAudioSettings(JSON.parse(raw))
-    // Migrate the Pack 1 sound toggle into the SFX bus.
-    const legacy = globalThis.localStorage?.getItem('ory-sound-on')
-    return sanitiseAudioSettings({ sfx: { on: legacy !== '0', volume: 0.9 } })
-  } catch {
-    return { ...DEFAULT_AUDIO_SETTINGS }
-  }
-}
-
-export function saveAudioSettings(settings: AudioSettings): void {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(sanitiseAudioSettings(settings)))
-  } catch {
-    /* storage unavailable: settings apply this session */
-  }
-}
-
-/** Which musical mood fits the current surface (pure, tested). */
-export function moodForContext(context: { isNight: boolean; drawer: string | null }): MusicMood {
-  if (context.drawer === 'shop') return 'upbeat'
-  if (context.isNight) return 'dreamy'
-  return 'calm'
-}
-
-const CHORDS: Record<MusicMood, number[][]> = {
-  calm: [
-    [261.63, 329.63, 392.0, 493.88],
-    [220.0, 261.63, 329.63, 392.0],
-    [174.61, 220.0, 261.63, 329.63],
-    [196.0, 246.94, 293.66, 392.0],
-  ],
-  dreamy: [
-    [220.0, 261.63, 329.63, 493.88],
-    [174.61, 220.0, 246.94, 293.66],
-    [196.0, 246.94, 293.66, 440.0],
-    [164.81, 196.0, 246.94, 329.63],
-  ],
-  upbeat: [
-    [261.63, 329.63, 392.0, 523.25],
-    [293.66, 369.99, 440.0, 587.33],
-    [329.63, 415.3, 493.88, 659.25],
-    [392.0, 493.88, 587.33, 783.99],
-  ],
-  event: [
-    [261.63, 329.63, 392.0, 523.25],
-    [220.0, 261.63, 329.63, 440.0],
-    [246.94, 293.66, 369.99, 493.88],
-    [329.63, 415.3, 493.88, 659.25],
-  ],
-}
-
-const CHORD_SECONDS: Record<MusicMood, number> = { calm: 6, dreamy: 8, upbeat: 3.5, event: 2.5 }
-
-/** Ambient-audio profile inside a streamed venue (R2 B2): mood music plus
- *  how chatty the room sounds. Pure so the mapping is unit-testable. */
-export interface VenueAmbience {
-  mood: MusicMood
-  /** Per-chord-tick probability of a café-chatter blip (0 = hushed). */
-  chatterRate: number
-}
-
-export function venueAmbienceFor(category: string): VenueAmbience {
-  switch (category) {
-    case 'cultural': return { mood: 'dreamy', chatterRate: 0.03 }
-    case 'recreational': return { mood: 'upbeat', chatterRate: 0.28 }
-    case 'residential': return { mood: 'calm', chatterRate: 0.05 }
-    case 'commercial':
-    default: return { mood: 'calm', chatterRate: 0.18 }
-  }
-}
-
-export function chordFor(mood: MusicMood, index: number): number[] {
-  const chords = CHORDS[mood]
-  const wrapped = ((Math.floor(index) % chords.length) + chords.length) % chords.length
-  return chords[wrapped]
-}
-
-/** Binaural panning: rotates a 3D sound source around the vertical axis
- *  relative to the listener's yaw, producing a left/right panoramic effect. */
-function binauralPan(ctx: AudioContext, listenerYaw: number, sourceAzimuth: number, gainNode: GainNode): void {
-  const offset = sourceAzimuth - listenerYaw
-  const pan = Math.max(-1, Math.min(1, Math.sin(offset) * 0.8))
-  gainNode.gain.value = Math.cos(offset) * 0.5 + 0.5
-  // The panning is applied via the gain's position in the context's3D space
-  // by rotating the source position around the listener.
-}
-
-export function audioEngine: new AudioEngine()
-
-/**
- * Drop-in replacement for lib/audio.playChime routing through the engine's
- * SFX bus. `muted` keeps the old Pack 1 toggle working; volume scales.
- * Falls back to a direct chime when the engine was never unlocked (the
- * first interaction unlocks it — see OrvyneGame).
- */
-export function playChime(kind: ChimeKind, muted = false, volume = 1): void {
-  if (muted || volume <= 0) return
-  if (!audioEngine.playChime(kind, 0, volume)) {
-    audioEngine.unlock()
-    audioEngine.playChime(kind, 0, volume)
-  }
-}
-
 import { spatialGain, spatialPan, type ChimeKind, type ListenerPose, type Vec3Like } from './audio'
 import type { FootstepSurface } from '../game/world/footsteps'
 
@@ -506,6 +359,23 @@ class AudioEngine {
 
   getMood(): MusicMood {
     return this.mood
+  }
+
+  /** Current probability of a chatter blip per ambience tick. */
+  getChatterRate(): number {
+    return this.chatterRate
+  }
+
+  /** Set the chatter rate, clamped to a sane band (0 – 0.6). */
+  setChatterRate(rate: number): void {
+    const n = Number(rate)
+    this.chatterRate = Number.isFinite(n) ? Math.max(0, Math.min(0.6, n)) : 0.12
+  }
+
+  /** Toggle the rain ambience bed (safe no-op before the engine unlocks). */
+  setRain(on: boolean): void {
+    if (!this.ctx || !this.rainGain) return
+    this.rainGain.gain.setTargetAtTime(on ? 0.6 : 0, this.ctx.currentTime, 0.2)
   }
 
   /** Footstep tap filtered by surface. Throttled to one per 70 ms. */

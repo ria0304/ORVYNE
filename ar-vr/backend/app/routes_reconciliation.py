@@ -8,8 +8,8 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import database
-from .reconciliation import full_reconciliation
 from .auth import get_current_user
+from .reconciliation import full_reconciliation
 
 router = APIRouter(prefix="/api/reconciliation", tags=["reconciliation"])
 
@@ -57,7 +57,7 @@ async def full_reconciliation_endpoint(
         }
     except Exception as e:
         logger.error("Full reconciliation failed for %s: %s", user_id, e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") from e
     finally:
         db.close()
 
@@ -84,7 +84,7 @@ async def reconcile_inventory_gaps_endpoint(
         }
     except Exception as e:
         logger.error("Inventory gap reconciliation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") from e
     finally:
         db.close()
 
@@ -105,7 +105,7 @@ async def reconcile_ownership_endpoint(
         }
     except Exception as e:
         logger.error("Ownership reconciliation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") from e
     finally:
         db.close()
 
@@ -131,7 +131,7 @@ async def reconcile_wardrobe_sync_endpoint(
         }
     except Exception as e:
         logger.error("Wardrobe sync reconciliation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") from e
     finally:
         db.close()
 
@@ -152,7 +152,7 @@ async def reconcile_purchases_endpoint(
         }
     except Exception as e:
         logger.error("Purchase reconciliation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") from e
     finally:
         db.close()
 

@@ -22,21 +22,19 @@ Versioned migration support:
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
-import logging
-import shutil
-import time
 import threading
+import time
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String, Table, func, inspect, select, text, event, Text
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy import JSON, Column, DateTime, Integer, String, Table, func, inspect, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from .db_base import Base, BaseModelMixin, SessionLocal, engine, logger  # noqa: F401
+from .models_accounts import MigrationHistory
 
 # ─── Sync job tracking ──────────────────────────────────────────────
 # Tracks failed synchronization attempts across services (WYA, BATISSE, TryOn, VELARIS).
@@ -192,7 +190,7 @@ def update_job_status(
         .values(**update_vals)
     )
     db.commit()
-    return result.rowcount > 0
+    return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
 def get_job(
@@ -225,7 +223,7 @@ def mark_job_running(db: Session, job_id: str) -> bool:
         .values(status="running", updated_at=now)
     )
     db.commit()
-    return result.rowcount > 0
+    return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
 def check_job_deadlines(db: Session) -> list[dict[str, Any]]:
@@ -256,11 +254,10 @@ def record_migration(
     backup_created: bool = False,
     backup_path: str | None = None,
     duration_seconds: int | None = None,
-) -> database.MigrationHistory:
+) -> MigrationHistory:
     """Record a migration run in the history table."""
-    from .models_accounts import MigrationHistory
 
-    history = database.MigrationHistory(
+    history = MigrationHistory(
         version_num=version_num,
         migration_name=migration_name,
         started_at=datetime.now(timezone.utc),
@@ -354,7 +351,6 @@ def create_backup(db: Session, backup_dir: str | None = None) -> Optional[str]:
     import os
 
     try:
-        from datetime import datetime
 
         if backup_dir is None:
             backup_dir = f"./migrations/backups/{int(time.time())}"
@@ -393,10 +389,8 @@ def verify_backup(backup_path: str) -> bool:
     - For JSON backups: verifies parseable structure
     - Checks for essential tables
     """
-    import io
-    import os
     import gzip
-    import json
+    import os
     import sqlite3
 
     if not os.path.exists(backup_path):
@@ -418,12 +412,18 @@ def verify_backup(backup_path: str) -> bool:
         if data[:16] == b"SQLite format 3\x00":
             # Validate SQLite file
             try:
-                temp_db = sqlite3.connect(io.BytesIO(data))
-                cursor = temp_db.execute("SELECT name FROM sqlite_master WHERE type='table' LIMIT 1")
-                cursor.fetchone()
-                temp_db.close()
+                import tempfile
+                with tempfile.NamedTemporaryFile(suffix=".sqlite") as tmp:
+                    tmp.write(data)
+                    tmp.flush()
+                    temp_db = sqlite3.connect(tmp.name)
+                    try:
+                        cursor = temp_db.execute("SELECT name FROM sqlite_master WHERE type='table' LIMIT 1")
+                        cursor.fetchone()
+                    finally:
+                        temp_db.close()
                 return True
-            except Exception:
+            except (sqlite3.Error, OSError):
                 return False
 
         # JSON backup: try to parse as JSON
@@ -433,7 +433,7 @@ def verify_backup(backup_path: str) -> bool:
         except (json.JSONDecodeError, ValueError):
             return False
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
         logger.warning("Backup verification failed: %s", e)
         return False
 
@@ -462,7 +462,7 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
     # Check for recent failed migrations
     recent_failed = db.query(MigrationHistory).filter(
         MigrationHistory.status == "failed",
-        MigrationHistory.started_at > datetime.now(timezone.utc) - timedelta(hours=24),
+        MigrationHistory.started_at > datetime.now(timezone.utc) - timedelta(hours=24),  # type: ignore[arg-type]
     ).order_by(MigrationHistory.started_at.desc()).limit(5).all()
 
     if not recent_failed:
@@ -478,7 +478,6 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
                     # Attempt restoration from backup
                     try:
                         import gzip
-                        import shutil
                         backup_data = gzip.open(failure.backup_path, "rb").read() if failure.backup_path.endswith(
                             ".gz") else open(failure.backup_path, "rb").read()
                         # For SQLite, copy the backup file over the current database
@@ -502,7 +501,7 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
                             result["issues"].append(
                                 f"Backup verified but PostgreSQL restoration requires manual pg_restore for {failure.migration_name}"
                             )
-                    except Exception as restore_e:
+                    except Exception as restore_e:  # noqa: BLE001 - best-effort fallback must not abort the request
                         result["issues"].append(
                             f"Backup verified but restoration failed: {str(restore_e)[:200]}"
                         )
@@ -565,6 +564,7 @@ _ADDITIVE_COLUMNS = {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",
         "is_active": "BOOLEAN DEFAULT TRUE NOT NULL",
         "token_version": "INTEGER DEFAULT 0 NOT NULL",
+        "session_ids": "JSON",
     },
     "npc_friendships": {
         "memories": "TEXT DEFAULT '[]' NOT NULL",
@@ -848,10 +848,14 @@ def init_db() -> None:
             # (additive migrations are safe, but we backup for audit)
             backup_path: Optional[str] = None
             try:
-                backup_path = create_backup()
+                backup_session = SessionLocal()
+                try:
+                    backup_path = create_backup(backup_session)
+                finally:
+                    backup_session.close()
                 if backup_path:
                     _apply_additive_migrations()  # re-apply after backup
-            except Exception:
+            except Exception:  # noqa: BLE001 - best-effort fallback must not abort the request
                 logger.warning("Backup creation failed during init_db; continuing anyway")
 
             # Validate schema compatibility after migrations

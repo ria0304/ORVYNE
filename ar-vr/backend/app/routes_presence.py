@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from collections import deque
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
@@ -116,14 +116,18 @@ async def world_presence(
         home_id = safe_scope[5:]
         home_db = database.get_db_session()
         try:
-            # Check: owner, collaborator, or invited visitor can access
+            # Check: owner, collaborator, invited visitor or policy-allowed guest
             can_access = False
             # Owner always has access
-            from .permissions import user_is_owner, user_can_access_home
+            from .permissions import user_can_access_home, user_is_owner
             can_access = user_is_owner(home_db, user_id, "home", home_id)
             if not can_access:
-                # Collaborator or visitor with invite
+                # Collaborator or visitor with an explicit grant
                 can_access = user_can_access_home(home_db, user_id, home_id)
+            if not can_access and home_id != user_id:
+                # Friends/public hosts (or an accepted invite) may join too.
+                has_active = _active_home_visit_session(home_db, home_id, user_id) is not None
+                can_access = _home_visit_allowed(home_db, home_id, user_id, has_accepted_invite=has_active)
             if not can_access:
                 await websocket.close(code=1008)
                 return
@@ -249,8 +253,6 @@ async def world_presence(
             window_key = (safe_scope, user_id)
             if window_key not in last_message_identities:
                 last_message_identities[window_key] = deque(maxlen=max_message_rate * 2)
-            # Purge entries older than 2 seconds (replay window)
-            purge_time = time.time() - 2.0
             # We need to also track timestamps; use a list of (identity, timestamp) pairs
             # For simplicity, just check for exact duplicate identities in the window
             # by storing identities with timestamps in the deque
@@ -287,21 +289,18 @@ async def world_presence(
                     home_db = database.get_db_session()
                     try:
                         from .permissions import user_can_access_home, user_is_owner
-                        if user_is_owner(home_db, user_id, "home", host_user_id):
-                            pass  # Owner can always send
-                        elif user_can_access_home(home_db, user_id, host_user_id):
-                            pass  # Collaborator/visitor with invite can send
-                        else:
-                            await websocket.close(code=1008)
-                            return
-                        # Check active visit session
                         has_active = _active_home_visit_session(home_db, host_user_id, user_id) is not None
-                        prof = home_db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
-                        policy = (prof.home_visit_policy if prof else "friends") or "friends"
-                        if policy == "invite":
-                            allowed = has_active
+                        if user_is_owner(home_db, user_id, "home", host_user_id):
+                            allowed = True  # Owner can always send
+                        elif user_can_access_home(home_db, user_id, host_user_id):
+                            allowed = True  # Collaborator/visitor with an explicit grant
                         else:
-                            allowed = _home_visit_allowed(home_db, host_user_id, user_id, has_accepted_invite=has_active)
+                            prof = home_db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+                            policy = (prof.home_visit_policy if prof else "friends") or "friends"
+                            if policy == "invite":
+                                allowed = has_active
+                            else:
+                                allowed = _home_visit_allowed(home_db, host_user_id, user_id, has_accepted_invite=has_active)
                         if not allowed:
                             await websocket.close(code=1008)
                             return
@@ -320,7 +319,7 @@ async def world_presence(
                     chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
                     dead = []
-                    for rid, ws in recipients:
+                    for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
                             if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
@@ -342,7 +341,7 @@ async def world_presence(
                     emote_msg = {"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
                     dead = []
-                    for rid, ws in recipients:
+                    for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
                             if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):

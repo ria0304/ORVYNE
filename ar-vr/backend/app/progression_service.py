@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, Callable
+from typing import Any, Callable, Dict
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database, inventory_service
+from .game_missions import MISSIONS
+from .inventory_service import total_quantity
 
 logger = logging.getLogger(__name__)
 
@@ -181,15 +183,6 @@ def _check_milestones(row: database.MasteryProgress, db: Any) -> list[dict[str, 
             .all()
         )
         stars_total = sum(int(r.stars or 0) for r in completed)
-
-    distinct_categories = len(set(
-        str(item.get("color") or item.get("slot") or "").strip().lower().lstrip("#")
-        for r in completed
-        for item in (r.score or {}).get("items") or []
-        if isinstance(item, dict)
-    )) if completed else 0
-
-    owned_count = total_quantity(db, row.user_id) if db else 0
 
     milestone_checks: dict[str, int] = {
         "completed_1_mission": completed_missions,
@@ -616,7 +609,7 @@ def emit_world_event(
                     npc_depth._update_npc_schedule_from_variance(db, nrow.npc_id, variance_kind, hour)
                 elif variance_kind in ("home_visited", "friend_home_visited") and p["archetype"] == "shopkeeper":
                     npc_depth._update_npc_schedule_from_variance(db, nrow.npc_id, variance_kind, hour)
-    except Exception as exc:
+    except Exception:
         logger.warning("unexpected error in %s ripple", "emit_world_event", exc_info=True)
 
     ready_commissions: list[dict[str, Any]] = []

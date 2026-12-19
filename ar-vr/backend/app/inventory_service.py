@@ -33,7 +33,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from . import database, metrics
-from .permissions import log_audit_event, AuditEvent
+from .permissions import AuditEvent, log_audit_event
 
 logger = logging.getLogger(__name__)
 

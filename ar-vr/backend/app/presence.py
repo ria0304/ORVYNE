@@ -638,7 +638,6 @@ class PresenceHub(ActivityMixin):
             # The session moves to the new instance; we should release our local
             # socket and accept the new session state.
             user_id = payload.get("user_id")
-            from_instance = payload.get("from_instance")
             if not isinstance(user_id, str):
                 return
             # If we already have this user, gently close their socket so the
@@ -830,7 +829,7 @@ class PresenceBridge:
             self._last_heartbeat = current
             # Detect unhealthy instances and trigger failover
             unhealthy = self._store.detect_unhealthy_instances(current)
-            for instance_id, user_ids in unhealthy.items():
+            for instance_id in unhealthy:
                 # Skip our own instance
                 if instance_id == self._hub.instance_id:
                     continue

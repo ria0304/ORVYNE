@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, Set
 
 from sqlalchemy.orm import Session
 
-from . import database
-from .models_accounts import Permission, Account
+from .models_accounts import Account, Permission
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +49,6 @@ def _load_granted_permissions(db: Session, user_id: str) -> Dict[str, Set[str]]:
         Permission.revoked_at.is_(None),
     ).all()
     for p in rows:
-        key = (p.resource_type, p.resource_id)
         perms.setdefault(p.resource_type, set()).add(p.resource_id)
     return perms
 
@@ -122,6 +120,10 @@ def _user_is_owner(db: Session, user_id: str, resource_type: str, resource_id: s
     if resource_type == "inventory":
         from .inventory_service import owns
         return owns(db, user_id, resource_id)
+    # A player's home, avatar and wardrobe are keyed by their own user id:
+    # the owner needs no explicit permission grant to enter them.
+    if resource_type in ("home", "avatar", "wardrobe"):
+        return resource_id == user_id
     # Add more resource-type ownership checks as needed
     return False
 
@@ -257,25 +259,23 @@ def user_can_execute_luna_tool(db: Session, user_id: str, tool_name: str) -> boo
 
 def user_has_active_session(db: Session, user_id: str, session_id: str) -> bool:
     """Check if a specific session ID is still active for the user."""
-    from .models_accounts import Account
     acct = db.query(Account).filter_by(id=user_id).first()
     if acct is None:
         return False
-    stored_sessions = acct.session_ids or {}
+    stored_sessions: dict[str, Any] = dict(acct.session_ids or {})
     return session_id in stored_sessions
 
 
 def revoke_user_session(db: Session, user_id: str, session_id: str) -> None:
     """Revoke a specific user session (e.g., after logout from one device)."""
-    from .models_accounts import Account
     acct = db.query(Account).filter_by(id=user_id).first()
     if acct is not None:
-        stored_sessions = acct.session_ids or {}
+        stored_sessions: dict[str, Any] = dict(acct.session_ids or {})
         stored_sessions.pop(session_id, None)
-        acct.session_ids = stored_sessions
+        acct.session_ids = stored_sessions  # type: ignore[assignment]
         # If no sessions remain, increment token_version to invalidate old tokens
         if not stored_sessions:
-            acct.token_version = int(acct.token_version or 0) + 1
+            acct.token_version = int(acct.token_version or 0) + 1  # type: ignore[assignment]
         db.commit()
 
 
@@ -341,7 +341,7 @@ def log_audit_event(event: AuditEvent) -> None:
     structured log pipeline, or dedicated audit database). For now we log at
     WARNING/INFO level depending on severity.
     """
-    from . import config, metrics
+    from . import metrics
     log_level = logging.INFO if event.outcome == "success" else logging.WARNING
     logger.log(
         log_level,
@@ -357,5 +357,4 @@ def log_audit_event(event: AuditEvent) -> None:
 
 
 # Export the now-needed datetime
-from datetime import datetime, timezone  # noqa: E402 placed at module level
 

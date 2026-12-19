@@ -57,6 +57,10 @@ export interface WorldPerformanceSummary {
   heapStartBytes: number | null
   heapEndBytes: number | null
   heapGrowthBytes: number | null
+  /** Average draw calls attributed to avatars/NPCs across the session. */
+  avgAvatarDrawCalls: number
+  /** Peak texture memory across the session (null when unavailable). */
+  maxTextureMemoryBytes: number | null
 }
 
 export interface WorldPerformanceViolation {

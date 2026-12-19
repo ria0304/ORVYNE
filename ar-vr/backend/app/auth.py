@@ -35,21 +35,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from . import config, database
-from .rate_limiter import limiter
 from .permissions import (
-    user_can_access_inventory,
-    user_can_modify_wardrobe,
-    user_can_access_home,
-    user_can_modify_home,
-    user_can_view_marketplace_listing,
-    user_can_purchase_marketplace,
-    user_can_wallet_operation,
-    user_can_interact_npc,
-    user_can_social_action,
-    user_can_execute_luna_tool,
-    log_audit_event,
     AuditEvent,
+    log_audit_event,
 )
+from .rate_limiter import limiter
 from .services.tryon_service import get_tryon_service
 from .services.wya_service import get_wya_service
 

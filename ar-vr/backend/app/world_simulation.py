@@ -12,17 +12,14 @@ This system creates a living world that exists independently of the player:
 
 from __future__ import annotations
 
-import json
 import logging
 import random
-from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from sqlalchemy import select
 
 from . import database
-from .models_npc_depth import NpcDepthState
-from .npc_autonomy import NpcAutonomy, NEED_HUNGER, NEED_THIRST, NEED_HYGIENE, NEED_ENERGY
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +74,7 @@ class WorldSimulation:
         """Load or create the world simulation state."""
         # Check for existing state
         stmt = select(database.WorldSimulationState).limit(1)
-        row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+        row = self.db.execute(stmt).scalar_one_or_none()
 
         if row is None:
             # Create initial state
@@ -98,8 +95,8 @@ class WorldSimulation:
                 season="spring",
                 weather="clear",
             )
-            database.SessionLocal().add(sim_state)
-            database.SessionLocal().commit()
+            self.db.add(sim_state)
+            self.db.commit()
             return state
 
         return {
@@ -115,7 +112,7 @@ class WorldSimulation:
     def save_state(self) -> None:
         """Persist the current world simulation state."""
         stmt = select(database.WorldSimulationState).limit(1)
-        row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+        row = self.db.execute(stmt).scalar_one_or_none()
 
         now = datetime.now(timezone.utc)
 
@@ -129,7 +126,7 @@ class WorldSimulation:
                 shop_restock_timer=self.state["shop_restock_timer"],
                 last_update=now,
             )
-            database.SessionLocal().add(sim_state)
+            self.db.add(sim_state)
         else:
             row.sim_day = self.state["sim_day"]
             row.sim_hour = self.state["sim_hour"]
@@ -139,7 +136,7 @@ class WorldSimulation:
             row.shop_restock_timer = self.state["shop_restock_timer"]
             row.last_update = now
 
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Time progression ────────────────────────────────────────────────
 
@@ -155,7 +152,6 @@ class WorldSimulation:
 
         # Calculate sim time passage
         sim_hours_passed = real_seconds / (MINUTES_PER_SIM_HOUR * SECONDS_PER_REAL_MINUTE)
-        sim_minutes_passed = int(sim_hours_passed * 60)
 
         self.state["sim_hour"] += sim_hours_passed
         self.state["last_update"] = datetime.now(timezone.utc)
@@ -193,7 +189,7 @@ class WorldSimulation:
 
     def _pick_weather(self) -> str:
         """Pick a weather type based on current season probabilities."""
-        probs = SEASON_WEATHER_PROBS.get(self.state["season"], SEASON_WEATHER_PROBS)
+        probs = SEASON_WEATHER_PROBS.get(str(self.state["season"]), SEASON_WEATHER_PROBS["spring"])
         r = random.random()
         cumulative = 0.0
         for weather_type, prob in probs.items():
@@ -211,7 +207,7 @@ class WorldSimulation:
         and restock their inventory. For now, just logs the restock event.
         """
         logger.info("Shop restock cycle triggered")
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── State queries ──────────────────────────────────────────────────
 
@@ -256,21 +252,20 @@ def get_world_simulation(db: Any) -> WorldSimulation:
 # ── Export ───────────────────────────────────────────────────────────────
 
 __all__ = [
-    "WorldSimulation",
-    "get_world_simulation",
-    "SECONDS_PER_REAL_MINUTE",
-    "MINUTES_PER_SIM_HOUR",
-    "SIM_HOURS_PER_SIM_DAY",
-    "SIM_DAYS_PER_SEASON",
-    "SEASONS",
-    "WEATHER_TYPES",
-    "SHOP_RESTOCK_CYCLE",
-
     "LUNA_CONTINUITY_ENABLED",
+    "MINUTES_PER_SIM_HOUR",
+    "SEASONS",
+    "SECONDS_PER_REAL_MINUTE",
+    "SHOP_RESTOCK_CYCLE",
+    "SIM_DAYS_PER_SEASON",
+    "SIM_HOURS_PER_SIM_DAY",
+    "WEATHER_TYPES",
+    "WorldSimulation",
     "get_luna_state",
-    "set_luna_state",
-    "save_world_state",
+    "get_world_simulation",
     "load_world_state",
+    "save_world_state",
+    "set_luna_state",
     "share_world_with_session",
 ]
 
@@ -282,52 +277,42 @@ LUNA_CONTINUITY_ENABLED = True
 
 def save_world_state(db: Any, user_id: Optional[str] = None) -> Dict[str, Any]:
     """Save the current world state for Luna continuity."""
-    stmt = select(WorldSimulationState)
-    row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+    sim = WorldSimulation(db)
+    state = sim.get_state()
+    stmt = select(database.WorldSimulationState)
+    if user_id:
+        stmt = stmt.filter(database.WorldSimulationState.user_id == user_id)
+    row = db.execute(stmt.limit(1)).scalar_one_or_none()
 
     if row is None:
-        row = WorldSimulationState(
-            user_id=user_id,
-            sim_day=1,
-            sim_hour=9,
-            season="spring",
-            weather="clear",
-        )
-        database.SessionLocal().add(row)
+        row = database.WorldSimulationState(user_id=user_id)
+        db.add(row)
 
-    row.sim_day = sim_state["sim_day"]
-    row.sim_hour = sim_state["sim_hour"]
-    row.season = sim_state["season"]
-    row.weather = sim_state["weather"]
+    row.sim_day = state["sim_day"]
+    row.sim_hour = state["sim_hour"]
+    row.season = state["season"]
+    row.weather = state["weather"]
     row.last_update = datetime.now(timezone.utc)
 
-    database.SessionLocal().commit()
-    return get_state()
+    db.commit()
+    return state
 
 
 def load_world_state(db: Any, user_id: Optional[str] = None) -> Dict[str, Any]:
     """Load the saved world state for Luna continuity."""
-    stmt = select(WorldSimulationState)
+    stmt = select(database.WorldSimulationState)
     if user_id:
-        stmt = stmt.filter(WorldSimulationState.user_id == user_id)
-    row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+        stmt = stmt.filter(database.WorldSimulationState.user_id == user_id)
+    row = db.execute(stmt.limit(1)).scalar_one_or_none()
 
     if row is not None:
-        state = {
+        return {
             "sim_day": row.sim_day,
             "sim_hour": row.sim_hour,
             "season": row.season,
             "weather": row.weather,
         }
-    else:
-        state = {
-            "sim_day": 1,
-            "sim_hour": 9,
-            "season": "spring",
-            "weather": "clear",
-        }
-
-    return state
+    return {"sim_day": 1, "sim_hour": 9, "season": "spring", "weather": "clear"}
 
 
 def get_luna_state(user_id: str) -> Dict[str, Any]:
@@ -343,54 +328,33 @@ def set_luna_state(user_id: str, state: Dict[str, Any]) -> Dict[str, Any]:
     """Set Luna continuity state for a specific user."""
     db = database.get_db_session()
     try:
-        save_world_state(db, user_id=user_id)
-        sim_state.update(state)
-        return get_state()
+        sim = WorldSimulation(db)
+        sim.state.update(state or {})
+        sim.save_state()
+        return save_world_state(db, user_id=user_id)
     finally:
         db.close()
 
-
-# ── Multiplayer session sharing ─────────────────────────────────────────
 
 def share_world_with_session(session_id: str) -> Dict[str, Any]:
     """Share world state across multiplayer sessions."""
     db = database.get_db_session()
     try:
-        stmt = select(WorldSimulationState).filter(
-            WorldSimulationState.user_id == session_id
+        stmt = select(database.WorldSimulationState).filter(
+            database.WorldSimulationState.user_id == session_id
         )
-        row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+        row = db.execute(stmt.limit(1)).scalar_one_or_none()
 
         if row is not None:
-            state = {
+            return {
                 "sim_day": row.sim_day,
                 "sim_hour": row.sim_hour,
                 "season": row.season,
                 "weather": row.weather,
             }
-        else:
-            state = {
-                "sim_day": 1,
-                "sim_hour": 9,
-                "season": "spring",
-                "weather": "clear",
-            }
-            new_row = WorldSimulationState(
-                user_id=session_id,
-                sim_day=1,
-                sim_hour=9,
-                season="spring",
-                weather="clear",
-            )
-            database.SessionLocal().add(new_row)
-            database.SessionLocal().commit()
-            state = {
-                "sim_day": 1,
-                "sim_hour": 9,
-                "season": "spring",
-                "weather": "clear",
-            }
-
+        state = {"sim_day": 1, "sim_hour": 9, "season": "spring", "weather": "clear"}
+        db.add(database.WorldSimulationState(user_id=session_id, **state))
+        db.commit()
         return state
     finally:
         db.close()

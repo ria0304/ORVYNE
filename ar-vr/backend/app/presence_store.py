@@ -480,16 +480,6 @@ class DatabasePresenceStore(PresenceStore):
         finally:
             db.close()
 
-    def prune_events(self, now: Optional[float] = None) -> int:
-        cutoff = (now if now is not None else time.time()) - EVENT_RETENTION_SECONDS
-        db = self._session()
-        try:
-            deleted = db.query(database.PresenceEvents).filter(database.PresenceEvents.created_epoch < cutoff).delete()
-            db.commit()
-            return int(deleted or 0)
-        finally:
-            db.close()
-
     # ── Shared activities ──
 
     @staticmethod

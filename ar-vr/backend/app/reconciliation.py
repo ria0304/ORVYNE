@@ -15,31 +15,26 @@ Never overwrites newer authoritative data.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
-from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 
 from . import database
 from .inventory_service import (
-    list_owned,
-    quantity_of,
-    owns,
-    total_quantity,
-    reconciliation_report,
-    grant,
-    debit,
-    record_mall_purchase,
-    record_wya_garment,
-    record_thrift_purchase,
-    record_velaris_design_purchase,
-    record_marketplace_purchase,
-    resolve_sync_jobs,
+    _clean,
+    find_by_transaction,
     get_pending_sync_jobs,
+    grant,
+    kind_for_wya_category,
+    list_owned,
+    list_owned_rows,
+    owns,
     reconcile_sync_jobs,
-    SYNC_JOBS_TABLE,
+    record_marketplace_purchase,
+    record_wya_garment,
+    sync_wya_wardrobe,
 )
-from .permissions import log_audit_event, AuditEvent
+from .permissions import AuditEvent, log_audit_event
 
 logger = logging.getLogger(__name__)
 
@@ -108,10 +103,10 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
     # 1. Check mall wallet vs unified inventory drift
     from . import mall
     wallet = db.query(database.MallWallets).filter_by(user_id=user_id).first()
-    wallet_owned = wallet.owned if wallet and isinstance(wallet.owned, dict) else {}
+    wallet_owned: dict[str, Any] = wallet.owned if wallet and isinstance(wallet.owned, dict) else {}
 
     # Get all unified inventory rows
-    unified_rows = {row.item_id: row for row in list_owned(db, user_id)}
+    unified_rows = {str(row["item_id"]): row for row in list_owned(db, user_id)}
 
     # Check for mall products in wallet that have no unified row
     for product_id, qty in wallet_owned.items():
@@ -139,7 +134,7 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
                         "quantity": qty,
                     })
                     result.missing_inventory += 1
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
                     logger.warning("Failed to grant missing inventory row for %s: %s", item_id, e)
 
     # 2. Check unified inventory rows that reference unknown products
@@ -158,7 +153,7 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
     # 3. Check thrift purchases with no unified row
     thrift_rows = db.query(database.ThriftPurchases).filter_by(user_id=user_id).all()
     for thrift in thrift_rows:
-        item = thrift.item if isinstance(thrift.item, dict) else {}
+        item: dict[str, Any] = thrift.item if isinstance(thrift.item, dict) else {}
         item_id = _clean(item.get("item_id") or f"thrift:{thrift.listing_id}")
         if item_id and not owns(db, user_id, item_id):
             # Missing unified row for thrift purchase
@@ -168,7 +163,7 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
                     user_id,
                     item_id=item_id,
                     source="thrift",
-                    kind=kind_for_wya_category(payload.get("slot") or payload.get("category")),
+                    kind=kind_for_wya_category(item.get("slot") or item.get("category")),
                     name=_clean(item.get("name") or "Thrifted piece"),
                     details={
                         "listing_id": thrift.listing_id,
@@ -186,7 +181,7 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
                     "listing_id": thrift.listing_id,
                 })
                 result.missing_inventory += 1
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
                 logger.warning("Failed to grant missing thrift inventory: %s", e)
 
     result.records = records
@@ -219,40 +214,36 @@ def reconcile_ownership_consistency(db: Session, user_id: str) -> ReconcileResul
 
     # 1. Wardrobe vs unified inventory consistency
     # Get WYA wardrobe items and check they have unified rows
-    from . import appearance_service
     try:
-        from . import database as db_mod
-        wya_db = db_mod.get_db_session()
-        try:
-            wya_wardrobe_rows = db.query(database.WyaWardrobeItems).filter_by(user_id=user_id).all()
-            for wya_item in wya_wardrobe_rows:
-                item_id = _clean(wya_item.item_id or wya_item.garment_id)
-                if item_id and not owns(db, user_id, item_id):
-                    # WYA has the item but unified inventory doesn't
-                    # Check if it's already been mirrored
-                    existing = find_by_transaction(db, user_id, f"wya-add:{item_id}", item_id)
-                    if existing is None:
-                        # Mirror the WYA garment
-                        try:
-                            record_wya_garment(
-                                db,
-                                user_id,
-                                item={"item_id": item_id},
-                                category=wya_item.category or "",
-                                name=wya_item.name or "Wardrobe piece",
-                                commit=True,
-                            )
-                            records.append({
-                                "type": "inconsistent_ownership",
-                                "item_id": item_id,
-                                "source": "wya",
-                                "action": "mirrored_to_unified",
-                            })
-                            result.inconsistent_ownership += 1
-                        except Exception as e:
-                            logger.warning("Failed to mirror WYA garment %s: %s", item_id, e)
-        finally:
-            wya_db.close()
+        # The gateway's local record of WYA wardrobe items is the mall mirror
+        # table (WYA owns the canonical wardrobe downstream).
+        wya_wardrobe_rows = db.query(database.MallWardrobePurchase).filter_by(user_id=user_id).all()
+        for wya_item in wya_wardrobe_rows:
+            item_id = _clean(wya_item.wya_item_id)
+            if item_id and not owns(db, user_id, item_id):
+                # WYA has the item but unified inventory doesn't.
+                # Check if it's already been mirrored.
+                existing = find_by_transaction(db, user_id, f"wya-add:{item_id}", item_id)
+                if existing is None:
+                    # Mirror the WYA garment.
+                    try:
+                        record_wya_garment(
+                            db,
+                            user_id,
+                            item={"item_id": item_id},
+                            category="",
+                            name="Wardrobe piece",
+                            commit=True,
+                        )
+                        records.append({
+                            "type": "inconsistent_ownership",
+                            "item_id": item_id,
+                            "source": "wya",
+                            "action": "mirrored_to_unified",
+                        })
+                        result.inconsistent_ownership += 1
+                    except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
+                        logger.warning("Failed to mirror WYA garment %s: %s", item_id, e)
     except Exception as e:
         logger.warning("Wardrobe ownership reconciliation error: %s", e, exc_info=True)
 
@@ -275,9 +266,8 @@ def reconcile_ownership_consistency(db: Session, user_id: str) -> ReconcileResul
                         record_marketplace_purchase(
                             db,
                             user_id,
-                            purchase_type=listing,
+                            purchase=listing,
                             listing=listing,
-                            commit=True,
                         )
                         records.append({
                             "type": "missing_creation_asset",
@@ -306,7 +296,7 @@ def reconcile_ownership_consistency(db: Session, user_id: str) -> ReconcileResul
                             "action": "granted_minimal",
                         })
                         result.missing_creation_assets += 1
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
                     logger.warning("Failed to reconcile creation asset %s: %s", creation_id, e)
     except Exception as e:
         logger.warning("Creation asset reconciliation error: %s", e, exc_info=True)
@@ -332,14 +322,14 @@ def reconcile_wardrobe_sync(db: Session, user_id: str, wya_wardrobe: Any | None 
             wya_db = db_mod.get_db_session()
             try:
                 # Check for pending sync jobs
-                pending = get_pending_sync_jobs(db, user_id, service="wya", job_type="wardrobe_sync")
+                pending = [job for job in get_pending_sync_jobs(db, user_id, service="wya") if job.get("job_type") == "wardrobe_sync"]
                 if pending:
                     # Attempt reconciliation with available data
                     for job in pending:
                         # Try to fetch fresh wardrobe data - if WYA is down, skip
                         # The job will be retried on next startup
-                        still_failed = reconcile_sync_jobs(db, user_id, wya_wardrobe=None)
-                        if still_failed > 0:
+                        outcome = reconcile_sync_jobs(db, user_id, wya_wardrobe=None)
+                        if outcome.get("still_failed", 0) > 0:
                             records.append({
                                 "type": "failed_wardrobe_sync",
                                 "job_id": job["id"],
@@ -420,7 +410,7 @@ def reconcile_purchase_completeness(db: Session, user_id: str) -> ReconcileResul
                             "quantity": qty,
                         })
                         result.incomplete_purchases += 1
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
                         logger.warning("Failed to grant purchase from wallet: %s", e)
 
     # 2. Check sync jobs that failed but may have succeeded
@@ -514,9 +504,9 @@ def full_reconciliation(
 
 __all__ = [
     "ReconcileResult",
+    "full_reconciliation",
     "reconcile_inventory_gaps",
     "reconcile_ownership_consistency",
-    "reconcile_wardrobe_sync",
     "reconcile_purchase_completeness",
-    "full_reconciliation",
+    "reconcile_wardrobe_sync",
 ]

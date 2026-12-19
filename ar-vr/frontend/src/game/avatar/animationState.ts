@@ -22,6 +22,8 @@ export interface AnimMotionInput {
   emote?: string
   /** 'driver' | 'passenger' when seated in a vehicle. */
   drivePose?: 'driver' | 'passenger' | false
+  /** Angular turn rate (rad/s) used to pick the turn state. */
+  turnRate?: number
 }
 
 /** Smoothing window for state transitions - prevents rapid state switching. */
@@ -138,6 +140,9 @@ export function poseForState(state: AvatarAnimState, motion: AnimMotionInput): A
       const direction = turnRate >= 0 ? 1 : -1
       return { state, armSwingAmp: 0.3 * direction, legSwingAmp: 0.3 * direction, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0.15 * eased }
     }
+    case 'idle':
+    default:
+      return { state: 'idle', armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
   }
 }
 

@@ -714,18 +714,8 @@ def transfer_credits(
             description=f"Credits received — transfer from {sender_id}",
             details={"counterparty": sender_id, "direction": "in", "amount": amount},
         )
-        try:
-            db.flush()
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            if key is not None:
-                existing = _find_existing_transaction(db, sender_id, key)
-                if existing is not None:
-                    fresh_s = db.query(database.MallWallets).filter_by(user_id=sender_id).one()
-                    fresh_r = db.query(database.MallWallets).filter_by(user_id=receiver_id).one()
-                    return {"success": True, "replayed": True, "sender_wallet": _row_payload(fresh_s), "receiver_wallet": _row_payload(fresh_r)}
-            raise
+        db.flush()
+        db.commit()
         return {"success": True, "replayed": False, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
 
 
@@ -975,18 +965,8 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
             description=f"Trade {trade_id} completed",
             details={"trade_id": trade_id, "counterparty": receiver_id, "offer_credits": offer_credits, "request_credits": request_credits},
         )
-        try:
-            db.flush()
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            if key is not None:
-                existing = _find_existing_transaction(db, sender_id, key)
-                if existing is not None:
-                    fresh_s = db.query(database.MallWallets).filter_by(user_id=sender_id).one()
-                    fresh_r = db.query(database.MallWallets).filter_by(user_id=receiver_id).one()
-                    return {"success": True, "replayed": True, "sender_wallet": _row_payload(fresh_s), "receiver_wallet": _row_payload(fresh_r)}
-            raise
+        db.flush()
+        db.commit()
         return {
             "trade_id": trade_id,
             "status": "accepted",

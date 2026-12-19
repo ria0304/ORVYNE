@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -32,8 +33,8 @@ from . import database
 from .auth import get_current_user
 from .game_missions import MISSIONS
 from .game_scoring import item_key
+from .models_game import CommunityEvents, GroupEvents, GroupInvites, GroupMembers
 from .npc_friendship import PERSONAS
-from .models_game import GroupMembers, GroupEvents, GroupInvites, CommunityEvents
 
 router = APIRouter(prefix="/social", tags=["game-social"])
 
@@ -209,7 +210,7 @@ def join_group(group_id: str, auth_user_id: str = Depends(get_current_user)) -> 
             group_id=group_id,
             author_id=auth_user_id,
             kind="system",
-            title=f"Resident joined group",
+            title="Resident joined group",
             description=f"Resident {auth_user_id[:6]}... joined the group.",
             metadata={},
         ))
@@ -255,7 +256,7 @@ def invite_to_group(group_id: str, invitee_id: str, auth_user_id: str = Depends(
             group_id=group_id,
             author_id=auth_user_id,
             kind="invitation",
-            title=f"Invitation sent",
+            title="Invitation sent",
             description=f"Resident {auth_user_id[:6]}... invited {invitee_id[:6]}... to the group.",
             metadata={},
         ))
@@ -293,7 +294,7 @@ def accept_group_invite(group_id: str, invitee_id: str, auth_user_id: str = Depe
             group_id=group_id,
             author_id=auth_user_id,
             kind="system",
-            title=f"Resident accepted invitation",
+            title="Resident accepted invitation",
             description=f"Resident {auth_user_id[:6]}... accepted the group invitation.",
             metadata={},
         ))
@@ -432,7 +433,7 @@ def create_community_event(body: CommunityEventCreateBody, auth_user_id: str = D
         try:
             start_at = datetime.fromisoformat(start_str)
         except ValueError:
-            raise HTTPException(status_code=422, detail="start_at must be ISO format datetime")
+            raise HTTPException(status_code=422, detail="start_at must be ISO format datetime") from None
         end_at = datetime.fromisoformat(end_str) if end_str else None
         if end_at and end_at < start_at:
             raise HTTPException(status_code=422, detail="end_at must be after start_at")

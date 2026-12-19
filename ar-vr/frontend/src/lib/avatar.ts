@@ -324,7 +324,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   meshRoot.add(body)
 
   const spec = initial.modelSpec ?? null
-  const skin = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.skin, 0xe8b899), roughness: 0.85, subsurface: 0.15 })
+  const skin = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.skin, 0xe8b899), roughness: 0.85 })
   const primary = new THREE.MeshStandardMaterial({ color: initial.primary, roughness: 0.7 })
   const secondary = new THREE.MeshStandardMaterial({ color: initial.secondary, roughness: 0.65 })
   const dark = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.bottom, 0x23283a), roughness: 0.85 })

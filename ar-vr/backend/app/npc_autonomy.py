@@ -21,16 +21,12 @@ The NpcDepthState model already carries all necessary persistence fields:
 from __future__ import annotations
 
 import logging
-import json
 import random
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
-
-from sqlalchemy import select
+from datetime import datetime, timezone
+from typing import Any, List, Optional, Tuple
 
 from . import database
 from .models_npc_depth import NpcDepthState
-from .permissions import log_audit_event, AuditEvent
 
 logger = logging.getLogger(__name__)
 
@@ -289,7 +285,6 @@ class NpcAutonomy:
         """Pick an activity based on preferences and current state."""
         preferences = self.state.preferences
         likes = preferences.get("likes", [])
-        dislikes = preferences.get("dislikes", [])
 
         # Weighted random selection from likes
         if likes:
@@ -396,7 +391,7 @@ class NpcAutonomy:
 
         try:
             database.SessionLocal().commit()
-        except Exception:
+        except Exception:  # noqa: BLE001 - best-effort fallback must not abort the request
             database.SessionLocal().rollback()
 
         return changes
@@ -675,24 +670,24 @@ def attempt_npc_conversation(
 # ── Export ─────────────────────────────────────────────────────────────
 
 __all__ = [
+    "CONVERSATION_TOPICS",
+    "GOAL_TYPES",
+    "NEED_ENERGY",
+    "NEED_ENTERTAINMENT",
+    "NEED_HUNGER",
+    "NEED_HYGIENE",
+    "NEED_REST",
+    "NEED_SHOPPING",
+    "NEED_SOCIAL",
+    "NEED_THIRST",
+    "NEED_WORK",
     "NpcAutonomy",
     "NpcDepthState",
-    "get_autonomy",
-    "update_npc_needs",
-    "select_npc_activity",
     "advance_npc_day",
-    "generate_conversation_opening",
-    "record_npc_interaction",
     "attempt_npc_conversation",
-    "NEED_HUNGER",
-    "NEED_THIRST",
-    "NEED_HYGIENE",
-    "NEED_ENERGY",
-    "NEED_SOCIAL",
-    "NEED_SHOPPING",
-    "NEED_WORK",
-    "NEED_REST",
-    "NEED_ENTERTAINMENT",
-    "GOAL_TYPES",
-    "CONVERSATION_TOPICS",
+    "generate_conversation_opening",
+    "get_autonomy",
+    "record_npc_interaction",
+    "select_npc_activity",
+    "update_npc_needs",
 ]

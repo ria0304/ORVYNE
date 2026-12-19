@@ -119,7 +119,7 @@ class ModelAdapter:
         # Simulate preprocessing validation
         try:
             self.preprocess(payload)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - best-effort fallback must not abort the request
             return AdapterResult(
                 ok=False, adapter=self.key, version=self.version,
                 status="INPUT_VALIDATION_FAILED",

@@ -9,9 +9,9 @@ from __future__ import annotations
 import logging
 import mimetypes
 import os
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Optional, Set, Tuple
 
-from fastapi import UploadFile, HTTPException
+from fastapi import HTTPException, UploadFile
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +137,8 @@ def validate_upload_file(
     finally:
         try:
             file.file.seek(0)
-        except Exception:
-            pass
+        except Exception:  # a closed upload stream must not mask the real error
+            logger.warning("Could not rewind upload stream for %s", original_filename, exc_info=True)
 
 
 def validate_image_dimensions(
@@ -219,7 +219,7 @@ def validate_garment_upload(
         allowed_mime=ALLOWED_IMAGE_MIME,
         allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
         field_name="garment",
-    )
+    ) or {}
     # Also check dimensions
     dims = validate_image_dimensions(file, max_width=4096, max_height=4096)
     if dims:
@@ -238,7 +238,7 @@ def validate_scene_upload(
         allowed_mime=ALLOWED_UPLOAD_CONTENT_TYPES,
         allowed_extensions={".json", ".gltf", ".glb"},
         field_name="scene",
-    )
+    ) or {}
     return result
 
 
@@ -252,7 +252,7 @@ def validate_avatar_upload(
         allowed_mime=ALLOWED_IMAGE_MIME,
         allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
         field_name="avatar",
-    )
+    ) or {}
     # Also check dimensions - avatars are typically square, under 2048
     dims = validate_image_dimensions(file, max_width=2048, max_height=2048)
     if dims:

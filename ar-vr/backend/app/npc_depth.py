@@ -14,10 +14,11 @@ the three archetypes: shopkeeper, shopper, socialiser.
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from . import database
-from .game_clock import derived_day, anchor_clock
+from .game_clock import derived_day
 from .world_signals import get_world_signals
 
 ARCHETYPES = ("shopkeeper", "shopper", "socialiser")
@@ -779,7 +780,6 @@ def _check_social_connections(db: Any, row: Any, npc_rows: list[Any]) -> None:
         if total >= 3:
             # Determine relationship based on affinity
             my_affinity = float(row.affinity)
-            other_affinity = float(other_row.affinity)
 
             if my_affinity >= 0.5 or total >= 8:
                 connections[other.npc_id] = "friend"
@@ -866,7 +866,7 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
                     variance_event = ev.get("event_id", None) or ev.get("name", None)
                     break
         scheduled = schedule_at(p["archetype"], hour, event=variance_event)
-        activity, place = scheduled["activity"], scheduled["place"]
+        activity = scheduled["activity"]
         # Every tick is one game day of life: the NPC pursues its goal a step
         # further (diminishing increments as progress approaches the target).
         increment = 0.1 * (1.0 - float(row.goal_progress))

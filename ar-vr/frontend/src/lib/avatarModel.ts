@@ -70,16 +70,18 @@ const color = (value: unknown, fallback: string): string =>
 /** Normalise the optional face section; legacy specs without one get defaults. */
 export function normalizeAvatarFace(value: unknown): AvatarFaceSpec {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  return {
+  const face: AvatarFaceSpec = {
     brow: raw.brow === 'strong' || raw.brow === 'arched' ? raw.brow : 'soft',
     nose_scale: num(raw.nose_scale, 1, 0.8, 1.3),
     mouth: raw.mouth === 'full' || raw.mouth === 'wide' ? raw.mouth : 'soft',
     eye_color: color(raw.eye_color, DEFAULT_AVATAR_FACE.eye_color),
     blush: raw.blush === true,
-    cheek_color: color(raw.cheek_color, DEFAULT_AVATAR_FACE.eye_color),
-    jaw_definition: !!raw.jaw_definition,
-    jaw_color: color(raw.jaw_color, DEFAULT_AVATAR_FACE.eye_color),
   }
+  // Optional details stay absent unless the spec actually carries them.
+  if (raw.cheek_color !== undefined) face.cheek_color = color(raw.cheek_color, face.eye_color)
+  if (raw.jaw_definition !== undefined) face.jaw_definition = raw.jaw_definition === true
+  if (raw.jaw_color !== undefined) face.jaw_color = color(raw.jaw_color, face.eye_color)
+  return face
 }
 
 export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {

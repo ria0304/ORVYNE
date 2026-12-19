@@ -195,29 +195,6 @@ class VelarisImageClassifierAdapter(ModelAdapter):
         self.validate_input(payload)
         return preprocess_image(payload["image"], target=300)
 
-    def infer(self, payload: Any) -> AdapterResult:
-        """Run inference via preprocessing + mock inference.
-
-        When the model is not READY (weights missing), this returns a
-        deterministic mock result clearly labelled as mock so it can be
-        kept separate from any actual model output.
-        """
-        started = time.perf_counter()
-        try:
-            preprocessed = self.preprocess(payload)
-        except Exception as exc:
-            return AdapterResult(
-                ok=False, adapter=self.key, version=self.version,
-                status="PREPROCESSING_FAILED",
-                error=f"Preprocessing failed: {str(exc)[:120]}",
-                duration_ms=(time.perf_counter() - started) * 1000,
-            )
-        # Use mock inference — weights are not available in this environment;
-        # the result is deterministic and clearly marked as mock.
-        mock_result = self.mock_infer(payload)
-        mock_result.duration_ms = (time.perf_counter() - started) * 1000
-        self._log(mock_result)
-        return mock_result
 
 
 class AvatarReconstructionAdapter(ModelAdapter):
@@ -238,30 +215,6 @@ class AvatarReconstructionAdapter(ModelAdapter):
         self.validate_input(payload)
         return preprocess_image(payload["image"], target=None).summary()
 
-    def infer(self, payload: Any) -> AdapterResult:
-        """Run inference via preprocessing + mock inference.
-
-        When the model is not READY (weights unavailable), this returns a
-        deterministic mock result clearly labelled as mock so it can be
-        kept separate from any actual model output. The full pipeline
-        (validate → preprocess → infer) is exercised for verification.
-        """
-        started = time.perf_counter()
-        try:
-            preprocessed = self.preprocess(payload)
-        except Exception as exc:
-            return AdapterResult(
-                ok=False, adapter=self.key, version=self.version,
-                status="PREPROCESSING_FAILED",
-                error=f"Preprocessing failed: {str(exc)[:120]}",
-                duration_ms=(time.perf_counter() - started) * 1000,
-            )
-        # Use mock inference — no trained checkpoint installed; result is
-        # deterministic and clearly marked as mock for separation from real output.
-        mock_result = self.mock_infer(payload)
-        mock_result.duration_ms = (time.perf_counter() - started) * 1000
-        self._log(mock_result)
-        return mock_result
 
 
 class ModelRegistry:

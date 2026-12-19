@@ -182,6 +182,8 @@ class WorldStates(Base):
     venue_npc_state = Column(JSON, nullable=False, default=dict)
     # Server-anchored game-clock start (240s/day); null until anchored.
     game_clock_anchor_at = Column(DateTime(timezone=True), nullable=True)
+    # World event hints surfaced to NPCs/Luna (strings, last 10 kept).
+    event_hints = Column(JSON, nullable=False, default=list)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 class VehicleSessions(Base):

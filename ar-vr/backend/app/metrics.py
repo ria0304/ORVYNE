@@ -160,6 +160,7 @@ METRICS.declare(
 METRICS.declare("counter", "orvyne_downstream_requests_total", "Downstream requests by service and status")
 METRICS.declare("histogram", "orvyne_downstream_request_duration_seconds", "Downstream request duration in seconds", buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0))
 METRICS.declare("counter", "orvyne_feature_frozen_total", "Frozen features by feature name")
+METRICS.declare("counter", "orvyne_audit_events_total", "Audit events by event type and outcome")
 
 
 def record_http_request(method: str, path: str, status: int, duration_seconds: float) -> None:
@@ -175,6 +176,14 @@ def record_downstream_request(service: str, status: str, duration_seconds: float
         duration_seconds,
         {"service": service},
     )
+
+
+def record_audit_event(event_type: str, outcome: str) -> None:
+    with contextlib.suppress(Exception):
+        METRICS.inc(
+            "orvyne_audit_events_total",
+            {"event_type": event_type, "outcome": outcome},
+        )
 
 
 def record_frozen_feature(feature: str) -> None:

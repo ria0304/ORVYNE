@@ -1130,7 +1130,7 @@ def get_profile(db: Session, user_id: str) -> Dict[str, Any]:
 
 
 def creator_reputation(db: Session, user_id: str) -> Dict[str, Any]:
-    """Public creator reputation: published work, sales and review quality."""
+    """Public creator reputation: published work, sales, reviews and community engagement."""
     profile = get_profile(db, user_id)
     published = db.query(database.Creations).filter_by(
         creator_id=user_id, visibility="public", moderation_status="approved",
@@ -1145,26 +1145,41 @@ def creator_reputation(db: Session, user_id: str) -> Dict[str, Any]:
         ).filter(database.MarketplaceReviews.listing_id.in_(listing_ids)).one()
         rating = round(float(average), 2) if average is not None else None
         review_count = int(count or 0)
-    sales = int(profile["sales"])
-    # A small, explainable score: shipping work, being bought, being liked.
-    score = published * 3 + sales * 5 + (int(round((rating or 0) * 10)) * min(review_count, 20))
+    sales = int(profile.get("total_sales") or 0)
+    # Community engagement metrics
+    total_creations = int(profile.get("total_creations") or 0)
+    total_likes = int(profile.get("total_likes") or 0)
+    # A comprehensive, explainable score:
+    #   published work (3 pts each),
+    #   sales (5 pts each - actual marketplace transactions),
+    #   reviews (1 pt per rating point, capped at 20 reviews),
+    #   community likes (1 pt each),
+    #   portfolio diversity bonus (1 pt per creative field, up to 5)
+    rating_points = int(round((rating or 0) * 10)) if rating is not None else 0
+    portfolio_bonus = min(5, len(profile.get("creative_fields") or []))
+    score = published * 3 + sales * 5 + rating_points * min(review_count, 20) + total_likes + portfolio_bonus
+    # Tier thresholds
     tier = "newcomer"
-    for threshold, name in ((120, "luminary"), (60, "featured"), (20, "trusted"), (5, "emerging")):
+    for threshold, name in ((200, "luminary"), (120, "featured"), (80, "trusted"), (20, "emerging")):
         if score >= threshold:
             tier = name
             break
-    return {
-        **profile,
+    # Enhance profile with reputation data
+    enhanced = dict(profile)
+    enhanced.update({
         "published_creations": published,
         "active_listings": sum(1 for listing in listings if listing.status == "active"),
         "rating": rating,
         "review_count": review_count,
         "reputation_score": score,
         "tier": tier,
-    }
+        "total_creations": total_creations,
+        "total_likes": total_likes,
+    })
+    return enhanced
 
 
-def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = None, bio: Optional[str] = None, attribution_name: Optional[str] = None) -> Dict[str, Any]:
+def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = None, bio: Optional[str] = None, attribution_name: Optional[str] = None, website: Optional[str] = None, location: Optional[str] = None, portfolio_type: Optional[str] = None, creative_fields: Optional[List[str]] = None, social_links: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     row = db.query(database.CreatorProfiles).filter_by(user_id=user_id).first()
     if row is None:
         row = database.CreatorProfiles(user_id=user_id)
@@ -1175,5 +1190,45 @@ def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = N
         row.bio = _clean_text(bio, 500)
     if attribution_name is not None:
         row.attribution_name = _clean_text(attribution_name, 80)
+    if website is not None:
+        row.website = website
+    if location is not None:
+        row.location = location
+    if portfolio_type is not None:
+        row.portfolio_type = portfolio_type
+    if creative_fields is not None:
+        row.creative_fields = creative_fields
+    if social_links is not None:
+        row.social_links = social_links
     db.commit()
     return get_profile(db, user_id)
+
+
+def record_creation_like(db: Session, user_id: str, creation_id: str) -> bool:
+    """Record that a user liked a creation, incrementing the creator's total_likes."""
+    from . import database as db_module
+    row = db_module.database.Creations.filter_by(creation_id=creation_id).first()
+    if row is None:
+        return False
+    # Increment the creator's like count via their profile
+    profile = db_module.CreatorProfiles.filter_by(user_id=row.creator_id).first()
+    if profile is None:
+        return False
+    profile.total_likes = int(profile.total_likes) + 1
+    db.add(profile)
+    db.commit()
+    return True
+
+
+def record_creation_sale(db: Session, seller_id: str, buyer_id: str, creation_id: str, price_credits: int) -> bool:
+    """Record that a creation was sold, incrementing the seller's total_sales."""
+    from . import database as db_module
+    # Update seller's profile sales count
+    profile = db_module.CreatorProfiles.filter_by(user_id=seller_id).first()
+    if profile is None:
+        profile = db_module.CreatorProfiles(user_id=seller_id)
+        db.add(profile)
+    profile.total_sales = int(profile.total_sales) + 1
+    db.add(profile)
+    db.commit()
+    return True

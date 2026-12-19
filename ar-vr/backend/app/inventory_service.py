@@ -43,6 +43,7 @@ VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
 # Tracks failed synchronization attempts across services (WYA, BATISSE, TryOn, VELARIS).
 # Enables automatic reconciliation rather than relying on manual browsing.
 SYNC_JOBS = database.SYNC_JOBS_TABLE
+SYNC_JOBS_TABLE = SYNC_JOBS
 
 PendingSyncJob = dict[str, Any]
 

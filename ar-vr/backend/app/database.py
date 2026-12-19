@@ -471,6 +471,7 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
 
 
 # ─── Engine helpers ──────────────────────────────────────────────────────────
+from .models_accounts import *  # noqa: F403
 from .models_companion import *  # noqa: F403
 from .models_core import *  # noqa: F403
 from .models_creation import *  # noqa: F403
@@ -801,8 +802,7 @@ def init_db() -> None:
                 logger.warning("Backup creation failed during init_db; continuing anyway")
 
             # Validate schema compatibility after migrations
-            from .db_base import SessionLocal as _DevSessionLocal
-            db = _DevSessionLocal()
+            db = SessionLocal()
             try:
                 version = get_migration_version(db)
                 if version:
@@ -820,8 +820,7 @@ def init_db() -> None:
             redact_email_usernames()
 
         # Record initialization as a migration-like event
-        from .db_base import SessionLocal as _InitSessionLocal
-        db = _InitSessionLocal()
+        db = SessionLocal()
         try:
             from .models_accounts import MigrationHistory
             existing = (

@@ -967,13 +967,7 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
         receiver.version = int(receiver.version or 0) + 1
         trade.status = "accepted"
         trade.updated_at = datetime.now(timezone.utc)
-        # Record economic events in the authoritative ledger
-        db.add(_ledger_row(sender, kind="trade_credit", amount=-offer_credits, balance_after=sender.credits, description=f"Trade {trade_id} offer credits", idempotency_key=f"trade:{trade_id}:offer_credits", details={"trade_id": trade_id, "counterparty": receiver_id, "direction": "out"}))
-        db.add(_ledger_row(receiver, kind="trade_credit", amount=offer_credits, balance_after=receiver.credits, description=f"Trade {trade_id} offer credits", idempotency_key=f"trade:{trade_id}:offer_credits:recv", details={"trade_id": trade_id, "counterparty": sender_id, "direction": "in"}))
-        if offer_credits > 0:
-            db.add(_ledger_row(receiver, kind="trade_credit", amount=-request_credits, balance_after=receiver.credits, description=f"Trade {trade_id} request credits", idempotency_key=f"trade:{trade_id}:request_credits", details={"trade_id": trade_id, "counterparty": sender_id, "direction": "out"}))
-            db.add(_ledger_row(sender, kind="trade_credit", amount=request_credits, balance_after=sender.credits, description=f"Trade {trade_id} request credits", idempotency_key=f"trade:{trade_id}:request_credits:recv", details={"trade_id": trade_id, "counterparty": receiver_id, "direction": "in"}))
-        # Economic event tracking for trade
+                # Economic event tracking for trade
         record_economic_event(
             db, user_id=sender_id,
             event_type=ECONOMY_LOG_TRADE,

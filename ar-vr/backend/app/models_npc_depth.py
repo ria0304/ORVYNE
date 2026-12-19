@@ -35,16 +35,16 @@ class NpcDepthState(Base):
     npc_relationships = Column(JSON, nullable=False, default=dict)
     last_seen_day = Column(Integer, nullable=False, default=0)
     # Individual life model fields
-    needs = Column(JSON, nullable=False, default=dict)  # hunger, thirst, hygiene, etc.
-    preferences = Column(JSON, nullable=False, default=dict)  # likes, dislikes, interests
-    skills = Column(JSON, nullable=False, default=dict)  # leveled skills
-    social_connections = Column(JSON, nullable=False, default=dict)  # npc_id -> relationship
-    personal_history = Column(JSON, nullable=False, default=list)  # significant events
-    long_term_ambitions = Column(JSON, nullable=False, default=list)  # multi-stage goals
-    current_activity = Column(String(64), nullable=False, default="idle")
+    needs = Column(JSON, nullable=True)  # hunger, thirst, hygiene, etc. (may be None initially)
+    preferences = Column(JSON, nullable=True)  # likes, dislikes, interests
+    skills = Column(JSON, nullable=True)  # leveled skills
+    social_connections = Column(JSON, nullable=True)  # npc_id -> relationship
+    personal_history = Column(JSON, nullable=True)  # significant events
+    long_term_ambitions = Column(JSON, nullable=True)  # multi-stage goals
+    current_activity = Column(String(64), nullable=True, default="idle")
     # Event system fields
-    active_events = Column(JSON, nullable=False, default=list)  # currently active events
-    event_history = Column(JSON, nullable=False, default=list)  # historical events
+    active_events = Column(JSON, nullable=True, default=list)  # currently active events
+    event_history = Column(JSON, nullable=True, default=list)  # historical events
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_npc_depth_user_npc", "user_id", "npc_id", unique=True),)

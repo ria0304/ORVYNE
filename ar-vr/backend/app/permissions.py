@@ -342,9 +342,9 @@ def log_audit_event(event: AuditEvent) -> None:
     WARNING/INFO level depending on severity.
     """
     from . import config, metrics
-    log_level = "INFO" if event.outcome == "success" else "WARNING"
+    log_level = logging.INFO if event.outcome == "success" else logging.WARNING
     logger.log(
-        getattr(logger, log_level.lower(), logger.info),
+        log_level,
         "Audit: %s user=%s resource=%s/%s outcome=%s details=%s",
         event.event_type,
         event.user_id,

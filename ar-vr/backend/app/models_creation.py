@@ -159,6 +159,16 @@ class CreatorProfiles(BaseModelMixin, Base):
     display_name = Column(String(80), nullable=False, default="")
     bio = Column(String(500), nullable=False, default="")
     attribution_name = Column(String(80), nullable=False, default="")
+    website = Column(String(200), nullable=True)
+    location = Column(String(100), nullable=True)
+    portfolio_type = Column(String(32), nullable=True, default="general")  # general | fashion | jewellery | architecture | writing | other
+    creative_fields = Column(JSON, nullable=True, default=list)  # e.g. ["3d-modeling", "texturing", "writing"]
+    total_creations = Column(Integer, nullable=False, default=0)
+    total_sales = Column(Integer, nullable=False, default=0)
+    total_likes = Column(Integer, nullable=False, default=0)
+    joined_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_active = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    social_links = Column(JSON, nullable=True, default=dict)  # e.g. {"instagram": "username", "twitter": "handle"}
 
 
 class StoryProgress(BaseModelMixin, Base):

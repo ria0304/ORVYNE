@@ -222,3 +222,25 @@ def test_unknown_disabled_and_invalid_requests(isolated_client):
     isolated_client.put("/api/npcs/lumi", headers=headers, json={"enabled": False})
     assert isolated_client.post("/api/npcs/lumi/interact", headers=headers).status_code == 409
     assert isolated_client.delete("/api/npcs/lumi/relationship", headers=headers).status_code == 200
+
+
+def test_autonomous_tick_advances_goals_and_relationships(isolated_client):
+    headers = auth_headers("npc-tick-user")
+    # Tick twice; verify goal_progress changes and relationships persist.
+    r1 = isolated_client.post("/api/npcs/autonomy/tick", headers=headers)
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["advanced_count"] > 0
+    r2 = isolated_client.post("/api/npcs/autonomy/tick", headers=headers)
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["advanced_count"] > 0
+
+    # Relationships should have been updated.
+    # Check that npcs have last_seen_day set.
+    listing = isolated_client.get("/api/npcs", headers=headers).json()
+    for npc in listing["npcs"]:
+        assert npc["last_seen_day"] is not None
+
+    # Verify that at least some goal_progress was incremented.
+    # Since we tick twice, at least one NPC should have progressed.
+    advanced = r2.json().get("advanced", [])
+    assert len(advanced) > 0

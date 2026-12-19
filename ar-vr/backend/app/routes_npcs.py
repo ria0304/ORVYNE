@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from . import database, npc_dialogue
 from .auth import get_current_user
 from .gateway_helpers import _advance_story_for_activity, _record_activity
+from .npc_depth import autonomous_tick
 from .routes_social import _require_visit_context
 
 router = APIRouter()
@@ -352,6 +353,17 @@ def npc_forget_relationship(npc_id: str, request: Request, auth_user_id: str = D
         row.last_interaction = None
         db.commit()
         return {"success": True, "npc_id": npc_id, "forgotten": True}
+    finally:
+        db.close()
+
+
+@router.post("/api/npcs/autonomy/tick", tags=["npc"], summary="Advance NPC goals and relationships for one game day")
+def npc_autonomy_tick(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = autonomous_tick(db, auth_user_id)
+        _record_activity(auth_user_id, "npc_autonomy_tick", {"day_index": result["day_index"]}, db=db)
+        return result
     finally:
         db.close()
 

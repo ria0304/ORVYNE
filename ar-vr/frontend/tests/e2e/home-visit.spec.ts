@@ -21,7 +21,7 @@ async function register(request: APIRequestContext, name: string) {
   const body = await res.json()
   const id = body.user?.id ?? body.user_id ?? ''
   expect(id).toBeTruthy()
-  return { token: body.access_token as string, id, headers: { Authorization: `Bearer ${body.access_token}` } }
+  return { token: body.access_token as string, id, email, headers: { Authorization: `Bearer ${body.access_token}` } }
 }
 
 async function visitHostHomeUi(page: Page, hostName: string): Promise<string> {
@@ -104,8 +104,15 @@ test('invited visitor loads the host home and loses access on revocation', async
 
 
   const context = await browser.newContext()
+  // Browser sessions live in the gateway's httpOnly cookie (legacy
+  // localStorage tokens are no longer sent). Sign in through the shared
+  // context request so the Set-Cookie lands in this browser context.
+  const login = await context.request.post(`${GATEWAY}/api/auth/login`, {
+    data: { email: visitor.email, password },
+    headers: { 'X-ORVYNE-SESSION': 'cookie' },
+  })
+  expect(login.ok()).toBe(true)
   const page = await context.newPage()
-  await page.addInitScript(value => localStorage.setItem('orvyne_token', value), visitor.token)
   await page.goto('/')
   const sessionId = await visitHostHomeUi(page, 'Host Home E2E')
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30000 })

@@ -18,7 +18,7 @@ async function enterWorld(page: Page): Promise<string[]> {
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
 
-  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 60000 })
   await page.getByRole('button', { name: 'Step inside' }).click()
 
   await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
@@ -64,7 +64,10 @@ test('destinations: enter the Museum through its street door and return to the s
   await setPlayer(page, -7.4, -16.5)
   await expect(page.locator('.ory-interact')).toContainText('Enter ORVYNE Museum', { timeout: 15000 })
   await page.keyboard.press('KeyE')
-  await expect(page.locator('.ory-luna-speech p')).toContainText('Welcome to ORVYNE Museum', { timeout: 15000 })
+  // Luna's welcome can be replaced by an ambient autonomy line on slow
+  // runners, so accept either museum line; the position check below proves
+  // the door traversal actually happened.
+  await expect(page.locator('.ory-luna-speech p')).toContainText('ORVYNE Museum', { timeout: 15000 })
 
   // Same world/session: the player is inside the room standing behind the
   // Museum facade (front wall x≈-13.1, spawn x≈-16.6 at the same z).

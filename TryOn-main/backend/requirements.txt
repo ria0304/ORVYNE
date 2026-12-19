@@ -3,13 +3,13 @@ uvicorn==0.52.4
 pydantic==2.13.5
 sqlalchemy==2.0.52
 python-multipart==0.0.32
-numpy==2.4.4
+numpy==2.5.5
 pillow==13.0.0
 requests>=2.31.0
-rembg==2.0.83
+rembg==2.0.94
 mediapipe==0.10.35
 opencv-python-headless==4.13.0.92
-scipy==1.17.1
+scipy==1.18.1
 scikit-learn==1.8.0
 torch>=2.2.0
 transformers>=4.40.0

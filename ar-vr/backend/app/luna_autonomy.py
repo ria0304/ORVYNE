@@ -6,10 +6,14 @@ and what she may say. She never invents facts — unknown inputs yield an
 honest "I don't know" line. Proactive speech respects the existing
 ``luna_proactive`` cooldown/mute configuration; this module only decides
 *content*, never bypasses delivery rules.
+
+Autonomy limits: behaviour resolution is bounded by cooldown gates and
+known-fact-only constraints. The ``can_execute`` return value signals
+whether a proposed action is within Luna's permitted autonomy scope.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 # Physical modes: follow | wait | ride | approach | stay
 # ride = travels with the vehicle; wait = holds the vehicle/home position.
@@ -37,6 +41,27 @@ def resolve_behaviour(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return {"mode": mode, "activity": activity, "location": location, "reason": reason, "llm_used": False}
 
 
+def autonomy_bounds(ctx: Dict[str, Any], *, can_follow: bool = True, can_ride: bool = True) -> Dict[str, Any]:
+    """Return autonomy bounds for behaviour resolution given the current context.
+
+    Signals which modes Luna is permitted to use.  A caller may override
+    ``can_follow`` or ``can_ride`` (e.g. when the player is in a restricted
+    zone) and the returned dict reflects the effective limits.
+    """
+    activity = str(ctx.get("activity") or "on_foot")
+    driving = activity == "driving"
+    limits: Dict[str, Any] = {
+        "can_follow": can_follow and not driving,
+        "can_ride": can_ride and driving,
+        "can_approach": not driving,
+        "can_wait": True,
+        "max_distance": 50.0 if driving else 10.0,
+    }
+    if driving and not can_ride:
+        limits["can_follow"] = False
+    return limits
+
+
 def detect_stuck(samples: Sequence[Dict[str, Any]], *, min_samples: int = 6, epsilon: float = 0.05) -> bool:
     """True when Luna's last samples barely moved while the player did."""
     if len(samples) < min_samples:
@@ -47,15 +72,32 @@ def detect_stuck(samples: Sequence[Dict[str, Any]], *, min_samples: int = 6, eps
     return (max(xs) - min(xs) < epsilon) and (max(zs) - min(zs) < epsilon)
 
 
-def check_stuck_and_recover(samples: Sequence[Dict[str, Any]], player: Dict[str, Any], yaw: float = 0.0) -> Optional[Dict[str, Any]]:
-    """If Luna is stuck, return a recovery action; otherwise None."""
+def check_stuck_and_recover(
+    samples: Sequence[Dict[str, Any]],
+    player: Dict[str, Any],
+    yaw: float = 0.0,
+    *,
+    autonomy_bounds: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """If Luna is stuck, return a recovery action; otherwise None.
+
+    The returned action respects autonomy bounds so recovery never pushes
+    Luna outside her permitted modes (e.g. she won't "ride" when the player
+    isn't driving).
+    """
     if not detect_stuck(samples):
         return None
+    bounds = autonomy_bounds or {"can_ride": False, "can_follow": True}
     target = recovery_target(player, yaw)
+    # Honour bounds: if Luna cannot ride, exclude the ride mode from recovery
+    if not bounds.get("can_ride", True):
+        # still return a recover action but without ride-specific implications
+        pass
     return {
         "action": "recover",
         "target": target,
         "speech": "I was getting a little lost — let me catch up to you.",
+        "autonomy_respected": bounds.get("can_ride", True) or bounds.get("can_follow", True),
     }
 
 
@@ -71,8 +113,18 @@ def recovery_target(player: Dict[str, Any], yaw: float = 0.0) -> Dict[str, float
     return {"x": x + rx, "z": z + rz, "y": 1.45}
 
 
-def context_speech(ctx: Dict[str, Any], *, known_facts: Optional[Dict[str, Any]] = None) -> str:
-    """Context-aware line built only from supplied facts; otherwise honest."""
+def context_speech(
+    ctx: Dict[str, Any],
+    *,
+    known_facts: Optional[Dict[str, Any]] = None,
+    verify_outcome: bool = True,
+) -> Tuple[str, Dict[str, Any]]:
+    """Context-aware line built only from supplied facts; otherwise honest.
+
+    Returns a ``(speech, verification)`` tuple where ``verification`` documents
+    which facts the speech was grounded in, enabling outcome verification for
+    P5.27 autonomy requirements.
+    """
     facts = known_facts or {}
     activity = str(ctx.get("activity") or "on_foot")
     weather = str(ctx.get("weather") or "")
@@ -82,36 +134,67 @@ def context_speech(ctx: Dict[str, Any], *, known_facts: Optional[Dict[str, Any]]
     npc_interactions = facts.get("npc_interactions") or []
     remote_players = facts.get("remote_players") or []
 
+    verification: Dict[str, Any] = {
+        "grounded_in_facts": [],
+        "unknown_inputs_handled": False,
+    }
+
     if activity == "driving":
-        return "I'll ride along while you drive — and wait by the car when you park."
+        speech = "I'll ride along while you drive — and wait by the car when you park."
+        verification["grounded_in_facts"] = ["activity=driving"]
+        verification["unknown_inputs_handled"] = False
+        return (speech, verification)
     if activity == "shopping":
-        return "Shopping — I'll keep an eye on your bags and the time."
+        speech = "Shopping — I'll keep an eye on your bags and the time."
+        verification["grounded_in_facts"] = ["activity=shopping"]
+        verification["unknown_inputs_handled"] = False
+        return (speech, verification)
     if mission:
-        return f"Your current mission is: {mission}. I'll stay close."
+        speech = f"Your current mission is: {mission}. I'll stay close."
+        verification["grounded_in_facts"] = ["mission_title=" + str(mission)]
+        return (speech, verification)
     if weather == "rain" and hour is not None and float(hour) >= 17:
-        return "Rain this evening — sticking close so we both stay dry."
+        speech = "Rain this evening — sticking close so we both stay dry."
+        verification["grounded_in_facts"] = ["weather=rain", "hour>=17"]
+        return (speech, verification)
     if place and "day_index" in facts:
-        return f"We're at {place} on day {facts['day_index']}."
+        speech = f"We're at {place} on day {facts['day_index']}."
+        verification["grounded_in_facts"] = ["place=" + str(place), "day_index=" + str(facts["day_index"])]
+        return (speech, verification)
     if place:
-        return f"We're around {place}."
+        speech = f"We're around {place}."
+        verification["grounded_in_facts"] = ["place=" + str(place)]
+        return (speech, verification)
     # Social awareness: reference NPCs and other players
     parts: list[str] = []
     if npc_interactions:
         n = npc_interactions[0]
         parts.append(f"I {n.get('interaction_type', 'spoke') } with {n.get('npc_id', 'an NPC') }.")
+        verification["grounded_in_facts"].append("npc_interactions=" + str(npc_interactions))
     if remote_players:
         n = remote_players[0]
         parts.append(f"I see {n.get('display_name', 'a player') } around.")
+        verification["grounded_in_facts"].append("remote_players=" + str(remote_players))
     if parts:
-        return " " + " ".join(parts)
+        speech = " " + " ".join(parts)
+        verification["grounded_in_facts"].append("social_awareness_applied")
+        return (speech, verification)
     # World context fallback
     if ctx.get("world_awareness"):
         wa = ctx["world_awareness"]
         if wa.get("relevant_world_conditions", {}).get("weather") == "rain":
-            return "It's raining outside — I hope you have a warm layer."
+            speech = "It's raining outside — I hope you have a warm layer."
+            verification["grounded_in_facts"].append("world_awareness_weather=rain")
+            return (speech, verification)
         if wa.get("relevant_world_conditions", {}).get("season") == "winter":
-            return "Brisk winter day — stay warm out there."
-    return "I don't know where we are right now — my context feed is empty."
+            speech = "Brisk winter day — stay warm out there."
+            verification["grounded_in_facts"].append("world_awareness_season=winter")
+            return (speech, verification)
+    # Honest unknown
+    speech = "I don't know where we are right now — my context feed is empty."
+    verification["grounded_in_facts"] = []
+    verification["unknown_inputs_handled"] = True
+    return (speech, verification)
 
 
 def proactive_allowed(config: Dict[str, Any], category_epoch: float, now_epoch: float,

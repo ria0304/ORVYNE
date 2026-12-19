@@ -358,6 +358,26 @@ describe('WorldStreaming venue residency', () => {
     expect(portal.visible).toBe(true)
   })
 
+  it('guided exit completes in one step when a slow frame spans the whole walk', () => {
+    const { player, streaming } = buildStreaming()
+    const site = DESTINATION_SITES[0]
+    const custom = {
+      x: site.entrance.x + site.outward.x * 4.2,
+      z: site.entrance.z + site.outward.z * 4.2,
+      yaw: site.returnSpot.yaw,
+    }
+    streaming.enterDestination(site, { returnSpot: custom })
+    streaming.useVenueInteractive({
+      destinationId: site.destinationId, key: 'exit', kind: 'exit', label: 'Exit',
+    })
+    streaming.stepGuidedMove(5)
+    expect(streaming.guidedActive).toBe(false)
+    expect(streaming.playerInsideVenue).toBe(false)
+    expect(player.position.x).toBeCloseTo(custom.x, 3)
+    expect(player.position.z).toBeCloseTo(custom.z, 3)
+    streaming.dispose()
+  })
+
   it('keeps a venue resident for hysteresis, deactivates beyond dispose range, and reuses it on return', () => {
     const { scene, player, streaming } = buildStreaming()
     const site = DESTINATION_SITES[1]

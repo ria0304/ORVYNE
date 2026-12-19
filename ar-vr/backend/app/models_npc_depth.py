@@ -11,7 +11,26 @@ from sqlalchemy import JSON, Column, DateTime, Float, Index, Integer, String, fu
 
 from .db_base import Base
 
-__all__ = ["NpcDepthState"]
+# ── World simulation state ──────────────────────────────────────────────
+
+class WorldSimulationState(Base):
+    __tablename__ = "world_simulation_state"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sim_day = Column(Integer, nullable=False, default=1)
+    sim_hour = Column(Integer, nullable=False, default=9)
+    season = Column(String(16), nullable=False, default="spring")
+    weather = Column(String(16), nullable=False, default="clear")
+    weather_timer = Column(Integer, nullable=True)
+    shop_restock_timer = Column(Integer, nullable=True, default=3)
+    last_update = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_world_simulation_state", "id"),)
+
+
+# ── World simulation state ──────────────────────────────────────────────
+
+__all__ = ["NpcDepthState", "WorldSimulationState"]
 
 
 class NpcDepthState(Base):

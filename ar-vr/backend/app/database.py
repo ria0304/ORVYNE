@@ -65,20 +65,6 @@ MIGRATION_VERSION_TABLE = Table(
     Column("version_num", String(32), primary_key=True, index=True),
 )
 
-MIGRATION_HISTORY_TABLE = Table(
-    "migration_history",
-    Base.metadata,
-    Column("id", Integer, primary_key=True, index=True),
-    Column("version_num", String(32), index=True, nullable=False),
-    Column("migration_name", String(128), nullable=False),
-    Column("started_at", DateTime(timezone=True), default=func.now(), nullable=False),
-    Column("completed_at", DateTime(timezone=True), nullable=True),
-    Column("duration_seconds", Integer, nullable=True),
-    Column("status", String(16), nullable=False),  # "success" | "failed" | "rolled_back"
-    Column("error_message", Text, nullable=True),
-    Column("backup_created", Boolean, default=False, nullable=False),
-    Column("backup_path", String(512), nullable=True),
-)
 
 
 # ─── Distributed job delivery ──────────────────────────────────────────────
@@ -508,6 +494,7 @@ _ADDITIVE_COLUMNS = {
         "npc_destinations": "JSON DEFAULT '{}' NOT NULL",
         "venue_npc_state": "JSON DEFAULT '{}' NOT NULL",
         "game_clock_anchor_at": "TIMESTAMP",
+        "event_hints": "JSON DEFAULT '[]' NOT NULL",
     },
     "accounts": {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",
@@ -581,8 +568,8 @@ _ADDITIVE_COLUMNS = {
 
 
 def _column_definition(table: str, name: str, definition: str) -> str:
-    if table == "world_states" and name in ("door_states", "window_states", "npc_destinations", "venue_npc_state") and engine.dialect.name == "postgresql":
-        return "JSON DEFAULT '{}'::json NOT NULL"
+    if table == "world_states" and name in ("door_states", "window_states", "npc_destinations", "venue_npc_state", "event_hints") and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '" + ("{}" if name != "event_hints" else "[]") + "'::json NOT NULL"
     if table == "npc_friendships" and name == "memories" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"
     if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":

@@ -204,29 +204,38 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
         sync_db = database.get_db_session()
         try:
             inventory_service.sync_wya_wardrobe(sync_db, auth_user_id, items)
+            # A confirmed sync clears any earlier failure rows instead of
+            # adding a misleading "succeeded" job of its own.
+            inventory_service.resolve_sync_jobs(
+                sync_db, auth_user_id, service="wya", job_type="wardrobe_sync",
+            )
             sync_db.commit()
-            # Record success so reconciliation doesn't retry indefinitely
-            from . import inventory_service as _is
-            _is._record_sync_job(sync_db, auth_user_id, service="wya", job_type="wardrobe_sync", details={"status": "succeeded"})
         except Exception as exc:
             sync_db.rollback()
-            # Record the failure for automatic later reconciliation
-            from . import inventory_service as _is
-            _is._record_sync_job(sync_db, auth_user_id, service="wya", job_type="wardrobe_sync", details={"status": "failed", "error": str(exc)[:200]})
+            # Record the failure so a later browse can retry it.
+            inventory_service._record_sync_job(
+                sync_db, auth_user_id, service="wya", job_type="wardrobe_sync",
+                details={"error": str(exc)[:200]},
+            )
+            sync_db.commit()
             logger.warning("Failed to sync the WYA wardrobe mirror", exc_info=True)
         finally:
             sync_db.close()
-        # Automatic reconciliation: if the mirror failed, try to repair it
-        # without requiring the user to browse again.
+        # Automatic reconciliation: retry older failures using the live
+        # wardrobe fetched above. Jobs without live data stay failed.
         recon_db = database.get_db_session()
         try:
-            recon_result = inventory_service.reconcile_sync_jobs(recon_db, auth_user_id)
+            recon_result = inventory_service.reconcile_sync_jobs(
+                recon_db, auth_user_id, wya_wardrobe=items,
+            )
+            recon_db.commit()
             if recon_result["still_failed"] > 0:
                 logger.info(
                     "Auto-reconciliation: %d of %d WYA sync jobs still need attention",
                     recon_result["still_failed"], recon_result["total"],
                 )
         except Exception as exc:
+            recon_db.rollback()
             logger.warning("Auto-reconciliation failed: %s", exc, exc_info=True)
         finally:
             recon_db.close()

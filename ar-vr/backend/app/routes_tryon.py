@@ -1,6 +1,7 @@
 """TryOn fitting endpoints extracted from main.py."""
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Dict
 from urllib.parse import urlparse
@@ -60,14 +61,31 @@ class TryOnBody(BaseModel):
         return validate_tryon_garment_url(value)
 
 
+def _tryon_item_id(reference: str, category: str) -> str:
+    """Canonical, bounded TryOn item identity.
+
+    Short asset references keep their readable id. Long references (notably
+    base64 data URLs) are hashed so two distinct garments never collapse into
+    the same 255-character-truncated item/transaction key.
+    """
+    ref = str(reference or "")
+    if ref.startswith("data:") or len(ref) > 180:
+        digest = hashlib.sha256(f"{category}|{ref}".encode("utf-8")).hexdigest()[:24]
+        return f"tryon:{digest}"
+    return _clean(f"tryon:{ref}")
+
+
 def _tryon_garment_payload(body: TryOnBody) -> dict[str, Any]:
     """Build a minimal garment payload from a try-on request for inventory recording."""
-    item_id = _clean(f"tryon:{body.garment_image_url or 'unknown'}")
+    reference = body.garment_image_url or ""
+    item_id = _tryon_item_id(reference, body.category or "top")
+    is_data_ref = reference.startswith("data:")
+    name = f"TryOn {body.category or 'top'} garment" if is_data_ref else _clean(reference) or "TryOn garment"
     return {
         "item_id": item_id,
         "category": body.category or "top",
-        "name": _clean(body.garment_image_url or "TryOn garment"),
-        "imageUrl": body.garment_image_url or "",
+        "name": name,
+        "imageUrl": reference,
         "colors": [],
         "sizes": [],
         "previewType": body.category or "top",

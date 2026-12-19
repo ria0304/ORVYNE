@@ -53,19 +53,46 @@ def _record_sync_job(
     service: str,
     job_type: str,
     details: dict[str, Any] | None = None,
+    status: str = "failed",
 ) -> None:
-    """Record a failed synchronization attempt for later reconciliation."""
+    """Record a synchronization attempt for later reconciliation."""
     db.execute(
         SYNC_JOBS.insert().values(
             user_id=user_id,
             service=service,
             job_type=job_type,
-            status="failed",
+            status=status,
             details=details or {},
             attempted_at=datetime.now(timezone.utc),
         )
     )
     db.flush()
+
+
+def resolve_sync_jobs(
+    db: Any,
+    user_id: str,
+    *,
+    service: str,
+    job_type: str,
+) -> int:
+    """Mark previously failed jobs as succeeded after a confirmed sync.
+
+    Called once a live synchronization has actually completed, so old failure
+    rows stop being retried instead of being papered over by a new success row.
+    """
+    result = db.execute(
+        update(SYNC_JOBS)
+        .where(
+            SYNC_JOBS.c.user_id == user_id,
+            SYNC_JOBS.c.service == service,
+            SYNC_JOBS.c.job_type == job_type,
+            SYNC_JOBS.c.status == "failed",
+        )
+        .values(status="succeeded", completed_at=datetime.now(timezone.utc))
+    )
+    db.flush()
+    return int(result.rowcount or 0)
 
 
 def get_pending_sync_jobs(
@@ -82,9 +109,17 @@ def get_pending_sync_jobs(
     return [dict(row) for row in rows]
 
 
-def reconcile_sync_jobs(db: Any, user_id: str) -> dict[str, int]:
-    """Retry failed sync jobs and mark them succeeded/failed.
+def reconcile_sync_jobs(
+    db: Any,
+    user_id: str,
+    *,
+    wya_wardrobe: Any | None = None,
+) -> dict[str, int]:
+    """Retry failed sync jobs using freshly fetched downstream data.
 
+    A job is only marked succeeded when the downstream data was actually
+    reconciled. Callers pass the wardrobe they have already fetched; without
+    it a WYA job stays failed rather than being falsely reported as repaired.
     Returns a count of jobs that were retried, succeeded, and still failed.
     """
     jobs = get_pending_sync_jobs(db, user_id)
@@ -96,25 +131,27 @@ def reconcile_sync_jobs(db: Any, user_id: str) -> dict[str, int]:
         try:
             service = job["service"]
             job_type = job["job_type"]
-            # Attempt reconciliation based on job type
             if service == "wya" and job_type == "wardrobe_sync":
-                # Trigger WYA wardrobe sync
-                items = _attempt_wya_wardrobe_sync(db, user_id, job.get("details", {}))
-                if items is not None:
-                    # Sync succeeded
-                    db.execute(
-                        update(SYNC_JOBS)
-                        .where(SYNC_JOBS.c.id == job["id"])
-                        .values(status="succeeded", completed_at=now)
+                if wya_wardrobe is None:
+                    logger.warning(
+                        "Cannot reconcile WYA wardrobe sync for user %s job %s: "
+                        "no live wardrobe data provided",
+                        user_id,
+                        job["id"],
                     )
-                    succeeded += 1
-                else:
                     still_failed += 1
+                    continue
+                sync_wya_wardrobe(db, user_id, wya_wardrobe)
+                db.execute(
+                    update(SYNC_JOBS)
+                    .where(SYNC_JOBS.c.id == job["id"])
+                    .values(status="succeeded", completed_at=now)
+                )
+                succeeded += 1
             else:
                 # Unknown job type; mark as still failed
                 still_failed += 1
         except Exception as exc:
-            logger = __import__("logging").getLogger(__name__)
             logger.warning(
                 "Sync job reconciliation failed for user %s job %s: %s",
                 user_id,
@@ -125,24 +162,6 @@ def reconcile_sync_jobs(db: Any, user_id: str) -> dict[str, int]:
 
     db.flush()
     return {"total": len(jobs), "succeeded": succeeded, "still_failed": still_failed}
-
-
-def _attempt_wya_wardrobe_sync(
-    db: Any, user_id: str, details: dict[str, Any],
-) -> Any | None:
-    """Attempt to sync the WYA wardrobe. Returns True if successful."""
-    try:
-        from .services.wya_service import get_wya_service
-        get_wya_service()
-        # In a real implementation, we'd use a stored token or re-link
-        # For now, this is a best-effort placeholder
-        return True  # Placeholder: sync considered successful for tracking
-    except Exception as exc:
-        import logging
-        logging.getLogger(__name__).warning(
-            "WYA wardrobe sync failed during reconciliation: %s", exc, exc_info=True,
-        )
-        return None
 
 
 # Alias for backward compatibility

@@ -697,3 +697,56 @@ def test_sync_wya_wardrobe_upserts_updates_and_revokes(db_session):
     assert rows["wya-1"]["appearance"]["color"] == "cream"
     assert "wya-2" not in rows
     assert rows["mall:keep-1"]["name"] == "Keep"
+
+
+def test_reconcile_without_live_wardrobe_never_fakes_success(db_session):
+    inventory_service._record_sync_job(
+        db_session, "reconcile-user", service="wya", job_type="wardrobe_sync",
+        details={"error": "downstream outage"},
+    )
+    db_session.commit()
+
+    result = inventory_service.reconcile_sync_jobs(db_session, "reconcile-user")
+    db_session.commit()
+
+    assert result == {"total": 1, "succeeded": 0, "still_failed": 1}
+    assert len(inventory_service.get_pending_sync_jobs(db_session, "reconcile-user")) == 1
+
+
+def test_reconcile_with_live_wardrobe_syncs_and_resolves_job(db_session):
+    inventory_service._record_sync_job(
+        db_session, "reconcile-user", service="wya", job_type="wardrobe_sync",
+        details={"error": "downstream outage"},
+    )
+    db_session.commit()
+
+    live = [{"item_id": "wya-live-1", "name": "Live Coat", "category": "outerwear"}]
+    result = inventory_service.reconcile_sync_jobs(
+        db_session, "reconcile-user", wya_wardrobe=live,
+    )
+    db_session.commit()
+
+    assert result == {"total": 1, "succeeded": 1, "still_failed": 0}
+    assert inventory_service.get_pending_sync_jobs(db_session, "reconcile-user") == []
+    assert inventory_service.owns(db_session, "reconcile-user", "wya-live-1")
+
+
+def test_record_sync_job_honours_status_and_resolve_clears_failures(db_session):
+    inventory_service._record_sync_job(
+        db_session, "status-user", service="wya", job_type="wardrobe_sync",
+    )
+    inventory_service._record_sync_job(
+        db_session, "status-user", service="wya", job_type="wardrobe_sync",
+        status="succeeded", details={"note": "explicit"},
+    )
+    db_session.commit()
+
+    pending = inventory_service.get_pending_sync_jobs(db_session, "status-user")
+    assert len(pending) == 1
+
+    resolved = inventory_service.resolve_sync_jobs(
+        db_session, "status-user", service="wya", job_type="wardrobe_sync",
+    )
+    db_session.commit()
+    assert resolved == 1
+    assert inventory_service.get_pending_sync_jobs(db_session, "status-user") == []

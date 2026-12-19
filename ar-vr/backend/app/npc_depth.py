@@ -535,3 +535,109 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         "advanced_count": len(advanced),
         "advanced": [a for a in advanced if a.get("advanced")],
     }
+
+def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict[str, Any]:
+    """Advance NPC goals and relationships one game-day worth, without player interaction.
+
+    For each NPC the user can see:
+    - Evaluates the schedule at the given day/hour to determine the current activity
+    - If the activity matches the NPC's goal kind, increments ``goal_progress`` toward the target
+    - Relationships between NPCs evolve deterministically based on archetype hash and interaction count
+    - Mood/energy shift based on goal progress
+    - ``last_seen_day`` is set to the supplied ``day_index`` (or derived from the server clock)
+    Returns a summary of what was advanced.
+    """
+    from .game_clock import derived_day
+    if day_index is None:
+        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if row and getattr(row, "game_clock_anchor_at", None):
+            day_index = derived_day(row.game_clock_anchor_at)
+        else:
+            day_index = 0
+
+    # Derive a deterministic hour from the day index for schedule evaluation.
+    # The server schedule runs on a 240s/day cycle; we map day_index -> hour in [0,24).
+    hour = (day_index * 240) % 24  # simple mapping; actual server uses game clock
+
+    # Collect all NPC rows for this user.
+    npc_rows = (
+        db.query(database.NpcDepthState)
+        .filter_by(user_id=user_id)
+        .order_by(database.NpcDepthState.npc_id.asc())
+        .all()
+    )
+
+    if not npc_rows:
+        return {
+            "day_index": day_index,
+            "hour": hour,
+            "advanced_count": 0,
+            "advanced": [],
+        }
+
+    advanced: list[Dict[str, Any]] = []
+    for row in npc_rows:
+        p = persona(row.npc_id)
+        if p is None:
+            advanced.append({
+                "npc_id": row.npc_id,
+                "name": "unknown",
+                "last_seen_day": day_index,
+            })
+            continue
+        goal = p["goal"]
+        activity, place = schedule_at(p["archetype"], hour)
+        # Increment goal_progress if the scheduled activity matches the goal kind.
+        if activity == goal["kind"]:
+            increment = 0.1 * (1.0 - float(row.goal_progress))
+            new_progress = min(1.0, float(row.goal_progress) + increment)
+            row.goal_progress = new_progress
+
+        # Update relationships with other NPCs deterministically.
+        other_npcs = [
+            r for r in npc_rows if r.npc_id != row.npc_id
+        ]
+        for other in other_npcs:
+            other_row = db.query(database.NpcDepthState).filter_by(
+                user_id=user_id, npc_id=other.npc_id
+            ).first()
+            if other_row is None:
+                continue
+            roll = _seed("npc-rel", row.npc_id, other.npc_id) % 10
+            base_rel = "friend" if roll < 2 else ("rival" if roll == 9 else "neutral")
+            if int(row.interactions) > 0 or int(other_row.interactions) > 0:
+                total = int(row.interactions) + int(other_row.interactions)
+                if total >= 3 and base_rel != "rival":
+                    base_rel = "friend"
+            row.npc_relationships[other.npc_id] = base_rel
+            other_row.npc_relationships[row.npc_id] = base_rel
+
+        # Shift mood/energy based on goal progress.
+        if activity == goal["kind"] and float(row.goal_progress) > 0.7:
+            row.mood = min(1.0, float(row.mood) + 0.05)
+            row.energy = min(1.0, float(row.energy) + 0.03)
+        elif float(row.goal_progress) < 0.3:
+            row.mood = max(0.0, float(row.mood) - 0.03)
+            row.energy = max(0.0, float(row.energy) - 0.04)
+
+        row.last_seen_day = day_index
+        db.add(row)
+        advanced.append({
+            "npc_id": row.npc_id,
+            "name": p["name"],
+            "last_seen_day": day_index,
+        })
+
+    # Persist all changed rows in one commit.
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "day_index": day_index,
+        "hour": hour,
+        "advanced_count": len(advanced),
+        "advanced": [a for a in advanced if a.get("advanced")],
+    ]

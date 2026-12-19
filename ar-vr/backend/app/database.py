@@ -166,12 +166,12 @@ def get_pending_jobs(
     Jobs older than max_age_hours (without being picked up) are returned
     first so they can be re-queued or their deadlines checked.
     """
-    stmt = select(database.JOBS_TABLE).filter_by(status=status)
+    stmt = select(JOBS_TABLE).filter_by(status=status)
     if max_age_hours is not None:
         from datetime import timedelta
         cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
-        stmt = stmt.filter(database.JOBS_TABLE.c.execution_deadline < cutoff)
-    stmt = stmt.order_by(database.JOBS_TABLE.c.created_at.asc())
+        stmt = stmt.filter(JOBS_TABLE.c.execution_deadline < cutoff)
+    stmt = stmt.order_by(JOBS_TABLE.c.created_at.asc())
     rows = db.execute(stmt).mappings().all()
     return [dict(row) for row in rows]
 
@@ -201,8 +201,8 @@ def update_job_status(
         update_vals["completed_at"] = now
 
     result = db.execute(
-        database.JOBS_TABLE.update()
-        .where(database.JOBS_TABLE.c.job_id == job_id)
+        JOBS_TABLE.update()
+        .where(JOBS_TABLE.c.job_id == job_id)
         .values(**update_vals)
     )
     db.commit()
@@ -215,7 +215,7 @@ def get_job(
 ) -> Optional[dict[str, Any]]:
     """Get a job by its job_id."""
     row = db.execute(
-        select(database.JOBS_TABLE).filter_by(job_id=job_id)
+        select(JOBS_TABLE).filter_by(job_id=job_id)
     ).mapping().first()
     if row:
         return dict(row)
@@ -233,9 +233,9 @@ def check_job_deadlines(db: Session) -> list[dict[str, Any]]:
     Returns a list of job_ids that need attention (retry or failure).
     """
     now = datetime.now(timezone.utc)
-    stmt = select(database.JOBS_TABLE).filter(
-        database.JOBS_TABLE.c.status == "running",
-        database.JOBS_TABLE.c.execution_deadline < now,
+    stmt = select(JOBS_TABLE).filter(
+        JOBS_TABLE.c.status == "running",
+        JOBS_TABLE.c.execution_deadline < now,
     )
     rows = db.execute(stmt).mappings().all()
     return [dict(row) for row in rows]

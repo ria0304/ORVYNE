@@ -515,6 +515,27 @@ class GroupInvites(BaseModelMixin, Base):
     )
 
 
+class PersonalProjects(BaseModelMixin, Base):
+    """Player's personal projects and long-term goals."""
+
+    __tablename__ = "personal_projects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    title = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=True)
+    kind = Column(String(32), nullable=False)  # decoration|fashion|crafting|social|exploration
+    goal_value: int = Column(Integer, nullable=False, default=0)
+    current_value: int = Column(Integer, nullable=False, default=0)
+    target_value: int = Column(Integer, nullable=False, default=0)
+    unit = Column(String(32), nullable=False, default="")  # e.g., "items", "missions", "stars"
+    started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(16), nullable=False, default="active")  # active|completed|abandoned
+    metadata = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class CommunityEvents(BaseModelMixin, Base):
     """Community-wide events that multiple players can participate in."""
 

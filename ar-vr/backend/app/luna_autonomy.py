@@ -104,6 +104,13 @@ def context_speech(ctx: Dict[str, Any], *, known_facts: Optional[Dict[str, Any]]
         parts.append(f"I see {n.get('display_name', 'a player') } around.")
     if parts:
         return " " + " ".join(parts)
+    # World context fallback
+    if ctx.get("world_awareness"):
+        wa = ctx["world_awareness"]
+        if wa.get("relevant_world_conditions", {}).get("weather") == "rain":
+            return "It's raining outside — I hope you have a warm layer."
+        if wa.get("relevant_world_conditions", {}).get("season") == "winter":
+            return "Brisk winter day — stay warm out there."
     return "I don't know where we are right now — my context feed is empty."
 
 

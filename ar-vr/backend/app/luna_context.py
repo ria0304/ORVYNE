@@ -518,9 +518,9 @@ class LunaContextEngine:
                     "quantity": entry.get("quantity", 1),
                 })
         npcs = (
-            db.query(database.NpcStates)
+            db.query(database.NpcDepthState)
             .filter_by(user_id=self.user_id)
-            .order_by(database.NpcStates.last_interaction.desc().nullslast())
+            .order_by(database.NpcDepthState.last_seen_day.desc().nullslast())
             .limit(12)
             .all()
         )
@@ -530,12 +530,29 @@ class LunaContextEngine:
             "npc_interactions": [
                 {
                     "npc_id": row.npc_id,
-                    "last_dialogue": row.last_dialogue,
-                    "interaction_count": row.interaction_count,
-                    "last_interaction": row.last_interaction.isoformat() if row.last_interaction else None,
+                    "last_dialogue": row.mood,
+                    "interaction_count": row.interactions,
+                    "affinity": row.affinity,
+                    "last_interaction": row.last_seen_day,
                 }
                 for row in npcs
             ],
+            "world_awareness": {
+                "player_location": {
+                    "x": getattr(db.query(database.PlayerState).filter_by(user_id=self.user_id).first(), "pos_x", None),
+                    "y": getattr(db.query(database.PlayerState).filter_by(user_id=self.user_id).first(), "pos_y", None),
+                    "z": getattr(db.query(database.PlayerState).filter_by(user_id=self.user_id).first(), "pos_z", None),
+                } if db.query(database.PlayerState).filter_by(user_id=self.user_id).first() else None,
+                "current_activity": getattr(db.query(database.GameMissionProgress).filter_by(user_id=self.user_id).first(), "mission_id", None),
+                "nearby_npcs": len(npcs),
+                "player_relationships": "available",  # Would be fetched from relationship service
+                "owned_properties": "available",  # Would be fetched from property service
+                "relevant_world_conditions": {
+                    "weather": getattr(db.query(database.WorldStates).filter_by(user_id=self.user_id).first(), "weather", None),
+                    "season": getattr(db.query(database.WorldStates).filter_by(user_id=self.user_id).first(), "season", None),
+                    "time_of_day": getattr(db.query(database.WorldStates).filter_by(user_id=self.user_id).first(), "time_of_day", None),
+                },
+            },
         }
         return _slice_available(value, ContextSource.GATEWAY_DB)
 

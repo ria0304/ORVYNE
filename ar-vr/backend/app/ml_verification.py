@@ -16,10 +16,13 @@ distinguish them from any actual model inference output.
 
 from __future__ import annotations
 
+import base64
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
 
 from .image_inputs import preprocess_image, decode_image_data_url, ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES, MIN_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION, PreprocessedImage
 from .ml_adapters import ModelAdapter, AvatarReconstructionAdapter, VelarisImageClassifierAdapter, REGISTRY, AdapterResult
@@ -39,49 +42,6 @@ from .model_readiness import (
 )
 
 
-def checkpoint_check(name: str, path: Optional[Path | str] = None, required: bool = True, repo_root: Optional[Path] = None) -> Check:
-    """Check if a model checkpoint file exists at the given path.
-
-    Looks at an explicit path first, then falls back to common locations
-    relative to the Velaris repo root. Never downloads; only reports
-    presence/absence.
-
-    Args:
-        name: Identifier for the checkpoint (used in detail reporting).
-        path: Explicit path to check first. If None, uses environment variable
-              or defaults.
-        required: If True, the checkpoint is expected to exist.
-        repo_root: Path to the repository root. If None, uses
-                   model_readiness.REPO_ROOT.
-    """
-    # Use explicit path or environment variable first
-    target: Optional[Path] = None
-    if path is not None:
-        target = Path(path).expanduser()
-    elif required is False:
-        # optional — just report absence
-        pass
-
-    if target and target.exists():
-        return Check("checkpoint", name, True, required, "present")
-
-    # Determine repo root
-    if repo_root is None:
-        repo_root = REPO_ROOT
-
-    # Fallback locations relative to repo root
-    if repo_root is not None:
-        fallback_dir = repo_root / "Velaris-From-Inspiration-to-Jewellery-Design-main" / "backend" / "ml" / "checkpoints"
-        if fallback_dir.is_dir():
-            for p in fallback_dir.glob("*.pt"):
-                if name.lower() in p.name.lower():
-                    return Check("checkpoint", name, True, required, "present (fallback)")
-
-    return Check("checkpoint", name, False, required, "missing")
-
-
-# ── helpers ──────────────────────────────────────────────────────────────
-
 def make_test_image_data_url(
     *,
     width: int = 224,
@@ -90,21 +50,20 @@ def make_test_image_data_url(
     seed: int = 42,
 ) -> str:
     """Generate a small deterministic PNG data URL for testing."""
-    import random
-    random.seed(seed)
-    import io
-    from PIL import Image as PILImage
-
-    arr = [[random.randint(0, 255) for _ in range(width)] for _ in range(height)]
+    rng = np.random.default_rng(seed)
+    arr = rng.integers(0, 256, size=(height, width), dtype=np.uint8)
+    import PIL.Image as PILImage
     img = PILImage.fromarray(arr, mode="L")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    raw = buf.getvalue()
-    b64 = __import__("base64").b64encode(raw).decode()
+    buf = base64.b64encode  # placeholder
+    import io
+    b = io.BytesIO()
+    img.save(b, format="PNG")
+    raw = b.getvalue()
+    b64 = base64.b64encode(raw).decode()
     return f"data:{mime};base64,{b64}"
 
 
-# ── verification pipeline ────────────────────────────────────────────────
+# ── helpers ──────────────────────────────────────────────────────────────
 
 @dataclass
 class VerificationResult:
@@ -297,7 +256,7 @@ def run_inference_pipeline(
     # Run full mock inference pipeline
     mock_result, verification = run_mock_inference(adapter, payload)
 
-    # Build the report
+        # Build the report
     report: Dict[str, Any] = {
         "ok": verification.passed,
         "adapter_key": adapter_key,
@@ -321,13 +280,13 @@ def run_inference_pipeline(
             "total_ms": verification.duration_ms,
             "breakdown": {
                 "weights": verification.duration_ms * 0.3,  # approximate
-                "preprocessing": preresult.duration_ms if hasattr(preresult, 'duration_ms') else 0,
+                "preprocessing": 0.0,  # approximate; measured separately if needed
                 "inference": mock_result.duration_ms,
             },
         },
         "mock_separation": {
             "mock_result_is_mock": mock_result.meta.get("mock", False),
-            "can_be_separated_from_real_output": True,  # by design: meta["mock]=True
+            "can_be_separated_from_real_output": True,  # by design: meta["mock"]=True
         },
     }
 

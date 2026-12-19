@@ -445,59 +445,96 @@ def _check_data_integrity(inspector, target_version: str) -> list[str]:
     return issues
 
 
-def create_backup(db: Session, backup_dir: str | None = None) -> Optional[str]:
-    """Create a backup of the current database before migration.
+def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[str, Any]]:
+    """Create a backup before schema-altering operations.
 
-    Returns the path to the backup file, or None if backup could not be created.
+    SQLite: copies the DB file and also writes a compressed copy; verifies the
+    backup with an isolated integrity check before reporting success.
+    PostgreSQL: backup/restore is not fabricated — returns None and logs an
+    explicit operator action (pg_dump/pg_restore) so callers do not treat it as
+    a verified backup.
     """
+    import hashlib
     import os
+    import shutil
+    import sqlite3
 
     try:
-
         if backup_dir is None:
             backup_dir = f"./migrations/backups/{int(time.time())}"
         os.makedirs(backup_dir, exist_ok=True)
 
-        backup_path = os.path.join(backup_dir, "database_backup.json.gz")
         db_path = str(engine.url)
-
-        # For SQLite, copy the file directly
         if db_path.startswith("sqlite"):
-            import shutil
             actual_path = db_path.replace("sqlite:///", "")
+            if not os.path.exists(actual_path):
+                return None
+            # Flush WAL so the copied file contains committed data.
+            try:
+                src = sqlite3.connect(actual_path)
+                try:
+                    src.execute("PRAGMA wal_checkpoint(FULL)")
+                finally:
+                    src.close()
+            except Exception:
+                logger.warning("SQLite WAL checkpoint before backup failed", exc_info=True)
+
             backup_abs = os.path.join(backup_dir, "database.sqlite")
             shutil.copy2(actual_path, backup_abs)
-            # Compress the backup
-            with open(actual_path, "rb") as f_in:
-                with gzip.open(backup_path, "wb") as f_out:
-                    shutil.copyfileobj(f_in, f_out)
-            return backup_path
-        else:
-            # For PostgreSQL, we'd use pg_dump; for now, just note it
-            logger.info("PostgreSQL backup not implemented; use pg_dump manually")
-            return None
+            # Copy WAL/SHM if present for completeness (best-effort).
+            for suffix in ("-wal", "-shm"):
+                side = actual_path + suffix
+                if os.path.exists(side):
+                    shutil.copy2(side, backup_abs + suffix)
+
+            # Isolated integrity verification of the backup copy.
+            check = sqlite3.connect(backup_abs)
+            try:
+                row = check.execute("PRAGMA integrity_check").fetchone()
+                integrity_ok = bool(row and str(row[0]).lower() == "ok")
+            finally:
+                check.close()
+            if not integrity_ok:
+                raise RuntimeError("SQLite backup integrity_check failed")
+
+            compressed_path = os.path.join(backup_dir, "database_backup.sqlite.gz")
+            with open(backup_abs, "rb") as f_in:
+                raw = f_in.read()
+            with gzip.open(compressed_path, "wb") as f_out:
+                f_out.write(raw)
+            digest = hashlib.sha256(raw).hexdigest()
+            return {
+                "path": compressed_path,
+                "raw_path": backup_abs,
+                "kind": "sqlite",
+                "sha256": digest,
+                "size": len(raw),
+                "verified": True,
+            }
+
+        # PostgreSQL / other: do not claim a backup exists.
+        logger.warning(
+            "Automatic DB backup is not implemented for %s; use pg_dump before migrations",
+            engine.dialect.name,
+        )
+        return None
     except Exception as e:
         logger.warning("Database backup failed: %s", e, exc_info=True)
         return None
 
 
 def verify_backup(backup_path: str) -> bool:
-    """Verify that a database backup is valid and can be restored.
+    """Verify that a database backup is valid.
 
-    Returns True if the backup is valid, False otherwise.
-    Performs actual integrity checks:
-    - File existence and readability
-    - For SQLite: verifies the file is a valid SQLite database
-    - For JSON backups: verifies parseable structure
-    - Checks for essential tables
+    For SQLite backups this performs a real integrity check in an isolated
+    temp DB (never the live DB) and confirms required tables exist.
     """
-    import gzip
     import os
     import sqlite3
+    import tempfile
 
-    if not os.path.exists(backup_path):
+    if not backup_path or not os.path.exists(backup_path):
         return False
-
     try:
         if backup_path.endswith(".gz"):
             with gzip.open(backup_path, "rb") as f:
@@ -505,37 +542,33 @@ def verify_backup(backup_path: str) -> bool:
         else:
             with open(backup_path, "rb") as f:
                 data = f.read()
-
-        if len(data) == 0:
+        if not data:
             return False
 
-        # Try to identify the backup type and validate accordingly
-        # SQLite backup: check for SQLite header
+        # SQLite: integrity_check in an isolated temp file.
         if data[:16] == b"SQLite format 3\x00":
-            # Validate SQLite file
-            try:
-                import tempfile
-                with tempfile.NamedTemporaryFile(suffix=".sqlite") as tmp:
-                    tmp.write(data)
-                    tmp.flush()
-                    temp_db = sqlite3.connect(tmp.name)
-                    try:
-                        cursor = temp_db.execute("SELECT name FROM sqlite_master WHERE type='table' LIMIT 1")
-                        cursor.fetchone()
-                    finally:
-                        temp_db.close()
-                return True
-            except (sqlite3.Error, OSError):
-                return False
+            with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=True) as tmp:
+                tmp.write(data)
+                tmp.flush()
+                conn = sqlite3.connect(tmp.name)
+                try:
+                    row = conn.execute("PRAGMA integrity_check").fetchone()
+                    if not row or str(row[0]).lower() != "ok":
+                        return False
+                    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    # Core tables must be present in a usable backup.
+                    required = {"accounts", "jobs"}
+                    return required.issubset(tables)
+                finally:
+                    conn.close()
 
-        # JSON backup: try to parse as JSON
+        # JSON export (legacy) — parseable is the minimum.
         try:
-            json.loads(data)
-            return True
+            parsed = json.loads(data)
+            return isinstance(parsed, (dict, list))
         except (json.JSONDecodeError, ValueError):
             return False
-
-    except Exception as e:  # noqa: BLE001 - best-effort fallback must not abort the request
+    except Exception as e:  # noqa: BLE001
         logger.warning("Backup verification failed: %s", e)
         return False
 
@@ -973,6 +1006,27 @@ def init_db() -> None:
             finally:
                 db.close()
         else:
+            # Create backup BEFORE any schema-altering operations. If a backup is
+            # possible for this DB engine, it must be verified before we mutate.
+            backup_meta: Optional[dict[str, Any]] = None
+            backup_verified = False
+            try:
+                backup_session = SessionLocal()
+                try:
+                    backup_meta = create_backup(backup_session)
+                finally:
+                    backup_session.close()
+                if backup_meta:
+                    backup_verified = bool(backup_meta.get("verified")) and verify_backup(str(backup_meta.get("path")))
+                    if not backup_verified:
+                        raise RuntimeError("Pre-migration backup verification failed")
+            except RuntimeError:
+                raise
+            except Exception:
+                # Backup is best-effort for engines without local file backup support
+                # (e.g. PostgreSQL requires external pg_dump); never fake success.
+                logger.warning("Pre-migration backup unavailable/failed during init_db", exc_info=True)
+
             # Development: create_all with retries for concurrent access
             for attempt in range(5):
                 try:
@@ -995,30 +1049,30 @@ def init_db() -> None:
             # Ensure Luna confirmation indexes
             _ensure_luna_confirmation_indexes()
 
-            # Create backup before any schema-altering operations
-            # (additive migrations are safe, but we backup for audit)
-            backup_path: Optional[str] = None
-            try:
-                backup_session = SessionLocal()
-                try:
-                    backup_path = create_backup(backup_session)
-                finally:
-                    backup_session.close()
-                if backup_path:
-                    _apply_additive_migrations()  # re-apply after backup
-            except Exception:  # noqa: BLE001 - best-effort fallback must not abort the request
-                logger.warning("Backup creation failed during init_db; continuing anyway")
-
-            # Validate schema compatibility after migrations
+            # Validate schema compatibility + data integrity after migrations.
             db = SessionLocal()
             try:
-                version = get_migration_version(db)
-                if version:
-                    compat = validate_schema_compatibility(db, version)
-                    if not compat["compatible"]:
-                        logger.warning(
-                            "Schema compatibility warning after init_db: %s", "; ".join(compat["issues"])
-                        )
+                version = get_migration_version(db) or "init"
+                compat = validate_schema_compatibility(db, version)
+                integrity_issues = _check_data_integrity(inspect(engine), version)
+                if not compat["compatible"]:
+                    logger.warning("Schema compatibility warning after init_db: %s", "; ".join(compat["issues"]))
+                if integrity_issues:
+                    logger.warning("Data integrity issues after init_db: %s", "; ".join(integrity_issues))
+                record_migration(
+                    db,
+                    version_num=version,
+                    migration_name="init_db_schema",
+                    status="success" if compat["compatible"] and not integrity_issues else "warning",
+                    error_message="; ".join((compat.get("issues") or []) + integrity_issues) or None,
+                    backup_created=bool(backup_meta),
+                    backup_path=(backup_meta or {}).get("path") if backup_meta else None,
+                    duration_seconds=0,
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.warning("Post-migration validation/recording failed", exc_info=True)
             finally:
                 db.close()
 

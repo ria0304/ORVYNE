@@ -19740,7 +19740,7 @@
     },
     "/api/reconciliation/wardrobe-sync": {
       "post": {
-        "description": "Identify and repair failed wardrobe synchronization.\n\nProvide wya_wardrobe data if available; if WYA is down, the reconciliation\nwill note the failure and succeed on next startup.",
+        "description": "Identify and repair failed wardrobe synchronization.\n\nIf wya_wardrobe is omitted, the server fetches authoritative wardrobe data\nfrom WYA. Downstream outages are reported honestly and never treated as an\nempty wardrobe.",
         "operationId": "reconcile_wardrobe_sync_endpoint_api_reconciliation_wardrobe_sync_post",
         "parameters": [
           {

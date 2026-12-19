@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import database
 from .auth import get_current_user
-from .reconciliation import full_reconciliation
+from .reconciliation import fetch_wya_wardrobe, full_reconciliation
 
 router = APIRouter(prefix="/api/reconciliation", tags=["reconciliation"])
 
@@ -38,15 +38,22 @@ async def full_reconciliation_endpoint(
     """
     db = database.get_db_session()
     try:
-        # Check if user is admin or requesting own reconciliation
-        # For now, allow any authenticated user to reconcile their own data
-        result = full_reconciliation(db, user_id)
+        # Fetch authoritative WYA wardrobe in the async route (the sync worker
+        # path uses the sync wrapper inside reconcile_wardrobe_sync). WYA owns
+        # wardrobe data; missing fetch must not be treated as empty.
+        wya_wardrobe, wya_status = await fetch_wya_wardrobe(user_id)
+        result = full_reconciliation(
+            db,
+            user_id,
+            wya_wardrobe=wya_wardrobe if wya_status == "ok" else None,
+        )
         # Never report success when an operation failed. Downstream outages are
         # counted in failed_wardrobe_sync but are not operation errors.
         return {
             "success": result.ok,
             "user_id": user_id,
             "errors": result.errors,
+            "wya_wardrobe_status": wya_status,
             "reconciliation": {
                 "missing_inventory": result.missing_inventory,
                 "inconsistent_ownership": result.inconsistent_ownership,
@@ -81,7 +88,8 @@ async def reconcile_inventory_gaps_endpoint(
         from .reconciliation import reconcile_inventory_gaps
         result = reconcile_inventory_gaps(db, user_id)
         return {
-            "success": True,
+            "success": result.ok,
+            "errors": result.errors,
             "missing_inventory": result.missing_inventory,
             "records": result.records,
         }
@@ -102,7 +110,8 @@ async def reconcile_ownership_endpoint(
         from .reconciliation import reconcile_ownership_consistency
         result = reconcile_ownership_consistency(db, user_id)
         return {
-            "success": True,
+            "success": result.ok,
+            "errors": result.errors,
             "inconsistent_ownership": result.inconsistent_ownership,
             "records": result.records,
         }
@@ -120,16 +129,25 @@ async def reconcile_wardrobe_sync_endpoint(
 ) -> Dict[str, Any]:
     """Identify and repair failed wardrobe synchronization.
 
-    Provide wya_wardrobe data if available; if WYA is down, the reconciliation
-    will note the failure and succeed on next startup.
+    If wya_wardrobe is omitted, the server fetches authoritative wardrobe data
+    from WYA. Downstream outages are reported honestly and never treated as an
+    empty wardrobe.
     """
     db = database.get_db_session()
     try:
         from .reconciliation import reconcile_wardrobe_sync
-        result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe=wya_wardrobe)
+        wya_status = "provided"
+        wardrobe = wya_wardrobe
+        if wya_wardrobe is None:
+            wardrobe, wya_status = await fetch_wya_wardrobe(user_id)
+            if wya_status != "ok":
+                wardrobe = None
+        result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe=wardrobe, wya_status=wya_status)
         return {
-            "success": True,
+            "success": result.ok,
+            "wya_wardrobe_status": wya_status,
             "failed_wardrobe_sync": result.failed_wardrobe_sync,
+            "errors": result.errors,
             "records": result.records,
         }
     except Exception as e:
@@ -149,7 +167,8 @@ async def reconcile_purchases_endpoint(
         from .reconciliation import reconcile_purchase_completeness
         result = reconcile_purchase_completeness(db, user_id)
         return {
-            "success": True,
+            "success": result.ok,
+            "errors": result.errors,
             "incomplete_purchases": result.incomplete_purchases,
             "records": result.records,
         }

@@ -375,10 +375,26 @@ def reconcile_deadlines(db: Session) -> int:
 def schedule_reconciliation(db: Session, user_id: str, *, idempotency_key: str | None = None) -> Dict[str, Any]:
     """Schedule a targeted reconciliation job for a user.
 
-    Uses a per-user idempotency key so repeated scheduling within a cycle
-    cannot create duplicate work.
+    Dedupes only against an *active* (pending/running) reconciliation job for
+    the same user so completed/past jobs never block future legitimate runs.
+    A unique idempotency key is still stored per scheduled job for DB-level
+    traceability, but it is never reused across runs.
     """
-    key = idempotency_key or f"reconcile:{user_id}"
+    # Dedupe: do not create duplicate work while a reconciliation is already queued/running.
+    active = db.execute(
+        select(database.JOBS_TABLE.c.job_id).where(
+            (database.JOBS_TABLE.c.job_type == "cross_service_reconciliation")
+            & (database.JOBS_TABLE.c.status.in_(["pending", "running"]))
+        )
+    ).mappings().all()
+    for row in active:
+        existing = db.execute(
+            select(database.JOBS_TABLE).where(database.JOBS_TABLE.c.job_id == row["job_id"])
+        ).mappings().first()
+        if existing and isinstance(existing.get("payload"), dict) and existing["payload"].get("user_id") == user_id:
+            return dict(existing)
+
+    key = idempotency_key or f"reconcile:{user_id}:{uuid.uuid4().hex}"
     return submit_job(
         db,
         job_id=f"recon-{user_id}-{uuid.uuid4().hex[:8]}",

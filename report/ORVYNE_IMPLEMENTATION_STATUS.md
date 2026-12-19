@@ -2,19 +2,20 @@
 
 **Environment**: local workspace, Python 3.12+, Node 22+, gateway `:8001`, frontend `:5173` (dev) / `:4173` (preview), BATISSE `:9001`, WYA `:9002`, TryOn `:9003`, VELARIS `:9004`.
 **Repository**: local monorepo. No remote services, deployments or GitHub operations are verified from this workspace.
-**Last recorded verification**: 2026-12-16 at HEAD `75ec00d` + uncommitted edits. Counts are a dated snapshot, not a live guarantee; re-run after the tree settles.
+**Last recorded verification**: 2026-12-19 at HEAD `31960de` + uncommitted edits. Counts are a dated snapshot, not a live guarantee; re-run after the tree settles.
 
 ## Current status
 
 | Area | State | Evidence |
 |---|---|---|
-| Gateway API | Green | Gateway pytest: **789 passed, 9 skipped** |
-| Frontend unit tests | Green | Vitest: **1005 passed in 131 files** |
+| Gateway API | Green | Gateway pytest: **907 passed, 9 skipped** |
+| Frontend unit tests | Green | Vitest: **1168 passed in 147 files** |
 | Frontend types + build | Green | `tsc --noEmit` and production build passed |
-| Targeted E2E | Flaky / red at entry | 7 targeted specs: **5 passed, 2 failed** (`game-destinations`, `game-venue-presence` stall at UI create-account → title) |
-| Full E2E suite | Not verified | Only targeted runs recorded; the full suite is not run on every change |
+| Python lint + types | Green | `ruff check .` clean repo-wide; `mypy` clean (159 modules) |
+| Targeted E2E | Green | Playwright smoke suite (destinations, multiplayer, presence, home-visit): **10 passed** |
+| Full E2E suite | Not verified | Only targeted/smoke runs recorded; the full suite is not run on every change |
 | Redis presence transport | Unverified locally | Database outbox is the verified transport; the Redis adapter runs only where a broker exists (CI provisions one) |
-| Subproject suites | Green at last check | WYA 76, VELARIS 53, TryOn 126, Luna Stylist 12; BATISSE backend in the CI matrix and BATISSE frontend in its own CI job |
+| Subproject suites | Green | WYA 76, VELARIS 53, TryOn 130, Luna Stylist 12, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, shared 7 |
 | Mobile / physical devices | Not tested | No device-lab or phone runs recorded |
 | Performance budgets | Specified, not proven | Budget specs exist, but no mid-range-hardware frame-rate, draw-call or asset-size baseline is recorded |
 | Deployment / CD | Not implemented | No image publishing or staged deploy exists |
@@ -27,14 +28,14 @@ The product intent is one continuous personal world, not a SaaS dashboard or a m
 
 1. **Performance on mid-range hardware** — frame-rate budgets, draw calls, GPU/CPU cost and asset sizes measured on a representative phone and laptop, with regressions tracked.
 2. **Mobile testing** — touch controls, small-screen layout, orientation, and thermal/battery behaviour on real devices.
-3. **Entry-path stability** — the UI register → title stall is the current E2E blocker. The harness now pre-warms services and waits on the register response plus hydration instead of a fixed 20 s timeout; a clean full run is still needed to call it fixed.
-4. **Full-suite confidence** — CI now runs a smoke suite on pull requests and the full E2E suite nightly; the nightly has not yet been observed green.
+3. **Entry-path stability** — verified for the smoke suite (destinations, multiplayer, presence and home-visit journeys all reach the world and pass); a full-suite nightly verdict is still the long-term arbiter.
+4. **Full-suite confidence** — CI now runs a smoke suite on pull requests and the full E2E suite nightly; the nightly has not yet been observed green locally.
 
 Feature work is secondary to those gates until they are green.
 
 ## Known gaps
 
-- UI register → title can stall while services are cold; the harness now pre-warms services and the specs wait on explicit state instead of a fixed 20 s timeout.
+- UI register → title can still be slow while services are cold (the smoke suite passes on a warm harness; the full suite remains the arbiter).
 - Redis presence is exercised only where a broker is available (CI); local runs use the database outbox.
 - Downstream WYA/TryOn/VELARIS flows require those services to be running; unavailable services are reported honestly rather than faked.
 - Multiplayer is partial: presence, social state and shared editing work; full movement sync between every scene is incomplete.

@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-19 (evening) — Repo-wide repair sweep: gateway, frontend and subprojects green
+
+Re-verification this pass: gateway pytest **907 passed, 9 skipped**; frontend Vitest **1168 passed in 147 files**; `tsc --noEmit` + production build **passed**; targeted Playwright smoke (destinations, multiplayer, presence, home-visit) **10 passed**; repo-wide `ruff check .` and gateway `mypy` clean; subproject suites: WYA 76, VELARIS 53, TryOn 130, Luna Stylist 12, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, shared 7.
+
+### What changed
+- **Gateway startup restored**: fixed syntax-broken reconciliation modules, restored missing model imports (`Account`), removed a duplicate `migration_history` table registration that broke fresh `create_all`, and added missing additive-migration columns (`world_states.event_hints`, `accounts.session_ids`).
+- **Real logic bugs fixed**: duplicated mission definitions (now 42 unique missions with unique unlock keys), double-inserted trade ledger rows, NPC autonomy tick (roster seeding, schedule payload unpacking, goal progress), presence replay protection dropping legitimate back-to-back messages and chat/emote not being delivered locally, home-presence permission flow, unready AI adapters returning mock predictions, audit logging crash, world-simulation state persistence, and ~30 latent undefined-name bugs.
+- **Audit persistence no longer deadlocks**: audit rows now join the caller's open transaction instead of opening a second connection against the single SQLite writer, removing a ~10 s stall from every wallet/crafting operation (crafting suite 59 s → 4 s).
+- **Frontend**: removed a duplicated `audioEngine` module and restored its public API, fixed `city.ts` duplicate constants and undefined `blocks`, corrected the SSAO pass construction, animation state machine gaps (`turnRate`, exhaustive idle pose) and avatar-face normalisation.
+- **TryOn frontend**: fixed canonical-mesh prop wiring and cloth-physics vector math; declared the missing `vitest` dev dependency for its mesh test.
+
+### Remaining gaps after this entry (honest)
+- Full Playwright suite not run in this pass (smoke suite only); mobile/performance gates remain open as listed in the status report.
+- Redis presence transport verified only where a broker is available; local runs use the database outbox.
+
 ## 2026-12-16 (morning, newest-9) — Harness spawns BATISSE+WYA; UI register→title stalls (destinations joins venue-presence)
 
 Re-verification this pass: gateway pytest **789 passed, 9 skipped**; frontend Vitest **1005 passed in 131 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright via the isolated harness (alternate port 8011): first combined run (targeted 7 + four new specs) mass-failed 10/12 on `ERR_CONNECTION_REFUSED` to the shared Vite dev server (mid-restart churn — environmental, superseded trials not counted); clean-tree re-run of the targeted 7: **5 passed, 2 failed** — `game-destinations` and `game-venue-presence` both stall at UI create-account→title (`Connecting…` disabled button never resolves within the specs' 20 s expect; page snapshot shows the filled form), while API-based multiplayer passes 5/5 against the same harness gateway. The four new specs (complete-player-journey, creator-lifecycle, multiplayer-reconnect, vehicle) have **no clean-tree verdict yet** (only the environmental mass-fail run).

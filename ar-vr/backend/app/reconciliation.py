@@ -14,6 +14,7 @@ Never overwrites newer authoritative data.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -37,6 +38,50 @@ from .inventory_service import (
 from .permissions import AuditEvent, log_audit_event
 
 logger = logging.getLogger(__name__)
+
+
+async def fetch_wya_wardrobe(user_id: str) -> tuple[list | None, str]:
+    """Fetch the authoritative WYA wardrobe for a user.
+
+    Returns (items, status) where status is one of:
+      - "ok"           : authoritative listing retrieved (items may be empty)
+      - "unavailable"  : downstream WYA unavailable / transport failure
+      - "unauthorized" : user is not linked / token invalid
+      - "error"        : unexpected error
+    A missing/empty authoritative wardrobe is ("[]", "ok") — NOT unavailable.
+    """
+    try:
+        from .auth import get_wya_token
+        token = get_wya_token(user_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("WYA wardrobe fetch skipped for %s: no token (%s)", user_id, e)
+        return None, "unauthorized"
+
+    try:
+        from .services.wya_service import get_wya_service
+
+        items = await get_wya_service().get_wardrobe(token)
+        if isinstance(items, list):
+            return items, "ok"
+        logger.warning("WYA wardrobe fetch for %s returned non-list payload", user_id)
+        return None, "unavailable"
+    except Exception as e:  # noqa: BLE001
+        logger.warning("WYA wardrobe fetch failed for %s: %s", user_id, e)
+        return None, "unavailable"
+
+
+def fetch_wya_wardrobe_sync(user_id: str) -> tuple[list | None, str]:
+    """Sync wrapper for contexts without a running event loop (worker thread)."""
+    try:
+        return asyncio.run(fetch_wya_wardrobe(user_id))
+    except RuntimeError:
+        # A loop exists in this thread (rare for our worker thread). Run in a
+        # dedicated loop to avoid clobbering an existing one.
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(fetch_wya_wardrobe(user_id))
+        finally:
+            loop.close()
 
 
 # ── Reconciliation result ───────────────────────────────────────────────────
@@ -314,66 +359,68 @@ def reconcile_ownership_consistency(db: Session, user_id: str) -> ReconcileResul
     return result
 
 
-def reconcile_wardrobe_sync(db: Session, user_id: str, wya_wardrobe: Any | None = None) -> ReconcileResult:
+def reconcile_wardrobe_sync(
+    db: Session,
+    user_id: str,
+    wya_wardrobe: Any | None = None,
+    *,
+    wya_status: str | None = None,
+) -> ReconcileResult:
     """Identify and repair failed wardrobe synchronization.
 
-    Checks for:
-    - WARDROBE items that failed to sync from WYA
-    - Items removed from WYA but still in unified inventory (or vice versa)
+    When ``wya_wardrobe`` is not provided, this attempts a real downstream
+    fetch via the WYA service. WYA is authoritative for wardrobe state; an
+    authoritative empty list is valid (it means the wardrobe is empty) and
+    is reconciled. A downstream outage/auth failure is reported as a failed
+    sync and MUST NOT delete local mirror rows.
     """
     result = ReconcileResult()
     records: list[dict[str, Any]] = []
 
     if wya_wardrobe is None:
-        # Try to fetch WYA wardrobe - make it non-fatal if WYA is unavailable
-        try:
-            from . import database as db_mod
-            wya_db = db_mod.get_db_session()
-            try:
-                # Check for pending sync jobs
-                pending = [job for job in get_pending_sync_jobs(db, user_id, service="wya") if job.get("job_type") == "wardrobe_sync"]
-                if pending:
-                    # Attempt reconciliation with available data
-                    for job in pending:
-                        # Try to fetch fresh wardrobe data - if WYA is down, skip
-                        # The job will be retried on next startup
-                        outcome = reconcile_sync_jobs(db, user_id, wya_wardrobe=None)
-                        if outcome.get("still_failed", 0) > 0:
-                            records.append({
-                                "type": "failed_wardrobe_sync",
-                                "job_id": job["id"],
-                                "action": "skipped_wya_unavailable",
-                            })
-                            result.failed_wardrobe_sync += 1
-            finally:
-                wya_db.close()
-        except Exception as e:
-            logger.warning("Wardrobe sync reconciliation unavailable (WYA down): %s", e, exc_info=True)
-        return result
+        fetched, status = fetch_wya_wardrobe_sync(user_id)
+        wya_status = status
+        if status != "ok":
+            pending = [job for job in get_pending_sync_jobs(db, user_id, service="wya") if job.get("job_type") == "wardrobe_sync"]
+            records.append({
+                "type": "failed_wardrobe_sync",
+                "action": f"skipped_wya_{status}",
+                "pending_jobs": len(pending),
+            })
+            # Downstream unavailable is a reported sync failure but not an
+            # operation error that makes the whole reconciliation dishonest.
+            result.failed_wardrobe_sync += 1
+            result.records = records
+            return result
+        wya_wardrobe = fetched if fetched is not None else []
+        wya_status = "ok"
 
-    # WYA wardrobe data is available - perform sync
+    # WYA wardrobe data is available (authoritative, may be empty) - perform sync.
     try:
         sync_result = sync_wya_wardrobe(db, user_id, wya_wardrobe)
-        # Mark sync jobs as succeeded
-        reconcile_sync_jobs(db, user_id, wya_wardrobe=wya_wardrobe)
+        # Mark sync jobs as succeeded now that we have authoritative data.
+        outcome = reconcile_sync_jobs(db, user_id, wya_wardrobe=wya_wardrobe)
         records.append({
             "type": "wardrobe_sync",
+            "status": wya_status or "ok",
             "seen": sync_result.get("seen", 0),
             "upserted": sync_result.get("upserted", 0),
             "removed": sync_result.get("removed", 0),
+            "sync_jobs_reconciled": outcome.get("reconciled", 0),
         })
-        # If items were removed from WYA, also remove from unified inventory
         if sync_result.get("removed", 0) > 0:
             result.repairs += sync_result["removed"]
+        if sync_result.get("upserted", 0) > 0:
+            result.repairs += sync_result["upserted"]
     except Exception as e:
         logger.warning("Wardrobe sync failed: %s", e, exc_info=True)
-        # Don't fail - just report the failure
         records.append({
             "type": "failed_wardrobe_sync",
             "action": "sync_error",
             "error": str(e)[:200],
         })
         result.failed_wardrobe_sync += 1
+        result.errors.append(f"wardrobe_sync:{e.__class__.__name__}")
 
     result.records = records
     return result
@@ -447,6 +494,7 @@ def full_reconciliation(
     user_id: str,
     *,
     wya_wardrobe: Any | None = None,
+    wya_status: str | None = None,
 ) -> ReconcileResult:
     """Run complete cross-service reconciliation.
 
@@ -478,7 +526,7 @@ def full_reconciliation(
 
     # 3. Wardrobe sync (may fail if WYA is down - that's OK)
     try:
-        ws_result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe)
+        ws_result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe, wya_status=wya_status)
         result += ws_result
     except Exception as e:
         result.errors.append(f"wardrobe_sync: {type(e).__name__}: {e}")

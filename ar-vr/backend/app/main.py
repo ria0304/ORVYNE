@@ -191,6 +191,15 @@ async def lifespan(_: FastAPI):
         }
 
     if getattr(config, "ENABLE_JOB_WORKER", True):
+        # Schedule targeted startup reconciliation for users with pending sync
+        # work, then start the durable worker to process it.
+        startup_db = database.get_db_session()
+        try:
+            scheduled = jw.schedule_startup_reconciliation(startup_db)
+            if scheduled:
+                logger.info("Scheduled %d startup reconciliation jobs", scheduled)
+        finally:
+            startup_db.close()
         worker = jw.JobWorker(worker_id=f"gateway-{uuid.uuid4().hex[:8]}")
         worker_thread = threading.Thread(target=worker.start, daemon=True)
         worker_thread.start()

@@ -357,3 +357,31 @@ class UserSession(Base):
     __table_args__ = (
         Index("ix_user_session_user_status", "user_id", "status"),
     )
+
+
+class AuditLog(Base):
+    """Append-only persistent audit record for security/financial events.
+
+    Records are protected against unauthorized modification: the gateway only
+    ever INSERTs rows; there is no update/delete path in application code.
+    Sensitive credentials and tokens are never stored (details are sanitized).
+    """
+
+    __tablename__ = "audit_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    resource_type = Column(String(64), nullable=True)
+    resource_id = Column(String(128), nullable=True)
+    details = Column(JSON, nullable=True)
+    outcome = Column(String(16), nullable=False, default="success")
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(300), nullable=True)
+    correlation_id = Column(String(64), nullable=True, index=True)
+    timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_audit_event_type_outcome", "event_type", "outcome"),
+        Index("ix_audit_user_timestamp", "user_id", "timestamp"),
+    )

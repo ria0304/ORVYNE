@@ -444,5 +444,7 @@ __all__ = [
     "recover_expired_jobs",
     "register_handler",
     "retry_dead_letter",
+    "schedule_reconciliation",
+    "schedule_startup_reconciliation",
     "submit_job",
 ]

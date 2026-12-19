@@ -17,6 +17,7 @@ Never rely on frontend visibility or user-supplied IDs as proof of ownership.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Set
 
@@ -302,6 +303,19 @@ class AuditEvent:
         "rollback": "rollback",
     }
 
+    # Events that must be durably persisted (security + financial + recovery).
+    PERSISTED_EVENTS = frozenset({
+        "login", "logout", "token_refresh", "session_revocation",
+        "ownership_transfer", "wallet_operation", "permission_change",
+        "admin_action", "suspicious_activity", "cross_service_reconciliation",
+        "migration", "rollback",
+    })
+    # Keys never written to the audit store.
+    SENSITIVE_KEYS = frozenset({
+        "password", "password_hash", "token", "access_token", "refresh_token",
+        "secret", "api_key", "authorization", "cookie",
+    })
+
     def __init__(
         self,
         event_type: str,
@@ -312,6 +326,7 @@ class AuditEvent:
         outcome: str = "success",
         ip_address: str | None = None,
         user_agent: str | None = None,
+        correlation_id: str | None = None,
     ):
         if event_type not in self.EVENT_TYPES.values():
             raise ValueError(f"Unknown event type: {event_type}")
@@ -319,11 +334,23 @@ class AuditEvent:
         self.user_id = user_id
         self.resource_type = resource_type
         self.resource_id = resource_id
-        self.details = details or {}
+        self.details = self._sanitize(details or {})
         self.outcome = outcome
         self.ip_address = ip_address
         self.user_agent = user_agent
+        self.correlation_id = correlation_id or uuid.uuid4().hex
         self.timestamp = datetime.now(timezone.utc)
+
+    @classmethod
+    def _sanitize(cls, details: dict[str, Any]) -> dict[str, Any]:
+        """Strip sensitive values before any persistence or logging."""
+        clean: dict[str, Any] = {}
+        for key, value in details.items():
+            if str(key).lower() in cls.SENSITIVE_KEYS:
+                clean[key] = "[REDACTED]"
+            else:
+                clean[key] = value
+        return clean
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -336,29 +363,65 @@ class AuditEvent:
             "timestamp": self.timestamp.isoformat(),
             "ip_address": self.ip_address,
             "user_agent": self.user_agent,
+            "correlation_id": self.correlation_id,
         }
 
 
 def log_audit_event(event: AuditEvent) -> None:
     """Record a security-relevant event to the audit log.
 
-    In production this would write to a persistent audit store (e.g., elasticsearch,
-    structured log pipeline, or dedicated audit database). For now we log at
-    WARNING/INFO level depending on severity.
+    Critical security/financial/recovery events are persisted to the
+    append-only ``audit_log`` table (no update/delete path exists). Other
+    events are emitted to structured logs. Persisting an event uses its own
+    DB session so a caller's transaction cannot roll it back; failures are
+    logged but never surface to break an otherwise successful operation.
     """
     from . import metrics
+
     log_level = logging.INFO if event.outcome == "success" else logging.WARNING
     logger.log(
         log_level,
-        "Audit: %s user=%s resource=%s/%s outcome=%s details=%s",
+        "Audit: %s user=%s resource=%s/%s outcome=%s correlation=%s details=%s",
         event.event_type,
         event.user_id,
         event.resource_type or "N/A",
         event.resource_id or "N/A",
         event.outcome,
+        event.correlation_id,
         event.details,
     )
     metrics.record_audit_event(event.event_type, event.outcome)
+
+    if event.event_type in AuditEvent.PERSISTED_EVENTS:
+        _persist_audit_event(event)
+
+
+def _persist_audit_event(event: AuditEvent) -> bool:
+    """Persist an audit event to the durable append-only store."""
+    try:
+        from . import database
+
+        db = database.get_db_session()
+        try:
+            row = database.AuditLog(
+                event_type=event.event_type,
+                user_id=event.user_id,
+                resource_type=event.resource_type,
+                resource_id=event.resource_id,
+                details=event.details,
+                outcome=event.outcome,
+                ip_address=event.ip_address,
+                user_agent=event.user_agent,
+                correlation_id=event.correlation_id,
+            )
+            db.add(row)
+            db.commit()
+            return True
+        finally:
+            db.close()
+    except Exception:
+        logger.warning("Failed to persist audit event %s", event.event_type, exc_info=True)
+        return False
 
 
 # Export the now-needed datetime

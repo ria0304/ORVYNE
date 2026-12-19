@@ -102,8 +102,11 @@ def estimate_skew(gray: np.ndarray) -> tuple[float, float, int]:
     lines = cv2.HoughLinesP(edges, 1, np.pi / 720, threshold=80, minLineLength=min_len, maxLineGap=6)
     if lines is None:
         return 0.0, 0.0, 0
+    rows = np.asarray(lines).reshape(-1, 4)
+    if len(rows) == 0:
+        return 0.0, 0.0, 0
     angles, weights = [], []
-    for x1, y1, x2, y2 in np.asarray(lines).reshape(-1, 4):
+    for x1, y1, x2, y2 in rows:
         ang = math.degrees(math.atan2(y2 - y1, x2 - x1))
         ang = (ang + 45) % 90 - 45  # fold to [-45, 45)
         angles.append(ang)

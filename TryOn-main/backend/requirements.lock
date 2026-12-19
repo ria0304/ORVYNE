@@ -10,10 +10,13 @@ annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
     # via
+    #   httpx
     #   httpx2
     #   starlette
 certifi==2026.11.20
     # via
+    #   httpcore
+    #   httpx
     #   mediapipe
     #   rembg
     #   requests
@@ -59,12 +62,17 @@ greenlet==3.5.6
     # via sqlalchemy
 h11==0.16.0
     # via
+    #   httpcore
     #   httpcore2
     #   uvicorn
 hf-xet==1.8.2
     # via huggingface-hub
+httpcore==1.0.9
+    # via httpx
 httpcore2==2.18.1
     # via httpx2
+httpx==0.29.0
+    # via -r TryOn-main/backend/requirements.txt
 httpx2==2.18.1
     # via huggingface-hub
 huggingface-hub==2.8.0
@@ -75,6 +83,7 @@ huggingface-hub==2.8.0
 idna==3.22
     # via
     #   anyio
+    #   httpx
     #   httpx2
     #   requests
 iniconfig==2.3.1

@@ -8,6 +8,7 @@ events) so it survives venue unload, logout and server restart.
 from __future__ import annotations
 
 from sqlalchemy import JSON, Column, DateTime, Float, Index, Integer, String, func
+from sqlalchemy.ext.mutable import MutableDict, MutableList
 
 from .db_base import Base
 
@@ -50,21 +51,21 @@ class NpcDepthState(Base):
     shop_open = Column(Integer, nullable=False, default=0)  # shopkeepers only (1/0)
     stock = Column(Integer, nullable=False, default=0)
     bags_carried = Column(Integer, nullable=False, default=0)  # shoppers only
-    seen_outfits = Column(JSON, nullable=False, default=list)
-    memories = Column(JSON, nullable=False, default=list)
-    npc_relationships = Column(JSON, nullable=False, default=dict)
+    seen_outfits = Column(MutableList.as_mutable(JSON), nullable=False, default=list)
+    memories = Column(MutableList.as_mutable(JSON), nullable=False, default=list)
+    npc_relationships = Column(MutableDict.as_mutable(JSON), nullable=False, default=dict)
     last_seen_day = Column(Integer, nullable=False, default=0)
     # Individual life model fields
-    needs = Column(JSON, nullable=True)  # hunger, thirst, hygiene, etc. (may be None initially)
-    preferences = Column(JSON, nullable=True)  # likes, dislikes, interests
-    skills = Column(JSON, nullable=True)  # leveled skills
-    social_connections = Column(JSON, nullable=True)  # npc_id -> relationship
-    personal_history = Column(JSON, nullable=True)  # significant events
-    long_term_ambitions = Column(JSON, nullable=True)  # multi-stage goals
+    needs = Column(MutableDict.as_mutable(JSON), nullable=True)  # hunger, thirst, hygiene, etc. (may be None initially)
+    preferences = Column(MutableDict.as_mutable(JSON), nullable=True)  # likes, dislikes, interests
+    skills = Column(MutableDict.as_mutable(JSON), nullable=True)  # leveled skills
+    social_connections = Column(MutableDict.as_mutable(JSON), nullable=True)  # npc_id -> relationship
+    personal_history = Column(MutableList.as_mutable(JSON), nullable=True)  # significant events
+    long_term_ambitions = Column(MutableList.as_mutable(JSON), nullable=True)  # multi-stage goals
     current_activity = Column(String(64), nullable=True, default="idle")
     # Event system fields
-    active_events = Column(JSON, nullable=True, default=list)  # currently active events
-    event_history = Column(JSON, nullable=True, default=list)  # historical events
+    active_events = Column(MutableList.as_mutable(JSON), nullable=True, default=list)  # currently active events
+    event_history = Column(MutableList.as_mutable(JSON), nullable=True, default=list)  # historical events
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_npc_depth_user_npc", "user_id", "npc_id", unique=True),)

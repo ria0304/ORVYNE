@@ -523,7 +523,7 @@ def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[s
         return None
 
 
-def verify_backup(backup_path: str) -> bool:
+def verify_backup(backup_path: str, required_tables: set[str] | None = None) -> bool:
     """Verify that a database backup is valid.
 
     For SQLite backups this performs a real integrity check in an isolated
@@ -556,8 +556,10 @@ def verify_backup(backup_path: str) -> bool:
                     if not row or str(row[0]).lower() != "ok":
                         return False
                     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                    # Core tables must be present in a usable backup.
-                    required = {"accounts", "jobs"}
+                    # Every table the caller expects must be present; by default
+                    # the account anchor is enough (a pre-migration backup may
+                    # legitimately predate tables that migrations will add).
+                    required = {"accounts"} if required_tables is None else required_tables
                     return required.issubset(tables)
                 finally:
                     conn.close()
@@ -643,15 +645,25 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
                 else:
                     result["issues"].append(f"Backup {failure.backup_path} verification failed")
 
-    # Mark all recent failed migrations as rolled_back
-    now = datetime.now(timezone.utc)
-    for failure in recent_failed:
-        failure.completed_at = now
-        failure.status = "rolled_back"
-        result["migration_reset"] = True
+    # Only mark migrations as rolled_back when we actually restored from a
+    # verified backup (or when no backup-based restoration was required and the
+    # operator explicitly chose to reset state). Never claim rollback otherwise.
+    if result.get("restored_from_backup"):
+        now = datetime.now(timezone.utc)
+        for failure in recent_failed:
+            failure.completed_at = now
+            failure.status = "rolled_back"
+            result["migration_reset"] = True
+        db.commit()
+        result["recovered"] = True
+        result["issues"].append("Failed migrations marked rolled_back after verified backup restore.")
+    else:
+        # Leave migration history truthful: failures remain failed/unresolved.
+        db.commit()
+        result["recovered"] = False
+        if not result["issues"]:
+            result["issues"].append("No verified backup restoration performed; migration state left unchanged.")
 
-    db.commit()
-    result["recovered"] = True
     return result
 
 
@@ -702,6 +714,8 @@ _ADDITIVE_COLUMNS = {
         "venue_npc_state": "JSON DEFAULT '{}' NOT NULL",
         "game_clock_anchor_at": "TIMESTAMP",
         "event_hints": "JSON DEFAULT '[]' NOT NULL",
+        "sim_last_at": "TIMESTAMP",
+        "active_event": "JSON DEFAULT '{}' NOT NULL",
     },
     "user_sessions": {
         "previous_refresh_token_hash": "VARCHAR(128)",
@@ -1017,7 +1031,9 @@ def init_db() -> None:
                 finally:
                     backup_session.close()
                 if backup_meta:
-                    backup_verified = bool(backup_meta.get("verified")) and verify_backup(str(backup_meta.get("path")))
+                    backup_verified = bool(backup_meta.get("verified")) and verify_backup(
+                        str(backup_meta.get("path")), set(inspect(engine).get_table_names())
+                    )
                     if not backup_verified:
                         raise RuntimeError("Pre-migration backup verification failed")
             except RuntimeError:
@@ -1054,7 +1070,8 @@ def init_db() -> None:
             try:
                 version = get_migration_version(db) or "init"
                 compat = validate_schema_compatibility(db, version)
-                integrity_issues = _check_data_integrity(inspect(engine), version)
+                db_inspector = inspect(engine)
+                integrity_issues = _check_data_integrity(db_inspector, version)
                 if not compat["compatible"]:
                     logger.warning("Schema compatibility warning after init_db: %s", "; ".join(compat["issues"]))
                 if integrity_issues:

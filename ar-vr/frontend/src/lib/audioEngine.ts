@@ -151,6 +151,7 @@ class AudioEngine {
   private unlocked = false
   private venueCategory: string | null = null
   private listenerYaw = 0
+  private masterMuted = false
 
   private context(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -381,7 +382,7 @@ class AudioEngine {
   /** Footstep tap filtered by surface. Throttled to one per 70 ms. */
   playFootstep(surface: FootstepSurface): boolean {
     const ctx = this.ctx
-    if (!ctx || !this.sfxGain || !this.settings.sfx.on || !this.unlocked) return false
+    if (this.masterMuted || !ctx || !this.sfxGain || !this.settings.sfx.on || !this.unlocked) return false
     const now = performance.now()
     if (now - this.lastFootstepAt < 70) return false
     this.lastFootstepAt = now
@@ -428,7 +429,7 @@ class AudioEngine {
   playChime(kind: ChimeKind, pan = 0, gainScale = 1): boolean {
     const ctx = this.ctx
     const sfx = this.sfxGain
-    if (!ctx || !sfx || !this.settings.sfx.on || this.settings.sfx.volume <= 0) return false
+    if (this.masterMuted || !ctx || !sfx || !this.settings.sfx.on || this.settings.sfx.volume <= 0) return false
     try {
       void ctx.resume()
       const notes = kind === 'mission'
@@ -481,7 +482,7 @@ class AudioEngine {
   /** Luna's idle hum: two soft music-bus notes (delight, polish rounds). */
   hum(): boolean {
     const ctx = this.ctx
-    if (!ctx || !this.musicGain || !this.settings.music.on || !this.unlocked) return false
+    if (this.masterMuted || !ctx || !this.musicGain || !this.settings.music.on || !this.unlocked) return false
     try {
       const now = ctx.currentTime
       ;[659.25, 783.99].forEach((freq, idx) => {
@@ -510,24 +511,30 @@ class AudioEngine {
     return this.playChime(kind, pan, gain)
   }
 
+  setMasterMuted(muted: boolean): void {
+    this.masterMuted = muted
+    this.applySettings()
+  }
+
   /** Apply settings live (gains ramp; scheduler/ambience honour `on`). */
   applySettings(settings?: AudioSettings): void {
     if (settings) this.settings = sanitiseAudioSettings(settings)
     const ctx = this.ctx
     if (!ctx) return
     const now = ctx.currentTime
+    const mute = this.masterMuted
     if (this.musicGain) {
       this.musicGain.gain.setTargetAtTime(
-        this.settings.music.on ? this.settings.music.volume * 0.9 : 0, now, 0.3,
+        !mute && this.settings.music.on ? this.settings.music.volume * 0.9 : 0, now, 0.3,
       )
     }
     if (this.ambGain) {
       this.ambGain.gain.setTargetAtTime(
-        this.settings.ambience.on ? this.settings.ambience.volume : 0, now, 0.3,
+        !mute && this.settings.ambience.on ? this.settings.ambience.volume : 0, now, 0.3,
       )
     }
     if (this.sfxGain) {
-      this.sfxGain.gain.setTargetAtTime(this.settings.sfx.on ? 1 : 0, now, 0.05)
+      this.sfxGain.gain.setTargetAtTime(!mute && this.settings.sfx.on ? 1 : 0, now, 0.05)
     }
   }
 }

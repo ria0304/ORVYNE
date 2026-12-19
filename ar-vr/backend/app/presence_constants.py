@@ -29,6 +29,11 @@ _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 # Public spaces are shared by scope name. Private homes use "home:<host_user_id>" and require server-side session validation.
 ALLOWED_SCOPES = frozenset({"mall", "city"})
 
+# Interest management: position updates are only fanned out to players within
+# this many world units (metres) of the sender. Chat/emotes/activities are not
+# distance-filtered. Private home scopes are small and exempt in practice.
+INTEREST_RADIUS = 120.0
+
 # Home movement scopes: private homes use "home:<host_user_id>" and require
 # server-side session validation. These are shared within a single host's
 # private instance and are not broadcast beyond the home scope.

@@ -406,7 +406,7 @@ def reconcile_wardrobe_sync(
             "seen": sync_result.get("seen", 0),
             "upserted": sync_result.get("upserted", 0),
             "removed": sync_result.get("removed", 0),
-            "sync_jobs_reconciled": outcome.get("reconciled", 0),
+            "sync_jobs_reconciled": outcome.get("succeeded", 0),
         })
         if sync_result.get("removed", 0) > 0:
             result.repairs += sync_result["removed"]

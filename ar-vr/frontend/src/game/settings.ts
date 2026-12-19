@@ -47,6 +47,12 @@ export interface GameSettings {
   highContrast: boolean
   /** Icon Mode (NG+): set-completing chapter pays double after the finale. */
   iconMode: boolean
+  /** Reduce camera bob / non-essential animation. */
+  reduceMotion: boolean
+  /** Disable lightning/strobe-like flashes. */
+  reduceFlash: boolean
+  /** Master audio mute (overrides per-bus on). */
+  muteAudio: boolean
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -74,6 +80,9 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   oneHanded: false,
   highContrast: false,
   iconMode: false,
+  reduceMotion: false,
+  reduceFlash: false,
+  muteAudio: false,
 }
 
 const KEY = 'ory-game-settings-v1'
@@ -156,6 +165,9 @@ export function sanitiseGameSettings(value: unknown): GameSettings {
     oneHanded: raw.oneHanded === true,
     highContrast: raw.highContrast === true,
     iconMode: raw.iconMode === true,
+    reduceMotion: raw.reduceMotion === true,
+    reduceFlash: raw.reduceFlash === true,
+    muteAudio: raw.muteAudio === true,
   }
 }
 

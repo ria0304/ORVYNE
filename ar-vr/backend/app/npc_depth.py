@@ -61,6 +61,15 @@ def _schedule_variance(archetype: str, hour: float, event: Optional[str] = None)
     # ------------------------------------------------------------------
     # Shopkeeper: event-driven shifts
     # ------------------------------------------------------------------
+    # World events (festival/market/holiday) pull residents into public life.
+    if event in ("festival", "market", "holiday"):
+        if archetype == "socialiser":
+            return -1.5 if event == "festival" else -1.0
+        if archetype == "shopper":
+            return -1.0
+        if archetype == "shopkeeper" and event == "holiday":
+            return -2.0
+
     if archetype == "shopkeeper":
         if event == "delivery":
             # early restock shift: move restock from 18 → 16
@@ -865,7 +874,12 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
                 if isinstance(ev, dict) and ev.get("kind") == "schedule_variance":
                     variance_event = ev.get("event_id", None) or ev.get("name", None)
                     break
-        scheduled = schedule_at(p["archetype"], hour, event=variance_event)
+        world_event = None
+        if world_row is not None:
+            active_event = getattr(world_row, "active_event", None)
+            if isinstance(active_event, dict) and active_event.get("active"):
+                world_event = active_event.get("type")
+        scheduled = schedule_at(p["archetype"], hour, event=variance_event or world_event)
         activity = scheduled["activity"]
         # Every tick is one game day of life: the NPC pursues its goal a step
         # further (diminishing increments as progress approaches the target).
@@ -904,6 +918,24 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         row.last_seen_day = day_index
         db.add(row)
 
+        # Independent life model: needs decay over the day, the most urgent
+        # need (or preferences) picks what the NPC does, and the day's activity
+        # satisfies it. All state lands on the same authoritative row/session.
+        from .npc_autonomy import get_autonomy
+
+        autonomy = get_autonomy(db, user_id, row.npc_id)
+        day_changes = autonomy.advance_day(day_index=day_index)
+        autonomy_activity = autonomy.select_activity()
+        row.current_activity = autonomy_activity
+        need_for_activity = {
+            "eat": "hunger", "drink": "thirst", "bathe": "hygiene", "rest": "energy",
+        }.get(autonomy_activity)
+        if need_for_activity and row.needs:
+            row.needs[need_for_activity] = min(
+                1.0, float(row.needs.get(need_for_activity, 1.0)) + 0.15
+            )
+            autonomy.improve_skill(need_for_activity, 0.01)
+
         advanced.append({
             "npc_id": row.npc_id,
             "name": p["name"],
@@ -912,6 +944,9 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             "goal_progress": float(row.goal_progress),
             "advanced": advanced_flag,
             "current_activity": activity,
+            "autonomy_activity": autonomy_activity,
+            "needs": dict(row.needs or {}),
+            "life_changes": day_changes,
         })
 
         # Record outcome verification for P5.27

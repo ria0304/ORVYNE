@@ -148,6 +148,8 @@ export interface WorldCanvasProps {
   echoes?: EchoView[]
   /** Honour reduced-motion: echoes stop replaying and hold a still pose. */
   echoReducedMotion?: boolean
+  /** Disable lightning/strobe-like flashes. */
+  reduceFlash?: boolean
   /** Server NPC-depth state keyed by npc_id (mood/energy/relationship/shop state). */
   npcDepth?: Record<string, import('../net/npcDepthApi').NpcDepthState>
   onEchoNear?: (echo: EchoView | null) => void

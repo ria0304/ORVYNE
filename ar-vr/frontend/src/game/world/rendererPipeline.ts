@@ -104,7 +104,7 @@ export class RenderPipeline {
 
   dispose(): void {
     this.disposeComposer()
-    this.renderer.dispose()
+    // Renderer lifecycle is owned by WorldRenderer.
   }
 
   private setEffective(tier: EffectiveTier): void {

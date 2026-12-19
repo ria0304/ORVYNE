@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from . import database
+from . import database, world_simulation
 from .auth import get_current_user
 from .gateway_helpers import _record_activity
 from .routes_inventory_state import _normalize_visited_rooms
@@ -26,27 +26,34 @@ def world_state_get(request: Request, auth_user_id: str = Depends(get_current_us
     owner_id, visit = _resolve_home_owner(request, auth_user_id)
     db = database.get_db_session()
     try:
+        # Refresh the living world first: time, season, weather and events are
+        # derived from the server-anchored clock, even after long absences.
+        simulation = world_simulation.WorldSimulation(db, owner_id)
+        sim_state = simulation.snapshot()
+        db.commit()
         state = db.query(database.WorldStates).filter_by(user_id=owner_id).first()
         if state is None:
             return {
-                "saved": False, "visited_rooms": [], "weather": "clear",
-                "time_of_day": 0.35, "season": "spring", "wind": 0.25,
+                "saved": False, "visited_rooms": [], "weather": sim_state["weather"],
+                "time_of_day": sim_state["time_of_day"], "season": sim_state["season"], "wind": 0.25,
                 "door_states": {}, "window_states": {}, "vehicle_state": None,
                 "npc_destinations": {}, "venue_npc_state": {},
+                "simulation": sim_state,
                 "visiting_host_id": visit.host_user_id if visit else None,
             }
         return {
             "saved": True,
             "visited_rooms": [str(room) for room in (state.visited_rooms or [])],
-            "weather": state.weather or "clear",
-            "time_of_day": float(state.time_of_day if state.time_of_day is not None else 0.35),
-            "season": state.season or "spring",
+            "weather": sim_state["weather"],
+            "time_of_day": sim_state["time_of_day"],
+            "season": sim_state["season"],
             "wind": float(state.wind if state.wind is not None else 0.25),
             "door_states": _bool_map(state.door_states),
             "window_states": _bool_map(state.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(state, "vehicle_state", None)),
             "npc_destinations": _npc_destinations(getattr(state, "npc_destinations", None)),
             "venue_npc_state": _venue_npc_state(getattr(state, "venue_npc_state", None)),
+            "simulation": sim_state,
             "visiting_host_id": visit.host_user_id if visit else None,
         }
     finally:
@@ -134,11 +141,17 @@ def world_state_put(
                     db=db,
                     dedupe_key=f"room_discovered:{room}",
                 )
+        # The world keeps evolving after this save; never clobber a value the
+        # player just pinned within the same weather segment.
+        simulation = world_simulation.WorldSimulation(db, auth_user_id)
+        sim_state = simulation.snapshot()
+        db.commit()
         return {
             "success": True,
             "visited_rooms": visited if state.visited_rooms is not None else [str(r) for r in (row.visited_rooms or [])],
-            "weather": weather if state.weather is not None else (row.weather or "clear"),
-            "time_of_day": float(row.time_of_day), "season": row.season, "wind": float(row.wind),
+            "weather": sim_state["weather"],
+            "time_of_day": sim_state["time_of_day"], "season": sim_state["season"], "wind": float(row.wind),
+            "simulation": sim_state,
             "door_states": _bool_map(row.door_states), "window_states": _bool_map(row.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
             "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)),
@@ -150,4 +163,48 @@ def world_state_put(
     finally:
         db.close()
 
+@router.get(
+    "/api/world/event",
+    tags=["world"],
+    summary="The current living-world event and whether you joined it",
+)
+def world_event_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return world_simulation.world_event_status(db, auth_user_id)
+    finally:
+        db.close()
 
+
+@router.post(
+    "/api/world/event/join",
+    tags=["world"],
+    summary="Join the running world event (rewarded once)",
+)
+def world_event_join(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = world_simulation.join_world_event(db, auth_user_id)
+        if not result.get("joined"):
+            raise HTTPException(status_code=409, detail="No world event is running right now")
+        if not result.get("replayed"):
+            from .game_events import _grant_coins
+
+            event_id = str(result["event"]["id"])
+            reward = _grant_coins(
+                db, auth_user_id, 15,
+                f"world-event:{event_id}:coins",
+                f"World event participation · {event_id}",
+            )
+            _record_activity(
+                auth_user_id,
+                "destination_activity_completed",
+                {"activity": f"world-event:{event_id}", "event_type": result["event"].get("type")},
+                db=db,
+                dedupe_key=f"world-event:{event_id}",
+            )
+            db.commit()
+            result["reward_credits"] = reward
+        return result
+    finally:
+        db.close()

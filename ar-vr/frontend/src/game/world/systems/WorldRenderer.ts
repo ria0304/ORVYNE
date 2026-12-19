@@ -20,7 +20,7 @@ export class WorldRenderer {
   constructor(host: HTMLElement, deps: { onQualityEffective?: (tier: EffectiveTier) => void }) {
     this.host = host
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 320)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false })
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap

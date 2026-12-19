@@ -184,6 +184,9 @@ class WorldStates(Base):
     game_clock_anchor_at = Column(DateTime(timezone=True), nullable=True)
     # World event hints surfaced to NPCs/Luna (strings, last 10 kept).
     event_hints = Column(JSON, nullable=False, default=list)
+    # Living-world simulation: last refresh and the current scheduled event.
+    sim_last_at = Column(DateTime(timezone=True), nullable=True)
+    active_event = Column(JSON, nullable=False, default=dict)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 class VehicleSessions(Base):

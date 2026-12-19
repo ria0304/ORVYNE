@@ -14,8 +14,8 @@ serving as hard directives.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
-import random
 from typing import Any, Callable, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -165,23 +165,53 @@ def register_echoes_provider() -> None:
         _provider = echoes_provider
 
 
-def neutral_signals(district: str = "lane", season: str = "spring", hour: float = 12.0) -> Dict[str, Any]:
-    """Return neutral world signals with seasonal and time-of-day context."""
-    # Determine weather based on season and time
+def _stable_fraction(*parts: Any) -> float:
+    """Deterministic 0..1 value for the same inputs (no RNG state)."""
+    digest = hashlib.sha256("|".join(str(part) for part in parts).encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / float(1 << 64)
+
+
+def _weighted_choice(roll: float, weights: Dict[str, float]) -> str:
+    cumulative = 0.0
+    for name, weight in weights.items():
+        cumulative += weight
+        if roll <= cumulative:
+            return name
+    return next(iter(weights))
+
+
+def neutral_signals(
+    district: str = "lane",
+    season: str = "spring",
+    hour: float = 12.0,
+    weather: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Deterministic world signals with seasonal and time-of-day context.
+
+    The same (district, season, hour, weather) always yields the same signal,
+    so NPCs, Luna and commissions never disagree about the world. A persisted
+    authoritative ``weather`` (from the world simulation) wins over the
+    seasonal default.
+    """
     season_weights = SEASONAL_WEATHER.get(season, SEASONAL_WEATHER["spring"])
-    weather = random.choices(list(season_weights.keys()), weights=list(season_weights.values()), k=1)[0]
-    
-    # Get wind level
-    wind_level = random.choices(list(WIND_STRENGTHS.keys()), weights=list(WIND_STRENGTHS.values()), k=1)[0]
+    segment = int(max(0.0, min(23.99, float(hour))) // 6)
+    if weather not in season_weights:
+        weather = _weighted_choice(
+            _stable_fraction(district or "lane", season, segment, "weather"), season_weights
+        )
+
+    wind_level = _weighted_choice(
+        _stable_fraction(district or "lane", season, segment, "wind"), WIND_STRENGTHS
+    )
     wind = WIND_STRENGTHS[wind_level]
-    
-    # Temperature based on season
+
     temp_range = SEASONAL_TEMPERATURE.get(season, SEASONAL_TEMPERATURE["spring"])
-    temperature = random.uniform(temp_range["min"], temp_range["max"])
-    
-    # Cloud cover (0.0 to 1.0) - derived from weather
+    temperature = temp_range["min"] + (
+        temp_range["max"] - temp_range["min"]
+    ) * _stable_fraction(district or "lane", season, segment, "temp")
+
     cloud_cover = 0.0 if weather == "clear" else (0.5 if weather in ("cloudy", "fog") else 1.0)
-    
+
     return {
         "source": "neutral-default",
         "district": district or "lane",
@@ -199,9 +229,12 @@ def neutral_signals(district: str = "lane", season: str = "spring", hour: float 
 
 def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane") -> Dict[str, Any]:
     """Return world signals for a district; neutral when no provider is set."""
-    # Try to get season and hour from world state for realistic context
+    # Read the shared world state so every consumer sees one clock/environment.
     season = "spring"
     hour = 12.0
+    weather: Optional[str] = None
+    event: Optional[Dict[str, Any]] = None
+    day_index = 0
     if db is not None:
         try:
             from . import database
@@ -209,10 +242,22 @@ def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane")
             if world_row is not None:
                 season = getattr(world_row, "season", "spring") or "spring"
                 hour = float(getattr(world_row, "time_of_day", 0.35) or 0.35) * 24
+                weather = getattr(world_row, "weather", None)
+                active = getattr(world_row, "active_event", None)
+                if isinstance(active, dict) and active.get("type") not in (None, "none"):
+                    event = active
+                anchor = getattr(world_row, "game_clock_anchor_at", None)
+                if anchor is not None:
+                    from .game_clock import derived_day
+                    day_index = derived_day(anchor)
         except Exception:
             logger.warning("unexpected error reading world state", exc_info=True)
-    
-    base = neutral_signals(district, season=season, hour=hour)
+
+    base = neutral_signals(district, season=season, hour=hour, weather=weather)
+    base["day_index"] = day_index
+    if event:
+        base["event_hint"] = event.get("type")
+        base["active_event"] = event
     
     if _provider is not None:
         try:
@@ -223,6 +268,10 @@ def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane")
         if isinstance(raw, dict) and raw:
             merged = base
             merged.update(raw)
+            # Environment comes from the world simulation; a provider may add
+            # mood/palette context but must not invent different weather.
+            for key in ("weather", "season", "hour", "day_index"):
+                merged[key] = base[key]
             merged.setdefault("source", "registered-provider")
             if not isinstance(merged.get("style_vector"), dict):
                 merged["style_vector"] = dict(NEUTRAL_STYLE_VECTOR)

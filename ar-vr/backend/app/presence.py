@@ -487,6 +487,28 @@ class PresenceHub(ActivityMixin):
         self._mute_cache[muter_id][(muted_id, scope)] = self._mute_cache[muter_id].get((muted_id, scope), set())
         self._mute_cache[muter_id][(muted_id, scope)].add(muted_id)
 
+    def _within_interest(self, message: Dict[str, Any], user_id: str) -> bool:
+        """Interest management for high-frequency movement updates.
+
+        Position updates are only delivered to nearby players; everything
+        else (chat, emotes, activities, joins/leaves) reaches the whole scope.
+        Unknown positions are always delivered rather than silently dropped.
+        """
+        if message.get("type") != "update":
+            return True
+        player = message.get("player") or {}
+        position = player.get("position") if isinstance(player, dict) else None
+        target = self._players.get(user_id)
+        if not isinstance(position, dict) or target is None:
+            return True
+        try:
+            dx = float(position.get("x", 0.0)) - float((target.position or {}).get("x", 0.0))
+            dz = float(position.get("z", 0.0)) - float((target.position or {}).get("z", 0.0))
+        except (TypeError, ValueError):
+            return True
+        from .presence_constants import INTEREST_RADIUS
+        return dx * dx + dz * dz <= INTEREST_RADIUS * INTEREST_RADIUS
+
     async def broadcast(
         self,
         message: Dict[str, Any],
@@ -497,6 +519,8 @@ class PresenceHub(ActivityMixin):
         sender_id = message.get("user_id")
         filtered: List[Tuple[str, Any]] = []
         for user_id, websocket in await self.recipients(exclude=exclude, scope=scope):
+            if not self._within_interest(message, user_id):
+                continue
             player = self._players.get(user_id)
             if player is None: continue
             if mtype in ("chat", "emote") and sender_id:

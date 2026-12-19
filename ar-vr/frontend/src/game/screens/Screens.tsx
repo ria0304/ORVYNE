@@ -479,6 +479,21 @@ export function SettingsPanel({
         <span>Subtitles for Luna and neighbour speech</span>
       </label>
       <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.reduceMotion}
+          onChange={event => setGame({ reduceMotion: event.target.checked })} />
+        <span>Reduce motion (camera bob / non-essential animation)</span>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.reduceFlash}
+          onChange={event => setGame({ reduceFlash: event.target.checked })} />
+        <span>Reduce flashes (disable lightning/strobe effects)</span>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.muteAudio}
+          onChange={event => setGame({ muteAudio: event.target.checked })} />
+        <span>Mute all audio</span>
+      </label>
+      <label className="ory-sound-toggle">
         <input type="checkbox" checked={game.iconMode} disabled={!iconModeUnlocked}
           onChange={event => setGame({ iconMode: event.target.checked })} />
         <span>Icon Mode (NG+) — the set-completing chapter pays double XP</span>

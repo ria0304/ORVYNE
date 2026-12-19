@@ -133,6 +133,10 @@ export function useShellEffects(): void {
     audioEngine.setRain(clock?.weather === 'rain' && !place)
   }, [clock?.weather, place?.destinationId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    audioEngine.setMasterMuted(gameSettings.muteAudio)
+  }, [gameSettings.muteAudio])
+
   // Caption listener for chimes + weather turns.
   useEffect(() => {
     audioEngine.setChimeListener(kind => showCaptionRef.current(captionForChime(kind)))

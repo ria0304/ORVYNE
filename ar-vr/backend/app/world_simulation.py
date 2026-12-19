@@ -1,33 +1,37 @@
-"""World Simulation System — Persistent world state governing ongoing activity.
+"""World Simulation System — the living world that exists without the player.
 
-This system creates a living world that exists independently of the player:
-  - Simulation clock governs time of day, season, and weather
-  - Weather affects NPC behaviour, activities and environments
-  - Shop inventories change periodically (restocking)
-  - World state persists between player sessions
-  - Important changes are preserved across restarts
-  - Time progression does not create impossible NPC states
-  - Dynamic world events emerge from world conditions (festivals, markets, holidays)
+The simulation is driven by the server-anchored game clock stored on the
+player's ``WorldStates`` row (240 real seconds per game day, starting 08:24).
+That means:
+
+  - Time advances even while the player is offline; a returning player sees
+    the world as it should be *now*, not where they left it.
+  - Every subsystem (NPC schedules, Luna, commissions, style advice) can read
+    one shared clock/weather/season instead of keeping its own.
+  - Offline catch-up is O(1): the state is *derived* from elapsed time rather
+    than replayed tick by tick, so weeks away cost the same as minutes.
+
+Weather and daily events are deterministic functions of (user, day, season),
+so two requests in the same segment never disagree, and a restart reproduces
+exactly the same world.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
-import random
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from sqlalchemy import select
-
 from . import database
+from .game_clock import DAY_SECONDS, START_ELAPSED_SECONDS
 
 logger = logging.getLogger(__name__)
 
 # ── Simulation clock ───────────────────────────────────────────────────────
 
-# Time constants
 SECONDS_PER_REAL_MINUTE = 60
-MINUTES_PER_SIM_HOUR = 30  # 30 real seconds = 1 sim hour
+MINUTES_PER_SIM_HOUR = 30  # legacy pacing constant (30 real seconds = 1 sim hour)
 SIM_HOURS_PER_SIM_DAY = 24
 SIM_DAYS_PER_SEASON = 7  # 7 sim days = 1 season
 SEASONS = ("spring", "summer", "autumn", "winter")
@@ -36,12 +40,7 @@ SEASONS = ("spring", "summer", "autumn", "winter")
 WEATHER_TYPES = ("clear", "cloudy", "rain", "snow", "storm")
 
 # World event types
-EVENT_TYPES = (
-    "festival",
-    "market",
-    "holiday",
-    "none",
-)
+EVENT_TYPES = ("festival", "market", "holiday", "none")
 
 # Event probability per season (chance per sim day)
 EVENT_PROBS: dict[str, dict[str, float]] = {
@@ -61,258 +60,268 @@ SEASON_WEATHER_PROBS: dict[str, dict[str, float]] = {
 # Shop restock cycle (in sim days)
 SHOP_RESTOCK_CYCLE = 3
 
-# ── World Simulation State ───────────────────────────────────────────────
+# Events last this many game hours inside their day.
+EVENT_WINDOW_HOURS = 8
+# One weather segment lasts this many game hours.
+WEATHER_SEGMENT_HOURS = 6
+
+_EVENT_TITLES = {
+    "festival": "Lane Festival",
+    "market": "Market Day",
+    "holiday": "Neighbourhood Holiday",
+}
+
+
+def _as_utc(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _fraction(*parts: Any) -> float:
+    """Stable 0..1 hash of the given parts (no global RNG state)."""
+    digest = hashlib.sha256("|".join(str(part) for part in parts).encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / float(1 << 64)
+
+
+def _weighted(roll: float, weights: Dict[str, float]) -> str:
+    cumulative = 0.0
+    for name, weight in weights.items():
+        cumulative += weight
+        if roll <= cumulative:
+            return name
+    return next(iter(weights))
+
+
+def season_for_day(day_index: int) -> str:
+    return SEASONS[(max(0, int(day_index)) // SIM_DAYS_PER_SEASON) % len(SEASONS)]
+
+
+def weather_for(user_id: str, day_index: int, hour: float, season: str) -> str:
+    """Deterministic weather for one user, day and 6-hour segment."""
+    segment = int(max(0.0, min(23.99, float(hour))) // WEATHER_SEGMENT_HOURS)
+    weights = SEASON_WEATHER_PROBS.get(season, SEASON_WEATHER_PROBS["spring"])
+    return _weighted(_fraction(user_id or "world", day_index, segment, "weather"), weights)
+
+
+def event_for(user_id: str, day_index: int, season: str) -> Dict[str, Any]:
+    """Deterministic daily world event with its active window."""
+    weights = EVENT_PROBS.get(season, EVENT_PROBS["spring"])
+    kind = _weighted(_fraction(user_id or "world", day_index, "event"), weights)
+    if kind == "none":
+        return {"id": f"none:{day_index}", "type": "none", "day": day_index, "active": False}
+    # Events run in the middle of the day and move slightly per day.
+    start = 8 + int(_fraction(user_id or "world", day_index, "event-start") * 6)
+    return {
+        "id": f"{kind}:{day_index}",
+        "type": kind,
+        "title": _EVENT_TITLES.get(kind, kind.title()),
+        "day": day_index,
+        "start_hour": start,
+        "end_hour": start + EVENT_WINDOW_HOURS,
+        "active": False,  # filled in by the simulation based on the current hour
+    }
+
 
 class WorldSimulation:
-    """Manages persistent world state including time, weather, and seasonal changes."""
+    """Per-user living-world simulation backed by the authoritative clock."""
 
-    def __init__(self, db: Any):
+    def __init__(self, db: Any, user_id: str = ""):
         self.db = db
-        self.state = self._load_state()
+        self.user_id = user_id or ""
+        self.state: Dict[str, Any] = self._refresh()
 
-    def _load_state(self) -> dict[str, Any]:
-        """Load or create the world simulation state."""
-        # Check for existing state
-        stmt = select(database.WorldSimulationState).limit(1)
-        row = self.db.execute(stmt).scalar_one_or_none()
+    # ── Persistence ────────────────────────────────────────────────────
 
-        if row is None:
-            # Create initial state
-            now = datetime.now(timezone.utc)
-            state = {
-                "sim_day": 1,
-                "sim_hour": 9,  # Start at morning
-                "season": "spring",
-                "weather": "clear",
-                "weather_timer": 0,  # ticks until weather change
-                "shop_restock_timer": SHOP_RESTOCK_CYCLE,
-                "last_update": now,
-            }
-            # Store in dedicated table
-            sim_state = database.WorldSimulationState(
-                sim_day=1,
-                sim_hour=9,
-                season="spring",
-                weather="clear",
-            )
-            self.db.add(sim_state)
-            self.db.commit()
-            return state
+    def _row(self, create: bool = True):
+        row = self.db.query(database.WorldStates).filter_by(user_id=self.user_id).first()
+        if row is None and create:
+            row = database.WorldStates(user_id=self.user_id)
+            self.db.add(row)
+            self.db.flush()
+        return row
 
+    @staticmethod
+    def _day_hour(anchor: datetime, moment: datetime) -> tuple[int, float]:
+        """(game day, game hour) for one moment relative to the clock anchor."""
+        elapsed = max(0.0, (moment - anchor).total_seconds()) + START_ELAPSED_SECONDS
+        return int(elapsed // DAY_SECONDS), ((elapsed % DAY_SECONDS) / DAY_SECONDS) * 24.0
+
+    def _clock(self, row: Any, now: datetime) -> tuple[int, float]:
+        """(game day, game hour) from the anchored clock, anchoring if needed."""
+        anchor = _as_utc(getattr(row, "game_clock_anchor_at", None))
+        if anchor is None:
+            anchor = now
+            row.game_clock_anchor_at = anchor
+        return self._day_hour(anchor, now)
+
+    def _refresh(self) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        row = self._row()
+        anchor = _as_utc(getattr(row, "game_clock_anchor_at", None)) or now
+        row.game_clock_anchor_at = anchor
+        day_index, hour = self._day_hour(anchor, now)
+        segment = int(hour // WEATHER_SEGMENT_HOURS)
+        season = season_for_day(day_index)
+
+        previous = _as_utc(getattr(row, "sim_last_at", None))
+        current_key = (day_index, segment)
+        if previous is None:
+            # First contact: adopt the world as the player left it, so a
+            # manually chosen weather/time/season is not instantly overwritten.
+            weather = row.weather or weather_for(self.user_id, day_index, hour, season)
+            time_fraction = float(row.time_of_day) if row.time_of_day is not None else round(hour / 24.0, 6)
+            season_value = row.season or season
+        else:
+            prev_day, prev_hour = self._day_hour(anchor, previous)
+            prev_key = (prev_day, int(prev_hour // WEATHER_SEGMENT_HOURS))
+            if prev_key == current_key:
+                # Same weather segment: keep what the player sees (they may
+                # have pinned weather/time/season in the UI).
+                weather = row.weather or weather_for(self.user_id, day_index, hour, season)
+                time_fraction = float(row.time_of_day) if row.time_of_day is not None else round(hour / 24.0, 6)
+                season_value = row.season or season
+            else:
+                # A new segment (or a long absence): the world moved on.
+                weather = weather_for(self.user_id, day_index, hour, season)
+                time_fraction = round(hour / 24.0, 6)
+                season_value = season
+
+        event = event_for(self.user_id, day_index, season)
+        event["active"] = (
+            event["type"] != "none"
+            and float(event.get("start_hour", 0)) <= hour < float(event.get("end_hour", 0))
+        )
+        previous_event = getattr(row, "active_event", None)
+        if (
+            isinstance(previous_event, dict)
+            and previous_event.get("id") == event["id"]
+            and previous_event.get("joined")
+        ):
+            event["joined"] = True
+
+        row.season = season_value
+        row.weather = weather
+        row.time_of_day = time_fraction
+        row.active_event = event
+        row.sim_last_at = now
+        self.db.add(row)
+        self.db.flush()
         return {
-            "sim_day": row.sim_day,
-            "sim_hour": row.sim_hour,
-            "season": row.season,
-            "weather": row.weather,
-            "weather_timer": row.weather_timer or 0,
-            "shop_restock_timer": row.shop_restock_timer or SHOP_RESTOCK_CYCLE,
-            "last_update": row.last_update,
+            "day_index": day_index,
+            "hour": round(hour, 3),
+            "time_of_day": time_fraction,
+            "season": season_value,
+            "weather": weather,
+            "event": event,
+            "shop_restock_day": (day_index // SHOP_RESTOCK_CYCLE) * SHOP_RESTOCK_CYCLE,
+            "offline_capable": True,
         }
 
-    def save_state(self) -> None:
-        """Persist the current world simulation state."""
-        stmt = select(database.WorldSimulationState).limit(1)
-        row = self.db.execute(stmt).scalar_one_or_none()
+    # ── Public API ────────────────────────────────────────────────────
 
-        now = datetime.now(timezone.utc)
+    def advance_time(self, real_seconds: int | None = None) -> Dict[str, Any]:
+        """Recompute the world for the current moment (time is anchored, not ticked).
 
-        if row is None:
-            sim_state = database.WorldSimulationState(
-                sim_day=self.state["sim_day"],
-                sim_hour=self.state["sim_hour"],
-                season=self.state["season"],
-                weather=self.state["weather"],
-                weather_timer=self.state["weather_timer"],
-                shop_restock_timer=self.state["shop_restock_timer"],
-                last_update=now,
-            )
-            self.db.add(sim_state)
-        else:
-            row.sim_day = self.state["sim_day"]
-            row.sim_hour = self.state["sim_hour"]
-            row.season = self.state["season"]
-            row.weather = self.state["weather"]
-            row.weather_timer = self.state["weather_timer"]
-            row.shop_restock_timer = self.state["shop_restock_timer"]
-            row.last_update = now
-
-        self.db.commit()
-
-    # ── Time progression ────────────────────────────────────────────────
-
-    def advance_time(self, real_seconds: int | None = None) -> dict[str, Any]:
-        """Advance the simulation clock by the given real seconds.
-
-        If real_seconds is None, advances by one simulation cycle (typically
-        called once per player request or NPC update).
+        ``real_seconds`` is accepted for backwards compatibility; the anchored
+        clock already accounts for real elapsed time, so it is not needed.
         """
-        if real_seconds is None:
-            # Default: advance by ~30 real seconds (1 sim hour)
-            real_seconds = MINUTES_PER_SIM_HOUR * SECONDS_PER_REAL_MINUTE
-
-        # Calculate sim time passage
-        sim_hours_passed = real_seconds / (MINUTES_PER_SIM_HOUR * SECONDS_PER_REAL_MINUTE)
-
-        self.state["sim_hour"] += sim_hours_passed
-        self.state["last_update"] = datetime.now(timezone.utc)
-
-        # Carry over to next day
-        while self.state["sim_hour"] >= SIM_HOURS_PER_SIM_DAY:
-            self.state["sim_hour"] -= SIM_HOURS_PER_SIM_DAY
-            self.state["sim_day"] += 1
-            # Check season change
-            if self.state["sim_day"] > SIM_DAYS_PER_SEASON:
-                self.state["sim_day"] = 1
-                self.state["season"] = self._next_season()
-
-        # Update weather timer
-        self.state["weather_timer"] -= sim_hours_passed
-        if self.state["weather_timer"] <= 0:
-            self.state["weather"] = self._pick_weather()
-            # Weather timer: 2-6 sim hours
-            self.state["weather_timer"] = random.randint(2, 6) * SIM_HOURS_PER_SIM_DAY
-
-        # Update shop restock timer
-        self.state["shop_restock_timer"] -= sim_hours_passed
-        if self.state["shop_restock_timer"] <= 0:
-            self._restock_shops()
-            self.state["shop_restock_timer"] = SHOP_RESTOCK_CYCLE
-
-        self.save_state()
-        return self.get_state_changes()
-
-    def _next_season(self) -> str:
-        """Return the next season in the cycle."""
-        current_idx = SIM_DAYS_PER_SEASON * SEASONS.index(self.state["season"])
-        next_idx = (current_idx + SIM_DAYS_PER_SEASON) % (SIM_DAYS_PER_SEASON * len(SEASONS))
-        return SEASONS[next_idx // SIM_DAYS_PER_SEASON]
-
-    def _pick_weather(self) -> str:
-        """Pick a weather type based on current season probabilities."""
-        probs = SEASON_WEATHER_PROBS.get(str(self.state["season"]), SEASON_WEATHER_PROBS["spring"])
-        r = random.random()
-        cumulative = 0.0
-        for weather_type, prob in probs.items():
-            cumulative += prob
-            if r <= cumulative:
-                return weather_type
-        return "clear"  # Fallback
-
-    # ── Shop restocking ─────────────────────────────────────────────────
-
-    def _restock_shops(self) -> None:
-        """Restock all shops in the world. Called automatically at cycle end.
-        
-        Placeholder: full shop restock implementation would iterate over NPC shopkeepers
-        and restock their inventory. For now, just logs the restock event.
-        """
-        logger.info("Shop restock cycle triggered")
+        self.state = self._refresh()
         self.db.commit()
-
-    # ── State queries ──────────────────────────────────────────────────
-
-    def get_sim_day(self) -> int:
-        """Return current simulation day."""
-        return self.state["sim_day"]
-
-    def get_sim_hour(self) -> int:
-        """Return current simulation hour (0-23)."""
-        return self.state["sim_hour"]
-
-    def get_season(self) -> str:
-        """Return current season."""
-        return self.state["season"]
-
-    def get_weather(self) -> str:
-        """Return current weather."""
-        return self.state["weather"]
-
-    def get_state(self) -> dict[str, Any]:
-        """Return full simulation state."""
         return dict(self.state)
 
-    def get_state_changes(self) -> dict[str, Any]:
-        """Return only the changes since last save."""
-        # This is a simplified implementation
-        return self.get_state()
+    def save_state(self) -> None:
+        self.advance_time()
 
-# ── Global simulation instance ───────────────────────────────────────────
+    def snapshot(self) -> Dict[str, Any]:
+        return dict(self.state)
 
-_sim_instance: WorldSimulation | None = None
+    def get_sim_day(self) -> int:
+        return int(self.state["day_index"])
 
+    def get_sim_hour(self) -> int:
+        return int(self.state["hour"])
 
-def get_world_simulation(db: Any) -> WorldSimulation:
-    """Get the global world simulation instance."""
-    global _sim_instance
-    if _sim_instance is None:
-        _sim_instance = WorldSimulation(db)
-    return _sim_instance
+    def get_season(self) -> str:
+        return str(self.state["season"])
 
+    def get_weather(self) -> str:
+        return str(self.state["weather"])
 
-# ── Export ───────────────────────────────────────────────────────────────
+    def get_event(self) -> Dict[str, Any]:
+        return dict(self.state["event"])
 
-__all__ = [
-    "LUNA_CONTINUITY_ENABLED",
-    "MINUTES_PER_SIM_HOUR",
-    "SEASONS",
-    "SECONDS_PER_REAL_MINUTE",
-    "SHOP_RESTOCK_CYCLE",
-    "SIM_DAYS_PER_SEASON",
-    "SIM_HOURS_PER_SIM_DAY",
-    "WEATHER_TYPES",
-    "WorldSimulation",
-    "get_luna_state",
-    "get_world_simulation",
-    "load_world_state",
-    "save_world_state",
-    "set_luna_state",
-    "share_world_with_session",
-]
+    def get_state(self) -> Dict[str, Any]:
+        return dict(self.state)
+
+    def get_state_changes(self) -> Dict[str, Any]:
+        """Fields a client should react to (weather/season/event)."""
+        return {
+            "weather": self.state["weather"],
+            "season": self.state["season"],
+            "event": self.state["event"],
+            "hour": self.state["hour"],
+        }
 
 
-# ── Luna continuity (cross-session world state persistence) ──────────────
+# ── World events ─────────────────────────────────────────────────────────
 
-LUNA_CONTINUITY_ENABLED = True
+def world_event_status(db: Any, user_id: str) -> Dict[str, Any]:
+    """Current world event, whether it is running and whether the player joined."""
+    sim = WorldSimulation(db, user_id)
+    state = sim.snapshot()
+    db.commit()
+    event = dict(state["event"])
+    return {
+        "event": event,
+        "active": bool(event.get("active")),
+        "joined": bool(event.get("joined")),
+    }
+
+
+def join_world_event(db: Any, user_id: str) -> Dict[str, Any]:
+    """Mark the player as participating in the running event (idempotent).
+
+    Returns ``joined`` False when no event is running. ``replayed`` is True
+    when the player had already joined, so callers award rewards only once.
+    """
+    sim = WorldSimulation(db, user_id)
+    state = sim.snapshot()
+    event = dict(state["event"])
+    if event.get("type") == "none" or not event.get("active"):
+        db.commit()
+        return {"joined": False, "replayed": False, "reason": "no-active-event", "event": event}
+    replayed = bool(event.get("joined"))
+    row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    event["joined"] = True
+    if row is not None:
+        row.active_event = event
+    db.commit()
+    return {"joined": True, "replayed": replayed, "event": event}
+
+
+# ── Module helpers ────────────────────────────────────────────────────────
+
+_sim_instances: Dict[tuple[int, str], WorldSimulation] = {}
+
+
+def get_world_simulation(db: Any, user_id: str = "") -> WorldSimulation:
+    """Get a simulation bound to one session + user (never a stale global)."""
+    return WorldSimulation(db, user_id)
 
 
 def save_world_state(db: Any, user_id: Optional[str] = None) -> Dict[str, Any]:
-    """Save the current world state for Luna continuity."""
-    sim = WorldSimulation(db)
-    state = sim.get_state()
-    stmt = select(database.WorldSimulationState)
-    if user_id:
-        stmt = stmt.filter(database.WorldSimulationState.user_id == user_id)
-    row = db.execute(stmt.limit(1)).scalar_one_or_none()
-
-    if row is None:
-        row = database.WorldSimulationState(user_id=user_id)
-        db.add(row)
-
-    row.sim_day = state["sim_day"]
-    row.sim_hour = state["sim_hour"]
-    row.season = state["season"]
-    row.weather = state["weather"]
-    row.last_update = datetime.now(timezone.utc)
-
-    db.commit()
-    return state
+    """Persist and return the current world state for a user."""
+    sim = WorldSimulation(db, user_id or "")
+    sim.advance_time()
+    return sim.snapshot()
 
 
 def load_world_state(db: Any, user_id: Optional[str] = None) -> Dict[str, Any]:
-    """Load the saved world state for Luna continuity."""
-    stmt = select(database.WorldSimulationState)
-    if user_id:
-        stmt = stmt.filter(database.WorldSimulationState.user_id == user_id)
-    row = db.execute(stmt.limit(1)).scalar_one_or_none()
-
-    if row is not None:
-        return {
-            "sim_day": row.sim_day,
-            "sim_hour": row.sim_hour,
-            "season": row.season,
-            "weather": row.weather,
-        }
-    return {"sim_day": 1, "sim_hour": 9, "season": "spring", "weather": "clear"}
+    """Load (and refresh) the world state for a user."""
+    return WorldSimulation(db, user_id or "").snapshot()
 
 
 def get_luna_state(user_id: str) -> Dict[str, Any]:
@@ -325,43 +334,63 @@ def get_luna_state(user_id: str) -> Dict[str, Any]:
 
 
 def set_luna_state(user_id: str, state: Dict[str, Any]) -> Dict[str, Any]:
-    """Set Luna continuity state for a specific user."""
+    """Merge explicit overrides into the persisted world state for a user."""
     db = database.get_db_session()
     try:
-        sim = WorldSimulation(db)
-        sim.state.update(state or {})
-        sim.save_state()
-        return save_world_state(db, user_id=user_id)
+        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if row is None:
+            row = database.WorldStates(user_id=user_id)
+            db.add(row)
+        if isinstance(state, dict):
+            if "weather" in state and state["weather"] in WEATHER_TYPES:
+                row.weather = str(state["weather"])
+            if "season" in state and state["season"] in SEASONS:
+                row.season = str(state["season"])
+            if "time_of_day" in state:
+                try:
+                    row.time_of_day = max(0.0, min(1.0, float(state["time_of_day"])))
+                except (TypeError, ValueError):
+                    pass
+        db.commit()
+        return load_world_state(db, user_id=user_id)
     finally:
         db.close()
 
 
 def share_world_with_session(session_id: str) -> Dict[str, Any]:
-    """Share world state across multiplayer sessions."""
+    """Share world state for a multiplayer session id."""
     db = database.get_db_session()
     try:
-        stmt = select(database.WorldSimulationState).filter(
-            database.WorldSimulationState.user_id == session_id
-        )
-        row = db.execute(stmt.limit(1)).scalar_one_or_none()
-
-        if row is not None:
-            return {
-                "sim_day": row.sim_day,
-                "sim_hour": row.sim_hour,
-                "season": row.season,
-                "weather": row.weather,
-            }
-        state = {"sim_day": 1, "sim_hour": 9, "season": "spring", "weather": "clear"}
-        db.add(database.WorldSimulationState(user_id=session_id, **state))
-        db.commit()
-        return state
+        return load_world_state(db, user_id=session_id)
     finally:
         db.close()
 
 
-# ── Database model ───────────────────────────────────────────────────────
+__all__ = [
+    "WorldSimulation",
+    "get_world_simulation",
+    "SECONDS_PER_REAL_MINUTE",
+    "MINUTES_PER_SIM_HOUR",
+    "SIM_HOURS_PER_SIM_DAY",
+    "SIM_DAYS_PER_SEASON",
+    "SEASONS",
+    "WEATHER_TYPES",
+    "EVENT_TYPES",
+    "SHOP_RESTOCK_CYCLE",
+    "season_for_day",
+    "weather_for",
+    "event_for",
+    "world_event_status",
+    "join_world_event",
+    "LUNA_CONTINUITY_ENABLED",
+    "get_luna_state",
+    "set_luna_state",
+    "save_world_state",
+    "load_world_state",
+    "share_world_with_session",
+]
 
-# Add WorldSimulationState to models_npc_depth.py or create new model
-# This would typically be in a separate models file, but for simplicity:
-# (Already handled via migration earlier)
+
+# ── Luna continuity (cross-session world state persistence) ──────────────
+
+LUNA_CONTINUITY_ENABLED = True

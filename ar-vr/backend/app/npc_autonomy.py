@@ -77,7 +77,7 @@ class NpcAutonomy:
     def _load_state(self) -> NpcDepthState:
         """Load or create the NPC's depth state."""
         state = (
-            database.SessionLocal()
+            self.db
             .query(NpcDepthState)
             .filter_by(user_id=self.user_id, npc_id=self.npc_id)
             .first()
@@ -87,25 +87,29 @@ class NpcAutonomy:
                 user_id=self.user_id,
                 npc_id=self.npc_id,
             )
-            database.SessionLocal().add(state)
-            database.SessionLocal().commit()
-        # Ensure None fields have defaults (DB defaults may not be auto-loaded by ORM)
+            self.db.add(state)
+            self.db.commit()
+        # Ensure None fields have defaults (DB defaults may not be auto-loaded by ORM).
+        # Wrap them in SQLAlchemy's mutable containers so later in-place edits
+        # are tracked even when the session keeps attributes unexpired.
+        from sqlalchemy.ext.mutable import MutableDict, MutableList
+
         if state.needs is None:
-            state.needs = {"hunger": 1.0, "thirst": 1.0, "hygiene": 1.0, "energy": 1.0}
+            state.needs = MutableDict({"hunger": 1.0, "thirst": 1.0, "hygiene": 1.0, "energy": 1.0})
         if state.preferences is None:
-            state.preferences = {}
+            state.preferences = MutableDict()
         if state.skills is None:
-            state.skills = {}
+            state.skills = MutableDict()
         if state.social_connections is None:
-            state.social_connections = {}
+            state.social_connections = MutableDict()
         if state.personal_history is None:
-            state.personal_history = []
+            state.personal_history = MutableList()
         if state.long_term_ambitions is None:
-            state.long_term_ambitions = []
+            state.long_term_ambitions = MutableList()
         if state.active_events is None:
-            state.active_events = []
+            state.active_events = MutableList()
         if state.event_history is None:
-            state.event_history = []
+            state.event_history = MutableList()
         return state
 
     # ── Need management ────────────────────────────────────────────────
@@ -116,7 +120,7 @@ class NpcAutonomy:
             if key in self.state.needs:
                 self.state.needs[key] = max(0.0, min(1.0, value))
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     def consume_need(self, need: str, amount: float) -> None:
         """Consume (reduce) a need. Higher amount = more consumption."""
@@ -136,14 +140,14 @@ class NpcAutonomy:
 
     def get_current_goal(self) -> str:
         """Return the NPC's current activity/goal."""
-        return self.state.current_activity
+        return str(self.state.current_activity or "idle")
 
     def set_current_goal(self, goal: str) -> None:
         """Set the NPC's current activity/goal."""
         self.state.current_activity = goal
         self.state.goal_progress = 0.0
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     def add_goal_progress(self, amount: float = 1.0) -> None:
         """Add progress toward the current goal."""
@@ -151,7 +155,7 @@ class NpcAutonomy:
             1.0, self.state.goal_progress + amount
         )
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Preference management ──────────────────────────────────────────
 
@@ -163,7 +167,7 @@ class NpcAutonomy:
         """Set a preference value."""
         self.state.preferences[key] = value
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Skill management ───────────────────────────────────────────────
 
@@ -176,7 +180,7 @@ class NpcAutonomy:
         current = self.get_skill(skill_name)
         self.state.skills[skill_name] = min(1.0, current + amount)
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Social connection management ───────────────────────────────────
 
@@ -188,7 +192,7 @@ class NpcAutonomy:
         """Set relationship with another NPC."""
         self.state.social_connections[other_npc_id] = relationship
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Personal history ───────────────────────────────────────────────
 
@@ -199,7 +203,7 @@ class NpcAutonomy:
         # Keep only last 50 events
         self.state.personal_history = history[-50:]
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     def add_long_term_ambition(self, ambition: dict[str, Any]) -> None:
         """Add a long-term multi-stage ambition."""
@@ -211,7 +215,7 @@ class NpcAutonomy:
         ambitions.append(ambition)
         self.state.long_term_ambitions = ambitions
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Event management ───────────────────────────────────────────────
 
@@ -223,7 +227,7 @@ class NpcAutonomy:
             events.append(event)
             self.state.active_events = events
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     def add_to_event_history(self, event: dict[str, Any]) -> None:
         """Move an event from active to history."""
@@ -237,7 +241,7 @@ class NpcAutonomy:
         self.state.active_events = [e for e in events if e.get("id") != event.get("id")]
 
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Need-based activity selection ──────────────────────────────────
 
@@ -321,29 +325,30 @@ class NpcAutonomy:
         """Update goal progress (0.0 to 1.0)."""
         self.state.goal_progress = max(0.0, min(1.0, progress))
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     def goal_completed(self) -> bool:
         """Check if current goal is completed (progress >= 1.0)."""
         return self.state.goal_progress >= 1.0
 
     def complete_current_goal(self) -> None:
-        """Mark current goal as completed and reset progress."""
+        """Mark current goal as completed and move to the next activity."""
         self.state.goal_progress = 1.0
-        # Pick next activity
-        self.select_activity()
+        self.state.current_activity = self.select_activity()
         self.state.updated_at = datetime.now(timezone.utc)
-        database.SessionLocal().commit()
+        self.db.commit()
 
     # ── Daily cycle ────────────────────────────────────────────────────
 
-    def advance_day(self) -> dict[str, Any]:
+    def advance_day(self, day_index: int | None = None) -> dict[str, Any]:
         """Advance the NPC's internal clock by one day.
 
-        Returns changes made during the day.
+        ``day_index`` is the authoritative game day when known; the wall clock
+        day is only a fallback. Returns changes made during the day.
         """
         changes: dict[str, Any] = {}
         now = datetime.now(timezone.utc)
+        day = int(day_index) if day_index is not None else int(now.timestamp() // 86400)
 
         # Needs gradually decrease over the day
         decay_rate = 0.05  # 5% per day
@@ -360,39 +365,36 @@ class NpcAutonomy:
                 self.improve_skill(skill, 0.02)
                 changes[f"skill_improve_{skill}"] = "+0.02"
 
-        # Relationships fade slowly if not maintained
+        # Relationships fade slowly if not maintained (strings: friend/neutral/rival)
         for other_id in list(self.state.social_connections.keys()):
             if random.random() < 0.1:
-                current = self.state.social_connections[other_id]
-                # Slight drift toward neutral if not interacted with
-                drift = 0.05 if current != "neutral" else 0.0
-                new_val = max(
-                    -1.0, min(1.0, current - drift)
-                )
+                current = str(self.state.social_connections[other_id])
+                new_val = _update_relation_value(current, -0.05)
                 if new_val != current:
                     self.state.social_connections[other_id] = new_val
-                    changes[f"relationship_fade_{other_id}"] = f"{drift}"
+                    changes[f"relationship_fade_{other_id}"] = "0.05"
 
         # Event system - chance for new daily events
         if random.random() < 0.4:
             event_type = random.choice(["festival", "market", "holiday", "none"])
             self.add_active_event(
                 {
-                    "id": f"daily_{event_type}_{now.day}",
+                    "id": f"daily_{event_type}_{day}",
                     "type": event_type,
-                    "day": now.day,
+                    "day": day,
                     "description": f"Daily {event_type} event",
                 }
             )
             changes["daily_event"] = event_type
 
-        self.state.last_seen_day = now.day
+        self.state.last_seen_day = day
         self.state.updated_at = now
 
         try:
-            database.SessionLocal().commit()
+            self.db.commit()
         except Exception:  # noqa: BLE001 - best-effort fallback must not abort the request
-            database.SessionLocal().rollback()
+            self.db.rollback()
+            logger.warning("Failed to persist NPC autonomy day for %s/%s", self.user_id, self.npc_id, exc_info=True)
 
         return changes
 
@@ -418,31 +420,6 @@ class NpcAutonomy:
             "active_events": len(self.state.active_events),
         }
 
-    # ── Factory ────────────────────────────────────────────────────────
-
-    @staticmethod
-    def create(user_id: str, npc_id: str) -> "NpcAutonomy":
-        """Factory to create or retrieve an NPC autonomy instance."""
-        db = database.SessionLocal()
-        try:
-            # Check if NPC depth state exists
-            state = (
-                db.query(NpcDepthState)
-                .filter_by(user_id=user_id, npc_id=npc_id)
-                .first()
-            )
-            if state is None:
-                state = NpcDepthState(
-                    user_id=user_id,
-                    npc_id=npc_id,
-                )
-                db.add(state)
-                db.commit()
-            return NpcAutonomy.__new__(NpcAutonomy)
-        finally:
-            db.close()
-
-
 # ── Convenience functions ───────────────────────────────────────────────
 
 def get_autonomy(db: Any, user_id: str, npc_id: str) -> NpcAutonomy:
@@ -464,10 +441,10 @@ def select_npc_activity(db: Any, user_id: str, npc_id: str) -> str:
     return autonomy.select_activity()
 
 
-def advance_npc_day(db: Any, user_id: str, npc_id: str) -> dict[str, Any]:
+def advance_npc_day(db: Any, user_id: str, npc_id: str, day_index: int | None = None) -> dict[str, Any]:
     """Advance NPC clock by one day."""
     autonomy = NpcAutonomy(db, user_id, npc_id)
-    return autonomy.advance_day()
+    return autonomy.advance_day(day_index=day_index)
 
 
 # ── Conversation system ───────────────────────────────────────────────
@@ -534,75 +511,51 @@ def generate_conversation_opening(autonomy: NpcAutonomy, other_autonomy: NpcAuto
     return None
 
 
+def _history_relationship_score(autonomy: NpcAutonomy, other_npc_id: str) -> float:
+    """Net relationship score with another NPC, derived from structured history."""
+    score = 0.0
+    for event in autonomy.state.personal_history or []:
+        if not isinstance(event, dict) or event.get("with_npc") != other_npc_id:
+            continue
+        score += 0.1 if event.get("positive", True) else -0.15
+    return max(-1.0, min(1.0, score))
+
+
+def _relation_from_score(score: float) -> str:
+    if score <= -0.5:
+        return "rival"
+    if score >= 0.5:
+        return "friend"
+    return "neutral"
+
+
 def record_npc_interaction(
     autonomy: NpcAutonomy,
     other_autonomy: NpcAutonomy,
     interaction_type: str,
     positive: bool = True,
 ) -> None:
-    """Record an NPC interaction and update relationships accordingly.
+    """Record an NPC interaction and update both parties.
 
-    Updates:
-    - Social relationship between the two NPCs
-    - Personal history for both NPCs
-    - Relationship drift based interaction quality
+    Each side gets one structured history entry; the relationship label is
+    recomputed from the accumulated history so repeated interactions actually
+    evolve the relationship (a bare label loses magnitude).
     """
     from datetime import datetime, timezone
 
-    # Update relationship between NPCs
-    current_relation = autonomy.get_social_relationship(other_autonomy.npc_id)
-    other_relation = other_autonomy.get_social_relationship(autonomy.npc_id)
-
-    # Adjust relationship based on interaction quality
-    if positive:
-        # Positive interaction improves relationship
-        relation_change = 0.1
-        new_relation = _update_relation_value(current_relation, relation_change)
-        autonomy.set_social_relationship(other_autonomy.npc_id, new_relation)
-
-        # Also update the reverse relationship
-        new_other_relation = _update_relation_value(other_relation, relation_change)
-        other_autonomy.set_social_relationship(autonomy.npc_id, new_other_relation)
-    else:
-        # Negative interaction worsens relationship
-        relation_change = -0.15
-        new_relation = _update_relation_value(current_relation, relation_change)
-        autonomy.set_social_relationship(other_autonomy.npc_id, new_relation)
-
-        new_other_relation = _update_relation_value(other_relation, relation_change)
-        other_autonomy.set_social_relationship(autonomy.npc_id, new_other_relation)
-
-    # Add to personal history for both NPCs
-    autonomy.add_to_history({
-        "id": f"interaction_{datetime.now(timezone.utc).timestamp()}",
-        "type": interaction_type,
-        "positive": positive,
-        "with_npc": other_autonomy.npc_id,
-        "day": datetime.now(timezone.utc).day,
-    })
-
-    other_autonomy.add_to_history({
-        "id": f"interaction_{datetime.now(timezone.utc).timestamp()}",
-        "type": interaction_type,
-        "positive": positive,
-        "with_npc": autonomy.npc_id,
-        "day": datetime.now(timezone.utc).day,
-    })
-    autonomy.add_to_history({
-        "id": f"interaction_{datetime.now(timezone.utc).timestamp()}",
-        "type": interaction_type,
-        "positive": positive,
-        "with_npc": other_autonomy.npc_id,
-        "day": datetime.now(timezone.utc).day,
-    })
-
-    other_autonomy.add_to_history({
-        "id": f"interaction_{datetime.now(timezone.utc).timestamp()}",
-        "type": interaction_type,
-        "positive": positive,
-        "with_npc": autonomy.npc_id,
-        "day": datetime.now(timezone.utc).day,
-    })
+    stamp = datetime.now(timezone.utc)
+    for me, other in ((autonomy, other_autonomy), (other_autonomy, autonomy)):
+        me.add_to_history({
+            "id": f"interaction_{stamp.timestamp()}_{me.npc_id}",
+            "type": interaction_type,
+            "positive": positive,
+            "with_npc": other.npc_id,
+            "day": stamp.day,
+        })
+        me.set_social_relationship(
+            other.npc_id,
+            _relation_from_score(_history_relationship_score(me, other.npc_id)),
+        )
 
 
 def _update_relation_value(relation: str, change: float) -> str:

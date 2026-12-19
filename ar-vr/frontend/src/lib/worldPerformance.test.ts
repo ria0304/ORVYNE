@@ -17,6 +17,8 @@ const sample = (atMs: number, overrides: Partial<WorldPerfSample> = {}): WorldPe
   p95FrameMs: 17,
   drawCalls: 400,
   heapBytes: 64 * 1024 * 1024,
+  avatarDrawCalls: 0,
+  textureMemoryBytes: null,
   ...overrides,
 })
 

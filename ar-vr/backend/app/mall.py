@@ -761,7 +761,8 @@ def refund_credits(
             raise MallError(409, "Credit balance limit exceeded after refund.", "credit-limit")
         row.credits = new_balance
         row.version = int(row.version or 0) + 1
-        tx = _ledger_row(row, kind="refund", amount=amount, balance_after=new_balance, description=description[:255] if (description := reason) else "Refund", idempotency_key=key, details={"reason": reason})
+        desc = f"Refund — {reason}" if reason else "Refund"
+        tx = _ledger_row(row, kind="refund", amount=amount, balance_after=new_balance, description=desc, idempotency_key=key, details={"reason": reason})
         db.add(tx)
         try:
             db.flush()

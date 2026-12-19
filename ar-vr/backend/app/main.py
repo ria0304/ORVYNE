@@ -261,11 +261,12 @@ app.include_router(routes_luna_state.router)
 app.include_router(routes_furniture.router)
 app.include_router(routes_integration.router)
 
-from . import routes_crafting, routes_inventory_state, routes_mall
+from . import routes_crafting, routes_inventory_state, routes_mall, routes_reconciliation
 
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)
 app.include_router(routes_crafting.router)
+app.include_router(routes_reconciliation.router)
 
 from . import (
     routes_avatar,

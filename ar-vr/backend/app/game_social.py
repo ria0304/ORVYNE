@@ -1,4 +1,4 @@
-"""Social layer for the persistent game (Pack 9): closet swaps + garment diary.
+"""Social layer for the persistent game (Pack 9): closet swaps + garment diary + groups + events.
 
 Mounted under /api/game/social by game.py. Friends, blocks, home visits,
 communities, careers and commissions already live in main.py/services —
@@ -8,9 +8,15 @@ this module adds only what the game shell was missing:
   (originals are never moved or lost), auto-expire next day, idempotent
   return;
 - garment diary: per-garment memory threads aggregated from completed
-  mission looks (where worn) and NPC friendship outfit memory (who noticed).
+  mission looks (where worn) and NPC friendship outfit memory (who noticed);
+- groups & communities: player-created or predefined groups with members,
+  events, and timelines;
+- group events & invitations: post to group timelines, invite members,
+  track attendance;
+- social activity tracking: connect player actions (gifts, visits, crafts)
+  to NPC relationship progression and world event triggers.
 
-All free-text from players (swap labels) passes the profanity filter.
+All free-text from players (swap labels, group posts) passes the profanity filter.
 """
 
 from __future__ import annotations
@@ -27,13 +33,38 @@ from .auth import get_current_user
 from .game_missions import MISSIONS
 from .game_scoring import item_key
 from .npc_friendship import PERSONAS
+from .models_game import GroupMembers, GroupEvents, GroupInvites, CommunityEvents
 
 router = APIRouter(prefix="/social", tags=["game-social"])
+
+
+def _group_row(db: Any, user_id: str, group_id: str) -> Any:
+    return db.query(GroupMembers).filter_by(group_id=group_id, user_id=user_id).first()
+
+
+def _group_exists(db: Any, group_id: str) -> bool:
+    return db.query(GroupMembers).filter_by(group_id=group_id).first() is not None
+
+
+def _can_manage_group(db: Any, group_id: str, user_id: str) -> bool:
+    member = _group_row(db, user_id, group_id)
+    return member is not None and member.role in ("admin", "creator")
 
 _PROFANITY = {
     "damn", "hell", "shit", "fuck", "bitch", "asshole", "bastard", "whore",
     "slut", "dick", "piss", "crap",
 }
+
+
+def _group_join_key(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    key = str(raw).strip()
+    if not key:
+        return None
+    if len(key) > 64:
+        return None
+    return key
 
 
 def filter_text(text: Any, limit: int = 160) -> str:
@@ -107,6 +138,272 @@ def _expire_stale(db: Any, user_id: str, day_index: int) -> None:
             touched = True
     if touched:
         db.flush()
+
+
+# ─── Groups & Communities ──────────────────────────────────────────────
+
+
+def _group_validate_name(name: str) -> str:
+    cleaned = name.strip()[:80]
+    if not cleaned:
+        raise ValueError("Group name is required")
+    return cleaned
+
+
+class GroupCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(default="", max_length=80)
+    description: str = Field(default="", max_length=300)
+    is_public: bool = True
+
+
+@router.post("/groups", summary="Create a new player group")
+def create_group(body: GroupCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        name = _group_validate_name(body.name)
+        group_id = f"group:{uuid.uuid4().hex[:12]}"
+        # Check name uniqueness
+        if db.query(GroupMembers).filter_by(group_id=group_id).first() is not None:
+            # This shouldn't happen with UUID, but just in case
+            group_id = f"group:{uuid.uuid4().hex[:12]}"
+        # Create group with creator as first member
+        db.add(GroupMembers(
+            group_id=group_id,
+            user_id=auth_user_id,
+            role="creator",
+        ))
+        db.add(GroupEvents(
+            group_id=group_id,
+            author_id=auth_user_id,
+            kind="system",
+            title=f"Group “{name}” created",
+            description=f"The group {name} has been formed.",
+            metadata={},
+        ))
+        db.commit()
+        return {"success": True, "group_id": group_id, "name": name, "role": "creator"}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create group: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.post("/groups/join", summary="Join a player group")
+def join_group(group_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        group_id = group_id.strip()
+        if not group_id or not group_id.startswith("group:"):
+            raise HTTPException(status_code=422, detail="Invalid group ID format")
+        # Check if already a member
+        existing = db.query(GroupMembers).filter_by(group_id=group_id, user_id=auth_user_id).first()
+        if existing is not None:
+            return {"success": True, "already_joined": True, "role": existing.role}
+        # Add as member
+        db.add(GroupMembers(group_id=group_id, user_id=auth_user_id, role="member"))
+        db.add(GroupEvents(
+            group_id=group_id,
+            author_id=auth_user_id,
+            kind="system",
+            title=f"Resident joined group",
+            description=f"Resident {auth_user_id[:6]}... joined the group.",
+            metadata={},
+        ))
+        db.commit()
+        return {"success": True, "already_joined": False, "role": "member"}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to join group: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.post("/groups/invite", summary="Invite a player to a group")
+def invite_to_group(group_id: str, invitee_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        group_id = group_id.strip()
+        if not group_id or not group_id.startswith("group:"):
+            raise HTTPException(status_code=422, detail="Invalid group ID format")
+        if invitee_id == auth_user_id:
+            raise HTTPException(status_code=422, detail="Cannot invite yourself")
+        if not _can_manage_group(db, group_id, auth_user_id):
+            raise HTTPException(status_code=403, detail="Only group admins/creators can invite")
+        # Check invitee isn't already a member
+        existing = db.query(GroupMembers).filter_by(group_id=group_id, user_id=invitee_id).first()
+        if existing is not None:
+            return {"success": True, "already_member": True}
+        # Check for pending invite
+        pending = db.query(GroupInvites).filter_by(
+            group_id=group_id, invitee_id=invitee_id, status="pending"
+        ).first()
+        if pending is not None:
+            return {"success": True, "already_pending": True}
+        # Create invitation
+        db.add(GroupInvites(
+            group_id=group_id,
+            inviter_id=auth_user_id,
+            invitee_id=invitee_id,
+            status="pending",
+        ))
+        db.add(GroupEvents(
+            group_id=group_id,
+            author_id=auth_user_id,
+            kind="invitation",
+            title=f"Invitation sent",
+            description=f"Resident {auth_user_id[:6]}... invited {invitee_id[:6]}... to the group.",
+            metadata={},
+        ))
+        db.commit()
+        return {"success": True, "already_member": False, "already_pending": False}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to invite: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.post("/groups/accept-invite", summary="Accept a group invitation")
+def accept_group_invite(group_id: str, invitee_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        group_id = group_id.strip()
+        if not group_id or not group_id.startswith("group:"):
+            raise HTTPException(status_code=422, detail="Invalid group ID format")
+        if auth_user_id != invitee_id:
+            raise HTTPException(status_code=403, detail="You can only accept invitations for yourself")
+        # Check pending invite
+        invite = db.query(GroupInvites).filter_by(
+            group_id=group_id, invitee_id=auth_user_id, status="pending"
+        ).first()
+        if invite is None:
+            raise HTTPException(status_code=404, detail="No pending invitation found")
+        # Accept the invite
+        invite.status = "accepted"
+        # Add as member
+        db.add(GroupMembers(group_id=group_id, user_id=auth_user_id, role="member"))
+        # Post event
+        db.add(GroupEvents(
+            group_id=group_id,
+            author_id=auth_user_id,
+            kind="system",
+            title=f"Resident accepted invitation",
+            description=f"Resident {auth_user_id[:6]}... accepted the group invitation.",
+            metadata={},
+        ))
+        db.commit()
+        return {"success": True, "role": "member"}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to accept invitation: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.post("/groups/post", summary="Post to a group timeline")
+def post_to_group(group_id: str, title: str, description: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        group_id = group_id.strip()
+        if not group_id or not group_id.startswith("group:"):
+            raise HTTPException(status_code=422, detail="Invalid group ID format")
+        # Check member status
+        member = _group_row(db, auth_user_id, group_id)
+        if member is None:
+            raise HTTPException(status_code=403, detail="You are not a member of this group")
+        # Post to group timeline
+        db.add(GroupEvents(
+            group_id=group_id,
+            author_id=auth_user_id,
+            kind="announcement",
+            title=title[:120] if title else "Group post",
+            description=description[:500] if description else "",
+            metadata={},
+        ))
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to post: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
+
+@router.get("/groups/mine", summary="List user's groups")
+def list_user_groups(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(GroupMembers).filter_by(user_id=auth_user_id).all()
+        groups: dict[str, Any] = {}
+        for row in rows:
+            gid = row.group_id
+            if gid not in groups:
+                # Get group events count
+                event_count = db.query(GroupEvents).filter_by(group_id=gid).count()
+                groups[gid] = {
+                    "group_id": gid,
+                    "role": row.role,
+                    "joined_at": row.joined_at.isoformat() if row.joined_at else None,
+                    "event_count": event_count,
+                }
+        return {"success": True, "groups": list(groups.values())}
+    finally:
+        db.close()
+
+
+@router.get("/groups/{group_id}/members", summary="List group members")
+def list_group_members(group_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        group_id = group_id.strip()
+        if not group_id or not group_id.startswith("group:"):
+            raise HTTPException(status_code=422, detail="Invalid group ID format")
+        rows = db.query(GroupMembers).filter_by(group_id=group_id).all()
+        members = []
+        for row in rows:
+            # Get user display name
+            profile = db.query(database.AvatarProfiles).filter_by(user_id=row.user_id).first()
+            name = (profile.display_name if profile and profile.display_name else f"Resident {row.user_id[:6]}")
+            members.append({
+                "user_id": row.user_id,
+                "name": name,
+                "role": row.role,
+                "joined_at": row.joined_at.isoformat() if row.joined_at else None,
+            })
+        return {"success": True, "members": members}
+    finally:
+        db.close()
+
+
+@router.get("/groups/{group_id}/events", summary="List group events")
+def list_group_events(group_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        group_id = group_id.strip()
+        if not group_id or not group_id.startswith("group:"):
+            raise HTTPException(status_code=422, detail="Invalid group ID format")
+        rows = db.query(GroupEvents).filter_by(group_id=group_id).order_by(GroupEvents.created_at.desc()).all()
+        events = []
+        for row in rows:
+            events.append({
+                "id": row.id,
+                "kind": row.kind,
+                "title": row.title,
+                "description": row.description,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "author_id": row.author_id,
+            })
+        return {"success": True, "events": events}
+    finally:
+        db.close()
 
 
 @router.post("/swaps", summary="Lend a cosmetic copy of a look to a friend for the day")

@@ -1,0 +1,153 @@
+"""Reconciliation endpoints for ORVYNE cross-service reconciliation."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from . import database
+from .reconciliation import full_reconciliation
+from .auth import get_current_user
+
+router = APIRouter(prefix="/api/reconciliation", tags=["reconciliation"])
+
+logger = logging.getLogger(__name__)
+
+
+@router.post("/full", summary="Run full cross-service reconciliation for the authenticated user")
+async def full_reconciliation_endpoint(
+    request: Request,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Run complete cross-service reconciliation.
+
+    Identifies and repairs:
+    - Missing inventory records
+    - Inconsistent ownership
+    - Incomplete purchases
+    - Failed wardrobe synchronization
+    - Missing creation assets
+
+    Works even when downstream services are temporarily unavailable.
+    Every repair is recorded for audit purposes.
+
+    Requires administrator privileges for cross-user reconciliation;
+    regular users can only reconcile their own data.
+    """
+    db = database.get_db_session()
+    try:
+        # Check if user is admin or requesting own reconciliation
+        # For now, allow any authenticated user to reconcile their own data
+        result = full_reconciliation(db, user_id)
+        return {
+            "success": True,
+            "user_id": user_id,
+            "reconciliation": {
+                "missing_inventory": result.missing_inventory,
+                "inconsistent_ownership": result.inconsistent_ownership,
+                "incomplete_purchases": result.incomplete_purchases,
+                "failed_wardrobe_sync": result.failed_wardrobe_sync,
+                "missing_creation_assets": result.missing_creation_assets,
+                "total_repairs": result.repairs,
+                "records_count": len(result.records),
+            },
+            "records": result.records[-50:],  # Return last 50 records for brevity
+        }
+    except Exception as e:
+        logger.error("Full reconciliation failed for %s: %s", user_id, e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") finally:
+            db.close()
+
+
+@router.post("/inventory-gaps", summary="Identify missing inventory records")
+async def reconcile_inventory_gaps_endpoint(
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Identify and repair missing inventory records.
+
+    Checks for:
+    - Owned items referenced in wardrobe/homes that have no unified inventory row
+    - Wallet-owned items not mirrored in unified inventory
+    - Creation assets purchased but not recorded in owned_items
+    """
+    db = database.get_db_session()
+    try:
+        from .reconciliation import reconcile_inventory_gaps
+        result = reconcile_inventory_gaps(db, user_id)
+        return {
+            "success": True,
+            "missing_inventory": result.missing_inventory,
+            "records": result.records,
+        }
+    except Exception as e:
+        logger.error("Inventory gap reconciliation failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") finally:
+            db.close()
+
+
+@router.post("/ownership", summary="Detect inconsistent ownership")
+async def reconcile_ownership_endpoint(
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Detect and repair inconsistent ownership across services."""
+    db = database.get_db_session()
+    try:
+        from .reconciliation import reconcile_ownership_consistency
+        result = reconcile_ownership_consistency(db, user_id)
+        return {
+            "success": True,
+            "inconsistent_ownership": result.inconsistent_ownership,
+            "records": result.records,
+        }
+    except Exception as e:
+        logger.error("Ownership reconciliation failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") finally:
+            db.close()
+
+
+@router.post("/wardrobe-sync", summary="Identify failed wardrobe synchronization")
+async def reconcile_wardrobe_sync_endpoint(
+    user_id: str = Depends(get_current_user),
+    wya_wardrobe: Any = None,
+) -> Dict[str, Any]:
+    """Identify and repair failed wardrobe synchronization.
+
+    Provide wya_wardrobe data if available; if WYA is down, the reconciliation
+    will note the failure and succeed on next startup.
+    """
+    db = database.get_db_session()
+    try:
+        from .reconciliation import reconcile_wardrobe_sync
+        result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe=wya_wardrobe)
+        return {
+            "success": True,
+            "failed_wardrobe_sync": result.failed_wardrobe_sync,
+            "records": result.records,
+        }
+    except Exception as e:
+        logger.error("Wardrobe sync reconciliation failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") finally:
+            db.close()
+
+
+@router.post("/purchases", summary="Detect incomplete purchases")
+async def reconcile_purchases_endpoint(
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Detect and repair incomplete purchases."""
+    db = database.get_db_session()
+    try:
+        from .reconciliation import reconcile_purchase_completeness
+        result = reconcile_purchase_completeness(db, user_id)
+        return {
+            "success": True,
+            "incomplete_purchases": result.incomplete_purchases,
+            "records": result.records,
+        }
+    except Exception as e:
+        logger.error("Purchase reconciliation failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") finally:
+            db.close()
+

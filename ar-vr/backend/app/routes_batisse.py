@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import database, home_generation, home_glb_export
 from .auth import get_current_user
 from .gateway_helpers import downstream_error
+from .permissions import log_audit_event, AuditEvent
 from .routes_navigation import _player_to_dict
 from .routes_social import (
     _active_home_visit_session,
@@ -23,6 +24,7 @@ from .routes_social import (
     _resolve_home_owner,
 )
 from .services.batisse_service import get_batisse_service
+from .upload_security import validate_avatar_upload, validate_upload_file
 
 router = APIRouter()
 
@@ -73,7 +75,41 @@ async def batisse_upload(
     visit_host = _require_visit_context(request, auth_user_id)
     if visit_host:
         raise HTTPException(status_code=403, detail="Cannot upload floor plans while visiting a host home")
-    content = await file.read(MAX_PLAN_BYTES + 1)
+    # Validate the uploaded floor plan file
+    try:
+        validated = validate_upload_file(
+            file,
+            max_bytes=MAX_PLAN_BYTES,
+            allowed_mime={
+                "image/jpeg",
+                "image/png",
+                "image/gif",
+                "image/webp",
+                "image/svg+xml",
+                "application/pdf",
+            },
+            allowed_extensions={".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf"},
+            field_name="floor_plan",
+        )
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        logger.warning("Floor plan upload validation error: %s", e, exc_info=True)
+        raise HTTPException(status_code=400, detail=f"Floor plan validation error: {e}") from e
+
+    # Audit the upload event
+    log_audit_event(
+        AuditEvent(
+            event_type="file_upload",
+            user_id=auth_user_id,
+            resource_type="batisse_floor_plan",
+            resource_id=validated["filename"],
+            details={"filename": validated["filename"], "size": validated["size"]},
+            outcome="success",
+        )
+    )
+
+    content = await file.read(validated["size"] + 1)
     if not content:
         raise HTTPException(status_code=422, detail="The uploaded file is empty")
     if len(content) > MAX_PLAN_BYTES:
@@ -85,10 +121,21 @@ async def batisse_upload(
             project = await svc.create_project(name.strip() or "My ORVYNE home")
             project_id = project["id"]
             _link_project(auth_user_id, project_id)
-        upload = await svc.upload_plan(project_id, file.filename or "plan.png", content, file.content_type or "")
+        upload = await svc.upload_plan(project_id, validated["filename"], content, file.content_type or "")
         processed = await svc.process_plan(project_id, upload["id"], replace_existing=True)
     except Exception as e:
         logger.error("BATISSE upload failed: %s", e, exc_info=True)
+        # Audit the failure
+        log_audit_event(
+            AuditEvent(
+                event_type="file_upload",
+                user_id=auth_user_id,
+                resource_type="batisse_floor_plan",
+                resource_id=validated["filename"],
+                details={"filename": validated["filename"], "error": str(e)},
+                outcome="failed",
+            )
+        )
         raise downstream_error("BATISSE", e) from e
     geometry = processed.get("geometry", {})   # BATISSE returns the FloorPlanGeometry itself
     return {

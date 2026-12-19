@@ -201,6 +201,14 @@ def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cur
         key = f"daily:{auth_user_id}:{today}"
         amount = 25
         result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_daily", description="Daily visit reward", idempotency_key=key, details={"date": today})
+        # Record economic event
+        mall.record_economic_event(
+            db, auth_user_id,
+            event_type=mall.ECONOMY_LOG_GRANT,
+            amount=amount,
+            description="Daily visit reward",
+            details={"date": today, "reward_type": "daily"},
+        )
         return {"success": True, "amount": amount, "date": today, **result}
     except mall.MallError as e:
         _raise_mall_error(e)
@@ -216,6 +224,14 @@ def economy_weekly_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cu
         key = f"weekly:{auth_user_id}:{this_week}"
         amount = 100
         result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_weekly", description="Weekly visit reward", idempotency_key=key, details={"week": this_week})
+        # Record economic event
+        mall.record_economic_event(
+            db, auth_user_id,
+            event_type=mall.ECONOMY_LOG_GRANT,
+            amount=amount,
+            description="Weekly visit reward",
+            details={"week": this_week, "reward_type": "weekly"},
+        )
         return {"success": True, "amount": amount, "week": this_week, **result}
     except mall.MallError as e:
         _raise_mall_error(e)

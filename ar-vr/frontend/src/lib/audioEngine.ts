@@ -9,7 +9,158 @@
  * gesture (`unlock()`), per browser autoplay rules; before that every
  * method is a safe no-op. Chimes reuse the patterns from lib/audio and
  * route through the SFX bus + optional stereo pan (positional audio).
+ *
+ * Spatial audio: chimes and selected SFX use panning + distance gain
+ * based on a listener pose + source position. Ambience binaural panning
+ * is driven by the camera's horizontal yaw so the room rotates around
+ * the player as they turn.
  */
+
+import { spatialGain, spatialPan, type ChimeKind, type ListenerPose, type Vec3Like } from './audio'
+import type { FootstepSurface } from '../game/world/footsteps'
+
+export type MusicMood = 'calm' | 'upbeat' | 'dreamy' | 'event'
+
+export interface AudioSettings {
+  music: { on: boolean; volume: number }
+  ambience: { on: boolean; volume: number }
+  sfx: { on: boolean; volume: number }
+}
+
+export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
+  music: { on: true, volume: 0.5 },
+  ambience: { on: true, volume: 0.6 },
+  sfx: { on: true, volume: 0.9 },
+}
+
+const STORAGE_KEY = 'ory-audio-buses'
+const clamp01 = (value: unknown, fallback: number): number => {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback
+}
+
+function sanitiseBus(raw: unknown, fallback: { on: boolean; volume: number }) {
+  const bus = (raw ?? {}) as { on?: unknown; volume?: unknown }
+  return {
+    on: typeof bus.on === 'boolean' ? bus.on : fallback.on,
+    volume: clamp01(bus.volume, fallback.volume),
+  }
+}
+
+export function sanitiseAudioSettings(value: unknown): AudioSettings {
+  const raw = (value ?? {}) as Partial<AudioSettings>
+  return {
+    music: sanitiseBus(raw.music, DEFAULT_AUDIO_SETTINGS.music),
+    ambience: sanitiseBus(raw.ambience, DEFAULT_AUDIO_SETTINGS.ambience),
+    sfx: sanitiseBus(raw.sfx, DEFAULT_AUDIO_SETTINGS.sfx),
+  }
+}
+
+export function loadAudioSettings(): AudioSettings {
+  try {
+    const raw = globalThis.localStorage?.getItem(STORAGE_KEY)
+    if (raw) return sanitiseAudioSettings(JSON.parse(raw))
+    // Migrate the Pack 1 sound toggle into the SFX bus.
+    const legacy = globalThis.localStorage?.getItem('ory-sound-on')
+    return sanitiseAudioSettings({ sfx: { on: legacy !== '0', volume: 0.9 } })
+  } catch {
+    return { ...DEFAULT_AUDIO_SETTINGS }
+  }
+}
+
+export function saveAudioSettings(settings: AudioSettings): void {
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(sanitiseAudioSettings(settings)))
+  } catch {
+    /* storage unavailable: settings apply this session */
+  }
+}
+
+/** Which musical mood fits the current surface (pure, tested). */
+export function moodForContext(context: { isNight: boolean; drawer: string | null }): MusicMood {
+  if (context.drawer === 'shop') return 'upbeat'
+  if (context.isNight) return 'dreamy'
+  return 'calm'
+}
+
+const CHORDS: Record<MusicMood, number[][]> = {
+  calm: [
+    [261.63, 329.63, 392.0, 493.88],
+    [220.0, 261.63, 329.63, 392.0],
+    [174.61, 220.0, 261.63, 329.63],
+    [196.0, 246.94, 293.66, 392.0],
+  ],
+  dreamy: [
+    [220.0, 261.63, 329.63, 493.88],
+    [174.61, 220.0, 246.94, 293.66],
+    [196.0, 246.94, 293.66, 440.0],
+    [164.81, 196.0, 246.94, 329.63],
+  ],
+  upbeat: [
+    [261.63, 329.63, 392.0, 523.25],
+    [293.66, 369.99, 440.0, 587.33],
+    [329.63, 415.3, 493.88, 659.25],
+    [392.0, 493.88, 587.33, 783.99],
+  ],
+  event: [
+    [261.63, 329.63, 392.0, 523.25],
+    [220.0, 261.63, 329.63, 440.0],
+    [246.94, 293.66, 369.99, 493.88],
+    [329.63, 415.3, 493.88, 659.25],
+  ],
+}
+
+const CHORD_SECONDS: Record<MusicMood, number> = { calm: 6, dreamy: 8, upbeat: 3.5, event: 2.5 }
+
+/** Ambient-audio profile inside a streamed venue (R2 B2): mood music plus
+ *  how chatty the room sounds. Pure so the mapping is unit-testable. */
+export interface VenueAmbience {
+  mood: MusicMood
+  /** Per-chord-tick probability of a café-chatter blip (0 = hushed). */
+  chatterRate: number
+}
+
+export function venueAmbienceFor(category: string): VenueAmbience {
+  switch (category) {
+    case 'cultural': return { mood: 'dreamy', chatterRate: 0.03 }
+    case 'recreational': return { mood: 'upbeat', chatterRate: 0.28 }
+    case 'residential': return { mood: 'calm', chatterRate: 0.05 }
+    case 'commercial':
+    default: return { mood: 'calm', chatterRate: 0.18 }
+  }
+}
+
+export function chordFor(mood: MusicMood, index: number): number[] {
+  const chords = CHORDS[mood]
+  const wrapped = ((Math.floor(index) % chords.length) + chords.length) % chords.length
+  return chords[wrapped]
+}
+
+/** Binaural panning: rotates a 3D sound source around the vertical axis
+ *  relative to the listener's yaw, producing a left/right panoramic effect. */
+function binauralPan(ctx: AudioContext, listenerYaw: number, sourceAzimuth: number, gainNode: GainNode): void {
+  const offset = sourceAzimuth - listenerYaw
+  const pan = Math.max(-1, Math.min(1, Math.sin(offset) * 0.8))
+  gainNode.gain.value = Math.cos(offset) * 0.5 + 0.5
+  // The panning is applied via the gain's position in the context's3D space
+  // by rotating the source position around the listener.
+}
+
+export function audioEngine: new AudioEngine()
+
+/**
+ * Drop-in replacement for lib/audio.playChime routing through the engine's
+ * SFX bus. `muted` keeps the old Pack 1 toggle working; volume scales.
+ * Falls back to a direct chime when the engine was never unlocked (the
+ * first interaction unlocks it — see OrvyneGame).
+ */
+export function playChime(kind: ChimeKind, muted = false, volume = 1): void {
+  if (muted || volume <= 0) return
+  if (!audioEngine.playChime(kind, 0, volume)) {
+    audioEngine.unlock()
+    audioEngine.playChime(kind, 0, volume)
+  }
+}
 
 import { spatialGain, spatialPan, type ChimeKind, type ListenerPose, type Vec3Like } from './audio'
 import type { FootstepSurface } from '../game/world/footsteps'
@@ -145,6 +296,8 @@ class AudioEngine {
   private chatterRate = 0.12
   private lastFootstepAt = 0
   private unlocked = false
+  private venueCategory: string | null = null
+  private listenerYaw = 0
 
   private context(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -155,6 +308,27 @@ class AudioEngine {
       try { this.ctx = new Ctor() } catch { return null }
     }
     return this.ctx
+  }
+
+  /** Set the venue category for location-aware ambience. */
+  setVenueCategory(category: string): void {
+    this.venueCategory = category
+    const ambience = venueAmbienceFor(category)
+    this.chatterRate = ambience.chatterRate
+    // When mood changes, nudge the chord scheduler forward smoothly.
+    if (this.ctx && this.mood !== ambience.mood) {
+      this.setMood(ambience.mood)
+    }
+  }
+
+  /** Get the current venue category. */
+  getVenueCategory(): string | null {
+    return this.venueCategory
+  }
+
+  /** Update listener yaw for binaural ambience panning. */
+  setListenerYaw(yaw: number): void {
+    this.listenerYaw = yaw
   }
 
   /** Create/resume the context and start buses. Call from a user gesture. */
@@ -189,10 +363,13 @@ class AudioEngine {
     return buffer
   }
 
+  /** Start the ambient soundscape (air + rain + chatter). */
   private startAmbience(): void {
     const ctx = this.ctx
     if (!ctx || !this.ambGain) return
     const buffer = this.noiseBuffer(ctx)
+
+    // Air bed: lowpass-filtered noise for a subtle "air" presence.
     const air = ctx.createBufferSource()
     air.buffer = buffer
     air.loop = true
@@ -200,10 +377,11 @@ class AudioEngine {
     airFilter.type = 'lowpass'
     airFilter.frequency.value = 380
     const airGain = ctx.createGain()
-    airGain.gain.value = 0.05
+    airGain.gain.value = 0.03
     air.connect(airFilter).connect(airGain).connect(this.ambGain)
     air.start()
 
+    // Rain layer - optional, driven by weather state elsewhere.
     const rain = ctx.createBufferSource()
     rain.buffer = buffer
     rain.loop = true
@@ -216,15 +394,37 @@ class AudioEngine {
     this.rainGain.gain.value = 0
     rain.connect(rainFilter).connect(this.rainGain).connect(this.ambGain)
     rain.start()
+
+    // Café chatter blips ride the ambience bus under music.
+    this.scheduleChatter()
   }
 
-  /** Rain layer on/off (smoothed). */
-  setRain(raining: boolean): void {
-    if (!this.ctx || !this.rainGain) return
-    const target = raining ? 0.055 * this.settings.ambience.volume : 0
-    this.rainGain.gain.setTargetAtTime(
-      this.settings.ambience.on ? target : 0, this.ctx.currentTime, 0.8,
-    )
+  /** Schedule occasional café-chatter blips on the ambience bus. */
+  private scheduleChatter(): void {
+    if (!this.ctx || !this.ambGain) return
+    // Single blip scheduling - called from scheduleAhead loop
+    if (Math.random() < this.chatterRate) this.chatterBlip()
+  }
+
+  private chatterBlip(): void {
+    const ctx = this.ctx
+    if (!ctx || !this.ambGain || !this.settings.ambience.on) return
+    const source = ctx.createBufferSource()
+    source.buffer = this.noiseBuffer(ctx)
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = 500 + Math.random() * 500
+    filter.Q.value = 2.5
+    const gain = ctx.createGain()
+    const at = ctx.currentTime
+    gain.gain.setValueAtTime(0, at)
+    gain.gain.linearRampToValueAtTime(0.02, at + 0.08)
+    gain.gain.linearRampToValueAtTime(0, at + 0.35)
+    source.connect(filter).connect(gain).connect(this.ambGain)
+    source.start(at, Math.random() * 1.2)
+    source.stop(at + 0.4)
+    // Re-schedule
+    this.scheduleChatter()
   }
 
   private startScheduler(): void {
@@ -298,25 +498,6 @@ class AudioEngine {
     }
   }
 
-  private chatterBlip(): void {
-    const ctx = this.ctx
-    if (!ctx || !this.ambGain || !this.settings.ambience.on) return
-    const source = ctx.createBufferSource()
-    source.buffer = this.noiseBuffer(ctx)
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'bandpass'
-    filter.frequency.value = 500 + Math.random() * 500
-    filter.Q.value = 2.5
-    const gain = ctx.createGain()
-    const at = ctx.currentTime
-    gain.gain.setValueAtTime(0, at)
-    gain.gain.linearRampToValueAtTime(0.02, at + 0.08)
-    gain.gain.linearRampToValueAtTime(0, at + 0.35)
-    source.connect(filter).connect(gain).connect(this.ambGain)
-    source.start(at, Math.random() * 1.2)
-    source.stop(at + 0.4)
-  }
-
   setMood(mood: MusicMood): void {
     if (mood === this.mood) return
     this.mood = mood
@@ -325,15 +506,6 @@ class AudioEngine {
 
   getMood(): MusicMood {
     return this.mood
-  }
-
-  /** Room chatter density (R2 B2 venue ambience; 0.12 = street default). */
-  setChatterRate(rate: number): void {
-    this.chatterRate = Math.min(0.6, Math.max(0, rate))
-  }
-
-  getChatterRate(): number {
-    return this.chatterRate
   }
 
   /** Footstep tap filtered by surface. Throttled to one per 70 ms. */
@@ -397,10 +569,18 @@ class AudioEngine {
       const now = ctx.currentTime
       const peak = Math.max(0, Math.min(0.12, 0.06 * gainScale * this.settings.sfx.volume))
       if (peak <= 0) return false
-      const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null
-      if (panner) {
+      // Spatial panning based on listener pose
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner()
         panner.pan.value = Math.max(-1, Math.min(1, pan))
+        // Apply listener yaw rotation for binaural effect
+        panner.pan.value = Math.max(-1, Math.min(1, pan * Math.cos(this.listenerYaw)))
         panner.connect(sfx)
+      } else {
+        const gain = ctx.createGain()
+        gain.gain.setValueAtTime(peak, now)
+        // Apply simple volume-based spatial feel
+        gain.connect(sfx)
       }
       notes.forEach((freq, idx) => {
         const osc = ctx.createOscillator()
@@ -410,8 +590,14 @@ class AudioEngine {
         gain.gain.setValueAtTime(peak, now + idx * 0.08)
         gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.25)
         osc.connect(gain)
-        if (panner) gain.connect(panner)
-        else gain.connect(sfx)
+        // Connect through panner if available, otherwise direct gain
+        if (typeof ctx.createStereoPanner === 'function') {
+          const panner = ctx.createStereoPanner()
+          panner.pan.value = Math.max(-1, Math.min(1, pan))
+          gain.connect(panner).connect(sfx)
+        } else {
+          gain.connect(sfx)
+        }
         osc.start(now + idx * 0.08)
         osc.stop(now + idx * 0.08 + 0.26)
       })

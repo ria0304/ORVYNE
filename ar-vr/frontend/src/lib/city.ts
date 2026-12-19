@@ -275,6 +275,21 @@ export const daylightAt = (timeOfDay: number) => Math.min(1, Math.max(0, Math.si
 
 const SEASON_CANOPY: Record<Season, number> = { spring: 0x4ade80, summer: 0x2d6a4f, autumn: 0xd97706, winter: 0x94a3b8 }
 
+export const SIGN_HEIGHT = 0.8
+export const SIGN_WIDTH = 0.6
+export const SIGN_DEPTH = 0.02
+
+const TREE_SPECIES = [
+  { canopyColor: 0x4ade80, trunkColor: 0x5c4033, name: 'oak' },
+  { canopyColor: 0x2d6a4f, trunkColor: 0x5c4033, name: 'maple' },
+  { canopyColor: 0xd99a6c, trunkColor: 0x5c4033, name: 'ginkgo' },
+  { canopyColor: 0x94a3b8, trunkColor: 0x5c4033, name: 'pine' },
+]
+
+export const SIGN_HEIGHT = 0.8
+export const SIGN_WIDTH = 0.6
+export const SIGN_DEPTH = 0.02
+
 function facadeTextures(seed: number): { map: THREE.CanvasTexture; emissive: THREE.CanvasTexture } | null {
   if (typeof document === 'undefined') return null
   const rng = mulberry32(seed)
@@ -490,6 +505,28 @@ export function createCity(limit: number, seed = 20260101): City {
   })
   group.add(bars)
 
+// Signs along streets and at crossings
+const signMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 })
+const signGeo = new THREE.BoxGeometry(SIGN_WIDTH, SIGN_HEIGHT, SIGN_DEPTH)
+const signYawSignals = plan.intersections.filter(p => Math.abs(p.x) <= plan.inner + CITY_PITCH && Math.abs(p.z) <= plan.inner + CITY_PITCH)
+const signCount = signYawSignals.length * 4 // 4 signs per intersection
+const signs = new THREE.InstancedMesh(signGeo, signMat, signCount)
+let si = 0
+signYawSignals.forEach((node, n) => {
+  for (const offset of [-1, 1]) {
+    for (const axis of [0, 1]) {
+      const sx = node.x + (axis === 0 ? half + 0.8 : -(half + 0.8)), sz = node.z + (axis === 0 ? -(half + 0.8) : half + 0.8)
+      tmp.rotation.set(0, 0, 0); tmp.scale.set(1, 1, 1)
+      tmp.position.set(sx, 0.85, sz); tmp.updateMatrix(); signs.setMatrixAt(si, tmp.matrix)
+      si++
+    }
+  }
+})
+signs.count = si
+group.add(signs)
+
+// Vegetation variety improvement - seasonal canopy already handled above
+
   // Buildings: one merged draw call with a procedural lit-window facade
   const textures = facadeTextures(seed)
   const facadeMat = new THREE.MeshStandardMaterial({
@@ -541,11 +578,70 @@ export function createCity(limit: number, seed = 20260101): City {
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.22, 2.2, 6), trunkMat, plan.trees.length)
   const canopies = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.5, 1), canopyMat, plan.trees.length)
   plan.trees.forEach((t, i) => {
+    const speciesIndex = i % TREE_SPECIES.length
+    const species = TREE_SPECIES[speciesIndex]
+    const scale = t.s * (0.9 + Math.random() * 0.2)
+    const colorAdjust = species.canopyColor === SEASON_CANOPY.spring ? 1 : 
+                       species.canopyColor === SEASON_CANOPY.summer ? 1.02 :
+                       species.canopyColor === SEASON_CANOPY.autumn ? 0.98 : 1.01
     tmp.rotation.set(0, (i * 1.7) % 6.28, 0)
-    tmp.scale.set(t.s, t.s, t.s); tmp.position.set(t.x, 1.1 * t.s, t.z); tmp.updateMatrix(); trunks.setMatrixAt(i, tmp.matrix)
-    tmp.scale.set(t.s, t.s * 1.1, t.s); tmp.position.set(t.x, 3.0 * t.s, t.z); tmp.updateMatrix(); canopies.setMatrixAt(i, tmp.matrix)
+    tmp.scale.set(scale, scale * 1.1, scale)
+    tmp.position.set(t.x, 1.1 * scale * colorAdjust, t.z)
+    tmp.updateMatrix(); trunks.setMatrixAt(i, tmp.matrix)
+    tmp.scale.set(scale, scale * 1.1 * colorAdjust, scale)
+    tmp.position.set(t.x, 3.0 * scale, t.z)
+    tmp.updateMatrix(); canopies.setMatrixAt(i, tmp.matrix)
+    canopyMat.color.setHex(species.canopyColor)
+    trunkMat.color.setHex(species.trunkColor)
   })
+  // restore default colors
+  canopyMat.color.setHex(SEASON_CANOPY.spring)
+  trunkMat.color.setHex(0x5c4033)
   group.add(trunks, canopies)
+
+// Benches along park edges
+const benchMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 })
+const benchSeatGeo = new THREE.BoxGeometry(1.5, 0.4, 0.4)
+const benchLegGeo = new THREE.BoxGeometry(0.15, 0.6, 0.15)
+for (const b of parkBlocks) {
+  const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2
+  for (let n = 0; n < 4; n++) {
+    const angle = (n * Math.PI / 2) - Math.PI / 4
+    const dx = Math.cos(angle) * 6, dz = Math.sin(angle) * 6
+    const mesh = new THREE.Group()
+    const seat = new THREE.Mesh(benchSeatGeo, benchMat)
+    seat.position.set(dx, 0.2, dz)
+    const leg1 = new THREE.Mesh(benchLegGeo, benchMat)
+    leg1.position.set(dx - 0.45, 0, dz - 0.45)
+    const leg2 = new THREE.Mesh(benchLegGeo, benchMat)
+    leg2.position.set(dx + 0.45, 0, dz - 0.45)
+    const leg3 = new THREE.Mesh(benchLegGeo, benchMat)
+    leg3.position.set(dx - 0.45, 0, dz + 0.45)
+    const leg4 = new THREE.Mesh(benchLegGeo, benchMat)
+    leg4.position.set(dx + 0.45, 0, dz + 0.45)
+    mesh.add(seat, leg1, leg2, leg3, leg4)
+    mesh.position.set(cx, 0, cz)
+    group.add(mesh)
+  }
+}
+
+// Trash cans at block corners
+const trashMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.6 })
+const trashGeo = new THREE.BoxGeometry(0.3, 0.6, 0.3)
+const trashLidGeo = new THREE.BoxGeometry(0.35, 0.05, 0.35)
+for (const b of blocks) {
+  if (b.kind === 'park') continue
+  const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2
+  for (const corner of [{x: b.x0, z: b.z0}, {x: b.x1, z: b.z0}, {x: b.x0, z: b.z1}, {x: b.x1, z: b.z1}]) {
+    const mesh = new THREE.Group()
+    const body = new THREE.Mesh(trashGeo, trashMat)
+    const lid = new THREE.Mesh(trashLidGeo, trashMat)
+    lid.position.y = 0.575
+    mesh.add(body, lid)
+    mesh.position.set(corner.x + 0.5, 0, corner.z + 0.5)
+    group.add(mesh)
+  }
+}
 
   // Traffic signals (visual only): two heads per intersection nearest the district
   const signalNodes = plan.intersections.filter(p => Math.abs(p.x) <= plan.inner + CITY_PITCH && Math.abs(p.z) <= plan.inner + CITY_PITCH)

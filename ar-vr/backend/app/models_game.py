@@ -465,6 +465,76 @@ class EconomicEvent(Base):
     )
 
 
+class GroupMembers(BaseModelMixin, Base):
+    """Members of a player group or community."""
+
+    __tablename__ = "group_members"
+
+    id = Column(Integer, primary_key=True, index=True)
+    group_id = Column(String(120), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    role = Column(String(32), nullable=False, default="member")  # member|admin|creator
+    joined_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    left_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "user_id", name="ux_group_member_group_user"),
+    )
+
+
+class GroupEvents(BaseModelMixin, Base):
+    """Events posted to a group's timeline."""
+
+    __tablename__ = "group_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    group_id = Column(String(120), nullable=False, index=True)
+    author_id = Column(String(64), nullable=False, index=True)
+    kind = Column(String(32), nullable=False)  # announcement|invitation|achievement|system
+    title = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=True)
+    metadata = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class GroupInvites(BaseModelMixin, Base):
+    """Pending group invitations."""
+
+    __tablename__ = "group_invitations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    group_id = Column(String(120), nullable=False, index=True)
+    inviter_id = Column(String(64), nullable=False, index=True)
+    invitee_id = Column(String(64), nullable=False, index=True)
+    status = Column(String(16), nullable=False, default="pending")  # pending|accepted|declined|expired
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expired_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "invitee_id", name="ux_group_invite_group_invitee"),
+    )
+
+
+class CommunityEvents(BaseModelMixin, Base):
+    """Community-wide events that multiple players can participate in."""
+
+    __tablename__ = "community_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(String(120), nullable=False, unique=True, index=True)
+    title = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=False)
+    start_at = Column(DateTime(timezone=True), nullable=False)
+    end_at = Column(DateTime(timezone=True), nullable=True)
+    location_id = Column(String(120), nullable=True)
+    kind = Column(String(32), nullable=False)  # festival|competition|celebration|challenge
+    status = Column(String(16), nullable=False, default="scheduled")  # scheduled|active|completed|cancelled
+    max_participants = Column(Integer, nullable=True)
+    current_participants = Column(Integer, nullable=False, default=0)
+    metadata = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class GameAchievementUnlock(Base):
     """One row per earned Codex achievement (Pack 3, F3.5). Idempotent."""
 

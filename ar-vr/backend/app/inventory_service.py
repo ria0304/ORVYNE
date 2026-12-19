@@ -33,6 +33,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from . import database, metrics
+from .permissions import log_audit_event, AuditEvent
 
 logger = logging.getLogger(__name__)
 
@@ -355,6 +356,23 @@ def grant(
         raise
     if commit:
         db.commit()
+        # Audit the ownership grant
+        log_audit_event(
+            AuditEvent(
+                event_type="ownership_transfer",
+                user_id=user_id,
+                resource_type="inventory",
+                resource_id=cleaned_item,
+                details={
+                    "item_id": cleaned_item,
+                    "kind": _coerce_kind(kind, source_value, product),
+                    "source": source_value,
+                    "quantity": quantity_value,
+                    "transaction_id": transaction,
+                },
+                outcome="success",
+            )
+        )
     return row
 
 
@@ -904,6 +922,8 @@ def record_craft_item(
     quantity: int = 1,
     source: str = "craft",
     kind: str = "decoration",
+    quality: float | None = None,
+    creator_id: str | None = None,
     transaction_id: str = "",
     details: dict[str, Any] | None = None,
     commit: bool = False,
@@ -913,10 +933,19 @@ def record_craft_item(
     Called inside the crafting transaction that adds the hotbar stack; does
     not commit unless asked. Quantities accumulate under one row per
     transaction, so repeated gathers of the same resource add up.
+
+    Quality and creator attribution are stored in the item's details dict
+    so they survive reloads and can be used for economic balancing and
+    creator recognition systems.
     """
     cleaned = _clean(item_id)
     if not cleaned:
         return None
+    base_details = {"craft_item": True, **_coerce_dict(details)}
+    if quality is not None:
+        base_details["quality"] = round(float(quality), 2)
+    if creator_id:
+        base_details["creator_id"] = str(creator_id)
     return grant(
         db,
         user_id,
@@ -925,7 +954,7 @@ def record_craft_item(
         kind=kind if kind in VALID_KINDS else "item",
         name=_clean(label) or cleaned,
         quantity=max(1, min(int(quantity or 1), 999)),
-        details={"craft_item": True, **_coerce_dict(details)},
+        details=base_details,
         transaction_id=_clean(transaction_id),
         commit=commit,
     )
@@ -1044,6 +1073,23 @@ def debit(db: Any, user_id: str, item_id: str, quantity: int = 1) -> bool:
         if row.quantity <= 0:
             db.delete(row)
     db.flush()
+    if remaining == 0:
+        # Audit the item debit (consumption)
+        log_audit_event(
+            AuditEvent(
+                event_type="wallet_operation",
+                user_id=user_id,
+                resource_type="inventory",
+                resource_id=cleaned,
+                details={
+                    "item_id": cleaned,
+                    "quantity_debited": wanted,
+                    "remaining_after": 0,
+                    "transaction_purpose": "consumption",
+                },
+                outcome="success",
+            )
+        )
     return remaining == 0
 
 

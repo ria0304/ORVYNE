@@ -188,19 +188,79 @@ def default_relationships(npc_id: str) -> Dict[str, str]:
     return rel
 
 
+def _init_life_model(archetype: str) -> Dict[str, Any]:
+    """Initialize an NPC's life model with archetype-specific goals, needs, skills, etc."""
+    # Base needs that all NPCs have
+    needs = {"hunger": 0.0, "thirst": 0.0, "hygiene": 1.0, "rest": 1.0, "social": 0.0}
+
+    # Archetype-specific preferences
+    preferences_map: Dict[str, Dict[str, Any]] = {
+        "shopkeeper": {"favorite_merchandise": "accessories", "preferred_customers": "regulars",
+                       "disliked": "complaints", "peak_hours": "morning"},
+        "shopper": {"favorite_stores": "boutiques", "budget_sensitive": True,
+                    "impulse_buy_chance": 0.3, "preferred_payment": "cash"},
+        "socialiser": {"favorite_activities": "gatherings", "conversation_starter": True,
+                       " disliked": "conflict", "group_size_preference": "medium"},
+    }
+    preferences = preferences_map.get(archetype, {})
+
+    # Archetype-specific skills (level 0.0 - 1.0)
+    skills_map: Dict[str, Dict[str, float]] = {
+        "shopkeeper": {"customer_service": 0.5, "stock_management": 0.5, "sales": 0.5},
+        "shopper": {"bargaining": 0.3, "decision_making": 0.4, "budgeting": 0.3},
+        "socialiser": {"conversation": 0.5, "networking": 0.4, "event_planning": 0.3},
+    }
+    skills = skills_map.get(archetype, {})
+
+    # Social connections template (other NPC ids -> relationship status)
+    social_connections = {}
+
+    # Personal history starts empty
+    personal_history = []
+
+    # Long-term ambitions with multi-stage goals
+    ambitions_map: Dict[str, List[Dict[str, Any]]] = {
+        "shopkeeper": [
+            {"stage": "learn_retail", "kind": "serve_customers", "target": 5, "description": "Learn to serve customers well"},
+            {"stage": "build_reputation", "kind": "serve_customers", "target": 20, "description": "Build a good shop reputation"},
+            {"stage": "master_shopkeeper", "kind": "serve_customers", "target": 50, "description": "Become a master shopkeeper"},
+        ],
+        "shopper": [
+            {"stage": "first_purchase", "kind": "buy_items", "target": 1, "description": "Make your first purchase"},
+            {"stage": "smart_shopper", "kind": "buy_items", "target": 5, "description": "Become a smart, regular shopper"},
+            {"stage": "frequent_visitor", "kind": "buy_items", "target": 15, "description": "Visit frequently and build rapport"},
+        ],
+        "socialiser": [
+            {"stage": "first_gathering", "kind": "join_gatherings", "target": 1, "description": "Attend your first gathering"},
+            {"stage": "active_participant", "kind": "join_gatherings", "target": 5, "description": "Become an active gathering participant"},
+            {"stage": "gathering_organizer", "kind": "join_gatherings", "target": 10, "description": "Organize your own gatherings"},
+        ],
+    }
+    long_term_ambitions = ambitions_map.get(archetype, [
+        {"stage": "basic_goal", "kind": "idle", "target": 0, "description": "Start with basic goals"},
+    ])
+
+    return {
+        "needs": needs, "preferences": preferences, "skills": skills,
+        "social_connections": social_connections, "personal_history": personal_history,
+        "long_term_ambitions": long_term_ambitions, "current_activity": "idle",
+    }
+
+
 def _row(db: Any, user_id: str, npc_id: str) -> Any:
     row = db.query(database.NpcDepthState).filter_by(user_id=user_id, npc_id=npc_id).first()
     if row is None:
+        life = _init_life_model(p["archetype"]) if (p := persona(npc_id)) else _init_life_model("shopkeeper")
         row = database.NpcDepthState(
             user_id=user_id, npc_id=npc_id, mood=0.5, energy=0.6,
             relationship="neutral", affinity=0.0, interactions=0, gifts=0,
-            goal_progress=0.0, shop_open=0, stock=8 if npc_id else 0, bags_carried=0,
+            goal_progress=0.0, shop_open=0, stock=8 if (p and p["archetype"] == "shopkeeper") else 0, bags_carried=0,
             seen_outfits=[], memories=[], npc_relationships=default_relationships(npc_id),
             last_seen_day=0,
+            needs=life["needs"], preferences=life["preferences"], skills=life["skills"],
+            social_connections=life["social_connections"], personal_history=life["personal_history"],
+            long_term_ambitions=life["long_term_ambitions"], current_activity=life["current_activity"],
         )
-        # shopkeepers start stocked; everyone else starts at 0 stock
-        p = persona(npc_id)
-        row.stock = 8 if (p and p["archetype"] == "shopkeeper") else 0
         db.add(row)
         db.flush()
     return row
@@ -433,34 +493,142 @@ def interact(db: Any, user_id: str, npc_id: str, *, kind: str = "chat", outfit: 
     return payload
 
 
-def dialogue(state: Dict[str, Any], *, kind: str = "chat", outfit: str = "", seen_before: bool = False) -> str:
-    """Compose a reply strictly from state; never invents world facts."""
-    name = state["name"]
-    rel = state["relationship"]
-    sched = state["schedule"]
-    weather = state.get("weather", "clear")
-    seen = state.get("seen_outfits") or []
-    lines: List[str] = []
-    if rel == "friend":
-        lines.append(f"{name}: Hey, friend — good to see you again.")
-    elif rel == "rival":
-        lines.append(f"{name}: Oh. You're back.")
-    else:
-        lines.append(f"{name}: Hello there.")
-    if state["archetype"] == "shopkeeper":
-        lines.append("The shop is " + ("open — browsing welcome." if state["shop_open"] else "closed just now — restocking soon."))
-        lines.append(f"We have {state['stock']} pieces on the shelves.")
-    elif state["archetype"] == "shopper":
-        lines.append(f"I'm out browsing with {state['bags_carried']} bag(s) so far.")
-    else:
-        lines.append(f"We're gathering at the {sched['place']} — come say hi.")
-    if weather == "rain":
-        lines.append("This rain calls for a warm layer, honestly.")
-    if outfit and (seen_before or outfit in seen[:-1]):
-        lines.append(f"You wore that {outfit} before — I remember. It works.")
-    elif outfit:
-        lines.append(f"New look today — the {outfit} suits you.")
-    return " ".join(lines)
+def _decide_next_activity(row: Any, hour: float, weather: str, signals: Dict[str, Any]) -> Dict[str, Any]:
+    """Determine the NPC's next activity based on needs, time, relationships, and goals."""
+    p = persona(row.npc_id)
+    if p is None:
+        return {"activity": "idle", "place": "home", "segment_start": hour, "next_change_hour": hour + 1}
+
+    archetype = p["archetype"]
+    sched = schedule_at(archetype, hour)
+
+    # Check needs that might override the schedule
+    hunger = float(row.needs.get("hunger", 0.0))
+    thirst = float(row.needs.get("thirst", 0.0))
+    rest = float(row.needs.get("rest", 1.0))
+    hygiene = float(row.needs.get("hygiene", 1.0))
+
+    # If hungry and it's meal time, prioritize food
+    if hunger > 0.7 and 7 <= hour < 11:
+        return {"activity": "eat_breakfast", "place": "cafe", "segment_start": hour, "next_change_hour": hour + 2}
+    if hunger > 0.7 and 12 <= hour < 14:
+        return {"activity": "eat_lunch", "place": "cafe", "segment_start": hour, "next_change_hour": hour + 2}
+    if hunger > 0.7 and 18 <= hour < 20:
+        return {"activity": "eat_dinner", "place": "cafe", "segment_start": hour, "next_change_hour": hour + 2}
+
+    # If thirsty, get a drink
+    if thirst > 0.7:
+        return {"activity": "get_drink", "place": "cafe", "segment_start": hour, "next_change_hour": hour + 1}
+
+    # If very tired, rest
+    if rest < 0.3:
+        return {"activity": "rest", "place": "home", "segment_start": hour, "next_change_hour": hour + 3}
+
+    # If dirty, hygiene routine
+    if hygiene < 0.3:
+        return {"activity": "shower", "place": "home", "segment_start": hour, "next_change_hour": hour + 3}
+
+    # Relationship-driven activities
+    # Check if we have friends nearby or social goals
+    social_need = float(row.needs.get("social", 0.0))
+    if social_need > 0.6:
+        # Try to join a gathering or chat with a friend
+        return {"activity": "chat", "place": "cafe", "segment_start": hour, "next_change_hour": hour + 2}
+
+    # Default to scheduled activity
+    return sched
+
+
+def _update_needs(db: Any, row: Any, activity: str, hour: float) -> None:
+    """Update NPC needs based on the current activity."""
+    # Decay needs over time - they naturally decrease/increase
+    hunger = float(row.needs.get("hunger", 0.0))
+    thirst = float(row.needs.get("thirst", 0.0))
+    rest = float(row.needs.get("rest", 1.0))
+    hygiene = float(row.needs.get("hygiene", 1.0))
+
+    # Activities affect needs
+    if activity in ("eat_breakfast", "eat_lunch", "eat_dinner"):
+        hunger = max(0.0, hunger - 0.3)
+    elif activity == "idle":
+        hunger = min(1.0, hunger + 0.01)
+
+    if activity == "get_drink":
+        thirst = max(0.0, thirst - 0.2)
+    elif activity == "idle":
+        thirst = min(1.0, thirst + 0.01)
+
+    if activity == "rest":
+        rest = max(0.0, rest - 0.1)
+    elif activity == "idle":
+        rest = min(1.0, rest + 0.005)
+
+    if activity == "shower":
+        hygiene = max(0.0, hygiene - 0.2)
+    elif activity == "idle":
+        hygiene = min(1.0, hygiene + 0.01)
+
+    row.needs = {"hunger": round(hunger, 3), "thirst": round(thirst, 3),
+                 "rest": round(rest, 3), "hygiene": round(hygiene, 3)}
+
+
+def _update_skills(db: Any, row: Any, activity: str) -> None:
+    """Update NPC skills based on the current activity."""
+    skills = dict(row.skills)
+    if activity in ("serve_customers", "buy", "chat", "gather"):
+        # Gain small skill improvement from the activity
+        for skill in skills:
+            skills[skill] = min(1.0, skills.get(skill, 0.0) + 0.01)
+    row.skills = skills
+
+
+def _update_long_term_ambitions(db: Any, row: Any, activity: str, goal_progress: float) -> None:
+    """Progress long-term ambitions based on activity and goal progress."""
+    ambitions = list(row.long_term_ambitions)
+    for ambition in ambitions:
+        if ambition["kind"] == activity and goal_progress >= ambition["target"] - 0.1:
+            # Move to next stage or mark complete
+            if ambition["stage"] < len([a for a in ambitions if a.get("kind") == activity]) - 1:
+                ambition["stage"] = ambition.get("stage", 0) + 1
+            else:
+                ambition["completed"] = True
+    row.long_term_ambitions = ambitions
+
+
+def _check_social_connections(db: Any, row: Any, npc_rows: list[Any]) -> None:
+    """Update social connections based on interactions with other NPCs."""
+    connections = dict(row.social_connections)
+    for other in npc_rows:
+        if other.npc_id == row.npc_id:
+            continue
+        other_row = db.query(database.NpcDepthState).filter_by(
+            user_id=row.user_id, npc_id=other.npc_id
+        ).first()
+        if other_row is None:
+            continue
+
+        # If interactions >= 3, update relationship
+        my_interactions = int(row.interactions)
+        other_interactions = int(other_row.interactions)
+        total = my_interactions + other_interactions
+
+        if total >= 3:
+            # Determine relationship based on affinity
+            my_affinity = float(row.affinity)
+            other_affinity = float(other_row.affinity)
+
+            if my_affinity >= 0.5 or total >= 8:
+                connections[other.npc_id] = "friend"
+            elif my_affinity <= -0.4 or total >= 20:
+                connections[other.npc_id] = "rival"
+            else:
+                connections[other.npc_id] = "neutral"
+        else:
+            # Keep existing or default to neutral
+            if other.npc_id not in connections:
+                connections[other.npc_id] = "neutral"
+
+    row.social_connections = connections
 
 
 def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict[str, Any]:
@@ -581,3 +749,35 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         "advanced_count": len(advanced),
         "advanced": [a for a in advanced if a.get("advanced")],
     }
+
+
+def dialogue(state: Dict[str, Any], *, kind: str = "chat", outfit: str = "", seen_before: bool = False) -> str:
+    """Compose a reply strictly from state; never invents world facts."""
+    name = state["name"]
+    rel = state["relationship"]
+    sched = state["schedule"]
+    weather = state.get("weather", "clear")
+    seen = state.get("seen_outfits") or []
+    lines: List[str] = []
+    if rel == "friend":
+        lines.append(f"{name}: Hey, friend — good to see you again.")
+    elif rel == "rival":
+        lines.append(f"{name}: Oh. You're back.")
+    else:
+        lines.append(f"{name}: Hello there.")
+    if state["archetype"] == "shopkeeper":
+        lines.append("The shop is " + ("open — browsing welcome." if state["shop_open"] else "closed just now — restocking soon."))
+        lines.append(f"We have {state['stock']} pieces on the shelves.")
+    elif state["archetype"] == "shopper":
+        lines.append(f"I'm out browsing with {state['bags_carried']} bag(s) so far.")
+    else:
+        lines.append(f"We're gathering at the {sched['place']} — come say hi.")
+    if weather == "rain":
+        lines.append("This rain calls for a warm layer, honestly.")
+    if outfit and (seen_before or outfit in seen[:-1]):
+        lines.append(f"You wore that {outfit} before — I remember. It works.")
+    elif outfit:
+        lines.append(f"New look today — the {outfit} suits you.")
+    return " ".join(lines)
+
+

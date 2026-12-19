@@ -690,6 +690,8 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
             quantity=added,
             source="craft",
             kind=_inventory_kind(definition.category) if definition else "decoration",
+            quality=recipe.quality_weight if recipe else None,
+            creator_id=getattr(payload, "creator_id", None) or user_id,
             transaction_id=f"craft:{job.job_id}",
             details={"recipe_id": job.recipe_id, "category": definition.category if definition else ""},
         )

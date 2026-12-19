@@ -129,6 +129,39 @@ def huggingface_weights_cached(name_fragment: str) -> Check:
         return Check("checkpoint", f"hf:{name_fragment}", False, True, "cache could not be inspected")
 
 
+def checkpoint_check(name: str, path: Optional[Path | str] = None, required: bool = True) -> Check:
+    """Check if a model checkpoint file exists at the given path.
+
+    Looks at an explicit path first, then falls back to common locations
+    relative to the Velaris repo root. Never downloads; only reports
+    presence/absence.
+    """
+    target = Path(path).expanduser() if path else None
+    if target and target.exists():
+        return Check("checkpoint", name, True, required, "present")
+    # fallback locations
+    repo_root = Path(__file__).resolve().parents[3] if len(__file__.parents) > 3 else Path(__file__).resolve().parents[-1]
+    fallback_dir = repo_root / "Velaris-From-Inspiration-to-Jewellery-Design-main" / "backend" / "ml" / "checkpoints"
+    if fallback_dir.is_dir():
+        for p in fallback_dir.glob("*.pt"):
+            if name in p.name.lower():
+                return Check("checkpoint", name, True, required, "present (fallback)")
+    return Check("checkpoint", name, False, required, "missing")
+
+
+def inference_run_check(name: str, payload_verified: bool, duration_ms: float, required: bool = True) -> Check:
+    """Record that an inference run was attempted and completed.
+
+    This is how a process becomes ``INFERENCE_VERIFIED`` — after a full
+    inference cycle (validate → preprocess → infer) has been executed
+    successfully. The check is always "ok" when called with a verified
+    payload and finite duration; it records the duration in ``detail``.
+    """
+    ok = payload_verified and duration_ms >= 0
+    detail = "ok" if ok else f"payload_verified={payload_verified}, duration_ms={duration_ms}"
+    return Check("inference", name, ok, required, detail)
+
+
 def resolve_status(checks: Iterable[Check], *, inference_verified: bool = False, inference_failed: bool = False) -> str:
     if inference_failed:
         return "INFERENCE_FAILED"
@@ -158,9 +191,9 @@ def velaris_classifiers() -> Capability:
         package_check("torch"),
         package_check("torchvision"),
         package_check("PIL"),
-        file_check("checkpoint", "type_classifier", os.environ.get("TYPE_CLASSIFIER_CHECKPOINT", checkpoints / "type_classifier.pt")),
-        file_check("checkpoint", "style_classifier", os.environ.get("STYLE_CLASSIFIER_CHECKPOINT", checkpoints / "style_classifier.pt")),
-        file_check("checkpoint", "gemstone_detector", os.environ.get("GEMSTONE_DETECTOR_WEIGHTS", checkpoints / "gemstone_detector.pt")),
+        checkpoint_check("type_classifier", os.environ.get("TYPE_CLASSIFIER_CHECKPOINT", checkpoints / "type_classifier.pt")),
+        checkpoint_check("style_classifier", os.environ.get("STYLE_CLASSIFIER_CHECKPOINT", checkpoints / "style_classifier.pt")),
+        checkpoint_check("gemstone_detector", os.environ.get("GEMSTONE_DETECTOR_WEIGHTS", checkpoints / "gemstone_detector.pt")),
         file_check("dataset", "velaris_training_data", VELARIS_ROOT / "ml_training" / "data"),
         gpu_check(),
     ]
@@ -173,6 +206,7 @@ def velaris_classifiers() -> Capability:
         notes=[
             "Owned and executed by the VELARIS service; the gateway only reports readiness.",
             "VELARIS falls back to deterministic heuristics when a model is unavailable.",
+            "Checkpoint files (*.pt) are verified by presence; actual inference is executed by the VELARIS service.",
         ],
     )
 

@@ -30,6 +30,7 @@ class RecipeDefinition:
     output_quantity: int
     duration_seconds: int
     unlock: dict[str, int]
+    quality_weight: float
     description: str
 
 
@@ -71,6 +72,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             8,
             {"min_resources_collected": 5},
+            1.0,
             "Weave household offcuts into a soft floor rug.",
         ),
         RecipeDefinition(
@@ -83,6 +85,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             12,
             {"min_resources_collected": 8},
+            1.0,
             "Shape clay and timber into a planted container.",
         ),
         RecipeDefinition(
@@ -95,6 +98,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             15,
             {"min_items_crafted": 1},
+            1.0,
             "Assemble a warm accent lamp for a work area.",
         ),
         RecipeDefinition(
@@ -107,6 +111,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             20,
             {"min_level": 2},
+            1.0,
             "Build a sturdy station for more advanced projects.",
         ),
         RecipeDefinition(
@@ -119,6 +124,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             25,
             {"min_items_crafted": 2, "min_level": 3},
+            1.0,
             "Create a low-poly display case for treasured pieces.",
         ),
         RecipeDefinition(
@@ -131,6 +137,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             18,
             {"min_saved_looks": 1},
+            1.0,
             "Craft a mannequin to display one of your saved complete looks.",
         ),
         RecipeDefinition(
@@ -143,6 +150,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             20,
             {"min_velaris_meshes": 1},
+            1.0,
             "Build an illuminated pedestal to showcase VELARIS 3D jewellery.",
         ),
         RecipeDefinition(
@@ -155,6 +163,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             14,
             {"min_resources_collected": 6},
+            1.0,
             "Shape a fragrant botanical planter that boosts Room Harmony.",
         ),
         RecipeDefinition(
@@ -167,6 +176,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             10,
             {"min_captures": 1},
+            1.0,
             "Craft a wall frame to display one of your Gallery captures.",
         ),
         RecipeDefinition(
@@ -179,6 +189,7 @@ RECIPES: dict[str, RecipeDefinition] = {
             1,
             15,
             {"min_level": 2},
+            1.0,
             "Assemble a cozy resting and charging perch for Luna.",
         ),
     )

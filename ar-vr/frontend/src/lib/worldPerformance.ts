@@ -20,6 +20,10 @@ export interface WorldPerfSample {
   p95FrameMs: number
   drawCalls: number
   heapBytes: number | null
+  /** Number of draw calls attributed to avatars/NPCs. */
+  avatarDrawCalls: number
+  /** Texture memory in bytes. */
+  textureMemoryBytes: number | null
 }
 
 export interface WorldPerformanceBudget {
@@ -80,6 +84,8 @@ export function summariseWorldPerformance(
   const ordered = [...valid].sort((a, b) => a.atMs - b.atMs)
   const heaps = ordered.map(sample => sample.heapBytes).filter(finite)
   const fpsTotal = ordered.reduce((sum, sample) => sum + sample.fps, 0)
+  const avatarDrawCallsTotal = ordered.reduce((sum, sample) => sum + sample.avatarDrawCalls, 0)
+  const textureMemories = ordered.map(sample => sample.textureMemoryBytes).filter(finite)
   return {
     samples: ordered.length,
     durationMs: Math.max(0, ordered[ordered.length - 1].atMs - ordered[0].atMs),
@@ -90,6 +96,10 @@ export function summariseWorldPerformance(
     heapStartBytes: heaps.length ? heaps[0] : null,
     heapEndBytes: heaps.length ? heaps[heaps.length - 1] : null,
     heapGrowthBytes: heaps.length ? heaps[heaps.length - 1] - heaps[0] : null,
+    /** Average avatar draw calls across the session. */
+    avgAvatarDrawCalls: ordered.length ? Math.round((avatarDrawCallsTotal / ordered.length) * 10) / 10 : 0,
+    /** Peak texture memory across the session. */
+    maxTextureMemoryBytes: textureMemories.length ? Math.max(...textureMemories) : null,
   }
 }
 
@@ -108,6 +118,7 @@ export function evaluateWorldPerformance(
   check('maxDrawCalls', summary.maxDrawCalls, budget.maxDrawCalls)
   check('maxHeapBytes', summary.heapEndBytes, budget.maxHeapBytes)
   check('maxHeapGrowthBytes', summary.heapGrowthBytes, budget.maxHeapGrowthBytes)
+  /** avgAvatarDrawCalls is always a number, no violation check needed */
   return { ok: violations.length === 0, summary, violations }
 }
 
@@ -116,7 +127,7 @@ export function formatWorldPerformance(evaluation: WorldPerformanceEvaluation): 
   const { summary, violations } = evaluation
   const heapMb = summary.heapGrowthBytes === null ? 'n/a' : `${Math.round(summary.heapGrowthBytes / (1024 * 1024))} MB`
   const verdict = violations.length === 0 ? 'PASS' : `FAIL (${violations.map(v => v.metric).join(', ')})`
-  return `${verdict} · ${summary.samples} samples / ${Math.round(summary.durationMs / 1000)} s · min ${summary.minFps} fps · mean ${summary.meanFps} fps · p95 ${summary.maxP95FrameMs} ms · ${summary.maxDrawCalls} draws · heap growth ${heapMb}`
+  return `${verdict} · ${summary.samples} samples / ${Math.round(summary.durationMs / 1000)} s · min ${summary.minFps} fps · mean ${summary.meanFps} fps · p95 ${summary.maxP95FrameMs} ms · ${summary.maxDrawCalls} draws · avg avatar ${summary.avgAvatarDrawCalls} draws · heap growth ${heapMb}`
 }
 
 /**

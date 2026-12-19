@@ -88,8 +88,11 @@ mypy-extensions==1.2.0
 numpy==2.5.3
     # via
     #   -r ar-vr/backend/requirements.txt
+    #   opencv-python-headless
     #   scipy
     #   trimesh
+opencv-python-headless==5.1.0.95
+    # via -r ar-vr/backend/requirements.txt
 packageurl-python==0.17.6
     # via cyclonedx-python-lib
 packaging==26.4

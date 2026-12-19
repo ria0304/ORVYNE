@@ -633,6 +633,25 @@ class PresenceHub(ActivityMixin):
                 with contextlib.suppress(Exception):
                     await socket.close(code=4001)
             return
+        if kind == "takeover":
+            # Another instance is taking over a user from an unhealthy instance.
+            # The session moves to the new instance; we should release our local
+            # socket and accept the new session state.
+            user_id = payload.get("user_id")
+            from_instance = payload.get("from_instance")
+            if not isinstance(user_id, str):
+                return
+            # If we already have this user, gently close their socket so the
+            # new instance can take over.
+            async with self._lock:
+                socket = self._sockets.get(user_id)
+            if socket is not None:
+                with contextlib.suppress(Exception):
+                    await socket.close(code=4001)
+            # Update our remote tracking to reflect the new ownership
+            async with self._lock:
+                self._remote[user_id] = {"scope": scope, "player": {"user_id": user_id, "instance_id": self._hub.instance_id}}
+            return
         if kind == "force_close":
             message = payload.get("message") if isinstance(payload.get("message"), dict) else {}
             user_id = message.get("user_id") or payload.get("user_id")
@@ -754,6 +773,10 @@ class PresenceBridge:
     instances to this process's sockets, refreshes heartbeats and prunes stale
     sessions. It is the boundary that makes ``PresenceHub`` distributed without
     changing its socket-owning design.
+
+    Instance health detection: the bridge tracks heartbeat freshness per instance
+    and can detect when an instance has crashed or become unresponsive, enabling
+    other instances to take over its users' sessions.
     """
 
     def __init__(self, hub: PresenceHub, store: Any, poll_interval: float = 0.15, heartbeat_interval: float = 10.0) -> None:
@@ -764,6 +787,8 @@ class PresenceBridge:
         self._cursor = 0
         self._last_heartbeat = 0.0
         self._task: Optional[asyncio.Task] = None
+        # Track last heartbeat per instance for health detection
+        self._instance_heartbeats: Dict[str, float] = {}
 
     async def start(self) -> None:
         self._cursor = int(self._store.max_event_id())
@@ -795,9 +820,31 @@ class PresenceBridge:
             self._cursor = max(self._cursor, int(event.get("id") or 0))
             await self._hub.deliver_remote(event)
             delivered += 1
+            # Track instance heartbeats from event origin
+            origin = event.get("origin")
+            if origin and origin != self._hub.instance_id:
+                self._instance_heartbeats[origin] = current
         pruned = 0
         if current - self._last_heartbeat >= self._heartbeat_interval:
             self._last_heartbeat = current
+            # Detect unhealthy instances and trigger failover
+            unhealthy = self._store.detect_unhealthy_instances(current)
+            for instance_id, user_ids in unhealthy.items():
+                # Skip our own instance
+                if instance_id == self._hub.instance_id:
+                    continue
+                # Force rebalance these users to a healthy instance
+                # Find a healthy instance (not the unhealthy one)
+                rebalanced = self._store.force_rebalance_sessions(instance_id, current)
+                for session in rebalanced:
+                    # Publish take-over event so other instances know
+                    try:
+                        self._store.publish(
+                            session["scope"], self._hub.instance_id, "takeover",
+                            {"from_instance": instance_id, "user_id": session["user_id"]},
+                        )
+                    except Exception:
+                        logger.warning("Could not publish takeover event", exc_info=True)
             try:
                 self._store.heartbeat(self._hub.instance_id, self._hub.local_user_ids(), current)
                 for row in self._store.prune(current):
@@ -809,7 +856,7 @@ class PresenceBridge:
                 self._store.prune_events(current)
             except Exception:
                 logger.warning("Presence heartbeat/prune failed", exc_info=True)
-        return {"delivered": delivered, "pruned": pruned}
+        return {"delivered": delivered, "pruned": pruned, "unhealthy_instances": len(unhealthy)}
 
 
 _hub: Optional[PresenceHub] = None

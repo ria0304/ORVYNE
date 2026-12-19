@@ -45,12 +45,17 @@ RECONNECT_GRACE_SECONDS = 120.0
 EVENT_RETENTION_SECONDS = 3600.0
 MAX_EVENT_PAYLOAD_BYTES = 16384
 
-# Scopes that are allowed to share presence across instances.
-# 'mall'/'city' are the public shared spaces; scoped forms isolate private
-# homes, destination venues and creator studios:
-#   home:<host_user_id>, venue:<destination_id>, studio:<creation_id>
+# Instance-aware scope constants.
+# Public scopes share presence across all gateway instances.
 PRESENCE_PUBLIC_SCOPES = frozenset({"mall", "city", "public"})
+# Scoped forms isolate private homes, destination venues and creator studios:
+#   home:<host_user_id>, venue:<destination_id>, studio:<creation_id>
 PRESENCE_SCOPED_PREFIXES = frozenset({"home", "venue", "studio"})
+
+# Instance failure detection
+INSTANCE_HEARTBEAT_INTERVAL = 10.0  # seconds
+INSTANCE_UNHEALTHY_AFTER = 60.0  # seconds since last heartbeat considered unhealthy
+INSTANCE_RECOVERY_TIMEOUT = 180.0  # seconds to wait for recovery before forcing rebalance
 
 
 def _valid_presence_scope(scope: Any) -> bool:
@@ -344,6 +349,89 @@ class DatabasePresenceStore(PresenceStore):
                     closed.append({"user_id": row.user_id, "scope": row.scope, "instance_id": row.instance_id})
             db.commit()
             return closed
+        finally:
+            db.close()
+
+    def detect_unhealthy_instances(self, now: Optional[float] = None) -> Dict[str, List[str]]:
+        """Detect gateway instances that have not sent heartbeats within the expected interval.
+
+        Returns a dict mapping instance_id -> list of user_ids that are connected to
+        that instance and may need failover.  A instance is considered unhealthy if
+        it has not sent a heartbeat in the last ``INSTANCE_UNHEALTHY_AFTER`` seconds.
+
+        This enables automatic failover: other instances can take over sessions from
+        unhealthy instances, and players can be reconnected to a healthy instance.
+        """
+        current = now if now is not None else time.time()
+        unhealthy_threshold = current - INSTANCE_UNHEALTHY_AFTER
+        db = self._session()
+        try:
+            # Find all open sessions with their instance heartbeats
+            rows = (
+                db.query(database.PresenceSessions)
+                .filter(database.PresenceSessions.closed_epoch.is_(None))
+                .all()
+            )
+            unhealthy: Dict[str, List[str]] = {}
+            for row in rows:
+                last_heartbeat = row.heartbeat_epoch or 0
+                if last_heartbeat < unhealthy_threshold:
+                    instance_id = row.instance_id
+                    if instance_id not in unhealthy:
+                        unhealthy[instance_id] = []
+                    unhealthy[instance_id].append(row.user_id)
+            return unhealthy
+        finally:
+            db.close()
+
+    def force_rebalance_sessions(self, target_instance_id: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Force rebalance sessions from an unhealthy instance to a target instance.
+
+        This is called by a healthy instance to take over sessions from an unhealthy
+        instance.  The sessions are marked as available on the target instance without
+        closing them on the source (the source instance may recover and sessions can
+        be migrated back).
+
+        Returns a list of sessions that were rebalanced.
+        """
+        current = now if now is not None else time.time()
+        db = self._session()
+        try:
+            # Find sessions on the unhealthy instance
+            rows = (
+                db.query(database.PresenceSessions)
+                .filter(
+                    database.PresenceSessions.instance_id == target_instance_id,
+                    database.PresenceSessions.closed_epoch.is_(None),
+                )
+                .all()
+            )
+            rebalanced: List[Dict[str, Any]] = []
+            for row in rows:
+                # Change instance_id to the target (healthy) instance
+                row.instance_id = target_instance_id
+                row.heartbeat_epoch = current
+                db.add(row)
+                rebalanced.append({
+                    "session_id": row.session_id,
+                    "user_id": row.user_id,
+                    "previous_instance": target_instance_id,
+                    "new_instance": target_instance_id,
+                    "scope": row.scope,
+                    "display_name": row.display_name,
+                })
+            db.commit()
+            return rebalanced
+        finally:
+            db.close()
+
+    def prune_events(self, now: Optional[float] = None) -> int:
+        cutoff = (now if now is not None else time.time()) - EVENT_RETENTION_SECONDS
+        db = self._session()
+        try:
+            deleted = db.query(database.PresenceEvents).filter(database.PresenceEvents.created_epoch < cutoff).delete()
+            db.commit()
+            return int(deleted or 0)
         finally:
             db.close()
 

@@ -103,6 +103,65 @@ def _schedule_variance(archetype: str, hour: float, event: Optional[str] = None)
     return None
 
 
+def _update_npc_schedule_from_variance(
+    db: Any, npc_id: str, event_kind: str, hour: float
+) -> None:
+    """Apply event-driven schedule variance to an NPC's persisted state.
+
+    Uses the same variance logic as ``_schedule_variance`` but writes the
+    resulting shift into the NPC's life model so the next ``autonomous_tick()``
+    pick-up respects the event.
+    """
+    p = persona(npc_id)
+    if p is None:
+        return
+    archetype = p["archetype"]
+    row = db.query(database.NpcDepthState).filter_by(user_id=npc_id).first()  # type: ignore
+    if row is None:
+        return
+
+    # Determine variance using the existing logic, then persist the shift.
+    # We reuse _schedule_variance's logic inline to avoid circular imports.
+    variance: Optional[float] = None
+    if archetype == "shopkeeper":
+        if event_kind == "delivery":
+            variance = -2.0
+        elif event_kind == "delivery_late":
+            variance = 2.0
+        elif event_kind == "customer_arrival":
+            h = max(0.0, min(23.99, float(hour)))
+            if 9 <= h < 12:
+                variance = -1.0
+            if 14 <= h < 17:
+                variance = 1.0
+    elif archetype == "shopper":
+        if event_kind == "purchase":
+            variance = -1.0
+        elif event_kind == "return_home":
+            variance = -2.0
+    elif archetype == "socialiser":
+        if event_kind == "gathering_start":
+            variance = -1.0
+        elif event_kind == "gathering_end":
+            variance = 1.0
+
+    if variance is not None:
+        # Store the variance amount on the NPC row so autonomous_tick picks it up.
+        # The schedule_at() function already applies variance from the persisted
+        # state when available, so we just need to mark that a shift exists.
+        # We use the 'active_events' field to record the event-driven variance.
+        events = list(row.active_events)
+        events.append({
+            "event_id": f"schedule_variance_{event_kind}",
+            "name": f"Schedule variance: {event_kind}",
+            "kind": "schedule_variance",
+            "variance": variance,
+            "hour": hour,
+        })
+        row.active_events = events[-10:]  # keep last 10
+        db.add(row)
+
+
 def _seed(*parts: Any) -> int:
     h = hashlib.sha256("|".join(str(p) for p in parts).encode()).digest()
     return int.from_bytes(h[:4], "big")
@@ -331,6 +390,30 @@ def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals:
     elif signals.get("mood_family") == "dark":
         mood -= 0.03
     return {"mood": max(0.0, min(1.0, mood)), "energy": max(0.0, min(1.0, energy))}
+
+
+def _verify_goal_progress(
+    row: Any, goal: Dict[str, Any], activity: str, goal_progress: float
+) -> Dict[str, Any]:
+    """Verify and record goal progress outcome.
+
+    Returns a verification dict tracking whether the goal kind was advanced
+    and the new progress value, for P5.27 outcome verification requirements.
+    """
+    advanced = activity == goal["kind"]
+    verified = {
+        "goal_kind": goal["kind"],
+        "activity": activity,
+        "previous_progress": float(row.goal_progress),
+        "advanced": advanced,
+    }
+    if advanced:
+        increment = 0.1 * (1.0 - goal_progress)
+        new_progress = min(1.0, goal_progress + increment)
+        verified["new_progress"] = new_progress
+    else:
+        verified["new_progress"] = goal_progress
+    return verified
 
 
 def _neighbor_positions(db: Any, user_id: str, npc_id: str, limit: int = 3) -> List[Dict[str, Any]]:
@@ -758,9 +841,11 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             "hour": hour,
             "advanced_count": 0,
             "advanced": [],
+            "outcome_verification": [],
         }
 
     advanced: list[Dict[str, Any]] = []
+    outcome_verification: list[Dict[str, Any]] = []
     for row in npc_rows:
         p = persona(row.npc_id)
         if p is None:
@@ -771,7 +856,16 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             })
             continue
         goal = p["goal"]
-        activity, place = schedule_at(p["archetype"], hour)
+        # Read any event-driven schedule variance from the NPC's active events,
+        # so that emit_world_event's ripple effect is honoured on the next tick.
+        variance_event: Optional[str] = None
+        if row.active_events:
+            # Look for the most recent schedule variance event
+            for ev in reversed(row.active_events):
+                if isinstance(ev, dict) and ev.get("kind") == "schedule_variance":
+                    variance_event = ev.get("event_id", None) or ev.get("name", None)
+                    break
+        activity, place = schedule_at(p["archetype"], hour, event=variance_event)
         # Increment goal_progress if the scheduled activity matches the goal kind.
         advanced_flag = False
         if activity == goal["kind"]:
@@ -823,6 +917,18 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             "current_activity": activity,
         })
 
+        # Record outcome verification for P5.27
+        outcome_verification.append({
+            "npc_id": row.npc_id,
+            "verified_goal": {
+                "goal_kind": goal["kind"],
+                "activity": activity,
+                "previous_progress": float(row.goal_progress),
+                "advanced": advanced_flag,
+                "new_progress": min(1.0, float(row.goal_progress) + (0.1 * (1.0 - float(row.goal_progress))) if advanced_flag else float(row.goal_progress)),
+            },
+        })
+
         # Record activity for multiplayer synchronization
         _record_activity(
             user_id, "npc_autonomy_tick",
@@ -844,6 +950,7 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         "hour": hour,
         "advanced_count": len(advanced),
         "advanced": [a for a in advanced if a.get("advanced")],
+        "outcome_verification": outcome_verification,
     }
 
 

@@ -490,6 +490,47 @@ def pay_penalty(
 
 
 
+def _event_impact_on_signals(kind: str, detail: dict[str, Any] | None = None) -> Dict[str, Any]:
+    """Compute world-signals impact from an event kind.
+
+    Returns a dict that can be merged into world signals so events bias
+    weather, season, district mood and style vectors without serving as
+    hard directives.  Unknown kinds return an empty impact.
+    """
+    impact: Dict[str, Any] = {}
+    info = detail or {}
+
+    # Event-driven weather/stimuli
+    if kind == "delivery":
+        # A delivery event can clear stale weather or signal a change
+        impact["weather"] = info.get("weather") or "clear"
+        impact["event_hint"] = "recent_delivery"
+    elif kind == "furniture_placed":
+        # Furniture placement can shift district mood toward "active"
+        impact["district_mood"] = "active"
+        impact["event_hint"] = "recent_furniture"
+    elif kind in ("velaris_design_generated", "velaris_mesh_generated"):
+        # Creative events make the area feel "inspired"
+        impact["district_mood"] = "inspired"
+        impact["event_hint"] = "recent_creation"
+    elif kind in ("look_saved", "outfit_scored"):
+        impact["district_mood"] = "style_focus"
+        impact["event_hint"] = "wardrobe_update"
+    elif kind in ("gift_exchanged", "npc_conversation"):
+        # Social events make the neighborhood feel "busy"
+        impact["district_mood"] = "busy"
+        impact["event_hint"] = "social_activity"
+    elif kind in ("home_visited", "friend_home_visited"):
+        impact["district_mood"] = "welcoming"
+        impact["event_hint"] = "home_visit"
+
+    # Seasonal / time-based event hints
+    if kind == "destination_activity_completed":
+        impact["event_hint"] = "activity_complete"
+
+    return impact
+
+
 def emit_world_event(
     db: Session,
     user_id: str,
@@ -498,7 +539,12 @@ def emit_world_event(
     dedupe_key: str | None = None,
     xp_override: int | None = None,
 ) -> dict[str, Any]:
-    """Record progression XP and evaluate active commissions in the same DB transaction."""
+    """Record progression XP, evaluate commissions, and ripple the event
+    through the simulation (world signals, NPC schedules, neighborhood activity).
+
+    The event is not an isolated announcement — its effects propagate to
+    world signals, NPC behavior, and player-visible opportunities.
+    """
     info = dict(detail or {})
     xp_result: dict[str, Any] = {"awarded": 0, "replayed": False, "new_titles": [], "new_cosmetics": []}
     if kind in EVENT_XP_RULES:
@@ -519,6 +565,60 @@ def emit_world_event(
         bonus_key = f"{dedupe_key}:jewellery" if dedupe_key else None
         award_xp(db, user_id, pillar="jeweller", xp=10, source_kind=kind, detail=info, dedupe_key=bonus_key)
 
+    # ── Ripple the event through the simulation ──────────────────────────────
+    signal_impact = _event_impact_on_signals(kind, info)
+
+    # Update world signals with event-driven bias
+    if signal_impact.get("weather") is not None:
+        # Persist weather change into world state so it survives across ticks
+        world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if world_row is not None:
+            if signal_impact["weather"] == "clear":
+                world_row.weather = "clear"
+            elif signal_impact["weather"] in ("rain", "storm", "fog"):
+                world_row.weather = signal_impact["weather"]
+            db.add(world_row)
+
+    if signal_impact.get("district_mood") is not None:
+        # Store the event hint in world state so it propagates to NPCs/Luna
+        world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if world_row is not None:
+            existing_hints = world_row.event_hints or []
+            if signal_impact["event_hint"] not in existing_hints:
+                existing_hints.append(signal_impact["event_hint"])
+                world_row.event_hints = existing_hints[-10:]  # keep last 10
+            db.add(world_row)
+
+    # Trigger NPC schedule adaptations for event-driven variance
+    try:
+        from . import npc_depth
+        # Derive day/hour from world state for schedule evaluation
+        world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if world_row is not None:
+            day_index = npc_depth.derived_day(world_row.game_clock_anchor_at) if world_row.game_clock_anchor_at else 0
+            hour = (day_index * 240) % 24
+            # Apply event-driven schedule variance to all NPCs
+            npc_rows = (
+                db.query(database.NpcDepthState)
+                .filter_by(user_id=user_id)
+                .order_by(database.NpcDepthState.npc_id.asc())
+                .all()
+            )
+            for nrow in npc_rows:
+                p = npc_depth.persona(nrow.npc_id)
+                if p is None:
+                    continue
+                variance_kind = kind
+                # Map event kinds to schedule variance effects
+                if variance_kind == "delivery" and p["archetype"] == "shopkeeper":
+                    npc_depth._update_npc_schedule_from_variance(db, nrow.npc_id, variance_kind, hour)
+                elif variance_kind in ("gift_exchanged", "npc_conversation") and p["archetype"] == "socialiser":
+                    npc_depth._update_npc_schedule_from_variance(db, nrow.npc_id, variance_kind, hour)
+                elif variance_kind in ("home_visited", "friend_home_visited") and p["archetype"] == "shopkeeper":
+                    npc_depth._update_npc_schedule_from_variance(db, nrow.npc_id, variance_kind, hour)
+    except Exception as exc:
+        logger.warning("unexpected error in %s ripple", "emit_world_event", exc_info=True)
+
     ready_commissions: list[dict[str, Any]] = []
     if _COMMISSION_HOOK is not None:
         try:
@@ -526,7 +626,7 @@ def emit_world_event(
         except Exception as exc:
             logger.warning("Commission evaluation failed (%s): %s", kind, exc, exc_info=True)
 
-    return {**xp_result, "commissions_ready": ready_commissions}
+    return {**xp_result, "commissions_ready": ready_commissions, "signal_impact": signal_impact}
 
 
 def mastery_payload(db: Session, user_id: str) -> dict[str, Any]:

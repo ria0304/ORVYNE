@@ -468,21 +468,21 @@ def full_reconciliation(
     except Exception as e:
         logger.warning("Inventory gap reconciliation error: %s", e, exc_info=True)
 
-    # 2. Ownership consistency
-    try:
-       own_result = reconcile_ownership_consistency(db, user_id)
-        result += own_result
-    except Exception as e:
-        logger.warning("Ownership consistency reconciliation error: %s", e, exc_info=True)
+# 2. Ownership consistency
+try:
+    own_result = reconcile_ownership_consistency(db, user_id)
+    result += own_result
+except Exception as e:
+    logger.warning("Ownership consistency reconciliation error: %s", e, exc_info=True)
 
-    # 3. Wardrobe sync (may fail if WYA is down - that's OK)
-    try:
-        ws_result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe)
-        result += ws_result
-    except Exception as e:
-        logger.warning("Wardrobe sync reconciliation error (non-fatal): %s", e, exc_info=True)
+# 3. Wardrobe sync (may fail if WYA is down - that's OK)
+try:
+    ws_result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe)
+    result += ws_result
+except Exception as e:
+    logger.warning("Wardrobe sync reconciliation error (non-fatal): %s", e, exc_info=True)
 
-    # 4. Purchase completeness
+# 4. Purchase completeness
     try:
         purchase_result = reconcile_purchase_completeness(db, user_id)
         result += purchase_result

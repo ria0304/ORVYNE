@@ -216,7 +216,7 @@ def get_job(
     """Get a job by its job_id."""
     row = db.execute(
         select(JOBS_TABLE).filter_by(job_id=job_id)
-    ).mapping().first()
+    ).mappings().first()
     if row:
         return dict(row)
     return None

@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from sqlalchemy import JSON, Column, DateTime, Integer, String, Table, func, inspect, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .db_base import Base, BaseModelMixin, SessionLocal, engine, logger  # noqa: F401
@@ -75,7 +75,7 @@ JOBS_TABLE = Table(
     Base.metadata,
     Column("id", Integer, primary_key=True, index=True),
     Column("job_id", String(128), unique=True, index=True, nullable=False),  # caller-generated UUID
-    Column("status", String(16), default="pending", nullable=False),  # pending|running|succeeded|failed|cancelled
+    Column("status", String(16), default="pending", nullable=False),  # pending|running|succeeded|failed|dead_letter|cancelled
     Column("retry_count", Integer, default=0, nullable=False),
     Column("max_retries", Integer, default=3, nullable=False),
     Column("execution_deadline", DateTime(timezone=True), nullable=True),
@@ -85,6 +85,12 @@ JOBS_TABLE = Table(
     Column("result_data", JSON, nullable=True),
     Column("created_at", DateTime(timezone=True), default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False),
+    # Durable worker execution fields
+    Column("job_type", String(64), nullable=True, index=True),  # handler dispatch key
+    Column("payload", JSON, nullable=True),  # handler arguments
+    Column("worker_id", String(128), nullable=True, index=True),  # claiming worker identity
+    Column("lease_expires_at", DateTime(timezone=True), nullable=True),  # worker lease
+    Column("next_retry_at", DateTime(timezone=True), nullable=True),  # exponential backoff schedule
 )
 
 
@@ -629,6 +635,13 @@ _schema_lock = threading.Lock()
 
 
 _ADDITIVE_COLUMNS = {
+    "jobs": {
+        "job_type": "VARCHAR(64)",
+        "payload": "JSON",
+        "worker_id": "VARCHAR(128)",
+        "lease_expires_at": "TIMESTAMP",
+        "next_retry_at": "TIMESTAMP",
+    },
     "mall_wallets": {
         "currency": "VARCHAR(16) DEFAULT 'ORV' NOT NULL",
         "version": "INTEGER DEFAULT 0 NOT NULL",

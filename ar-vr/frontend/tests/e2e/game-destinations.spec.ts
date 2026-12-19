@@ -64,10 +64,10 @@ test('destinations: enter the Museum through its street door and return to the s
   await setPlayer(page, -7.4, -16.5)
   await expect(page.locator('.ory-interact')).toContainText('Enter ORVYNE Museum', { timeout: 15000 })
   await page.keyboard.press('KeyE')
-  // Luna's welcome can be replaced by an ambient autonomy line on slow
-  // runners, so accept either museum line; the position check below proves
-  // the door traversal actually happened.
-  await expect(page.locator('.ory-luna-speech p')).toContainText('ORVYNE Museum', { timeout: 15000 })
+  // The guided door walk advances over rendered frames; on slow runners the
+  // Luna welcome can also be an ambient line that predates the transition.
+  // Poll the authoritative player position instead.
+  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(-13)
 
   // Same world/session: the player is inside the room standing behind the
   // Museum facade (front wall x≈-13.1, spawn x≈-16.6 at the same z).

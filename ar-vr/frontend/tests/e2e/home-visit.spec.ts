@@ -28,7 +28,9 @@ async function visitHostHomeUi(page: Page, hostName: string): Promise<string> {
   // Current shell flow: title → avatar creator → arrival → play.
   await expect(page.locator('.ory-loading')).toHaveCount(0, { timeout: 60000 })
   await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 60000 })
-  await page.getByRole('button', { name: 'New Game' }).click({ timeout: 20000 })
+  // dispatchEvent skips the rAF-based stable/hit-target checks that stall
+  // while the world renders behind the title on a software-GL runner.
+  await page.getByRole('button', { name: 'New Game' }).dispatchEvent('click', undefined, { timeout: 20000 })
   await page.getByLabel('Name', { exact: true }).fill('Visitor Home E2E', { timeout: 20000 })
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click({ timeout: 20000 })
   await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 60000 })

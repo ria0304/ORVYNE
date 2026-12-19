@@ -18,7 +18,6 @@ import logging
 import os
 import random
 import threading
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Optional
@@ -162,7 +161,7 @@ def heartbeat(db: Session, job_id: str, worker_id: str) -> bool:
         .values(lease_expires_at=_now() + timedelta(seconds=LEASE_SECONDS))
     )
     db.commit()
-    return result.rowcount > 0
+    return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
 def complete_job(db: Session, job_id: str, worker_id: str, result_data: Dict[str, Any]) -> bool:
@@ -183,7 +182,7 @@ def complete_job(db: Session, job_id: str, worker_id: str, result_data: Dict[str
         )
     )
     db.commit()
-    return result.rowcount > 0
+    return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
 def fail_job(db: Session, job_id: str, worker_id: str, error: Exception) -> str:
@@ -259,7 +258,7 @@ def recover_expired_jobs(db: Session) -> int:
         )
     )
     db.commit()
-    return result.rowcount
+    return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
 def reconcile_deadlines(db: Session) -> int:
@@ -289,6 +288,44 @@ def reconcile_deadlines(db: Session) -> int:
     return count
 
 
+def schedule_reconciliation(db: Session, user_id: str, *, idempotency_key: str | None = None) -> Dict[str, Any]:
+    """Schedule a targeted reconciliation job for a user.
+
+    Uses a per-user idempotency key so repeated scheduling within a cycle
+    cannot create duplicate work.
+    """
+    key = idempotency_key or f"reconcile:{user_id}"
+    return submit_job(
+        db,
+        job_id=f"recon-{user_id}-{uuid.uuid4().hex[:8]}",
+        job_type="cross_service_reconciliation",
+        payload={"user_id": user_id},
+        idempotency_key=key,
+        max_retries=3,
+    )
+
+
+def schedule_startup_reconciliation(db: Session) -> int:
+    """Schedule reconciliation for users with pending sync work at startup.
+
+    Returns the number of jobs scheduled. Avoids expensive full-database
+    reconciliation by targeting only users with known pending work.
+    """
+    scheduled = 0
+    try:
+        rows = db.execute(
+            select(database.SYNC_JOBS_TABLE.c.user_id)
+            .where(database.SYNC_JOBS_TABLE.c.status.in_(["pending", "failed"]))
+            .distinct()
+        ).mappings().all()
+        for row in rows:
+            schedule_reconciliation(db, row["user_id"])
+            scheduled += 1
+    except Exception:
+        logger.warning("startup reconciliation scheduling failed", exc_info=True)
+    return scheduled
+
+
 def retry_dead_letter(db: Session, job_id: str, user_id: str | None = None) -> bool:
     """Manually requeue a dead-letter job. Authorization is enforced by caller."""
     result = db.execute(
@@ -306,7 +343,7 @@ def retry_dead_letter(db: Session, job_id: str, user_id: str | None = None) -> b
         )
     )
     db.commit()
-    return result.rowcount > 0
+    return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
 class JobWorker:
@@ -350,7 +387,7 @@ class JobWorker:
                 result = handler(db, job.get("payload") or {})
                 complete_job(db, job["job_id"], self.worker_id, result or {})
                 _audit("job_execution", job["job_id"], "success", job_type=job_type)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - handler failures mark the job failed, never crash the worker
                 status = fail_job(db, job["job_id"], self.worker_id, exc)
                 _audit("job_execution", job["job_id"], status, job_type=job_type,
                        error=str(exc)[:200])
@@ -396,16 +433,16 @@ def _audit(event_type: str, resource_id: str, outcome: str, **details: Any) -> N
 
 
 __all__ = [
+    "JobWorker",
     "PermanentJobError",
-    "register_handler",
-    "submit_job",
-    "get_job",
     "claim_job",
-    "heartbeat",
     "complete_job",
     "fail_job",
-    "recover_expired_jobs",
+    "get_job",
+    "heartbeat",
     "reconcile_deadlines",
+    "recover_expired_jobs",
+    "register_handler",
     "retry_dead_letter",
-    "JobWorker",
+    "submit_job",
 ]

@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Dict
 
@@ -171,8 +173,36 @@ async def lifespan(_: FastAPI):
     app.state.presence_bridge = bridge
     app.state.presence_store = store
 
+    # Durable job worker: register real handlers and start processing.
+    from app import job_worker as jw
+    from app import reconciliation as recon
+
+    @jw.register_handler("cross_service_reconciliation")
+    def _handle_reconciliation(job_db, payload):
+        user_id = (payload or {}).get("user_id")
+        if not user_id:
+            raise jw.PermanentJobError("user_id is required for reconciliation")
+        result = recon.full_reconciliation(job_db, user_id)
+        return {
+            "user_id": user_id,
+            "repairs": result.repairs,
+            "ok": result.ok,
+            "errors": result.errors,
+        }
+
+    if getattr(config, "ENABLE_JOB_WORKER", True):
+        worker = jw.JobWorker(worker_id=f"gateway-{uuid.uuid4().hex[:8]}")
+        worker_thread = threading.Thread(target=worker.start, daemon=True)
+        worker_thread.start()
+        app.state.job_worker = worker
+        logger.info("Durable job worker %s started", worker.worker_id)
+
     yield
     # Shutdown
+    worker = getattr(app.state, "job_worker", None)
+    if worker is not None:
+        worker.stop()
+        logger.info("Durable job worker %s stopped", worker.worker_id)
     if bridge is not None:
         await bridge.stop()
     logger.info("ar-vr integration service shutting down")

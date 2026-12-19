@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import metrics
 from .presence_activity import (
     ActivityMixin,
     SharedActivity,
@@ -324,6 +325,7 @@ class PresenceHub(ActivityMixin):
             # The client already understands this message: it restores self.
             with contextlib.suppress(Exception):
                 await websocket.send_json({"type": "reconnect", "player": self_payload})
+        metrics.record_presence_connection("connect")
         return self_payload, others
 
     def _resume_session(self, user_id: str, scope: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -436,6 +438,7 @@ class PresenceHub(ActivityMixin):
                     shared_closed = bool(self._store.close_session(user_id=user_id, instance_id=self.instance_id))
                 except Exception:
                     logger.warning("Presence session could not be closed", exc_info=True)
+            metrics.record_presence_connection("disconnect")
             return True, player.scope if player is not None else None, shared_closed
 
     async def recipients(

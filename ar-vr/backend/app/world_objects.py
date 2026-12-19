@@ -26,6 +26,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database
@@ -191,9 +193,18 @@ def get_or_create(db: Session, user_id: str, object_key: str, kind: str, locatio
             interaction_count=0,
         )
         db.add(row)
-        db.commit()
-        db.refresh(row)
-    elif row.kind != kind.strip().lower():
+        try:
+            with db.begin_nested():
+                db.flush()
+            db.commit()
+            db.refresh(row)
+        except IntegrityError:
+            # Another process created the same object row first; converge on it.
+            db.rollback()
+            row = db.query(database.InteractiveObjectStates).filter_by(
+                user_id=owner, object_key=key,
+            ).one()
+    if row.kind != kind.strip().lower():
         raise WorldObjectError(409, f"Object '{key}' is registered as {row.kind}, not {kind}")
     return row
 
@@ -206,6 +217,70 @@ def inspect(db: Session, user_id: str, object_key: str, kind: str, location_id: 
         "label": definition["label"],
         "available_actions": list(definition["actions"]),
     }
+
+
+def _transition(kind: str, state: Dict[str, Any], action: str, payload: Optional[Dict[str, Any]]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    extra: Dict[str, Any] = {}
+    if kind == "door":
+        if action == "open":
+            if state.get("locked"):
+                raise WorldObjectError(409, "The door is locked")
+            state["open"] = True
+        elif action == "close":
+            state["open"] = False
+        elif action == "lock":
+            state["locked"] = True
+            state["open"] = False
+        elif action == "unlock":
+            state["locked"] = False
+    elif kind == "elevator":
+        floor = int(state.get("floor", 0))
+        top = int(state.get("max_floor", 3))
+        if action == "call":
+            state["doors_open"] = True
+        elif action == "ride_up":
+            floor = min(top, floor + 1)
+        elif action == "ride_down":
+            floor = max(0, floor - 1)
+        elif action == "open_doors":
+            state["doors_open"] = True
+        elif action == "close_doors":
+            state["doors_open"] = False
+        state["floor"] = floor
+    elif kind == "escalator":
+        state["direction"] = "up" if action == "ride_up" else "down"
+    elif kind in ("furniture", "bench"):
+        state["occupied"] = action == "sit"
+        if kind == "furniture":
+            state["mode"] = "seated" if action == "sit" else "idle"
+    elif kind == "info_display":
+        state["page"] = int(state.get("page", 0)) + (1 if action == "next" else 0)
+    elif kind == "vending_machine":
+        if action == "dispense":
+            item = str((payload or {}).get("item") or "").strip()[:60]
+            if not item:
+                raise WorldObjectError(422, "Choose an item to dispense")
+            state["dispensed"] = int(state.get("dispensed", 0)) + 1
+            state["last_item"] = item
+    elif kind == "atm":
+        if action == "balance":
+            state["last_action"] = "balance"
+            extra["note"] = "Virtual Orvyne credits only; the wallet balance is read from the mall wallet API."
+    elif kind == "sign":
+        state["reads"] = int(state.get("reads", 0)) + 1
+    elif kind == "streetlight":
+        state["on"] = not bool(state.get("on", True))
+    elif kind == "decoration":
+        state["rotation"] = (int(state.get("rotation", 0)) + 90) % 360
+    elif kind == "transit_interface":
+        if action == "depart":
+            state["last_departure"] = time.time()
+            extra["note"] = "Record the destination with /api/world/destinations/{id}/visit."
+    elif kind == "environmental_control":
+        current = state.get("preset", "day")
+        index = ENVIRONMENT_PRESETS.index(current) if current in ENVIRONMENT_PRESETS else 0
+        state["preset"] = ENVIRONMENT_PRESETS[(index + 1) % len(ENVIRONMENT_PRESETS)]
+    return state, extra
 
 
 def interact(
@@ -223,86 +298,41 @@ def interact(
 
     Unknown actions are rejected. State transitions are deterministic, so two
     clients observing the same object converge on the same state after an
-    interaction. With ``shared=True`` (public venues only) the transition
-    applies to the venue-wide row under that owner's lock, so concurrent
-    toggles by different visitors serialise instead of diverging.
+    interaction. The write is an atomic compare-and-swap on the row's version
+    (``interaction_count``), so concurrent interactions — including from other
+    gateway processes — serialise instead of silently losing a transition.
     """
     action = (action or "").strip().lower()
     definition = _definition(kind)
     if action not in definition["actions"]:
         raise WorldObjectError(422, f"Unsupported action '{action}' for {kind}; use one of {', '.join(definition['actions'])}")
 
-    with _user_lock(_owner_id(user_id, location_id, shared)):
-        row = get_or_create(db, user_id, object_key, kind, location_id, shared=shared)
-        state = {**definition["default_state"], **(row.state or {})}
-        extra: Dict[str, Any] = {}
-
-        if row.kind == "door":
-            if action == "open":
-                if state.get("locked"):
-                    raise WorldObjectError(409, "The door is locked")
-                state["open"] = True
-            elif action == "close":
-                state["open"] = False
-            elif action == "lock":
-                state["locked"] = True
-                state["open"] = False
-            elif action == "unlock":
-                state["locked"] = False
-        elif row.kind == "elevator":
-            floor = int(state.get("floor", 0))
-            top = int(state.get("max_floor", 3))
-            if action == "call":
-                state["doors_open"] = True
-            elif action == "ride_up":
-                floor = min(top, floor + 1)
-            elif action == "ride_down":
-                floor = max(0, floor - 1)
-            elif action == "open_doors":
-                state["doors_open"] = True
-            elif action == "close_doors":
-                state["doors_open"] = False
-            state["floor"] = floor
-        elif row.kind == "escalator":
-            state["direction"] = "up" if action == "ride_up" else "down"
-        elif row.kind in ("furniture", "bench"):
-            state["occupied"] = action == "sit"
-            if row.kind == "furniture":
-                state["mode"] = "seated" if action == "sit" else "idle"
-        elif row.kind == "info_display":
-            state["page"] = int(state.get("page", 0)) + (1 if action == "next" else 0)
-        elif row.kind == "vending_machine":
-            if action == "dispense":
-                item = str((payload or {}).get("item") or "").strip()[:60]
-                if not item:
-                    raise WorldObjectError(422, "Choose an item to dispense")
-                state["dispensed"] = int(state.get("dispensed", 0)) + 1
-                state["last_item"] = item
-        elif row.kind == "atm":
-            if action == "balance":
-                state["last_action"] = "balance"
-                extra["note"] = "Virtual Orvyne credits only; the wallet balance is read from the mall wallet API."
-        elif row.kind == "sign":
-            state["reads"] = int(state.get("reads", 0)) + 1
-        elif row.kind == "streetlight":
-            state["on"] = not bool(state.get("on", True))
-        elif row.kind == "decoration":
-            state["rotation"] = (int(state.get("rotation", 0)) + 90) % 360
-        elif row.kind == "transit_interface":
-            if action == "depart":
-                state["last_departure"] = time.time()
-                extra["note"] = "Record the destination with /api/world/destinations/{id}/visit."
-        elif row.kind == "environmental_control":
-            current = state.get("preset", "day")
-            index = ENVIRONMENT_PRESETS.index(current) if current in ENVIRONMENT_PRESETS else 0
-            state["preset"] = ENVIRONMENT_PRESETS[(index + 1) % len(ENVIRONMENT_PRESETS)]
-
-        row.state = state
-        row.interaction_count = int(row.interaction_count or 0) + 1
-        row.last_interacted_at = _now()
-        db.commit()
-        db.refresh(row)
-        return {**_row_payload(row), "action": action, "available_actions": list(definition["actions"]), **extra}
+    owner = _owner_id(user_id, location_id, shared)
+    with _user_lock(owner):
+        for _ in range(8):
+            row = get_or_create(db, user_id, object_key, kind, location_id, shared=shared)
+            db.refresh(row)
+            state = {**definition["default_state"], **(row.state or {})}
+            state, extra = _transition(row.kind, state, action, payload)
+            expected_version = int(row.interaction_count or 0)
+            result = db.execute(
+                update(database.InteractiveObjectStates)
+                .where(
+                    database.InteractiveObjectStates.id == row.id,
+                    database.InteractiveObjectStates.interaction_count == expected_version,
+                )
+                .values(
+                    state=state,
+                    interaction_count=expected_version + 1,
+                    last_interacted_at=_now(),
+                )
+            )
+            if int(result.rowcount or 0) == 1:
+                db.commit()
+                db.refresh(row)
+                return {**_row_payload(row), "action": action, "available_actions": list(definition["actions"]), **extra}
+            db.rollback()
+        raise WorldObjectError(409, "The object changed concurrently; please retry")
 
 
 def list_objects(db: Session, user_id: str, location_id: Optional[str] = None) -> list[Dict[str, Any]]:
@@ -344,11 +374,33 @@ def record_destination_visit(db: Session, user_id: str, destination_id: str, cat
             visit_count=1,
         )
         db.add(row)
+        try:
+            with db.begin_nested():
+                db.flush()
+            db.commit()
+            db.refresh(row)
+        except IntegrityError:
+            # Another process recorded the first visit; converge and increment.
+            db.rollback()
+            row = db.query(database.WorldDestinationVisits).filter_by(
+                user_id=user_id, destination_id=dest,
+            ).one()
+            row.visit_count = int(row.visit_count or 0) + 1
+            row.last_visited_at = _now()
+            db.commit()
+            db.refresh(row)
     else:
-        row.visit_count = int(row.visit_count or 0) + 1
-        row.last_visited_at = _now()
-    db.commit()
-    db.refresh(row)
+        # Atomic increment so concurrent visits from two devices are not lost.
+        db.execute(
+            update(database.WorldDestinationVisits)
+            .where(database.WorldDestinationVisits.id == row.id)
+            .values(
+                visit_count=database.WorldDestinationVisits.visit_count + 1,
+                last_visited_at=_now(),
+            )
+        )
+        db.commit()
+        db.refresh(row)
     return {
         "destination_id": row.destination_id,
         "category": row.category,

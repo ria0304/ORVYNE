@@ -118,13 +118,17 @@ async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_curren
                       }))
     from . import inventory_service
     garment = _tryon_garment_payload(body)
-    inventory_service.record_tryon_garment(
-        db=database.get_db_session(),
-        user_id=auth_user_id,
-        garment=garment,
-        category=body.category,
-        commit=True,
-    )
+    db = database.get_db_session()
+    try:
+        inventory_service.record_tryon_garment(
+            db=db,
+            user_id=auth_user_id,
+            garment=garment,
+            category=body.category,
+            commit=True,
+        )
+    finally:
+        db.close()
     return {"source": "tryon", "pipeline": "image-based", **result}
 
 

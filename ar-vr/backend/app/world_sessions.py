@@ -146,20 +146,28 @@ def record_entry(db: Session, user_id: str, destination_id: str) -> Dict[str, An
         )
         db.add(row)
         try:
-            db.commit()
+            with db.begin_nested():
+                db.flush()
         except IntegrityError:
-            # A concurrent request created the row first as __exc: update it instead.
+            # A concurrent request created the row first; update it instead.
             db.rollback()
-            row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).one()
+            row = db.query(database.WorldDestinationSessions).filter_by(
+                user_id=user_id, destination_id=destination,
+            ).one()
             row.entered_count = int(row.entered_count or 0) + 1
-            row.phase = "active"
-            row.last_phase = "active"
-            db.commit()
     else:
         row.entered_count = int(row.entered_count or 0) + 1
-        row.phase = "active"
-        row.last_phase = "active"
-        db.commit()
+    row.phase = "active"
+    row.last_phase = "active"
+    # Only one destination is active per player, so reconnecting/restoring is
+    # unambiguous even after a client disconnect without an explicit exit.
+    db.query(database.WorldDestinationSessions).filter(
+        database.WorldDestinationSessions.user_id == user_id,
+        database.WorldDestinationSessions.destination_id != destination,
+        database.WorldDestinationSessions.phase == "active",
+    ).update({database.WorldDestinationSessions.phase: "idle"}, synchronize_session=False)
+    db.commit()
+    db.refresh(row)
     return _session_payload(row)
 
 

@@ -11,6 +11,7 @@ introduced.
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from collections import defaultdict
@@ -134,21 +135,35 @@ class MetricsRegistry:
 METRICS = MetricsRegistry()
 
 # Gateway request metrics.
-METRICS.declare("counter", "orvyne_http_requests_total", "HTTP requests handled by the gateway.", )
+METRICS.declare("counter", "orvyne_sync_jobs_total", "Synchronization jobs across services (wya, velaris, tryon, batisse)", )
+METRICS.declare("counter", "orvyne_sync_jobs_failed_total", "Failed sync jobs before reconciliation")
+METRICS.declare("counter", "orvyne_sync_jobs_succeeded_total", "Sync jobs that succeeded via reconciliation")
+METRICS.declare("counter", "orvyne_luna_provider_mode", "Live vs mock Luna provider mode: 1=live, 0=mock")
+METRICS.declare("counter", "orvyne_luna_calls_total", "Total Luna provider calls (live+mock)")
+METRICS.declare("counter", "orvyne_luna_calls_failed_total", "Luna provider calls that failed/errored")
+# Presence WebSocket metrics.
 METRICS.declare(
-    "histogram",
-    "orvyne_http_request_duration_seconds",
-    "Gateway request latency in seconds.",
+    "counter",
+    "orvyne_presence_connections_total",
+    "WebSocket presence connection lifecycle events (connect/disconnect).",
 )
-# Downstream adapter metrics.
-METRICS.declare("counter", "orvyne_downstream_requests_total", "Requests sent to downstream ORVYNE services.")
+# Inventory sync job metrics.
 METRICS.declare(
-    "histogram",
-    "orvyne_downstream_request_duration_seconds",
-    "Downstream service call latency in seconds.",
+    "counter",
+    "orvyne_sync_jobs_total",
+    "Inventory sync jobs by service, job type and outcome.",
 )
-# Feature-scope metrics.
-METRICS.declare("counter", "orvyne_feature_frozen_total", "Requests refused because a feature is frozen by scope.")
+METRICS.declare(
+    "counter",
+    "orvyne_sync_reconciliation_retries_total",
+    "Inventory sync job reconciliation retries by service, job type and outcome.",
+)
+# Luna provider metrics.
+METRICS.declare(
+    "counter",
+    "orvyne_luna_calls_total",
+    "Luna provider calls by mode and outcome.",
+)
 
 
 def record_http_request(method: str, path: str, status: int, duration_seconds: float) -> None:
@@ -168,6 +183,32 @@ def record_downstream_request(service: str, status: str, duration_seconds: float
 
 def record_frozen_feature(feature: str) -> None:
     METRICS.inc("orvyne_feature_frozen_total", {"feature": feature})
+
+
+def record_presence_connection(event: str) -> None:
+    with contextlib.suppress(Exception):
+        METRICS.inc("orvyne_presence_connections_total", {"event": event})
+
+
+def record_sync_job(service: str, job_type: str, outcome: str) -> None:
+    with contextlib.suppress(Exception):
+        METRICS.inc(
+            "orvyne_sync_jobs_total",
+            {"service": service, "job_type": job_type, "outcome": outcome},
+        )
+
+
+def record_sync_reconciliation(service: str, job_type: str, outcome: str) -> None:
+    with contextlib.suppress(Exception):
+        METRICS.inc(
+            "orvyne_sync_reconciliation_retries_total",
+            {"service": service, "job_type": job_type, "outcome": outcome},
+        )
+
+
+def record_luna_call(mode: str, outcome: str) -> None:
+    with contextlib.suppress(Exception):
+        METRICS.inc("orvyne_luna_calls_total", {"mode": mode, "outcome": outcome})
 
 
 class Timer:

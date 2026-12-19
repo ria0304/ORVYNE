@@ -8,7 +8,17 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from httpx import AsyncClient
 
-from . import config, database, luna_chat_actions, luna_context, luna_intent, luna_memory, luna_service, luna_tools
+from . import (
+    config,
+    database,
+    luna_chat_actions,
+    luna_context,
+    luna_intent,
+    luna_memory,
+    luna_service,
+    luna_tools,
+    metrics,
+)
 from .auth import get_current_user, get_wya_token
 from .gateway_helpers import _activity_dedupe, _record_activity
 from .request_context import REQUEST_ID_HEADER, client_ip_var, get_request_id
@@ -419,13 +429,18 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
         return {**reply, "reply": text, "tool_action": tool_action}
 
     if config.LUNA_CHAT_MODE == "mock":
-        reply = luna_service.mock_chat(
-            body.message,
-            resolved_intent,
-            config.LUNA_MOCK_FIXTURE_PATH,
-            context=payload["context"],
-            memory=payload["memory"],
-        )
+        try:
+            reply = luna_service.mock_chat(
+                body.message,
+                resolved_intent,
+                config.LUNA_MOCK_FIXTURE_PATH,
+                context=payload["context"],
+                memory=payload["memory"],
+            )
+        except Exception:
+            metrics.record_luna_call("mock", "failure")
+            raise
+        metrics.record_luna_call("mock", "success")
         reply = with_tool(reply)
         _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), resolved_intent, "mock-fixture")
         _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent},
@@ -466,9 +481,15 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     async def run(token: str):
         return await _post_wya_luna_chat(token, wya_payload, client_ip_var.get())
 
-    data = await _wya_call(auth_user_id, run)
+    try:
+        data = await _wya_call(auth_user_id, run)
+    except Exception:
+        metrics.record_luna_call("live", "failure")
+        raise
     if not isinstance(data, dict):
+        metrics.record_luna_call("live", "failure")
         raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
+    metrics.record_luna_call("live", "success")
     result = with_tool(luna_service.live_chat_response(data, resolved_intent))
     _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), resolved_intent, str(result.get("source") or "wya-luna-router"))
     _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent},

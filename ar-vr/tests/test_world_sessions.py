@@ -227,3 +227,13 @@ def test_batisse_home_built_bridge_event_awards_xp_once(isolated_client):
 
     progress = isolated_client.get("/api/identity/progress", headers=headers).json()
     assert progress["mastery"]["pillars"]["architect"]["xp"] == 30
+
+
+def test_only_one_destination_is_active_after_switching(isolated_client):
+    headers = auth_headers("switch-user")
+    isolated_client.post("/api/world/sessions/enter", headers=headers, json={"destination_id": "orvyne-museum", "destination_kind": "interior"})
+    isolated_client.post("/api/world/sessions/enter", headers=headers, json={"destination_id": "orvyne-beach", "destination_kind": "exterior"})
+    listing = isolated_client.get("/api/world/sessions", headers=headers).json()
+    assert listing["active"] == "orvyne-beach"
+    active = [row for row in listing["sessions"] if row["phase"] == "active"]
+    assert [row["destination_id"] for row in active] == ["orvyne-beach"]

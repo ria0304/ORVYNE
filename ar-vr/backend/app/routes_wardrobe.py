@@ -499,7 +499,7 @@ async def _wardrobe_with_permissions(auth_user_id: str, target_user_id: str | No
     from .services.wya_service import get_wya_service
     
     svc = get_wya_service()
-    wya_token = await get_wya_token(auth_user_id)
+    wya_token = get_wya_token(auth_user_id)
     
     # Get the base wardrobe
     wya_items = await svc.get_wardrobe(wya_token)
@@ -519,9 +519,11 @@ async def _wardrobe_with_permissions(auth_user_id: str, target_user_id: str | No
                 return []
             
             # User has permission - fetch their wardrobe
-            wya_token_target = await get_wya_token(target_user_id)
-            if wya_token_target:
-                wya_items = await svc.get_wardrobe(wya_token_target)
+            try:
+                wya_token_target = get_wya_token(target_user_id)
+            except HTTPException:
+                return []
+            wya_items = await svc.get_wardrobe(wya_token_target)
         
         # Process items
         items = wya_items if isinstance(wya_items, list) else []

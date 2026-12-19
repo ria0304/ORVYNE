@@ -32,7 +32,7 @@ from typing import Any, Dict
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from . import database
+from . import database, metrics
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ def _record_sync_job(
         )
     )
     db.flush()
+    metrics.record_sync_job(service, job_type, status)
 
 
 def resolve_sync_jobs(
@@ -92,7 +93,10 @@ def resolve_sync_jobs(
         .values(status="succeeded", completed_at=datetime.now(timezone.utc))
     )
     db.flush()
-    return int(result.rowcount or 0)
+    resolved = int(result.rowcount or 0)
+    if resolved:
+        metrics.record_sync_job(service, job_type, "succeeded")
+    return resolved
 
 
 def get_pending_sync_jobs(
@@ -140,6 +144,7 @@ def reconcile_sync_jobs(
                         job["id"],
                     )
                     still_failed += 1
+                    metrics.record_sync_reconciliation(service, job_type, "still_failed")
                     continue
                 sync_wya_wardrobe(db, user_id, wya_wardrobe)
                 db.execute(
@@ -148,9 +153,11 @@ def reconcile_sync_jobs(
                     .values(status="succeeded", completed_at=now)
                 )
                 succeeded += 1
+                metrics.record_sync_reconciliation(service, job_type, "succeeded")
             else:
                 # Unknown job type; mark as still failed
                 still_failed += 1
+                metrics.record_sync_reconciliation(service, job_type, "still_failed")
         except Exception as exc:
             logger.warning(
                 "Sync job reconciliation failed for user %s job %s: %s",
@@ -159,6 +166,9 @@ def reconcile_sync_jobs(
                 exc, exc_info=True,
             )
             still_failed += 1
+            metrics.record_sync_reconciliation(
+                job.get("service", "unknown"), job.get("job_type", "unknown"), "still_failed"
+            )
 
     db.flush()
     return {"total": len(jobs), "succeeded": succeeded, "still_failed": still_failed}

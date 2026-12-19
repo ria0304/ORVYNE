@@ -750,3 +750,37 @@ def test_record_sync_job_honours_status_and_resolve_clears_failures(db_session):
     db_session.commit()
     assert resolved == 1
     assert inventory_service.get_pending_sync_jobs(db_session, "status-user") == []
+
+
+def test_tryon_item_identity_is_canonical_for_long_data_urls(db_session):
+    import base64
+
+    from app import routes_tryon
+
+    data_a = "data:image/png;base64," + base64.b64encode(b"a" * 400).decode()
+    data_b = "data:image/png;base64," + base64.b64encode(b"b" * 400).decode()
+    body_a = routes_tryon.TryOnBody(garment_image_url=data_a, category="top")
+    body_b = routes_tryon.TryOnBody(garment_image_url=data_b, category="top")
+    payload_a = routes_tryon._tryon_garment_payload(body_a)
+    payload_b = routes_tryon._tryon_garment_payload(body_b)
+
+    assert payload_a["item_id"] != payload_b["item_id"]
+    assert len(payload_a["item_id"]) <= 255
+    assert payload_a["item_id"].startswith("tryon:")
+    assert payload_a["name"] == "TryOn top garment"
+
+    # Short asset references keep their readable identity.
+    short = routes_tryon._tryon_garment_payload(
+        routes_tryon.TryOnBody(garment_image_url="/static/g.png", category="top")
+    )
+    assert short["item_id"] == "tryon:/static/g.png"
+
+    row_a = inventory_service.record_tryon_garment(
+        db_session, "tryon-owner", payload_a, category="top",
+    )
+    row_b = inventory_service.record_tryon_garment(
+        db_session, "tryon-owner", payload_b, category="top",
+    )
+    db_session.commit()
+    assert row_a is not None and row_b is not None and row_a.id != row_b.id
+    assert len(inventory_service.list_owned(db_session, "tryon-owner", kind="garment")) == 2

@@ -208,6 +208,15 @@ def validate_upload_file(
                 detail=f"{field_name}: file extension '{ext}' does not match detected content type '{detected_mime}'",
             )
 
+        # SVG is active content: sanitize it in place so consumers never see
+        # scripts, event handlers or external references.
+        if detected_mime == "image/svg+xml":
+            sanitized = sanitize_svg(content)
+            file.file.seek(0)
+            file.file.write(sanitized)
+            file.file.truncate()
+            content = sanitized
+
         # Reset file position for later reading
         file.file.seek(0)
 
@@ -234,36 +243,99 @@ def validate_image_dimensions(
     file: UploadFile,
     max_width: int = 4096,
     max_height: int = 4096,
-) -> Optional[dict[str, Any]]:
-    """Validate image dimensions are within safe bounds.
+) -> dict[str, Any]:
+    """Validate an image by fully decoding it with strict resource bounds.
 
-    Uses fast PIL/Pillow check if available, otherwise returns basic info.
+    A failed or malicious image must fail the upload — never silently pass.
+    Protects against decompression bombs by capping pixel count before decode
+    and uses ``verify()`` to detect truncated/malformed image data.
     """
+    from PIL import Image, ImageFile
+
+    file.file.seek(0)
+    previous_max_pixels = Image.MAX_IMAGE_PIXELS
     try:
-        from PIL import Image
+        # Bound total pixels to guard against decompression bombs (default ~89M
+        # is far too generous for uploads).
+        Image.MAX_IMAGE_PIXELS = 20_000_000
+        ImageFile.LOAD_TRUNCATED_IMAGES = False
         img = Image.open(file.file)
         width, height = img.size
-        if width > max_width:
+        if width <= 0 or height <= 0:
+            raise HTTPException(status_code=422, detail="Image has invalid dimensions")
+        if width > max_width or height > max_height:
             raise HTTPException(
                 status_code=400,
-                detail=f"Image width {width} exceeds maximum {max_width}",
+                detail=f"Image dimensions {width}x{height} exceed maximum {max_width}x{max_height}",
             )
-        if height > max_height:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Image height {height} exceeds maximum {max_height}",
-            )
-        # Reset file position
+        fmt = img.format
+        # verify() checks file integrity without allocating pixel memory;
+        # then a fresh open + load() forces full decode to catch truncation.
+        img.verify()
         file.file.seek(0)
-        return {"width": width, "height": height, "format": img.format}
-    except ImportError:
-        # PIL not available - skip dimension check but still validate size
+        decoded = Image.open(file.file)
+        decoded.load()
         file.file.seek(0)
-        return None
+        return {"width": width, "height": height, "format": fmt}
+    except HTTPException:
+        file.file.seek(0)
+        raise
     except Exception as e:
-        logger.warning("Image dimension check failed: %s", e, exc_info=True)
+        # Decompression bomb / truncated / malformed image -> hard failure.
         file.file.seek(0)
-        return None
+        raise HTTPException(status_code=422, detail="Image could not be decoded safely") from e
+    finally:
+        Image.MAX_IMAGE_PIXELS = previous_max_pixels
+
+
+# SVG elements/attributes that can execute code or fetch external resources.
+_SVG_DANGEROUS_ELEMENTS = frozenset({
+    "script", "foreignobject", "iframe", "object", "embed", "animate",
+    "animatetransform", "set", "handler", "audio", "video",
+})
+_SVG_DANGEROUS_ATTR_PREFIXES = ("on",)
+_SVG_DANGEROUS_URL_ATTRS = frozenset({"href", "xlink:href", "src", "filter", "fill", "stroke", "mask", "clip-path"})
+
+
+def sanitize_svg(content: bytes) -> bytes:
+    """Parse and sanitize an SVG, rejecting unsafe constructs.
+
+    Uses defusedxml to block XXE/entity expansion attacks. Rejects scripting
+    elements, event-handler attributes and external URL references. Returns
+    a re-serialized, safe SVG. Raises HTTPException for unsafe/invalid SVG.
+    """
+    from defusedxml import ElementTree as SafeET
+
+    try:
+        root = SafeET.fromstring(content)
+    except Exception as e:
+        raise HTTPException(status_code=422, detail="SVG is not well-formed XML") from e
+
+    tag = root.tag.split("}")[-1].lower() if isinstance(root.tag, str) else ""
+    if tag != "svg":
+        raise HTTPException(status_code=422, detail="SVG root element is missing")
+
+    def walk(elem) -> None:
+        local = elem.tag.split("}")[-1].lower() if isinstance(elem.tag, str) else ""
+        if local in _SVG_DANGEROUS_ELEMENTS:
+            raise HTTPException(status_code=422, detail=f"SVG contains disallowed element: {local}")
+        for key, value in list(elem.attrib.items()):
+            lkey = key.split("}")[-1].lower()
+            if lkey.startswith(_SVG_DANGEROUS_ATTR_PREFIXES) or lkey in ("href", "xlink:href"):
+                # Allow only data: URIs for embedded images.
+                if not str(value).strip().lower().startswith("data:"):
+                    raise HTTPException(status_code=422, detail="SVG contains disallowed external reference")
+            elif lkey in _SVG_DANGEROUS_URL_ATTRS and "url(" in str(value).lower():
+                if "data:" not in str(value).lower():
+                    raise HTTPException(status_code=422, detail="SVG contains disallowed external URL")
+        for child in elem:
+            walk(child)
+
+    walk(root)
+    try:
+        return SafeET.tostring(root, encoding="utf-8")
+    except Exception as e:
+        raise HTTPException(status_code=422, detail="SVG could not be serialized") from e
 
 
 def validate_asset_processing_output(

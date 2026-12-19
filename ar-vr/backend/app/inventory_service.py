@@ -1089,7 +1089,8 @@ def debit(db: Any, user_id: str, item_id: str, quantity: int = 1) -> bool:
                     "transaction_purpose": "consumption",
                 },
                 outcome="success",
-            )
+            ),
+            db=db,
         )
     return remaining == 0
 

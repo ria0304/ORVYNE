@@ -23,7 +23,7 @@ from typing import Any, Dict, Set
 
 from sqlalchemy.orm import Session
 
-from .models_accounts import Account, Permission
+from .models_accounts import Permission
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,20 @@ logger = logging.getLogger(__name__)
 ROLE_CAN_MODIFY: set[str] = {"owner", "collaborator", "administrator"}
 ROLE_CAN_ADMIN: set[str] = {"administrator"}
 ROLE_CAN_VIEW: set[str] = {"owner", "collaborator", "visitor", "public_viewer"}
+
+# Resources where administrator override is NOT implicit. Sensitive financial,
+# ownership and permission changes require an explicit administrator grant
+# from the caller (allowed_roles must contain "administrator").
+SENSITIVE_RESOURCE_TYPES: frozenset[str] = frozenset({
+    "wallet", "financial", "ownership_transfer", "permission", "account",
+})
+
+# System-wide sensitive operations require an explicit administrator role in
+# allowed_roles as well as an active admin grant.
+SENSITIVE_ACTIONS: frozenset[str] = frozenset({
+    "transfer_ownership", "manage_permissions", "manage_collaborators",
+    "financial_operation", "delete_account",
+})
 
 
 # ── Core permission check ───────────────────────────────────────────────────
@@ -71,6 +85,21 @@ def check_resource_permission(
     """
     if allowed_roles is None:
         allowed_roles = ROLE_CAN_VIEW
+
+    # Administrator override: a non-revoked administrator grant grants the
+    # documented operational override for ordinary resource checks. It does
+    # NOT bypass authentication or account status — those are enforced by
+    # get_current_user before this is called. Sensitive operations (wallet,
+    # financial, ownership transfer and permission management) are exempt
+    # from the blanket override: the caller must explicitly include the
+    # "administrator" role for those.
+    if user_is_admin(db, user_id):
+        if resource_type not in SENSITIVE_RESOURCE_TYPES:
+            return True
+        # Sensitive resources still honour an admin, but only when the caller
+        # explicitly grants the administrator role for the operation.
+        if "administrator" in allowed_roles:
+            return True
 
     # public_viewer means anyone can view without an explicit grant
     if "public_viewer" in allowed_roles:
@@ -259,25 +288,20 @@ def user_can_execute_luna_tool(db: Session, user_id: str, tool_name: str) -> boo
 # ── Session management helpers ──────────────────────────────────────────────
 
 def user_has_active_session(db: Session, user_id: str, session_id: str) -> bool:
-    """Check if a specific session ID is still active for the user."""
-    acct = db.query(Account).filter_by(id=user_id).first()
-    if acct is None:
-        return False
-    stored_sessions: dict[str, Any] = dict(acct.session_ids or {})
-    return session_id in stored_sessions
+    """Check if a specific session ID is still active for the user.
+
+    The persistent ``UserSession`` table is the single authoritative source.
+    """
+    from .session_manager import session_is_valid
+
+    return session_is_valid(db, session_id, user_id)
 
 
 def revoke_user_session(db: Session, user_id: str, session_id: str) -> None:
-    """Revoke a specific user session (e.g., after logout from one device)."""
-    acct = db.query(Account).filter_by(id=user_id).first()
-    if acct is not None:
-        stored_sessions: dict[str, Any] = dict(acct.session_ids or {})
-        stored_sessions.pop(session_id, None)
-        acct.session_ids = stored_sessions  # type: ignore[assignment]
-        # If no sessions remain, increment token_version to invalidate old tokens
-        if not stored_sessions:
-            acct.token_version = int(acct.token_version or 0) + 1  # type: ignore[assignment]
-        db.commit()
+    """Revoke a specific user session (delegate to authoritative session store)."""
+    from .session_manager import revoke_session
+
+    revoke_session(db, user_id, session_id)
 
 
 # ── Audit logging ───────────────────────────────────────────────────────────
@@ -367,14 +391,20 @@ class AuditEvent:
         }
 
 
-def log_audit_event(event: AuditEvent) -> None:
+def log_audit_event(event: AuditEvent, *, db: Session | None = None) -> None:
     """Record a security-relevant event to the audit log.
 
     Critical security/financial/recovery events are persisted to the
     append-only ``audit_log`` table (no update/delete path exists). Other
-    events are emitted to structured logs. Persisting an event uses its own
-    DB session so a caller's transaction cannot roll it back; failures are
-    logged but never surface to break an otherwise successful operation.
+    events are emitted to structured logs.
+
+    Pass ``db`` when the caller already has an open transaction: on SQLite a
+    single writer holds the database lock, so a second connection would wait
+    (up to the busy timeout) on the caller's own lock. Joining the caller's
+    transaction keeps the audit row atomic with the operation it describes.
+    Without ``db`` the event is persisted on its own session so a caller's
+    transaction cannot roll it back. Failures are logged but never surface to
+    break an otherwise successful operation.
     """
     from . import metrics
 
@@ -393,32 +423,42 @@ def log_audit_event(event: AuditEvent) -> None:
     metrics.record_audit_event(event.event_type, event.outcome)
 
     if event.event_type in AuditEvent.PERSISTED_EVENTS:
-        _persist_audit_event(event)
+        _persist_audit_event(event, db=db)
 
 
-def _persist_audit_event(event: AuditEvent) -> bool:
+def _audit_row(event: AuditEvent) -> Any:
+    from . import database
+
+    return database.AuditLog(
+        event_type=event.event_type,
+        user_id=event.user_id,
+        resource_type=event.resource_type,
+        resource_id=event.resource_id,
+        details=event.details,
+        outcome=event.outcome,
+        ip_address=event.ip_address,
+        user_agent=event.user_agent,
+        correlation_id=event.correlation_id,
+    )
+
+
+def _persist_audit_event(event: AuditEvent, *, db: Session | None = None) -> bool:
     """Persist an audit event to the durable append-only store."""
     try:
         from . import database
 
-        db = database.get_db_session()
+        if db is not None:
+            # Join the caller's transaction (see log_audit_event docstring).
+            db.add(_audit_row(event))
+            db.flush()
+            return True
+        own = database.get_db_session()
         try:
-            row = database.AuditLog(
-                event_type=event.event_type,
-                user_id=event.user_id,
-                resource_type=event.resource_type,
-                resource_id=event.resource_id,
-                details=event.details,
-                outcome=event.outcome,
-                ip_address=event.ip_address,
-                user_agent=event.user_agent,
-                correlation_id=event.correlation_id,
-            )
-            db.add(row)
-            db.commit()
+            own.add(_audit_row(event))
+            own.commit()
             return True
         finally:
-            db.close()
+            own.close()
     except Exception:
         logger.warning("Failed to persist audit event %s", event.event_type, exc_info=True)
         return False

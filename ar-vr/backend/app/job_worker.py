@@ -92,20 +92,41 @@ def submit_job(
         return dict(existing_by_id)
 
     deadline = _now() + timedelta(seconds=execution_deadline_seconds) if execution_deadline_seconds else None
-    db.execute(
-        database.JOBS_TABLE.insert().values(
-            job_id=job_id,
-            status="pending",
-            retry_count=0,
-            max_retries=max_retries,
-            execution_deadline=deadline,
-            idempotency_key=idempotency_key,
-            job_type=job_type,
-            payload=payload or {},
-            created_at=_now(),
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        db.execute(
+            database.JOBS_TABLE.insert().values(
+                job_id=job_id,
+                status="pending",
+                retry_count=0,
+                max_retries=max_retries,
+                execution_deadline=deadline,
+                idempotency_key=idempotency_key,
+                job_type=job_type,
+                payload=payload or {},
+                created_at=_now(),
+            )
         )
-    )
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        # A concurrent submission won the unique constraint race. Return the
+        # existing job rather than surfacing an error or creating duplicates.
+        db.rollback()
+        if idempotency_key:
+            existing = db.execute(
+                select(database.JOBS_TABLE).where(
+                    database.JOBS_TABLE.c.idempotency_key == idempotency_key
+                )
+            ).mappings().first()
+            if existing:
+                return dict(existing)
+        existing_by_id = db.execute(
+            select(database.JOBS_TABLE).where(database.JOBS_TABLE.c.job_id == job_id)
+        ).mappings().first()
+        if existing_by_id:
+            return dict(existing_by_id)
+        raise
     return get_job(db, job_id)
 
 
@@ -116,64 +137,106 @@ def get_job(db: Session, job_id: str) -> Dict[str, Any]:
     return dict(row) if row else {}
 
 
-def claim_job(db: Session, worker_id: str) -> Optional[Dict[str, Any]]:
-    """Atomically claim one pending/expired job for a worker.
-
-    Uses a compare-and-swap UPDATE with a RETURNING clause so that exactly one
-    worker can claim a job even when multiple workers race.
-    """
-    now = _now()
-    # A job is claimable if it is pending (and not scheduled for future retry),
-    # or a running job whose lease has expired (crashed worker).
-    claimable = (
-        ((database.JOBS_TABLE.c.status == "pending") &
-         ((database.JOBS_TABLE.c.next_retry_at.is_(None)) |
-          (database.JOBS_TABLE.c.next_retry_at <= now)))
+def _claimable_filter(now: datetime):
+    """SQL predicate for jobs that may be claimed right now."""
+    j = database.JOBS_TABLE.c
+    return (
+        ((j.status == "pending") &
+         ((j.next_retry_at.is_(None)) | (j.next_retry_at <= now)))
         |
-        ((database.JOBS_TABLE.c.status == "running") &
-         (database.JOBS_TABLE.c.lease_expires_at < now))
+        ((j.status == "running") & (j.lease_expires_at < now))
     )
-    stmt = (
-        database.JOBS_TABLE.update()
-        .where(claimable)
-        .values(
-            status="running",
-            worker_id=worker_id,
-            lease_expires_at=now + timedelta(seconds=LEASE_SECONDS),
-            updated_at=now,
+
+
+def claim_job(db: Session, worker_id: str, *, max_attempts: int = 5) -> Optional[Dict[str, Any]]:
+    """Atomically claim exactly one job for a worker.
+
+    A single UPDATE that updates every claimable row would mark many jobs
+    running while returning only one — leaving the rest orphaned. Instead we:
+
+    1. Select ONE candidate id (FOR UPDATE SKIP LOCKED on PostgreSQL, plain
+       LIMIT 1 on SQLite), ordered oldest-first.
+    2. Conditional UPDATE by primary key re-checking the claimable predicate,
+       so concurrent workers cannot both claim the same row (the loser's
+       UPDATE matches zero rows because the winner already changed status).
+
+    Returns the exact row claimed, or None if no claimable job was available.
+    """
+    j = database.JOBS_TABLE.c
+    for _ in range(max_attempts):
+        now = _now()
+        claimable = _claimable_filter(now)
+        # Step 1: pick a single candidate id.
+        candidate_query = (
+            select(j.id)
+            .where(claimable)
+            .order_by(j.created_at.asc(), j.id.asc())
+            .limit(1)
         )
-        .returning(database.JOBS_TABLE)
+        try:
+            dialect = db.get_bind().dialect.name
+        except Exception:
+            dialect = database.engine.dialect.name
+        if dialect == "postgresql":
+            candidate_query = candidate_query.with_for_update(skip_locked=True)
+        candidate_id = db.execute(candidate_query).scalar_one_or_none()
+        if candidate_id is None:
+            db.commit()
+            return None
+        # Step 2: conditional CAS update on exactly that id.
+        stmt = (
+            database.JOBS_TABLE.update()
+            .where((j.id == candidate_id) & _claimable_filter(now))
+            .values(
+                status="running",
+                worker_id=worker_id,
+                lease_expires_at=now + timedelta(seconds=LEASE_SECONDS),
+                claim_generation=j.claim_generation + 1,
+                updated_at=now,
+            )
+            .returning(database.JOBS_TABLE)
+        )
+        row = db.execute(stmt).mappings().first()
+        db.commit()
+        if row is not None:
+            return dict(row)
+        # Another worker won this candidate; try the next one.
+    return None
+
+
+def heartbeat(db: Session, job_id: str, worker_id: str, *, claim_generation: int | None = None) -> bool:
+    """Renew a job's lease. Returns False if the job is no longer owned.
+
+    When claim_generation is provided, renewal only succeeds for the exact
+    claim, so a stale worker cannot keep a job it no longer owns.
+    """
+    j = database.JOBS_TABLE.c
+    conditions = (
+        (j.job_id == job_id) & (j.worker_id == worker_id) & (j.status == "running")
     )
-    row = db.execute(stmt).mappings().first()
-    db.commit()
-    return dict(row) if row else None
-
-
-def heartbeat(db: Session, job_id: str, worker_id: str) -> bool:
-    """Renew a job's lease. Returns False if the job is no longer owned."""
+    if claim_generation is not None:
+        conditions = conditions & (j.claim_generation == claim_generation)
     result = db.execute(
-        database.JOBS_TABLE.update()
-        .where(
-            (database.JOBS_TABLE.c.job_id == job_id) &
-            (database.JOBS_TABLE.c.worker_id == worker_id) &
-            (database.JOBS_TABLE.c.status == "running")
-        )
+        database.JOBS_TABLE.update().where(conditions)
         .values(lease_expires_at=_now() + timedelta(seconds=LEASE_SECONDS))
     )
     db.commit()
     return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
-def complete_job(db: Session, job_id: str, worker_id: str, result_data: Dict[str, Any]) -> bool:
-    """Mark a job succeeded. Only the owning worker can complete it."""
+def complete_job(db: Session, job_id: str, worker_id: str, result_data: Dict[str, Any],
+                 *, claim_generation: int | None = None) -> bool:
+    """Mark a job succeeded. Only the owning worker of the active claim can
+    complete it. A stale worker (lease expired / lost ownership) is rejected.
+    """
+    j = database.JOBS_TABLE.c
+    conditions = (
+        (j.job_id == job_id) & (j.worker_id == worker_id) & (j.status == "running")
+    )
+    if claim_generation is not None:
+        conditions = conditions & (j.claim_generation == claim_generation)
     result = db.execute(
-        database.JOBS_TABLE.update()
-        .where(
-            (database.JOBS_TABLE.c.job_id == job_id) &
-            (database.JOBS_TABLE.c.worker_id == worker_id) &
-            (database.JOBS_TABLE.c.status == "running")
-        )
-        .values(
+        database.JOBS_TABLE.update().where(conditions).values(
             status="succeeded",
             result_data=result_data,
             completed_at=_now(),
@@ -185,19 +248,20 @@ def complete_job(db: Session, job_id: str, worker_id: str, result_data: Dict[str
     return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
 
-def fail_job(db: Session, job_id: str, worker_id: str, error: Exception) -> str:
+def fail_job(db: Session, job_id: str, worker_id: str, error: Exception,
+             *, claim_generation: int | None = None) -> str:
     """Handle a handler failure: retry with backoff, or dead-letter.
 
     Returns the resulting status: "retry_scheduled", "dead_letter", or
-    "ignored" (another worker owns the job).
+    "ignored" (another worker owns the job / stale claim).
     """
-    row = db.execute(
-        select(database.JOBS_TABLE).where(
-            (database.JOBS_TABLE.c.job_id == job_id) &
-            (database.JOBS_TABLE.c.worker_id == worker_id) &
-            (database.JOBS_TABLE.c.status == "running")
-        )
-    ).mappings().first()
+    j = database.JOBS_TABLE.c
+    conditions = (
+        (j.job_id == job_id) & (j.worker_id == worker_id) & (j.status == "running")
+    )
+    if claim_generation is not None:
+        conditions = conditions & (j.claim_generation == claim_generation)
+    row = db.execute(select(database.JOBS_TABLE).where(conditions)).mappings().first()
     if not row:
         return "ignored"
 
@@ -206,13 +270,12 @@ def fail_job(db: Session, job_id: str, worker_id: str, error: Exception) -> str:
     next_retry = int(row["retry_count"] or 0) + 1
     max_retries = int(row["max_retries"] or MAX_RETRIES_DEFAULT)
 
+    # Use the same ownership conditions for the update so a concurrent
+    # recovery/reclaim cannot be overwritten by this failure handling.
     if permanent or next_retry > max_retries:
-        status = "dead_letter"
         db.execute(
-            database.JOBS_TABLE.update()
-            .where(database.JOBS_TABLE.c.job_id == job_id)
-            .values(
-                status=status,
+            database.JOBS_TABLE.update().where(conditions).values(
+                status="dead_letter",
                 error_info=error_info,
                 retry_count=next_retry,
                 completed_at=_now(),
@@ -221,15 +284,13 @@ def fail_job(db: Session, job_id: str, worker_id: str, error: Exception) -> str:
             )
         )
         db.commit()
-        return status
+        return "dead_letter"
 
     # Exponential backoff with jitter.
     delay = BASE_BACKOFF_SECONDS * (2 ** (next_retry - 1))
     delay += random.uniform(0, delay * 0.25)
     db.execute(
-        database.JOBS_TABLE.update()
-        .where(database.JOBS_TABLE.c.job_id == job_id)
-        .values(
+        database.JOBS_TABLE.update().where(conditions).values(
             status="pending",
             error_info=error_info,
             retry_count=next_retry,
@@ -243,18 +304,37 @@ def fail_job(db: Session, job_id: str, worker_id: str, error: Exception) -> str:
 
 
 def recover_expired_jobs(db: Session) -> int:
-    """Return expired running jobs to the pending queue (worker crashed)."""
-    result = db.execute(
-        database.JOBS_TABLE.update()
-        .where(
-            (database.JOBS_TABLE.c.status == "running") &
-            (database.JOBS_TABLE.c.lease_expires_at < _now())
+    """Return expired running jobs to the queue (worker crashed).
+
+    Increments the retry count on recovery so a repeatedly crashing worker
+    cannot loop forever; jobs exceeding max_retries are dead-lettered.
+    """
+    j = database.JOBS_TABLE.c
+    now = _now()
+    expired = (j.status == "running") & (j.lease_expires_at < now)
+    # Dead-letter expired jobs that have exhausted their retries.
+    db.execute(
+        database.JOBS_TABLE.update().where(
+            expired & (j.retry_count >= j.max_retries)
+        ).values(
+            status="dead_letter",
+            error_info={"type": "WorkerCrash", "message": "lease expired; retry limit reached"},
+            completed_at=now,
+            worker_id=None,
+            lease_expires_at=None,
         )
-        .values(
+    )
+    # Recover the rest, counting the crash as a retry attempt.
+    result = db.execute(
+        database.JOBS_TABLE.update().where(
+            expired & (j.retry_count < j.max_retries)
+        ).values(
             status="pending",
             worker_id=None,
             lease_expires_at=None,
-            next_retry_at=_now(),
+            retry_count=j.retry_count + 1,
+            next_retry_at=now,
+            error_info={"type": "WorkerCrash", "message": "lease expired; recovered"},
         )
     )
     db.commit()
@@ -262,30 +342,34 @@ def recover_expired_jobs(db: Session) -> int:
 
 
 def reconcile_deadlines(db: Session) -> int:
-    """Mark running jobs past their deadline as failed / dead-letter."""
-    rows = db.execute(
-        select(database.JOBS_TABLE).where(
-            (database.JOBS_TABLE.c.status == "running") &
-            (database.JOBS_TABLE.c.execution_deadline < _now())
+    """Enforce execution deadlines across all non-terminal states.
+
+    A deadline is the absolute time by which a job must have completed.
+    Any job (pending, retry-scheduled or running) whose deadline has passed
+    is terminal dead-letter; it can never remain pending/running forever.
+    """
+    j = database.JOBS_TABLE.c
+    now = _now()
+    result = db.execute(
+        database.JOBS_TABLE.update()
+        .where(
+            j.status.in_(["pending", "running"]),
+            j.execution_deadline.isnot(None),
+            j.execution_deadline < now,
         )
-    ).mappings().all()
-    count = 0
-    for row in rows:
-        db.execute(
-            database.JOBS_TABLE.update()
-            .where(database.JOBS_TABLE.c.job_id == row["job_id"])
-            .values(
-                status="dead_letter",
-                error_info={"type": "DeadlineExceeded", "message": "execution deadline exceeded"},
-                completed_at=_now(),
-                worker_id=None,
-                lease_expires_at=None,
-            )
+        .values(
+            status="dead_letter",
+            error_info={
+                "type": "DeadlineExceeded",
+                "message": "execution deadline exceeded before completion",
+            },
+            completed_at=now,
+            worker_id=None,
+            lease_expires_at=None,
         )
-        count += 1
-    if count:
-        db.commit()
-    return count
+    )
+    db.commit()
+    return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
 def schedule_reconciliation(db: Session, user_id: str, *, idempotency_key: str | None = None) -> Dict[str, Any]:
@@ -363,21 +447,24 @@ class JobWorker:
             job = claim_job(db, self.worker_id)
             if not job:
                 return False
+            job_id = job["job_id"]
             job_type = job.get("job_type") or "no_op"
+            gen = int(job.get("claim_generation") or 0)
             handler = _HANDLERS.get(job_type)
             if handler is None:
-                fail_job(db, job["job_id"], self.worker_id,
-                         PermanentJobError(f"No handler for {job_type}"))
+                fail_job(db, job_id, self.worker_id,
+                         PermanentJobError(f"No handler for {job_type}"), claim_generation=gen)
                 return True
 
-            # Execute handler with a fresh session and heartbeat tracking.
+            # Execute handler with heartbeat tracking bound to our claim
+            # generation so a stale worker cannot renew/complete a lost claim.
             stop_heartbeat = threading.Event()
 
             def hb():
                 while not stop_heartbeat.wait(HEARTBEAT_SECONDS):
                     hb_db = database.get_db_session()
                     try:
-                        heartbeat(hb_db, job["job_id"], self.worker_id)
+                        heartbeat(hb_db, job_id, self.worker_id, claim_generation=gen)
                     finally:
                         hb_db.close()
 
@@ -385,11 +472,14 @@ class JobWorker:
             hb_thread.start()
             try:
                 result = handler(db, job.get("payload") or {})
-                complete_job(db, job["job_id"], self.worker_id, result or {})
-                _audit("job_execution", job["job_id"], "success", job_type=job_type)
+                completed = complete_job(db, job_id, self.worker_id, result or {}, claim_generation=gen)
+                if completed:
+                    _audit("job_execution", job_id, "success", job_type=job_type)
+                else:
+                    _audit("job_execution", job_id, "stale_claim_rejected", job_type=job_type)
             except Exception as exc:  # noqa: BLE001 - handler failures mark the job failed, never crash the worker
-                status = fail_job(db, job["job_id"], self.worker_id, exc)
-                _audit("job_execution", job["job_id"], status, job_type=job_type,
+                status = fail_job(db, job_id, self.worker_id, exc, claim_generation=gen)
+                _audit("job_execution", job_id, status, job_type=job_type,
                        error=str(exc)[:200])
             finally:
                 stop_heartbeat.set()

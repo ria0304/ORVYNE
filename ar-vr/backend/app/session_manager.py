@@ -129,57 +129,80 @@ def touch_session(db: Session, session_id: str) -> bool:
     return True
 
 
+def _revoke_session_for_reuse(db: Session, row: UserSession, session_id: str) -> None:
+    """Revoke a compromised session and clear all its refresh credentials."""
+    db.query(UserSession).filter(
+        UserSession.session_id == session_id,
+        UserSession.status == "active",
+    ).update(
+        {
+            "status": "revoked",
+            "revoked_at": _now(),
+            "refresh_token_hash": None,
+            "previous_refresh_token_hash": None,
+            "access_jti": None,
+        },
+        synchronize_session=False,
+    )
+    db.commit()
+    _record_session_event(row.user_id, "refresh_reuse_detected", session_id, "warning")
+
+
 def rotate_refresh_token(
     db: Session,
     session_id: str,
     presented_refresh_token: str,
     new_refresh_token: str,
 ) -> str:
-    """Rotate a refresh token with reuse detection.
+    """Atomically rotate a refresh token with theft/reuse detection.
 
-    Returns "ok" on success, "invalid" if the token doesn't match, and
-    "reuse_detected" if a previously-rotated token is reused (which revokes
-    the whole session immediately).
+    Returns:
+      - "ok": rotation succeeded
+      - "invalid": presented token does not match the active token
+      - "reuse_detected": a previously rotated token was replayed (session revoked)
 
-    Uses a compare-and-swap on the stored token hash so simultaneous refresh
-    requests cannot both succeed.
+    The atomic conditional UPDATE (compare-and-swap on both current and previous
+    hashes) guarantees that two concurrent requests cannot both rotate the same
+    token: only one CAS succeeds; the loser is treated as reuse.
     """
     row = get_active_session(db, session_id)
     if row is None or not row.refresh_token_hash:
         return "invalid"
 
     presented_hash = _hash_token(presented_refresh_token)
-    if not hmac.compare_digest(presented_hash, row.refresh_token_hash):
-        # Hash mismatch on an active session that has a refresh token means
-        # either a stale/old token was reused or an attacker is replaying.
-        # Treat as reuse: revoke session for safety.
-        row.status = "revoked"
-        row.revoked_at = _now()
-        db.commit()
-        _record_session_event(row.user_id, "refresh_reuse_detected", session_id, "warning")
+    current_hash = row.refresh_token_hash
+    previous_hash = getattr(row, "previous_refresh_token_hash", None)
+
+    # Reuse of the immediately-previous token is a clear theft signal.
+    if previous_hash and hmac.compare_digest(presented_hash, previous_hash):
+        _revoke_session_for_reuse(db, row, session_id)
         return "reuse_detected"
 
-    # CAS: update hash only if still equal to presented hash.
+    if not hmac.compare_digest(presented_hash, current_hash):
+        # Neither current nor previous: invalid token, not necessarily theft.
+        # Do not revoke the session on garbage input, but do not rotate.
+        return "invalid"
+
+    new_hash = _hash_token(new_refresh_token)
+    # CAS: rotate only if no concurrent request changed the current hash.
     result = db.query(UserSession).filter(
         UserSession.session_id == session_id,
         UserSession.status == "active",
-        UserSession.refresh_token_hash == row.refresh_token_hash,
+        UserSession.refresh_token_hash == current_hash,
     ).update(
         {
-            "refresh_token_hash": _hash_token(new_refresh_token),
+            "refresh_token_hash": new_hash,
+            "previous_refresh_token_hash": current_hash,
             "last_activity_at": _now(),
         },
         synchronize_session=False,
     )
     db.commit()
     if result != 1:
-        # Another request rotated first; this is a concurrent reuse.
-        row = db.query(UserSession).filter_by(session_id=session_id).first()
-        if row is not None:
-            row.status = "revoked"
-            row.revoked_at = _now()
-            db.commit()
-            _record_session_event(row.user_id, "refresh_reuse_detected", session_id, "warning")
+        # A concurrent request rotated before us — treat as reuse/theft.
+        fresh = db.query(UserSession).filter_by(session_id=session_id).first()
+        if fresh is not None:
+            _revoke_session_for_reuse(db, fresh, session_id)
         return "reuse_detected"
     return "ok"
 

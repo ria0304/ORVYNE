@@ -4,8 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections import deque
-from typing import Any, Dict, Tuple
+from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
@@ -13,6 +12,7 @@ from . import appearance_service, config, creation_studio, database, presence, p
 from .auth import get_current_user, session_id_from_token, user_id_from_token
 from .gateway_helpers import _record_activity, _require_admin
 from .routes_social import _active_home_visit_session, _are_friends, _home_visit_allowed, _is_blocked, _is_muted
+from .ws_security import ReplayGuard, SlidingWindowRateLimiter
 
 router = APIRouter()
 
@@ -221,20 +221,17 @@ async def world_presence(
         await websocket.close(code=1011)
         return
 
-    # Message validation and replay protection setup
-    max_message_rate = 10  # max messages per second per user per scope
-    # Replay protection: track message identities (type + content hash) per (scope, user)
-    # Using a bounded deque with message identity, not just timestamps,
-    # so timestamps cannot be manipulated to bypass protection.
-    last_message_identities: Dict[Tuple[str, str], deque] = {}
+    # Message validation, replay protection and rate limiting.
+    rate_limiter = SlidingWindowRateLimiter(max_per_second=10)
+    replay_guard = ReplayGuard()
     last_session_check = 0.0
 
     try:
         while True:
             text = await websocket.receive_text()
-            # Session revocation propagation: if the bound persistent session
-            # was revoked (logout from another device), invalidate this socket.
-            if ws_session_id and time.time() - last_session_check >= 1.0:
+            # Session revocation propagation: a persistent session revoked from
+            # another device invalidates this socket promptly (throttled check).
+            if ws_session_id and time.time() - last_session_check >= 0.5:
                 last_session_check = time.time()
                 sess_db = database.get_db_session()
                 try:
@@ -245,7 +242,7 @@ async def world_presence(
                         return
                 finally:
                     sess_db.close()
-            # Message size limit: reject oversized messages
+            # Message size limit
             if len(text) > 8192:
                 logger.warning("Oversized WS message from %s", user_id)
                 await websocket.close(code=1009)
@@ -253,7 +250,7 @@ async def world_presence(
             message = presence.parse_client_message(text)
             if not message:
                 continue
-            # Message type validation: only allow known types
+            # Message type allowlist
             known_types = {
                 "ping", "pong", "chat", "emote", "studio", "object",
                 "activity_start", "activity_join", "activity_leave", "activity_finish",
@@ -263,38 +260,13 @@ async def world_presence(
             if kind not in known_types:
                 logger.warning("Unknown WS message type %s from %s in scope %s", kind, user_id, safe_scope)
                 continue
-            # Replay protection: compute identity from message type + content hash
-            # This prevents replay even if timestamps are manipulated
-            msg_identity = f"{kind}:{json.dumps(message, sort_keys=True, default=str)}"
-            window_key = (safe_scope, user_id)
-            if window_key not in last_message_identities:
-                last_message_identities[window_key] = deque(maxlen=max_message_rate * 2)
-            # We need to also track timestamps; use a list of (identity, timestamp) pairs
-            # For simplicity, just check for exact duplicate identities in the window
-            # by storing identities with timestamps in the deque
-            # Re-initialize with timestamp tracking if needed
-            if not last_message_identities[window_key] or not isinstance(last_message_identities[window_key][0], tuple):
-                # Convert existing entries to (identity, timestamp) format
-                old_entries = last_message_identities[window_key]
-                last_message_identities[window_key] = deque(
-                    [(ident, time.time()) for ident in old_entries], maxlen=max_message_rate * 2
-                )
-            # Check for duplicate identity within replay window (1 second)
-            is_replay = False
-            for ident, ts in last_message_identities[window_key]:
-                if ident == msg_identity and time.time() - ts < 1.0:
-                    is_replay = True
-                    break
-            if is_replay:
-                logger.debug("Replay detected for %s in scope %s", user_id, safe_scope)
+            # Replay protection (message identity + scoped, bounded memory)
+            acceptable, reason = replay_guard.check(message, safe_scope, user_id)
+            if not acceptable:
+                logger.debug("WS %s rejected for %s in %s", reason, user_id, safe_scope)
                 continue
-            # Add the new identity with timestamp
-            last_message_identities[window_key].append((msg_identity, time.time()))
-            # Enforce max message rate per user per scope using sliding window
-            # Count messages from the last 1 second (true MPS rate limit)
-            recent_count = sum(1 for ident, ts in last_message_identities[window_key]
-                              if time.time() - ts < 1.0)
-            if recent_count > max_message_rate:
+            # True sliding-window rate limit per (user, scope)
+            if not rate_limiter.allow(safe_scope, user_id):
                 logger.warning("Rate limit exceeded for %s in scope %s", user_id, safe_scope)
                 continue
 
@@ -496,6 +468,9 @@ async def world_presence(
     except Exception:
         logger.debug("world presence socket closed unexpectedly", exc_info=True)
     finally:
+        # Clean up per-connection rate/replay tracking state.
+        rate_limiter.drop(safe_scope, user_id)
+        replay_guard.drop_scope(safe_scope, user_id)
         activity_updates = await hub.detach_user_activities(user_id)
         for activity_scope, activity_payload, activity_event in activity_updates:
             _activity_msg = {"type": "activity", "event": activity_event, "activity": activity_payload}

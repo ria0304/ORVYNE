@@ -344,6 +344,8 @@ class UserSession(Base):
     access_jti = Column(String(128), nullable=True, index=True)
     # Hash of the current refresh token. The raw token is never stored.
     refresh_token_hash = Column(String(128), nullable=True, index=True)
+    # Previous token hash — reused tokens indicate theft and revoke the session.
+    previous_refresh_token_hash = Column(String(128), nullable=True)
     # Token version at issuance; must match the account's token_version.
     token_version = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

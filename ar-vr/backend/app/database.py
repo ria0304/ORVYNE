@@ -70,6 +70,10 @@ MIGRATION_VERSION_TABLE = Table(
 # execution deadline, error info, and idempotency key.
 # Restarting the gateway does not lose work because jobs are persisted.
 
+# Unique index on idempotency_key: NULL allowed (partial index on SQLite).
+# This is the authoritative, DB-level guarantee against duplicate work.
+from sqlalchemy import Index as _Index
+
 JOBS_TABLE = Table(
     "jobs",
     Base.metadata,
@@ -91,6 +95,13 @@ JOBS_TABLE = Table(
     Column("worker_id", String(128), nullable=True, index=True),  # claiming worker identity
     Column("lease_expires_at", DateTime(timezone=True), nullable=True),  # worker lease
     Column("next_retry_at", DateTime(timezone=True), nullable=True),  # exponential backoff schedule
+    Column("claim_generation", Integer, nullable=False, default=0, server_default=text("0")),  # stale-worker guard
+    _Index(
+        "ux_jobs_idempotency_key",
+        "idempotency_key",
+        unique=True,
+        sqlite_where=text("idempotency_key IS NOT NULL"),
+    ),
 )
 
 
@@ -641,6 +652,7 @@ _ADDITIVE_COLUMNS = {
         "worker_id": "VARCHAR(128)",
         "lease_expires_at": "TIMESTAMP",
         "next_retry_at": "TIMESTAMP",
+        "claim_generation": "INTEGER DEFAULT 0 NOT NULL",
     },
     "mall_wallets": {
         "currency": "VARCHAR(16) DEFAULT 'ORV' NOT NULL",
@@ -657,6 +669,9 @@ _ADDITIVE_COLUMNS = {
         "venue_npc_state": "JSON DEFAULT '{}' NOT NULL",
         "game_clock_anchor_at": "TIMESTAMP",
         "event_hints": "JSON DEFAULT '[]' NOT NULL",
+    },
+    "user_sessions": {
+        "previous_refresh_token_hash": "VARCHAR(128)",
     },
     "accounts": {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",
@@ -782,6 +797,41 @@ def _ensure_unique_indexes() -> None:
                     index.name,
                     type(exc).__name__, exc_info=True,
                 )
+
+
+def _ensure_job_idempotency_index() -> None:
+    """Create the unique idempotency index on existing databases.
+
+    Older databases lack the unique constraint. If duplicate keys already
+    exist, creating the index would fail; in that case we log clearly and keep
+    only the (non-unique) lookup index so startup still succeeds. Fresh
+    databases already have the constraint from the table definition.
+    """
+    inspector = inspect(engine)
+    if not inspector.has_table("jobs"):
+        return
+    try:
+        # Detect pre-existing duplicates that would block the unique index.
+        with engine.connect() as conn:
+            dup = conn.execute(text(
+                "SELECT COUNT(*) FROM (SELECT idempotency_key FROM jobs "
+                "WHERE idempotency_key IS NOT NULL "
+                "GROUP BY idempotency_key HAVING COUNT(*) > 1)"
+            )).scalar()
+        if dup and int(dup) > 0:
+            logger.warning(
+                "Cannot enforce unique job idempotency: %d duplicate key(s) exist; "
+                "manual cleanup required", dup,
+            )
+            return
+        index = next(
+            (ix for ix in JOBS_TABLE.indexes if ix.name == "ux_jobs_idempotency_key"),
+            None,
+        )
+        if index is not None:
+            index.create(bind=engine, checkfirst=True)
+    except Exception:
+        logger.warning("Failed to create job idempotency index", exc_info=True)
 
 
 def _ensure_luna_confirmation_indexes() -> None:
@@ -938,6 +988,9 @@ def init_db() -> None:
 
             # Ensure unique indexes
             _ensure_unique_indexes()
+
+            # Enforce DB-level job idempotency on existing databases
+            _ensure_job_idempotency_index()
 
             # Ensure Luna confirmation indexes
             _ensure_luna_confirmation_indexes()

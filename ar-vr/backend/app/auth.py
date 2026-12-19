@@ -171,15 +171,24 @@ def user_id_from_token(token: str) -> str:
         acct = db.query(database.Account).filter_by(id=user_id).first()
         if acct is None or not acct.is_active or int(acct.token_version or 0) != token_version:
             raise _credentials_error()
-        # If the token is bound to a persistent session, verify that session
-        # is still active (revocation propagates immediately).
+
+        # Every modern access token carries a session id (sid) and jti. Verify
+        # the persistent session exists, is active/unexpired and that this
+        # exact token jti is the one currently bound to it. A token whose jti
+        # no longer matches (rotated out or session revoked) is rejected.
         sid = payload.get("sid")
+        jti = payload.get("jti")
         if sid is not None:
             from .session_manager import get_active_session
 
             session = get_active_session(db, sid)
             if session is None or session.user_id != user_id:
                 raise _credentials_error()
+            if session.token_version != token_version:
+                raise _credentials_error()
+            if isinstance(jti, str) and jti:
+                if not session.access_jti or not hmac.compare_digest(str(session.access_jti), jti):
+                    raise _credentials_error()
     finally:
         db.close()
     return user_id
@@ -445,20 +454,10 @@ def revoke_all_user_sessions(user_id: str) -> None:
 
 
 def revoke_user_session(db: Session, user_id: str, session_id: str) -> None:
-    """Revoke a specific user session (e.g., logout from one device).
+    """Revoke a specific user session via the authoritative session store."""
+    from .session_manager import revoke_session
 
-    Removes the session_id from the user's stored session set and
-    increments token_version if it was the last active session.
-    """
-    acct = db.query(database.Account).filter_by(id=user_id).first()
-    if acct is not None:
-        stored_sessions = acct.session_ids or {}
-        stored_sessions.pop(session_id, None)
-        acct.session_ids = stored_sessions
-        # If no sessions remain, increment token_version to invalidate old tokens
-        if not stored_sessions:
-            acct.token_version = int(acct.token_version or 0) + 1
-        db.commit()
+    revoke_session(db, user_id, session_id)
 
 
 def _issue_session_tokens(db, user_id: str, token_version: int, device_info: dict[str, Any] | None = None):
@@ -706,10 +705,6 @@ class LogoutBody(BaseModel):
     session_id: Optional[str] = None
 
 
-class RefreshBody(BaseModel):
-    refresh_token: Optional[str] = None
-
-
 @router.get("/sessions", summary="List this user's active and recent sessions")
 @limiter.limit("30/minute")
 def list_sessions(request: Request, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
@@ -763,11 +758,11 @@ def logout(
             scope = "single"
         else:
             revoke_all_sessions(db, user_id)
-            # Also bump token_version so pre-session legacy tokens are revoked.
+            # Bump token_version so pre-session legacy tokens are also revoked,
+            # but the persistent UserSession table is the session authority.
             acct = db.query(database.Account).filter_by(id=user_id).first()
             if acct is not None:
                 acct.token_version = int(acct.token_version or 0) + 1
-                acct.session_ids = {}
                 db.commit()
             scope = "all"
     finally:
@@ -785,13 +780,19 @@ def logout(
 
 
 def _decode_refresh_token(token: str) -> Dict[str, Any]:
-    """Validate a refresh token. Access tokens are rejected."""
+    """Validate a refresh token fully and independently of any access token.
+
+    Access tokens are rejected via the explicit ``typ=refresh`` marker.
+    Signature, expiry, issuer and audience are all verified.
+    """
     try:
         payload = jwt.decode(
             token,
             config.INTEGRATION_JWT_SECRET,
             algorithms=["HS256"],
-            options={"require": ["exp", "sub"], "verify_aud": False},
+            audience=TOKEN_AUDIENCE,
+            issuer=TOKEN_ISSUER,
+            options={"require": ["exp", "sub", "iat", "typ", "sid"]},
         )
     except jwt.ExpiredSignatureError as e:
         raise HTTPException(status_code=401, detail="Refresh token expired") from e
@@ -800,71 +801,72 @@ def _decode_refresh_token(token: str) -> Dict[str, Any]:
     if payload.get("typ") != "refresh":
         # An access token (or any non-refresh token) is never accepted here.
         raise _credentials_error()
+    sid = payload.get("sid")
+    if not isinstance(sid, str) or not sid.strip():
+        raise _credentials_error()
+    tv = payload.get("tv")
+    if isinstance(tv, bool) or not isinstance(tv, int) or tv < 0:
+        raise _credentials_error()
     return payload
 
 
-@router.post("/token/refresh", summary="Refresh access token using durable refresh-token rotation")
+class RefreshTokenBody(BaseModel):
+    """Refresh request. The refresh token alone authenticates the request."""
+    refresh_token: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/token/refresh", summary="Rotate a refresh token and issue a new access token")
 @limiter.limit("60/minute")
-def refresh_token(
-    request: Request,
-    response: Response,
-    body: RefreshBody | None = None,
-    user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Rotate a refresh token and issue a new access token.
+def refresh_token(request: Request, response: Response, body: RefreshTokenBody) -> Dict[str, Any]:
+    """Refresh with ONLY a valid refresh token — no access token is required.
 
-    Requires a refresh token in the request body. Reuse of a rotated token is
-    detected and revokes the whole session. For backward compatibility, if no
-    refresh token is supplied the legacy token-version rotation is used.
+    The refresh token is validated (type/signature/expiry/issuer/audience), its
+    persistent session is confirmed active, its stored hash is verified, and
+    it is rotated atomically with reuse detection. Raw tokens are never stored
+    or logged.
     """
-    from .session_manager import get_active_session, rotate_refresh_token
-
-    if not body or not body.refresh_token:
-        # Legacy path: rotate token_version (already authenticated by access token).
-        db = database.get_db_session()
-        try:
-            acct = db.query(database.Account).filter_by(id=user_id).first()
-            if acct is None:
-                raise _credentials_error()
-            old_version = int(acct.token_version or 0)
-            acct.token_version = old_version + 1
-            db.commit()
-            new_token = create_access_token(user_id, acct.token_version)
-            log_audit_event(AuditEvent(event_type="token_refresh", user_id=user_id,
-                                       details={"mode": "legacy", "previous_token_version": old_version},
-                                       outcome="success"))
-            return {"access_token": new_token, "token_type": "bearer"}
-        finally:
-            db.close()
+    from .session_manager import (
+        bind_access_token,
+        get_active_session,
+        rotate_refresh_token,
+    )
 
     payload = _decode_refresh_token(body.refresh_token)
     token_user = payload.get("sub")
     sid = payload.get("sid")
-    if token_user != user_id or not isinstance(sid, str):
+    if not isinstance(token_user, str) or not token_user.strip():
         raise _credentials_error()
 
     db = database.get_db_session()
     try:
         session = get_active_session(db, sid)
-        if session is None or session.user_id != user_id:
+        if session is None or session.user_id != token_user:
+            # Revoked/expired/unknown session is never a valid refresh source.
             raise _credentials_error()
-        # Verify token version matches the session
+        acct = db.query(database.Account).filter_by(id=token_user).first()
+        if acct is None or not acct.is_active:
+            raise _credentials_error()
         if int(payload.get("tv", 0)) != int(session.token_version):
             raise _credentials_error()
-        new_refresh = create_refresh_token(user_id, sid, session.token_version)
+
+        # The raw refresh token is passed only for hashing/comparison; only
+        # its hash is stored (rotate_refresh_token handles this).
+        new_refresh = create_refresh_token(token_user, sid, session.token_version)
         outcome = rotate_refresh_token(db, sid, body.refresh_token, new_refresh)
         if outcome == "reuse_detected":
+            # No sensitive token information in the response.
             raise HTTPException(status_code=401, detail="Refresh token reuse detected; session revoked")
         if outcome != "ok":
             raise _credentials_error()
 
-        new_access = create_access_token(user_id, session.token_version, jti=uuid.uuid4().hex, session_id=sid)
-        jti = jwt.decode(new_access, options={"verify_signature": False}).get("jti")
-        from .session_manager import bind_access_token
-
+        jti = uuid.uuid4().hex
+        new_access = create_access_token(token_user, session.token_version, jti=jti, session_id=sid)
         bind_access_token(db, sid, jti)
-        log_audit_event(AuditEvent(event_type="token_refresh", user_id=user_id,
-                                   details={"mode": "rotation", "session_id": sid}, outcome="success"))
+        log_audit_event(AuditEvent(
+            event_type="token_refresh", user_id=token_user,
+            details={"mode": "rotation", "session_id": sid},
+            outcome="success",
+        ), db=db)
         return {
             "access_token": new_access,
             "refresh_token": new_refresh,

@@ -2859,6 +2859,23 @@
         "title": "LoginBody",
         "type": "object"
       },
+      "LogoutBody": {
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "title": "LogoutBody",
+        "type": "object"
+      },
       "LookBody": {
         "properties": {
           "choice": {
@@ -4333,6 +4350,22 @@
           }
         },
         "title": "QuizBody",
+        "type": "object"
+      },
+      "RefreshTokenBody": {
+        "description": "Refresh request. The refresh token alone authenticates the request.",
+        "properties": {
+          "refresh_token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Refresh Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RefreshTokenBody",
         "type": "object"
       },
       "RegisterBody": {
@@ -6594,7 +6627,25 @@
     },
     "/api/auth/logout": {
       "post": {
+        "description": "Revoke the intended session only. When no session_id is provided,\nrevokes every active session (global logout).",
         "operationId": "logout_api_auth_logout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LogoutBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -6607,6 +6658,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -6614,7 +6675,7 @@
             "OAuth2PasswordBearer": []
           }
         ],
-        "summary": "Sign out: revokes all ORVYNE sessions and downstream tokens",
+        "summary": "Sign out: revoke this session or all sessions when requested",
         "tags": [
           "auth"
         ]
@@ -6691,17 +6752,17 @@
         ]
       }
     },
-    "/api/auth/token/refresh": {
-      "post": {
-        "description": "Issue a new access token while rotating the token version.\n\nThe old token is invalidated immediately. This supports refresh-token\nrotation without exposing a long-lived refresh token.",
-        "operationId": "refresh_token_api_auth_token_refresh_post",
+    "/api/auth/sessions": {
+      "get": {
+        "description": "List sessions for the authenticated user (no tokens returned).",
+        "operationId": "list_sessions_api_auth_sessions_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Refresh Token Api Auth Token Refresh Post",
+                  "title": "Response List Sessions Api Auth Sessions Get",
                   "type": "object"
                 }
               }
@@ -6714,7 +6775,99 @@
             "OAuth2PasswordBearer": []
           }
         ],
-        "summary": "Refresh access token using refresh token (rotation)",
+        "summary": "List this user's active and recent sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sessions/revoke": {
+      "post": {
+        "operationId": "revoke_session_endpoint_api_auth_sessions_revoke_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Session Endpoint Api Auth Sessions Revoke Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Revoke a specific session (must belong to the user)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/token/refresh": {
+      "post": {
+        "description": "Refresh with ONLY a valid refresh token \u2014 no access token is required.\n\nThe refresh token is validated (type/signature/expiry/issuer/audience), its\npersistent session is confirmed active, its stored hash is verified, and\nit is rotated atomically with reuse detection. Raw tokens are never stored\nor logged.",
+        "operationId": "refresh_token_api_auth_token_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Refresh Token Api Auth Token Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate a refresh token and issue a new access token",
         "tags": [
           "auth"
         ]

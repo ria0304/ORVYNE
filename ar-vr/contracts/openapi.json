@@ -7769,6 +7769,30 @@
         ]
       }
     },
+    "/api/capabilities": {
+      "get": {
+        "description": "What this build is made of: real, mock or unavailable per capability.\n\nGenerated from adapter modules, configured Luna mode, model-readiness probes,\npresence transport status and the feature scope - never hand-maintained.\nLive downstream reachability is a separate question answered by /api/health.",
+        "operationId": "capability_matrix_api_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Capability Matrix Api Capabilities Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Capability matrix generated from code",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
     "/api/captures": {
       "get": {
         "operationId": "captures_list_api_captures_get",

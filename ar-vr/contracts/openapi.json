@@ -924,6 +924,48 @@
         "title": "CommunityCreateBody",
         "type": "object"
       },
+      "CommunityEventCreateBody": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "end_at": {
+            "default": "",
+            "maxLength": 32,
+            "title": "End At",
+            "type": "string"
+          },
+          "kind": {
+            "default": "event",
+            "maxLength": 32,
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_id": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Location Id",
+            "type": "string"
+          },
+          "start_at": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Start At",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "CommunityEventCreateBody",
+        "type": "object"
+      },
       "CommunityInviteBody": {
         "additionalProperties": false,
         "properties": {
@@ -2409,6 +2451,29 @@
           "kind"
         ],
         "title": "GiftSendBody",
+        "type": "object"
+      },
+      "GroupCreateBody": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "is_public": {
+            "default": true,
+            "title": "Is Public",
+            "type": "boolean"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "GroupCreateBody",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -6621,6 +6686,35 @@
           }
         },
         "summary": "Create the ORVYNE account (the only sign-up)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/token/refresh": {
+      "post": {
+        "description": "Issue a new access token while rotating the token version.\n\nThe old token is invalidated immediately. This supports refresh-token\nrotation without exposing a long-lived refresh token.",
+        "operationId": "refresh_token_api_auth_token_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Refresh Token Api Auth Token Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Refresh access token using refresh token (rotation)",
         "tags": [
           "auth"
         ]
@@ -13514,6 +13608,64 @@
         ]
       }
     },
+    "/api/game/missions/{mission_id}/branch": {
+      "post": {
+        "operationId": "select_mission_branch_api_game_missions__mission_id__branch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mission_id",
+            "required": true,
+            "schema": {
+              "title": "Mission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_key",
+            "required": true,
+            "schema": {
+              "title": "Branch Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Select Mission Branch Api Game Missions  Mission Id  Branch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Select a branch in a branching mission",
+        "tags": [
+          "game"
+        ]
+      }
+    },
     "/api/game/missions/{mission_id}/complete": {
       "post": {
         "operationId": "complete_mission_api_game_missions__mission_id__complete_post",
@@ -13681,6 +13833,132 @@
         ]
       }
     },
+    "/api/game/social/community-events": {
+      "get": {
+        "operationId": "list_community_events_api_game_social_community_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Community Events Api Game Social Community Events Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List community events",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      },
+      "post": {
+        "operationId": "create_community_event_api_game_social_community_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityEventCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Community Event Api Game Social Community Events Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create a community event",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/community-events/{event_id}/participate": {
+      "post": {
+        "operationId": "participate_community_event_api_game_social_community_events__event_id__participate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Participate Community Event Api Game Social Community Events  Event Id  Participate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Mark participation in a community event",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
     "/api/game/social/diary": {
       "get": {
         "operationId": "garment_diary_api_game_social_diary_get",
@@ -13700,6 +13978,420 @@
           }
         ],
         "summary": "Garment diary: where worn, who noticed, how often",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups": {
+      "post": {
+        "operationId": "create_group_api_game_social_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Group Api Game Social Groups Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create a new player group",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/accept-invite": {
+      "post": {
+        "operationId": "accept_group_invite_api_game_social_groups_accept_invite_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invitee_id",
+            "required": true,
+            "schema": {
+              "title": "Invitee Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Accept Group Invite Api Game Social Groups Accept Invite Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Accept a group invitation",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/invite": {
+      "post": {
+        "operationId": "invite_to_group_api_game_social_groups_invite_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invitee_id",
+            "required": true,
+            "schema": {
+              "title": "Invitee Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Invite To Group Api Game Social Groups Invite Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Invite a player to a group",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/join": {
+      "post": {
+        "operationId": "join_group_api_game_social_groups_join_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Join Group Api Game Social Groups Join Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Join a player group",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/mine": {
+      "get": {
+        "operationId": "list_user_groups_api_game_social_groups_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List User Groups Api Game Social Groups Mine Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List user's groups",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/post": {
+      "post": {
+        "operationId": "post_to_group_api_game_social_groups_post_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "title",
+            "required": true,
+            "schema": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "description",
+            "required": true,
+            "schema": {
+              "title": "Description",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post To Group Api Game Social Groups Post Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Post to a group timeline",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/{group_id}/events": {
+      "get": {
+        "operationId": "list_group_events_api_game_social_groups__group_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Group Events Api Game Social Groups  Group Id  Events Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List group events",
+        "tags": [
+          "game",
+          "game-social"
+        ]
+      }
+    },
+    "/api/game/social/groups/{group_id}/members": {
+      "get": {
+        "operationId": "list_group_members_api_game_social_groups__group_id__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Group Members Api Game Social Groups  Group Id  Members Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List group members",
         "tags": [
           "game",
           "game-social"
@@ -18341,6 +19033,34 @@
         ]
       }
     },
+    "/api/npcs/autonomy/tick": {
+      "post": {
+        "operationId": "npc_autonomy_tick_api_npcs_autonomy_tick_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Npc Autonomy Tick Api Npcs Autonomy Tick Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Advance NPC goals and relationships for one game day",
+        "tags": [
+          "npc"
+        ]
+      }
+    },
     "/api/npcs/{npc_id}": {
       "put": {
         "operationId": "npc_set_enabled_api_npcs__npc_id__put",
@@ -18746,6 +19466,171 @@
         "summary": "Presence transport and connection metrics (admin)",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/api/reconciliation/full": {
+      "post": {
+        "description": "Run complete cross-service reconciliation.\n\nIdentifies and repairs:\n- Missing inventory records\n- Inconsistent ownership\n- Incomplete purchases\n- Failed wardrobe synchronization\n- Missing creation assets\n\nWorks even when downstream services are temporarily unavailable.\nEvery repair is recorded for audit purposes.\n\nRequires administrator privileges for cross-user reconciliation;\nregular users can only reconcile their own data.",
+        "operationId": "full_reconciliation_endpoint_api_reconciliation_full_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Full Reconciliation Endpoint Api Reconciliation Full Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Run full cross-service reconciliation for the authenticated user",
+        "tags": [
+          "reconciliation"
+        ]
+      }
+    },
+    "/api/reconciliation/inventory-gaps": {
+      "post": {
+        "description": "Identify and repair missing inventory records.\n\nChecks for:\n- Owned items referenced in wardrobe/homes that have no unified inventory row\n- Wallet-owned items not mirrored in unified inventory\n- Creation assets purchased but not recorded in owned_items",
+        "operationId": "reconcile_inventory_gaps_endpoint_api_reconciliation_inventory_gaps_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconcile Inventory Gaps Endpoint Api Reconciliation Inventory Gaps Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Identify missing inventory records",
+        "tags": [
+          "reconciliation"
+        ]
+      }
+    },
+    "/api/reconciliation/ownership": {
+      "post": {
+        "description": "Detect and repair inconsistent ownership across services.",
+        "operationId": "reconcile_ownership_endpoint_api_reconciliation_ownership_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconcile Ownership Endpoint Api Reconciliation Ownership Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Detect inconsistent ownership",
+        "tags": [
+          "reconciliation"
+        ]
+      }
+    },
+    "/api/reconciliation/purchases": {
+      "post": {
+        "description": "Detect and repair incomplete purchases.",
+        "operationId": "reconcile_purchases_endpoint_api_reconciliation_purchases_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconcile Purchases Endpoint Api Reconciliation Purchases Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Detect incomplete purchases",
+        "tags": [
+          "reconciliation"
+        ]
+      }
+    },
+    "/api/reconciliation/wardrobe-sync": {
+      "post": {
+        "description": "Identify and repair failed wardrobe synchronization.\n\nProvide wya_wardrobe data if available; if WYA is down, the reconciliation\nwill note the failure and succeed on next startup.",
+        "operationId": "reconcile_wardrobe_sync_endpoint_api_reconciliation_wardrobe_sync_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "wya_wardrobe",
+            "required": false,
+            "schema": {
+              "title": "Wya Wardrobe"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconcile Wardrobe Sync Endpoint Api Reconciliation Wardrobe Sync Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Identify failed wardrobe synchronization",
+        "tags": [
+          "reconciliation"
         ]
       }
     },

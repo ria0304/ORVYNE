@@ -85,16 +85,41 @@ _DUMMY_HASH = hash_password("orvyne-timing-equaliser")
 
 # ── Tokens ────────────────────────────────────────────────────────────────────
 
-def create_access_token(user_id: str, token_version: int = 0) -> str:
+def create_access_token(user_id: str, token_version: int = 0, *, jti: str | None = None,
+                        session_id: str | None = None) -> str:
+    now = int(time.time())
+    payload: Dict[str, Any] = {
+        "sub": user_id,
+        "iat": now,
+        "exp": now + TOKEN_TTL_SECONDS,
+        "iss": TOKEN_ISSUER,
+        "aud": TOKEN_AUDIENCE,
+        "tv": int(token_version),
+        "jti": jti or uuid.uuid4().hex,
+    }
+    if session_id:
+        payload["sid"] = session_id
+    return jwt.encode(payload, config.INTEGRATION_JWT_SECRET, algorithm="HS256")
+
+
+def create_refresh_token(user_id: str, session_id: str, token_version: int) -> str:
+    """Create a refresh token bound to a specific session (never an access token).
+
+    The token carries a distinct token-use marker so an access token can never
+    be accepted as a refresh token and vice versa.
+    """
     now = int(time.time())
     return jwt.encode(
         {
             "sub": user_id,
+            "sid": session_id,
             "iat": now,
-            "exp": now + TOKEN_TTL_SECONDS,
+            "exp": now + 30 * 24 * 3600,
             "iss": TOKEN_ISSUER,
             "aud": TOKEN_AUDIENCE,
             "tv": int(token_version),
+            "typ": "refresh",
+            "jti": uuid.uuid4().hex,
         },
         config.INTEGRATION_JWT_SECRET,
         algorithm="HS256",
@@ -137,11 +162,24 @@ def user_id_from_token(token: str) -> str:
     if isinstance(token_version, bool) or not isinstance(token_version, int) or token_version < 0:
         raise _credentials_error()
 
+    # Access tokens must never be accepted as refresh tokens.
+    if payload.get("typ") == "refresh":
+        raise _credentials_error()
+
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(id=user_id).first()
         if acct is None or not acct.is_active or int(acct.token_version or 0) != token_version:
             raise _credentials_error()
+        # If the token is bound to a persistent session, verify that session
+        # is still active (revocation propagates immediately).
+        sid = payload.get("sid")
+        if sid is not None:
+            from .session_manager import get_active_session
+
+            session = get_active_session(db, sid)
+            if session is None or session.user_id != user_id:
+                raise _credentials_error()
     finally:
         db.close()
     return user_id
@@ -414,6 +452,35 @@ def revoke_user_session(db: Session, user_id: str, session_id: str) -> None:
         db.commit()
 
 
+def _issue_session_tokens(db, user_id: str, token_version: int, device_info: dict[str, Any] | None = None):
+    """Create a persistent session and bind access+refresh tokens to it.
+
+    Returns (access_token, refresh_token, session_id). The refresh token raw
+    value is returned to the caller; only its hash is persisted.
+    """
+    from .session_manager import (
+        create_session,
+        bind_access_token,
+        bind_refresh_token,
+    )
+
+    session = create_session(db, user_id, token_version=token_version, device_info=device_info)
+    access_token = create_access_token(user_id, token_version, jti=uuid.uuid4().hex,
+                                       session_id=session.session_id)
+    refresh_token = create_refresh_token(user_id, session.session_id, token_version)
+    payload = jwt.decode(access_token, options={"verify_signature": False})
+    bind_access_token(db, session.session_id, payload.get("jti"))
+    bind_refresh_token(db, session.session_id, refresh_token)
+    return access_token, refresh_token, session.session_id
+
+
+def _device_info_from_request(request: Request) -> dict[str, Any]:
+    return {
+        "user_agent": (request.headers.get("user-agent") or "")[:300],
+        "ip": (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()[:64],
+    }
+
+
 async def get_tryon_user_id(user_id: str, force_new: bool = False) -> str:
     """TryOn guest id for this user, creating the guest identity if needed."""
     db = database.get_db_session()
@@ -589,9 +656,12 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
         }
         if linked["wya"] == "rate_limited":
             raise HTTPException(status_code=429, detail="WYA sign-in is rate limited; try again shortly")
-        access_token = create_access_token(acct.id, acct.token_version)
+        access_token, refresh_token, session_id = _issue_session_tokens(
+            db, acct.id, acct.token_version, _device_info_from_request(request)
+        )
         payload: Dict[str, Any] = {
             "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec,
+            "session_id": session_id,
         }
         if _wants_cookie_session(request):
             # Browser session: the JWT lives only in the httpOnly cookie, never
@@ -599,6 +669,7 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
             _set_auth_cookie(response, access_token)
         else:
             payload["access_token"] = access_token
+            payload["refresh_token"] = refresh_token
             payload["token_type"] = "bearer"  # noqa: S105  (OAuth token type, not a password)
         return payload
     finally:

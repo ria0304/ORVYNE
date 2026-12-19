@@ -325,3 +325,35 @@ class HomeVisitSession(Base):
         Index("ix_home_visit_session_host_status", "host_user_id", "status"),
         Index("ix_home_visit_session_visitor_status", "visitor_user_id", "status"),
     )
+
+
+class UserSession(Base):
+    """Persistent authentication session (one row per device/login session).
+
+    Supports individual and global revocation, refresh-token rotation with
+    reuse detection, last-activity tracking, and safe multi-device management.
+    Never trust user-supplied session identity; the DB row is authoritative.
+    """
+
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String(128), nullable=False, unique=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    # Access token identity (jti) bound to this session.
+    access_jti = Column(String(128), nullable=True, index=True)
+    # Hash of the current refresh token. The raw token is never stored.
+    refresh_token_hash = Column(String(128), nullable=True, index=True)
+    # Token version at issuance; must match the account's token_version.
+    token_version = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    last_activity_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    # active|revoked|expired
+    status = Column(String(16), nullable=False, default="active", index=True)
+    device_info = Column(JSON, nullable=True)
+
+    __table_args__ = (
+        Index("ix_user_session_user_status", "user_id", "status"),
+    )

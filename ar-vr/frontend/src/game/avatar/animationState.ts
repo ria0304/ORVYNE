@@ -11,7 +11,7 @@
  * so feet do not slide at the presets' supported speeds.
  */
 export type AvatarAnimState =
-  | 'idle' | 'walk' | 'run' | 'sit' | 'dance' | 'emote' | 'driver' | 'passenger' | 'airborne' | 'converse'
+  | 'idle' | 'walk' | 'run' | 'sit' | 'dance' | 'emote' | 'driver' | 'passenger' | 'airborne' | 'converse' | 'turn'
 
 export interface AnimMotionInput {
   speed?: number
@@ -87,6 +87,12 @@ export function resolveAnimState(motion: AnimMotionInput, now: number = Date.now
     return 'idle'
   }
 
+  // Turning: if there's a turn rate, prioritize turn state
+  const turnRate = Number.isFinite(motion.turnRate as number) ? (motion.turnRate as number) : 0
+  if (Math.abs(turnRate) > 0.3) {
+    return 'turn'
+  }
+
   // Movement: run if fast, walk if moderate, with blending consideration
   if (speed >= RUN_SPEED) {
     // If we were walking recently, ease into run
@@ -125,8 +131,13 @@ export function poseForState(state: AvatarAnimState, motion: AnimMotionInput): A
       return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
     case 'converse':
       return { state, armSwingAmp: 0.1, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: -0.2, armSideRad: 0.1 }
-    default:
-      return { state: 'idle', armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
+    case 'turn': {
+      const turnRate = Number.isFinite(motion.turnRate as number) ? (motion.turnRate as number) : 0
+      const turnProgress = Math.min(1, Math.abs(turnRate) * 2)
+      const eased = turnProgress * turnProgress * (3 - 2 * turnProgress)
+      const direction = turnRate >= 0 ? 1 : -1
+      return { state, armSwingAmp: 0.3 * direction, legSwingAmp: 0.3 * direction, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0.15 * eased }
+    }
   }
 }
 

@@ -324,7 +324,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   meshRoot.add(body)
 
   const spec = initial.modelSpec ?? null
-  const skin = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.skin, 0xe8b899), roughness: 0.85 })
+  const skin = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.skin, 0xe8b899), roughness: 0.85, subsurface: 0.15 })
   const primary = new THREE.MeshStandardMaterial({ color: initial.primary, roughness: 0.7 })
   const secondary = new THREE.MeshStandardMaterial({ color: initial.secondary, roughness: 0.65 })
   const dark = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.bottom, 0x23283a), roughness: 0.85 })
@@ -536,6 +536,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     nose.rotation.x = Math.PI / 2
     nose.name = 'avatar-nose'
     faceGroup.add(nose)
+    // Cheeks: subtle color blobs lateral to the nose for added face shape.
+    const cheekMat = skin.clone()
+    cheekMat.color.setHex(hexToNumber(faceSpec?.cheek_color, 0xe8b899))
+    for (const side of [-1, 1]) {
+      const cheek = mesh(geoSphere(0.035, 10, 8), cheekMat.clone(), side * 0.085, -0.02, 0.165)
+      cheek.name = side < 0 ? 'avatar-cheek-left' : 'avatar-cheek-right'
+      faceGroup.add(cheek)
+    }
     const mouthWidth = mouthStyle === 'wide' ? 0.072 : mouthStyle === 'full' ? 0.056 : 0.05
     const mouthHeight = mouthStyle === 'full' ? 0.02 : 0.012
     const mouthMat = eyeMat.clone()
@@ -554,6 +562,17 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         faceGroup.add(blush)
       }
       blushMat.dispose()
+    }
+    // Add jaw definition: subtle side planes
+    if (faceSpec?.jaw_definition) {
+      const jawMat = skin.clone()
+      jawMat.color.setHex(hexToNumber(faceSpec.jaw_color, 0xe8b899))
+      for (const side of [-1, 1]) {
+        const jawGeo = geoBox(0.04, 0.015, 0.025)
+        const jaw = mesh(jawGeo, jawMat.clone(), side * 0.06, -0.02, 0.18)
+        jaw.name = side < 0 ? 'avatar-jaw-left' : 'avatar-jaw-right'
+        faceGroup.add(jaw)
+      }
     }
   }
 
@@ -574,6 +593,23 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     if (style === 'long') {
       const back = mesh(geoCapsule(0.11, 0.45, 4, 10), hairMat.clone(), 0, -0.24, -0.12)
       hairGroup.add(back)
+    }
+    // Add hair strands for richer detail
+    if (style === 'long') {
+      for (let i = 0; i < 8; i++) {
+        const strandLen = 0.5 + Math.random() * 0.3
+        const strand = mesh(geoCapsule(0.015, strandLen, 3, 4), hairMat.clone(), 
+          (Math.random() - 0.5) * 0.2, -0.3 - strandLen, -0.1 + Math.random() * 0.2)
+        hairGroup.add(strand)
+      }
+    }
+    if (style === 'medium') {
+      for (let i = 0; i < 4; i++) {
+        const strandLen = 0.3 + Math.random() * 0.2
+        const strand = mesh(geoCapsule(0.012, strandLen, 3, 4), hairMat.clone(), 
+          (Math.random() - 0.5) * 0.15, -0.2 - strandLen, -0.05 + Math.random() * 0.1)
+        hairGroup.add(strand)
+      }
     }
   }
 

@@ -135,7 +135,10 @@ class MetricsRegistry:
 METRICS = MetricsRegistry()
 
 # Gateway request metrics.
-METRICS.declare("counter", "orvyne_sync_jobs_total", "Synchronization jobs across services (wya, velaris, tryon, batisse)", )
+METRICS.declare("counter", "orvyne_http_requests_total", "Total HTTP requests by method, path and status code")
+METRICS.declare("counter", "orvyne_http_requests_failed_total", "Failed HTTP requests before reconciliation")
+METRICS.declare("histogram", "orvyne_http_request_duration_seconds", "HTTP request duration in seconds", buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0))
+METRICS.declare("counter", "orvyne_sync_jobs_total", "Synchronization jobs across services (wya, velaris, tryon, batisse)")
 METRICS.declare("counter", "orvyne_sync_jobs_failed_total", "Failed sync jobs before reconciliation")
 METRICS.declare("counter", "orvyne_sync_jobs_succeeded_total", "Sync jobs that succeeded via reconciliation")
 METRICS.declare("counter", "orvyne_luna_provider_mode", "Live vs mock Luna provider mode: 1=live, 0=mock")
@@ -150,20 +153,13 @@ METRICS.declare(
 # Inventory sync job metrics.
 METRICS.declare(
     "counter",
-    "orvyne_sync_jobs_total",
-    "Inventory sync jobs by service, job type and outcome.",
-)
-METRICS.declare(
-    "counter",
     "orvyne_sync_reconciliation_retries_total",
     "Inventory sync job reconciliation retries by service, job type and outcome.",
 )
 # Luna provider metrics.
-METRICS.declare(
-    "counter",
-    "orvyne_luna_calls_total",
-    "Luna provider calls by mode and outcome.",
-)
+METRICS.declare("counter", "orvyne_downstream_requests_total", "Downstream requests by service and status")
+METRICS.declare("histogram", "orvyne_downstream_request_duration_seconds", "Downstream request duration in seconds", buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0))
+METRICS.declare("counter", "orvyne_feature_frozen_total", "Frozen features by feature name")
 
 
 def record_http_request(method: str, path: str, status: int, duration_seconds: float) -> None:

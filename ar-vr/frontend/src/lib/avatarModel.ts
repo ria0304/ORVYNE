@@ -13,6 +13,9 @@ export interface AvatarFaceSpec {
   mouth: 'soft' | 'full' | 'wide'
   eye_color: string
   blush: boolean
+  cheek_color?: string
+  jaw_definition?: boolean
+  jaw_color?: string
 }
 
 export const DEFAULT_AVATAR_FACE: AvatarFaceSpec = {
@@ -73,6 +76,9 @@ export function normalizeAvatarFace(value: unknown): AvatarFaceSpec {
     mouth: raw.mouth === 'full' || raw.mouth === 'wide' ? raw.mouth : 'soft',
     eye_color: color(raw.eye_color, DEFAULT_AVATAR_FACE.eye_color),
     blush: raw.blush === true,
+    cheek_color: color(raw.cheek_color, DEFAULT_AVATAR_FACE.eye_color),
+    jaw_definition: !!raw.jaw_definition,
+    jaw_color: color(raw.jaw_color, DEFAULT_AVATAR_FACE.eye_color),
   }
 }
 

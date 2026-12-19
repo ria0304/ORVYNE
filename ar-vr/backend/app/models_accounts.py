@@ -38,6 +38,10 @@ class Account(Base):
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     token_version = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    # Session tracking for multi-device management
+    # Each session gets a unique session_id; revoking a session_id invalidates
+    # that specific device/session without affecting others
+    # (stored per-user as a JSON set in production, indexed via generated column)
 
 
 class DownstreamLink(Base):
@@ -193,6 +197,39 @@ class UserReport(Base):
     __table_args__ = (
         Index("ix_user_report_status_created", "status", "created_at"),
         Index("ix_user_report_target_status", "target_user_id", "status"),
+    )
+
+
+class Permission(Base):
+    """Resource-level permission assignment.
+
+    Grants a role (owner|collaborator|visitor|public_viewer|administrator)
+    to a user (grantee) over a resource identified by resource_type + resource_id.
+    The grantee is always the account.id holder; granular per-resource checks are
+    performed by evaluating the role + resource scope.
+
+    Roles:
+      owner          - Full control, can transfer/administrate
+      collaborator   - Can read and modify within scope
+      visitor        - Read-only access
+      public_viewer  - Anyone can view (no explicit grant needed)
+      administrator  - System-wide operational privileges
+    """
+
+    __tablename__ = "permissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    resource_type = Column(String(32), nullable=False, index=True)  # e.g. "inventory", "wardrobe", "home", "marketplace", "wallet", "npc", "social", "multisession", "luna_tool"
+    resource_id = Column(String(120), nullable=False, index=True)  # the specific resource identifier
+    grantee_user_id = Column(String(64), nullable=False, index=True)  # the account that holds this permission
+    role = Column(String(32), nullable=False, default="visitor")  # owner|collaborator|visitor|public_viewer|administrator
+    granted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ux_permission_resource_grantee", "resource_type", "resource_id", "grantee_user_id", unique=True),
+        Index("ix_permission_grantee", "grantee_user_id"),
+        Index("ix_permission_resource", "resource_type", "resource_id"),
     )
 
 

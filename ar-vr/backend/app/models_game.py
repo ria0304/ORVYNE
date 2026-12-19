@@ -440,6 +440,31 @@ class NpcFriendship(Base):
     )
 
 
+class EconomicEvent(Base):
+    """Authoritative economic event ledger — single source of truth for all
+    currency creation, destruction, item movement, trading volume, and
+    reward distribution. Every significant economic operation records
+    exactly one row here; replays are idempotent by (user_id, event_type,
+    dedupe_key)."""
+
+    __tablename__ = "economic_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    event_type = Column(String(32), nullable=False)  # grant|destroy|trade|market|reward
+    amount = Column(Integer, nullable=False, default=0)
+    item_id = Column(String(120), nullable=False, default="")
+    description = Column(String(255), nullable=False, default="")
+    details = Column(JSON, nullable=False, default=dict)
+    dedupe_key = Column(String(160), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "event_type", "dedupe_key", name="ux_economy_user_type_key"),
+        Index("ix_economy_user_type", "user_id", "event_type"),
+    )
+
+
 class GameAchievementUnlock(Base):
     """One row per earned Codex achievement (Pack 3, F3.5). Idempotent."""
 

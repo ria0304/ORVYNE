@@ -30,6 +30,12 @@ MAX_LINES = 20
 MAX_QTY = 99
 MAX_IDEMPOTENCY_KEY = 128
 
+# Economic tracking constants
+ECONOMY_LOG_GRANT = "economy:grant"
+ECONOMY_LOG_DESTROY = "economy:destroy"
+ECONOMY_LOG_TRADE = "economy:trade"
+ECONOMY_LOG_MARKET = "economy:market"
+
 _CATALOG_PATH = Path(__file__).resolve().parents[2] / "shared" / "mall_products.json"
 
 
@@ -124,6 +130,46 @@ def _wallet_payload(state: dict[str, Any], row: database.MallWallets) -> dict[st
         "owned": state["owned"],
         "version": row.version or 0,
     }
+
+
+def record_economic_event(
+    db: Any,
+    user_id: str,
+    *,
+    event_type: str,
+    amount: int | None = None,
+    item_id: str | None = None,
+    description: str = "",
+    details: dict[str, Any] | None = None,
+) -> database.EconomicEvent:
+    """Record an economic event in the authoritative ledger.
+
+    This is the single source of truth for all economy-wide tracking:
+    currency creation/destruction, item supply/demand, trading volume,
+    market prices, and reward distribution.
+
+    Events are idempotent by user_id + event_type + dedupe key, so
+    replays do not create duplicate entries.
+    """
+    key = f"{user_id}:{event_type}:{amount or 0}:{item_id or ''}"
+    existing = db.query(database.EconomicEvent).filter_by(
+        user_id=user_id, event_type=event_type, dedupe_key=key
+    ).first()
+    if existing is not None:
+        return existing
+
+    row = database.EconomicEvent(
+        user_id=user_id,
+        event_type=event_type,
+        amount=amount or 0,
+        item_id=item_id or "",
+        description=description[:255] if description else "",
+        details=details or {},
+        dedupe_key=key,
+    )
+    db.add(row)
+    db.flush()
+    return row
 
 
 def _fresh_row(user_id: str) -> database.MallWallets:
@@ -379,6 +425,16 @@ def _purchase_once(
         details={"store_id": store_id, "items": purchased},
         created_at=now,
     ))
+
+    # Record economic event in the authoritative ledger
+    record_economic_event(
+        db, user_id,
+        event_type=ECONOMY_LOG_GRANT,
+        amount=-total,
+        item_id=f"mall:{store_id}",
+        description=f"Purchase at {store_id} — {total} credits debited",
+        details={"store_id": store_id, "items": [{"product_id": pid, "qty": q} for pid, q in requested.items()], "total": total},
+    )
 
     row.credits = new_balance
     row.stock = stock
@@ -640,8 +696,24 @@ def transfer_credits(
         receiver.credits = new_receiver
         sender.version = int(sender.version or 0) + 1
         receiver.version = int(receiver.version or 0) + 1
+        # Record economic events in the authoritative ledger
         db.add(_ledger_row(sender, kind=kind, amount=-amount, balance_after=new_sender, description=description[:255], idempotency_key=key, details={**(details or {}), "counterparty": receiver_id, "direction": "out"}))
         db.add(_ledger_row(receiver, kind=kind, amount=amount, balance_after=new_receiver, description=description[:255], idempotency_key=(f"{key}:recv" if key else None), details={**(details or {}), "counterparty": sender_id, "direction": "in"}))
+        # Economic event tracking
+        record_economic_event(
+            db, user_id=sender_id,
+            event_type=ECONOMY_LOG_DESTROY,
+            amount=-amount,
+            description=f"Credits destroyed — transfer to {receiver_id}",
+            details={"counterparty": receiver_id, "direction": "out", "amount": amount},
+        )
+        record_economic_event(
+            db, user_id=receiver_id,
+            event_type=ECONOMY_LOG_GRANT,
+            amount=amount,
+            description=f"Credits received — transfer from {sender_id}",
+            details={"counterparty": sender_id, "direction": "in", "amount": amount},
+        )
         try:
             db.flush()
             db.commit()
@@ -655,6 +727,62 @@ def transfer_credits(
                     return {"success": True, "replayed": True, "sender_wallet": _row_payload(fresh_s), "receiver_wallet": _row_payload(fresh_r)}
             raise
         return {"success": True, "replayed": False, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
+
+
+def refund_credits(
+    db: Any,
+    user_id: str,
+    amount: int,
+    reason: str,
+    idempotency_key: str | None = None,
+) -> dict[str, Any]:
+    """Refund credits to a user (atomic, idempotent, ledgered).
+
+    Mirrors the atomic debit-credit pattern of a purchase, but in reverse.
+    The idempotency key prevents duplicate refunds.
+    """
+    key = _normalise_key(idempotency_key)
+    if amount < 1 or amount > 100000:
+        raise MallError(422, "Amount must be between 1 and 100000.", "invalid-amount")
+    with _PURCHASE_LOCK:
+        get_wallet(db, user_id)
+        _begin_write_transaction(db)
+        row = _locked_wallet(db, user_id)
+        if key is not None:
+            existing = _find_existing_transaction(db, user_id, key)
+            if existing is not None:
+                payload = _row_payload(row)
+                db.rollback()
+                return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": payload}
+        state = sanitise_wallet(row.credits, row.stock, row.owned)
+        new_balance = int(state["credits"]) + int(amount)
+        if new_balance > MAX_CREDITS:
+            db.rollback()
+            raise MallError(409, "Credit balance limit exceeded after refund.", "credit-limit")
+        row.credits = new_balance
+        row.version = int(row.version or 0) + 1
+        tx = _ledger_row(row, kind="refund", amount=amount, balance_after=new_balance, description=description[:255] if (description := reason) else "Refund", idempotency_key=key, details={"reason": reason})
+        db.add(tx)
+        try:
+            db.flush()
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if key is not None:
+                existing = _find_existing_transaction(db, user_id, key)
+                fresh = db.query(database.MallWallets).filter_by(user_id=user_id).one()
+                if existing is not None:
+                    return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": _row_payload(fresh)}
+            raise
+        # Record economic event
+        record_economic_event(
+            db, user_id,
+            event_type=ECONOMY_LOG_GRANT,
+            amount=amount,
+            description=f"Refund — {reason}",
+            details={"reason": reason, "amount": amount},
+        )
+        return {"success": True, "replayed": False, "transaction_id": tx.id, "wallet": _row_payload(row)}
 
 
 def transfer_owned_item(
@@ -838,8 +966,32 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
         receiver.version = int(receiver.version or 0) + 1
         trade.status = "accepted"
         trade.updated_at = datetime.now(timezone.utc)
-        db.flush()
-        db.commit()
+        # Record economic events in the authoritative ledger
+        db.add(_ledger_row(sender, kind="trade_credit", amount=-offer_credits, balance_after=sender.credits, description=f"Trade {trade_id} offer credits", idempotency_key=f"trade:{trade_id}:offer_credits", details={"trade_id": trade_id, "counterparty": receiver_id, "direction": "out"}))
+        db.add(_ledger_row(receiver, kind="trade_credit", amount=offer_credits, balance_after=receiver.credits, description=f"Trade {trade_id} offer credits", idempotency_key=f"trade:{trade_id}:offer_credits:recv", details={"trade_id": trade_id, "counterparty": sender_id, "direction": "in"}))
+        if offer_credits > 0:
+            db.add(_ledger_row(receiver, kind="trade_credit", amount=-request_credits, balance_after=receiver.credits, description=f"Trade {trade_id} request credits", idempotency_key=f"trade:{trade_id}:request_credits", details={"trade_id": trade_id, "counterparty": sender_id, "direction": "out"}))
+            db.add(_ledger_row(sender, kind="trade_credit", amount=request_credits, balance_after=sender.credits, description=f"Trade {trade_id} request credits", idempotency_key=f"trade:{trade_id}:request_credits:recv", details={"trade_id": trade_id, "counterparty": receiver_id, "direction": "in"}))
+        # Economic event tracking for trade
+        record_economic_event(
+            db, user_id=sender_id,
+            event_type=ECONOMY_LOG_TRADE,
+            amount=-(offer_credits or 0) - (request_credits or 0),
+            description=f"Trade {trade_id} completed",
+            details={"trade_id": trade_id, "counterparty": receiver_id, "offer_credits": offer_credits, "request_credits": request_credits},
+        )
+        try:
+            db.flush()
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if key is not None:
+                existing = _find_existing_transaction(db, sender_id, key)
+                if existing is not None:
+                    fresh_s = db.query(database.MallWallets).filter_by(user_id=sender_id).one()
+                    fresh_r = db.query(database.MallWallets).filter_by(user_id=receiver_id).one()
+                    return {"success": True, "replayed": True, "sender_wallet": _row_payload(fresh_s), "receiver_wallet": _row_payload(fresh_r)}
+            raise
         return {
             "trade_id": trade_id,
             "status": "accepted",

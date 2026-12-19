@@ -79,7 +79,7 @@ def _mission_row(db: Any, user_id: str, mission_id: str) -> Optional[database.Ga
     )
 
 
-def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[str, Any], locked_reason: Optional[str] = None) -> Dict[str, Any]:
+def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[str, Any], locked_reason: Optional[str] = None, db: Any | None = None) -> Dict[str, Any]:
     status = row.status if row else "available"
     step = row.step if row else 0
     objectives = [
@@ -88,6 +88,21 @@ def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[
         {"id": "style", "label": "Put together a look that fits the dress code", "done": status == "completed"},
         {"id": "reward", "label": "Collect your stars and reward", "done": status == "completed"},
     ]
+    branches = mission.get("branches")
+    active_branch = None
+    if branches and row and row.status == "completed" and db is not None:
+        # Check which branch was taken
+        branch_unlocks = db.query(database.GameUnlock).filter(
+            database.GameUnlock.user_id == row.user_id,
+            database.GameUnlock.unlock_key.startswith(f"branch:{mission['id']}:")
+        ).all()
+        if branch_unlocks:
+            taken_key = branch_unlocks[-1].unlock_key[len("branch:"):]
+            for branch in branches:
+                if branch.get("branch_key") in taken_key:
+                    active_branch = branch
+                    break
+
     return {
         "id": mission["id"],
         "title": mission["title"],
@@ -108,10 +123,12 @@ def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[
         "stars": row.stars if row else None,
         "score": row.score if row else None,
         "objectives": objectives,
+        "branches": branches or [],
+        "active_branch": active_branch,
     }
 
 
-def _locked_reason(db: Any, user_id: str, mission: Dict[str, Any], xp: int) -> Optional[str]:
+def _locked_reason(db: Any, user_id: str, mission: Dict[str, Any], xp: int, mission_name: str | None = None) -> Optional[str]:
     requires = mission.get("requires")
     if requires:
         prereq = _mission_row(db, user_id, requires)
@@ -122,6 +139,24 @@ def _locked_reason(db: Any, user_id: str, mission: Dict[str, Any], xp: int) -> O
     min_rank = int(mission.get("min_rank_index") or 0)
     if rank_index < min_rank:
         return f"Requires {RANK_THRESHOLDS[min_rank][1]} rank"
+    # Check branch prerequisites
+    branches = mission.get("branches")
+    if branches:
+        for branch in branches:
+            branch_key = branch.get("branch_key")
+            if branch_key:
+                # Check if this branch is already taken (via game_unlocks)
+                mission_id = mission_name or mission.get("id", "")
+                unlock_key = f"branch:{mission_id}:{branch_key}"
+                existing = db.query(database.GameUnlock).filter_by(
+                    user_id=user_id, unlock_key=unlock_key
+                ).first()
+                if not existing:
+                    branch_if_met = branch.get("if_met")
+                    if branch_if_met:
+                        # Check if the condition is met (e.g., another mission completed)
+                        if branch_if_met not in (mission.get("requires") or []):
+                            return f"Complete “{branch_if_met}” first to take this branch"
     return None
 
 
@@ -139,7 +174,7 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
     active = None
     for mission in MISSIONS.values():
         row = _mission_row(db, user_id, mission["id"])
-        view = _mission_payload(row, mission, _locked_reason(db, user_id, mission, xp))
+        view = _mission_payload(row, mission, _locked_reason(db, user_id, mission, xp), db)
         missions.append(view)
         if view["status"] in ("accepted", "active", "ready_to_rate"):
             active = view
@@ -496,6 +531,70 @@ def accept_mission(mission_id: str, auth_user_id: str = Depends(get_current_user
         db.close()
 
 
+@router.post("/missions/{mission_id}/branch", summary="Select a branch in a branching mission")
+def select_mission_branch(mission_id: str, branch_key: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    mission = MISSIONS.get(mission_id)
+    if mission is None:
+        raise HTTPException(status_code=404, detail="Mission not found")
+    db = database.get_db_session()
+    try:
+        row = _mission_row(db, auth_user_id, mission_id)
+        if row is None or row.status != "accepted":
+            raise HTTPException(status_code=409, detail="Accept the mission first before selecting a branch")
+        branches = mission.get("branches")
+        if not branches:
+            raise HTTPException(status_code=400, detail="This mission has no branching options")
+        selected_branch = None
+        for branch in branches:
+            if branch.get("branch_key") == branch_key:
+                selected_branch = branch
+                break
+        if selected_branch is None:
+            raise HTTPException(status_code=400, detail="Invalid branch key")
+        # Record the branch choice
+        branch_unlock_key = f"branch:{mission_id}:{branch_key}"
+        existing = db.query(database.GameUnlock).filter_by(
+            user_id=auth_user_id, unlock_key=branch_unlock_key
+        ).first()
+        if not existing:
+            db.add(database.GameUnlock(
+                user_id=auth_user_id,
+                unlock_key=branch_unlock_key,
+                unlock_kind="decision",
+                label=f"Branch choice: {branch_key} in {mission['id']}",
+                source=f"mission:{mission_id}",
+            ))
+            db.flush()
+        # Unlock the next mission in the branch
+        next_mission_id = selected_branch.get("unlocks")
+        if next_mission_id:
+            next_row = _mission_row(db, auth_user_id, next_mission_id)
+            if next_row is None:
+                next_row = database.GameMissionProgress(
+                    user_id=auth_user_id,
+                    mission_id=next_mission_id,
+                    status="available",
+                    step=0,
+                    score={},
+                )
+                db.add(next_row)
+                db.flush()
+            if next_row.status == "available":
+                mastery = progression_service.mastery_payload(db, auth_user_id)
+                xp_now = int(mastery.get("global_xp") or 0)
+                reason = _locked_reason(db, auth_user_id, next_row, xp_now, mission=next_row)
+                if reason:
+                    db.rollback()
+                    raise HTTPException(status_code=409, detail=reason)
+            next_row.status = "accepted"
+            next_row.step = 1
+            next_row.accepted_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"success": True, "mission": _mission_payload(row, mission), "next_mission": next_mission_id}
+    finally:
+        db.close()
+
+
 @router.post("/missions/{mission_id}/complete", summary="Submit a look and complete a mission")
 def complete_mission(
     mission_id: str,
@@ -581,6 +680,24 @@ def complete_mission(
             rating["ng_plus"] = True
         unlock_key = mission["unlock_key"]
         unlock_label = mission["unlock_label"]
+
+        # Record branch decision if this mission has branches
+        branches = mission.get("branches")
+        if branches and body.branch_key:
+            branch_unlock_key = f"branch:{mission_id}:{body.branch_key}"
+            # Check if this branch hasn't been claimed yet
+            existing_branch = db.query(database.GameUnlock).filter_by(
+                user_id=auth_user_id, unlock_key=branch_unlock_key
+            ).first()
+            if not existing_branch:
+                db.add(database.GameUnlock(
+                    user_id=auth_user_id,
+                    unlock_key=branch_unlock_key,
+                    unlock_kind="decision",
+                    label=f"Branch choice: {body.branch_key} in {mission['id']}",
+                    source=f"mission:{mission_id}",
+                ))
+                db.flush()
 
         row.status = "completed"
         row.step = 3

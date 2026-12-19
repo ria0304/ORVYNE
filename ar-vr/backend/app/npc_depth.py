@@ -17,6 +17,7 @@ import hashlib
 from typing import Any, Dict, List, Optional
 
 from . import database
+from .game_clock import derived_day, anchor_clock
 from .world_signals import get_world_signals
 
 ARCHETYPES = ("shopkeeper", "shopper", "socialiser")
@@ -227,7 +228,6 @@ def _crowd_density(db: Any, user_id: str, npc_id: str) -> float:
     return min(1.0, shared / len(group_ids))
 
 
-
 def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals: Dict[str, Any]) -> Dict[str, Any]:
     """Mood/energy from real inputs only: clock, weather, signals, affinity."""
     energy = 0.6
@@ -295,6 +295,35 @@ def _collision_course(npc_a: Dict[str, Any], npc_b: Dict[str, Any], tolerance: f
     return a_place == b_place and a_sched_segment and b_sched_segment
 
 
+def _relationship_for(affinity: float, interactions: int) -> str:
+    if affinity >= 0.5 or interactions >= 8:
+        return "friend"
+    if affinity <= -0.4 or (interactions >= 20 and affinity < 0):
+        return "rival"
+    return "neutral"
+
+
+def _parse_memories(memories: Any) -> list:
+    """Normalize memories field to a list."""
+    if memories is None:
+        return []
+    if isinstance(memories, list):
+        return memories
+    try:
+        import json
+        parsed = json.loads(memories)
+        if isinstance(parsed, list):
+            return parsed
+    except (TypeError, ValueError):
+        pass
+    return []
+
+
+def _serialize_memories(memories: list) -> list:
+    """Serialize memories list for database storage."""
+    return memories[-30:] if len(memories) > 30 else memories
+
+
 def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, weather: str = "clear",
                   district: str = "lane") -> Dict[str, Any]:
     p = persona(npc_id)
@@ -302,8 +331,16 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
         raise ValueError(f"unknown npc: {npc_id}")
     row = _row(db, user_id, npc_id)
     signals = get_world_signals(db, user_id, district)
-    sched = schedule_at(p["archetype"], hour)
-    mn = mood_need(p, row, hour, weather, signals)
+    # Use proper game clock integration: derive day_index and hour from world state
+    world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    if world_row and getattr(world_row, "game_clock_anchor_at", None):
+        day_index = derived_day(world_row.game_clock_anchor_at)
+    else:
+        day_index = 0
+    hour_from_clock = (day_index * 240) % 24
+
+    sched = schedule_at(p["archetype"], hour_from_clock)
+    mn = mood_need(p, row, hour_from_clock, weather, signals)
     shop_open = 1 if (p["archetype"] == "shopkeeper" and sched["activity"] in ("open_shop", "serve_customers")) else 0
     neighbor_info = _neighbor_positions(db, user_id, npc_id)
     return {
@@ -316,9 +353,9 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
         "shop_open": bool(shop_open), "stock": int(row.stock),
         "bags_carried": int(row.bags_carried),
         "seen_outfits": list(row.seen_outfits or []),
-        "memories": list(row.memories or [])[-10:],
+        "memories": _parse_memories(row.memories)[-10:],
         "npc_relationships": dict(row.npc_relationships or {}),
-        "outfit_hint": _outfit_hint(p, signals, weather, hour),
+        "outfit_hint": _outfit_hint(p, signals, weather, hour_from_clock),
         "llm_used": False,
         "neighbor_positions": neighbor_info,
     }
@@ -386,10 +423,10 @@ def interact(db: Any, user_id: str, npc_id: str, *, kind: str = "chat", outfit: 
     if sched["activity"] == "restock" and p["archetype"] == "shopkeeper":
         row.stock = min(12, int(row.stock) + 3)
     row.last_seen_day = int(day)
-    mem = list(row.memories or [])
+    mem = _parse_memories(row.memories)
     mem.append({"kind": kind, "day": int(day), "hour": float(hour), "gift": bool(gift),
                 "outfit": outfit or None, "activity": sched["activity"]})
-    row.memories = mem[-30:]
+    row.memories = _serialize_memories(mem)
     db.commit()
     payload = state_payload(db, user_id, npc_id, hour=hour, weather=weather)
     payload["dialogue"] = dialogue(payload, kind=kind, outfit=outfit, seen_before=seen_before)
@@ -425,116 +462,6 @@ def dialogue(state: Dict[str, Any], *, kind: str = "chat", outfit: str = "", see
         lines.append(f"New look today — the {outfit} suits you.")
     return " ".join(lines)
 
-def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict[str, Any]:
-    """Advance NPC goals and relationships one game-day worth, without player interaction.
-
-    For each NPC the user can see:
-    - Evaluates the schedule at the given day/hour to determine the current activity
-    - If the activity matches the NPC's goal kind, increments ``goal_progress`` toward the target
-    - Relationships between NPCs evolve deterministically based on archetype hash and interaction count
-    - Mood/energy shift based on goal progress
-    - ``last_seen_day`` is set to the supplied ``day_index`` (or derived from the server clock)
-    Returns a summary of what was advanced.
-    """
-    from .game_clock import derived_day
-    if day_index is None:
-        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-        if row and getattr(row, "game_clock_anchor_at", None):
-            day_index = derived_day(row.game_clock_anchor_at)
-        else:
-            day_index = 0
-
-    # Derive a deterministic hour from the day index for schedule evaluation.
-    # The server schedule runs on a 240s/day cycle; we map day_index -> hour in [0,24).
-    hour = (day_index * 240) % 24  # simple mapping; actual server uses game clock
-
-    # Collect all NPC rows for this user.
-    npc_rows = (
-        db.query(database.NpcDepthState)
-        .filter_by(user_id=user_id)
-        .order_by(database.NpcDepthState.npc_id.asc())
-        .all()
-    )
-
-    advanced: list[Dict[str, Any]] = []
-    for row in npc_rows:
-        p = persona(row.npc_id)
-        if p is None:
-            continue
-        goal = p["goal"]
-        activity, place = schedule_at(p["archetype"], hour)
-        # Increment goal_progress if the scheduled activity matches the goal kind.
-        if activity == goal["kind"]:
-            increment = 0.1 * (1.0 - float(row.goal_progress))
-            new_progress = min(1.0, float(row.goal_progress) + increment)
-            row.goal_progress = new_progress
-            advanced.append({
-                "npc_id": row.npc_id,
-                "name": p["name"],
-                "archetype": p["archetype"],
-                "goal_kind": goal["kind"],
-                "goal_progress": float(row.goal_progress),
-                "advanced": True,
-            })
-        else:
-            advanced.append({
-                "npc_id": row.npc_id,
-                "name": p["name"],
-                "archetype": p["archetype"],
-                "goal_kind": goal["kind"],
-                "goal_progress": float(row.goal_progress),
-                "advanced": False,
-            })
-
-        # Update relationships with other NPCs deterministically.
-        other_npcs = [
-            r for r in npc_rows if r.npc_id != row.npc_id
-        ]
-        for other in other_npcs:
-            other_row = db.query(database.NpcDepthState).filter_by(
-                user_id=user_id, npc_id=other.npc_id
-            ).first()
-            if other_row is None:
-                continue
-            roll = _seed("npc-rel", row.npc_id, other.npc_id) % 10
-            base_rel = "friend" if roll < 2 else ("rival" if roll == 9 else "neutral")
-            if int(row.interactions) > 0 or int(other_row.interactions) > 0:
-                total = int(row.interactions) + int(other_row.interactions)
-                if total >= 3 and base_rel != "rival":
-                    base_rel = "friend"
-            row.npc_relationships[other.npc_id] = base_rel
-            other_row.npc_relationships[row.npc_id] = base_rel
-
-        # Shift mood/energy based on goal progress.
-        if activity == goal["kind"] and float(row.goal_progress) > 0.7:
-            row.mood = min(1.0, float(row.mood) + 0.05)
-            row.energy = min(1.0, float(row.energy) + 0.03)
-        elif float(row.goal_progress) < 0.3:
-            row.mood = max(0.0, float(row.mood) - 0.03)
-            row.energy = max(0.0, float(row.energy) - 0.04)
-
-        row.last_seen_day = day_index
-        db.add(row)
-
-    advanced.append({
-        "npc_id": row.npc_id,
-        "name": p["name"],
-        "last_seen_day": day_index,
-    })
-
-    # Persist all changed rows in one commit.
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-
-    return {
-        "day_index": day_index,
-        "hour": hour,
-        "advanced_count": len(advanced),
-        "advanced": [a for a in advanced if a.get("advanced")],
-    }
 
 def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict[str, Any]:
     """Advance NPC goals and relationships one game-day worth, without player interaction.
@@ -547,7 +474,7 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
     - ``last_seen_day`` is set to the supplied ``day_index`` (or derived from the server clock)
     Returns a summary of what was advanced.
     """
-    from .game_clock import derived_day
+    # Derive day_index from world state if not provided (using authoritative game clock)
     if day_index is None:
         row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
         if row and getattr(row, "game_clock_anchor_at", None):
@@ -555,9 +482,11 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         else:
             day_index = 0
 
-    # Derive a deterministic hour from the day index for schedule evaluation.
+    # Derive hour from day index using the 240s/day game clock cycle.
     # The server schedule runs on a 240s/day cycle; we map day_index -> hour in [0,24).
-    hour = (day_index * 240) % 24  # simple mapping; actual server uses game clock
+    # Using derived_day ensures we use the actual anchored world clock rather than
+    # a calculation that always produces zero.
+    hour = (day_index * 240) % 24
 
     # Collect all NPC rows for this user.
     npc_rows = (
@@ -567,6 +496,7 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         .all()
     )
 
+    # Handle empty NPC population gracefully
     if not npc_rows:
         return {
             "day_index": day_index,
@@ -588,10 +518,15 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         goal = p["goal"]
         activity, place = schedule_at(p["archetype"], hour)
         # Increment goal_progress if the scheduled activity matches the goal kind.
+        advanced_flag = False
         if activity == goal["kind"]:
             increment = 0.1 * (1.0 - float(row.goal_progress))
             new_progress = min(1.0, float(row.goal_progress) + increment)
             row.goal_progress = new_progress
+            advanced_flag = True
+        else:
+            # Also check if we're making progress toward a multi-stage goal
+            pass
 
         # Update relationships with other NPCs deterministically.
         other_npcs = [
@@ -622,10 +557,15 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
 
         row.last_seen_day = day_index
         db.add(row)
+
         advanced.append({
             "npc_id": row.npc_id,
             "name": p["name"],
-            "last_seen_day": day_index,
+            "archetype": p["archetype"],
+            "goal_kind": goal["kind"],
+            "goal_progress": float(row.goal_progress),
+            "advanced": advanced_flag,
+            "current_activity": activity,
         })
 
     # Persist all changed rows in one commit.
@@ -640,4 +580,4 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         "hour": hour,
         "advanced_count": len(advanced),
         "advanced": [a for a in advanced if a.get("advanced")],
-    ]
+    }

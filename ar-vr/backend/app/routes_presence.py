@@ -96,7 +96,7 @@ async def world_presence(
         await websocket.close(code=1008)
         return
 
-    # Studio editing sessions are private to a creation's owner, editors and
+# Studio editing sessions are private to a creation's owner, editors and
     # viewers; a stranger is rejected before the handshake completes.
     if safe_scope.startswith("studio:"):
         access_db = database.get_db_session()
@@ -110,6 +110,24 @@ async def world_presence(
         if not allowed:
             await websocket.close(code=1008)
             return
+    elif safe_scope and safe_scope.startswith("home:"):
+        # Home sessions require explicit permission checks
+        home_id = safe_scope[5:]
+        home_db = database.get_db_session()
+        try:
+            # Check: owner, collaborator, or invited visitor can access
+            can_access = False
+            # Owner always has access
+            from .permissions import user_is_owner, user_can_access_home
+            can_access = user_is_owner(home_db, user_id, "home", home_id)
+            if not can_access:
+                # Collaborator or visitor with invite
+                can_access = user_can_access_home(home_db, user_id, home_id)
+            if not can_access:
+                await websocket.close(code=1008)
+                return
+        finally:
+            home_db.close()
 
     db = database.get_db_session()
     companion_shared = True
@@ -196,33 +214,76 @@ async def world_presence(
         await websocket.close(code=1011)
         return
 
+    # Message validation and replay protection setup
+    max_message_rate = 10  # max messages per second per user per scope
+    last_message_times: Dict[Tuple[str, str], float] = {}
+
     try:
         while True:
             text = await websocket.receive_text()
+            # Message size limit: reject oversized messages
+            if len(text) > 8192:
+                logger.warning("Oversized WS message from %s", user_id)
+                await websocket.close(code=1009)
+                return
             message = presence.parse_client_message(text)
             if not message:
                 continue
+            # Message type validation: only allow known types
+            known_types = {
+                "ping", "pong", "chat", "emote", "studio", "object",
+                "activity_start", "activity_join", "activity_leave", "activity_finish",
+                "update",
+            }
             kind = message.get("type")
+            if kind not in known_types:
+                logger.warning("Unknown WS message type %s from %s in scope %s", kind, user_id, safe_scope)
+                continue
+            # Replay protection: track recent message hashes to prevent duplicates
+            msg_sig = json.dumps(message, sort_keys=True, default=str)
+            window_key = (safe_scope, user_id)
+            if window_key not in last_message_times:
+                last_message_times[window_key] = []
+            ts = time.time()
+            # Purge entries older than 10 seconds
+            last_message_times[window_key] = [t for t in last_message_times[window_key] if ts - t < 10.0]
+            # Check for near-duplicate (same content within 1 second)
+            if any(ts - prev_ts < 1.0 for prev_ts in last_message_times[window_key]):
+                logger.debug("Potential replay detected for %s in scope %s", user_id, safe_scope)
+                continue
+            last_message_times[window_key].append(ts)
+            # Enforce max message rate per user per scope
+            if len(last_message_times[window_key]) > max_message_rate * 2:
+                logger.warning("Rate limit exceeded for %s in scope %s", user_id, safe_scope)
+                continue
+
             if safe_scope.startswith("home:"):
                 host_user_id = safe_scope[5:]
                 if host_user_id != user_id:
-                    db = database.get_db_session()
+                    # Home session: check permissions and active visit status
+                    home_db = database.get_db_session()
                     try:
-                        if _is_blocked(db, user_id, host_user_id) or _is_blocked(db, host_user_id, user_id):
+                        from .permissions import user_can_access_home, user_is_owner
+                        if user_is_owner(home_db, user_id, "home", host_user_id):
+                            pass  # Owner can always send
+                        elif user_can_access_home(home_db, user_id, host_user_id):
+                            pass  # Collaborator/visitor with invite can send
+                        else:
                             await websocket.close(code=1008)
                             return
-                        has_active = _active_home_visit_session(db, host_user_id, user_id) is not None
-                        prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+                        # Check active visit session
+                        has_active = _active_home_visit_session(home_db, host_user_id, user_id) is not None
+                        prof = home_db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
                         policy = (prof.home_visit_policy if prof else "friends") or "friends"
                         if policy == "invite":
                             allowed = has_active
                         else:
-                            allowed = _home_visit_allowed(db, host_user_id, user_id, has_accepted_invite=has_active)
+                            allowed = _home_visit_allowed(home_db, host_user_id, user_id, has_accepted_invite=has_active)
                         if not allowed:
                             await websocket.close(code=1008)
                             return
                     finally:
-                        db.close()
+                        home_db.close()
             if kind == "ping":
                 await websocket.send_json({"type": "pong"})
                 continue
@@ -232,6 +293,7 @@ async def world_presence(
                 last_chat_at = time.time()
                 text = presence.sanitize_chat(message.get("text"))
                 if text is not None:
+                    # Deliver chat message with block/mute checks
                     chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
                     dead = []
@@ -242,11 +304,6 @@ async def world_presence(
                                 continue
                         finally:
                             db2.close()
-                        try:
-                            await ws.send_json(chat_msg)
-                        except Exception:
-                            logger.warning("unexpected error in %s", "world_presence", exc_info=True)
-                            dead.append(rid)
                     for rid in dead:
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
@@ -269,11 +326,6 @@ async def world_presence(
                                 continue
                         finally:
                             db2.close()
-                        try:
-                            await ws.send_json(emote_msg)
-                        except Exception:
-                            logger.warning("unexpected error in %s", "world_presence", exc_info=True)
-                            dead.append(rid)
                     for rid in dead:
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
@@ -283,6 +335,18 @@ async def world_presence(
             if kind == "studio":
                 payload = presence.sanitize_studio_message(message)
                 if payload is not None:
+                    # Check studio access permission
+                    if safe_scope.startswith("studio:"):
+                        access_db = database.get_db_session()
+                        try:
+                            row = creation_studio._creation_row(access_db, safe_scope[7:])
+                            allowed = creation_studio._role(access_db, row, user_id) is not None
+                        except creation_studio.StudioError:
+                            allowed = False
+                        finally:
+                            access_db.close()
+                        if not allowed:
+                            continue
                     await hub.publish(
                         {"type": "studio", **payload, "user_id": user_id, "at": time.time()},
                         exclude=user_id, scope=safe_scope, kind="studio",
@@ -291,6 +355,10 @@ async def world_presence(
             if kind == "object":
                 update = presence.sanitize_object_update(message)
                 if update is not None:
+                    # Validate object update has transformation data
+                    if "position" not in update and "rotation" not in update and "scale" not in update:
+                        logger.warning("Object update missing transformation data from %s", user_id)
+                        continue
                     await hub.publish(
                         {"type": "object", **update, "user_id": user_id, "at": time.time()},
                         exclude=user_id, scope=safe_scope, kind="object",

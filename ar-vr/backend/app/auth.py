@@ -36,6 +36,20 @@ from sqlalchemy.orm import Session
 
 from . import config, database
 from .rate_limiter import limiter
+from .permissions import (
+    user_can_access_inventory,
+    user_can_modify_wardrobe,
+    user_can_access_home,
+    user_can_modify_home,
+    user_can_view_marketplace_listing,
+    user_can_purchase_marketplace,
+    user_can_wallet_operation,
+    user_can_interact_npc,
+    user_can_social_action,
+    user_can_execute_luna_tool,
+    log_audit_event,
+    AuditEvent,
+)
 from .services.tryon_service import get_tryon_service
 from .services.wya_service import get_wya_service
 
@@ -366,6 +380,32 @@ def clear_wya_token(user_id: str) -> None:
         db.close()
 
 
+def revoke_all_user_sessions(user_id: str) -> None:
+    """Revoke all active sessions for a user (logout from all devices).
+
+    Increments the account's token_version so any JWT issued before the
+    revocation is immediately rejected. This is the backend-equivalent of
+    clearing every device's session cookie.
+    """
+    db = database.get_db_session()
+    try:
+        acct = db.query(database.Account).filter_by(id=user_id).first()
+        if acct is not None:
+            acct.token_version = int(acct.token_version or 0) + 1
+            db.commit()
+            # Audit the session revocation
+            log_audit_event(
+                AuditEvent(
+                    event_type="session_revocation",
+                    user_id=user_id,
+                    details={"reason": "logout_all_sessions"},
+                    outcome="success",
+                )
+            )
+    finally:
+        db.close()
+
+
 async def get_tryon_user_id(user_id: str, force_new: bool = False) -> str:
     """TryOn guest id for this user, creating the guest identity if needed."""
     db = database.get_db_session()
@@ -573,17 +613,44 @@ def me(request: Request, response: Response, user_id: str = Depends(get_current_
 @router.post("/logout", summary="Sign out: revokes all ORVYNE sessions and downstream tokens")
 @limiter.limit("30/minute")
 def logout(request: Request, response: Response, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    clear_wya_token(user_id)
+    revoke_all_user_sessions(user_id)
+    _clear_auth_cookie(response)
+    return {"success": True}
+
+
+@router.post("/token/refresh", summary="Refresh access token using refresh token (rotation)")
+@limiter.limit("60/minute")
+def refresh_token(
+    request: Request,
+    response: Response,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Issue a new access token while rotating the token version.
+
+    The old token is invalidated immediately. This supports refresh-token
+    rotation without exposing a long-lived refresh token.
+    """
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(id=user_id).first()
         if acct is not None:
-            acct.token_version = int(acct.token_version or 0) + 1
+            # Rotate token version: old tokens become invalid
+            old_version = int(acct.token_version or 0)
+            acct.token_version = old_version + 1
             db.commit()
+            log_audit_event(
+                AuditEvent(
+                    event_type="token_refresh",
+                    user_id=user_id,
+                    details={"previous_token_version": old_version},
+                    outcome="success",
+                )
+            )
     finally:
         db.close()
-    _clear_auth_cookie(response)
-    return {"success": True}
+    # Issue new access token with rotated version
+    new_token = create_access_token(user_id, acct.token_version)
+    return {"access_token": new_token, "token_type": "bearer"}
 
 
 @router.get("/account/export", summary="Download a portable JSON export of your gateway data")

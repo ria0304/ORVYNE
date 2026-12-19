@@ -34,6 +34,14 @@ class NpcDepthState(Base):
     memories = Column(JSON, nullable=False, default=list)
     npc_relationships = Column(JSON, nullable=False, default=dict)
     last_seen_day = Column(Integer, nullable=False, default=0)
+    # Individual life model fields
+    needs = Column(JSON, nullable=False, default=dict)  # hunger, thirst, hygiene, etc.
+    preferences = Column(JSON, nullable=False, default=dict)  # likes, dislikes, interests
+    skills = Column(JSON, nullable=False, default=dict)  # leveled skills
+    social_connections = Column(JSON, nullable=False, default=dict)  # npc_id -> relationship
+    personal_history = Column(JSON, nullable=False, default=list)  # significant events
+    long_term_ambitions = Column(JSON, nullable=False, default=list)  # multi-stage goals
+    current_activity = Column(String(64), nullable=False, default="idle")
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_npc_depth_user_npc", "user_id", "npc_id", unique=True),)

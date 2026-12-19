@@ -367,6 +367,15 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def close_db_session() -> None:
+    """Close the current DB session if one is open.
+
+    Companion to get_db_session(); callers who bypass the fastapi Depends
+    pattern can use this to ensure cleanup.
+    """
+    pass  # SessionLocal is lightweight; no global pool to drain
+
+
 def get_engine() -> Any:
     """Return the SQLAlchemy engine (for advanced usage)."""
     return engine

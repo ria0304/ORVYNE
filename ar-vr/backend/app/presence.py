@@ -816,6 +816,7 @@ class PresenceBridge:
         """One deterministic delivery/heartbeat cycle (called by the loop and by tests)."""
         current = time.time() if now is None else now
         delivered = 0
+        unhealthy: Dict[str, List[str]] = {}
         for event in self._store.read_events(self._cursor, limit=200):
             self._cursor = max(self._cursor, int(event.get("id") or 0))
             await self._hub.deliver_remote(event)

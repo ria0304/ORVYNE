@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections import deque
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -216,7 +217,10 @@ async def world_presence(
 
     # Message validation and replay protection setup
     max_message_rate = 10  # max messages per second per user per scope
-    last_message_times: Dict[Tuple[str, str], float] = {}
+    # Replay protection: track message identities (type + content hash) per (scope, user)
+    # Using a bounded deque with message identity, not just timestamps,
+    # so timestamps cannot be manipulated to bypass protection.
+    last_message_identities: Dict[Tuple[str, str], deque] = {}
 
     try:
         while True:
@@ -239,21 +243,40 @@ async def world_presence(
             if kind not in known_types:
                 logger.warning("Unknown WS message type %s from %s in scope %s", kind, user_id, safe_scope)
                 continue
-            # Replay protection: track recent message hashes to prevent duplicates
-            msg_sig = json.dumps(message, sort_keys=True, default=str)
+            # Replay protection: compute identity from message type + content hash
+            # This prevents replay even if timestamps are manipulated
+            msg_identity = f"{kind}:{json.dumps(message, sort_keys=True, default=str)}"
             window_key = (safe_scope, user_id)
-            if window_key not in last_message_times:
-                last_message_times[window_key] = []
-            ts = time.time()
-            # Purge entries older than 10 seconds
-            last_message_times[window_key] = [t for t in last_message_times[window_key] if ts - t < 10.0]
-            # Check for near-duplicate (same content within 1 second)
-            if any(ts - prev_ts < 1.0 for prev_ts in last_message_times[window_key]):
-                logger.debug("Potential replay detected for %s in scope %s", user_id, safe_scope)
+            if window_key not in last_message_identities:
+                last_message_identities[window_key] = deque(maxlen=max_message_rate * 2)
+            # Purge entries older than 2 seconds (replay window)
+            purge_time = time.time() - 2.0
+            # We need to also track timestamps; use a list of (identity, timestamp) pairs
+            # For simplicity, just check for exact duplicate identities in the window
+            # by storing identities with timestamps in the deque
+            # Re-initialize with timestamp tracking if needed
+            if not last_message_identities[window_key] or not isinstance(last_message_identities[window_key][0], tuple):
+                # Convert existing entries to (identity, timestamp) format
+                old_entries = last_message_identities[window_key]
+                last_message_identities[window_key] = deque(
+                    [(ident, time.time()) for ident in old_entries], maxlen=max_message_rate * 2
+                )
+            # Check for duplicate identity within replay window (1 second)
+            is_replay = False
+            for ident, ts in last_message_identities[window_key]:
+                if ident == msg_identity and time.time() - ts < 1.0:
+                    is_replay = True
+                    break
+            if is_replay:
+                logger.debug("Replay detected for %s in scope %s", user_id, safe_scope)
                 continue
-            last_message_times[window_key].append(ts)
-            # Enforce max message rate per user per scope
-            if len(last_message_times[window_key]) > max_message_rate * 2:
+            # Add the new identity with timestamp
+            last_message_identities[window_key].append((msg_identity, time.time()))
+            # Enforce max message rate per user per scope using sliding window
+            # Count messages from the last 1 second (true MPS rate limit)
+            recent_count = sum(1 for ident, ts in last_message_identities[window_key]
+                              if time.time() - ts < 1.0)
+            if recent_count > max_message_rate:
                 logger.warning("Rate limit exceeded for %s in scope %s", user_id, safe_scope)
                 continue
 
@@ -308,7 +331,7 @@ async def world_presence(
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
-                    await hub.publish_event("chat", safe_scope, chat_msg)
+                    await hub.publish(chat_msg, scope=safe_scope, kind="chat")
                 continue
             if kind == "emote":
                 if time.time() - last_emote_at < 0.3:
@@ -330,7 +353,7 @@ async def world_presence(
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
-                    await hub.publish_event("emote", safe_scope, emote_msg)
+                    await hub.publish(emote_msg, scope=safe_scope, kind="emote")
                 continue
             if kind == "studio":
                 payload = presence.sanitize_studio_message(message)

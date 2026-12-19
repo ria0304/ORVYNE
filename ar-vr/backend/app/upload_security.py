@@ -116,7 +116,7 @@ def validate_upload_file(
         if ext.lower() not in allowed_extensions:
             raise HTTPException(
                 status_code=400,
-                detail=f"{field_file}: file extension '{ext}' is not allowed. Allowed: {', '.join(sorted(allowed_extensions))}",
+                detail=f"{field_name}: file extension '{ext}' is not allowed. Allowed: {', '.join(sorted(allowed_extensions))}",
             )
 
         # Reset file position for later reading

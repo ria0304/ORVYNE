@@ -257,26 +257,26 @@ def user_can_execute_luna_tool(db: Session, user_id: str, tool_name: str) -> boo
 
 def user_has_active_session(db: Session, user_id: str, session_id: str) -> bool:
     """Check if a specific session ID is still active for the user."""
-    # Session tracking: store active session IDs per user
-    # This is a simplified check; in production would use a dedicated session table
     from .models_accounts import Account
     acct = db.query(Account).filter_by(id=user_id).first()
     if acct is None:
         return False
-    # token_version increments on logout; check if session aligns
-    # This is primarily enforced via JWT token_version mismatch
-    return True
+    stored_sessions = acct.session_ids or {}
+    return session_id in stored_sessions
 
 
 def revoke_user_session(db: Session, user_id: str, session_id: str) -> None:
     """Revoke a specific user session (e.g., after logout from one device)."""
-    # Increment token_version effectively revokes all sessions with older tokens
-    # This function can be extended to track individual session IDs
+    from .models_accounts import Account
     acct = db.query(Account).filter_by(id=user_id).first()
     if acct is not None:
-        # Store revoked session IDs in a JSON column or separate table
-        # For now, token_version increment handles revocation
-        pass
+        stored_sessions = acct.session_ids or {}
+        stored_sessions.pop(session_id, None)
+        acct.session_ids = stored_sessions
+        # If no sessions remain, increment token_version to invalidate old tokens
+        if not stored_sessions:
+            acct.token_version = int(acct.token_version or 0) + 1
+        db.commit()
 
 
 # ── Audit logging ───────────────────────────────────────────────────────────

@@ -17,6 +17,7 @@ class WorldSimulationState(Base):
     __tablename__ = "world_simulation_state"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
     sim_day = Column(Integer, nullable=False, default=1)
     sim_hour = Column(Integer, nullable=False, default=9)
     season = Column(String(16), nullable=False, default="spring")

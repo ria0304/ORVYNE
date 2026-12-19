@@ -265,7 +265,135 @@ __all__ = [
     "SEASONS",
     "WEATHER_TYPES",
     "SHOP_RESTOCK_CYCLE",
+
+    "LUNA_CONTINUITY_ENABLED",
+    "get_luna_state",
+    "set_luna_state",
+    "save_world_state",
+    "load_world_state",
+    "share_world_with_session",
 ]
+
+
+# ── Luna continuity (cross-session world state persistence) ──────────────
+
+LUNA_CONTINUITY_ENABLED = True
+
+
+def save_world_state(db: Any, user_id: Optional[str] = None) -> Dict[str, Any]:
+    """Save the current world state for Luna continuity."""
+    stmt = select(WorldSimulationState)
+    row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+
+    if row is None:
+        row = WorldSimulationState(
+            user_id=user_id,
+            sim_day=1,
+            sim_hour=9,
+            season="spring",
+            weather="clear",
+        )
+        database.SessionLocal().add(row)
+
+    row.sim_day = sim_state["sim_day"]
+    row.sim_hour = sim_state["sim_hour"]
+    row.season = sim_state["season"]
+    row.weather = sim_state["weather"]
+    row.last_update = datetime.now(timezone.utc)
+
+    database.SessionLocal().commit()
+    return get_state()
+
+
+def load_world_state(db: Any, user_id: Optional[str] = None) -> Dict[str, Any]:
+    """Load the saved world state for Luna continuity."""
+    stmt = select(WorldSimulationState)
+    if user_id:
+        stmt = stmt.filter(WorldSimulationState.user_id == user_id)
+    row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+
+    if row is not None:
+        state = {
+            "sim_day": row.sim_day,
+            "sim_hour": row.sim_hour,
+            "season": row.season,
+            "weather": row.weather,
+        }
+    else:
+        state = {
+            "sim_day": 1,
+            "sim_hour": 9,
+            "season": "spring",
+            "weather": "clear",
+        }
+
+    return state
+
+
+def get_luna_state(user_id: str) -> Dict[str, Any]:
+    """Get Luna continuity state for a specific user."""
+    db = database.get_db_session()
+    try:
+        return load_world_state(db, user_id=user_id)
+    finally:
+        db.close()
+
+
+def set_luna_state(user_id: str, state: Dict[str, Any]) -> Dict[str, Any]:
+    """Set Luna continuity state for a specific user."""
+    db = database.get_db_session()
+    try:
+        save_world_state(db, user_id=user_id)
+        sim_state.update(state)
+        return get_state()
+    finally:
+        db.close()
+
+
+# ── Multiplayer session sharing ─────────────────────────────────────────
+
+def share_world_with_session(session_id: str) -> Dict[str, Any]:
+    """Share world state across multiplayer sessions."""
+    db = database.get_db_session()
+    try:
+        stmt = select(WorldSimulationState).filter(
+            WorldSimulationState.user_id == session_id
+        )
+        row = database.SessionLocal().execute(stmt).scalar_one_or_none()
+
+        if row is not None:
+            state = {
+                "sim_day": row.sim_day,
+                "sim_hour": row.sim_hour,
+                "season": row.season,
+                "weather": row.weather,
+            }
+        else:
+            state = {
+                "sim_day": 1,
+                "sim_hour": 9,
+                "season": "spring",
+                "weather": "clear",
+            }
+            new_row = WorldSimulationState(
+                user_id=session_id,
+                sim_day=1,
+                sim_hour=9,
+                season="spring",
+                weather="clear",
+            )
+            database.SessionLocal().add(new_row)
+            database.SessionLocal().commit()
+            state = {
+                "sim_day": 1,
+                "sim_hour": 9,
+                "season": "spring",
+                "weather": "clear",
+            }
+
+        return state
+    finally:
+        db.close()
 
 
 # ── Database model ───────────────────────────────────────────────────────

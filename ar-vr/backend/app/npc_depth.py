@@ -495,16 +495,10 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
         raise ValueError(f"unknown npc: {npc_id}")
     row = _row(db, user_id, npc_id)
     signals = get_world_signals(db, user_id, district)
-    # Use proper game clock integration: derive day_index and hour from world state
-    world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-    if world_row and getattr(world_row, "game_clock_anchor_at", None):
-        day_index = derived_day(world_row.game_clock_anchor_at)
-    else:
-        day_index = 0
-    hour_from_clock = (day_index * 240) % 24
+    hour_of_day = max(0.0, min(23.99, float(hour)))
 
-    sched = schedule_at(p["archetype"], hour_from_clock)
-    mn = mood_need(p, row, hour_from_clock, weather, signals)
+    sched = schedule_at(p["archetype"], hour_of_day)
+    mn = mood_need(p, row, hour_of_day, weather, signals)
     shop_open = 1 if (p["archetype"] == "shopkeeper" and sched["activity"] in ("open_shop", "serve_customers")) else 0
     neighbor_info = _neighbor_positions(db, user_id, npc_id)
     return {
@@ -519,7 +513,7 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
         "seen_outfits": list(row.seen_outfits or []),
         "memories": _parse_memories(row.memories)[-10:],
         "npc_relationships": dict(row.npc_relationships or {}),
-        "outfit_hint": _outfit_hint(p, signals, weather, hour_from_clock),
+        "outfit_hint": _outfit_hint(p, signals, weather, hour_of_day),
         "llm_used": False,
         "neighbor_positions": neighbor_info,
     }
@@ -820,11 +814,17 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         else:
             day_index = 0
 
-    # Derive hour from day index using the 240s/day game clock cycle.
-    # The server schedule runs on a 240s/day cycle; we map day_index -> hour in [0,24).
-    # Using derived_day ensures we use the actual anchored world clock rather than
-    # a calculation that always produces zero.
-    hour = (day_index * 240) % 24
+    # Time of day for schedule evaluation. The world state carries the
+    # fraction of day (0..1); fall back to the Lane clock's start hour (08:24).
+    world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    time_fraction = float(world_row.time_of_day) if world_row is not None and world_row.time_of_day is not None else 0.35
+    hour = (time_fraction * 24.0) % 24.0
+
+    # The neighbourhood is populated even before the player interacts with it:
+    # materialize the roster so goals and relationships advance on every tick.
+    for p in personas():
+        _row(db, user_id, p["id"])
+    db.flush()
 
     # Collect all NPC rows for this user.
     npc_rows = (
@@ -865,17 +865,14 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
                 if isinstance(ev, dict) and ev.get("kind") == "schedule_variance":
                     variance_event = ev.get("event_id", None) or ev.get("name", None)
                     break
-        activity, place = schedule_at(p["archetype"], hour, event=variance_event)
-        # Increment goal_progress if the scheduled activity matches the goal kind.
-        advanced_flag = False
-        if activity == goal["kind"]:
-            increment = 0.1 * (1.0 - float(row.goal_progress))
-            new_progress = min(1.0, float(row.goal_progress) + increment)
-            row.goal_progress = new_progress
-            advanced_flag = True
-        else:
-            # Also check if we're making progress toward a multi-stage goal
-            pass
+        scheduled = schedule_at(p["archetype"], hour, event=variance_event)
+        activity, place = scheduled["activity"], scheduled["place"]
+        # Every tick is one game day of life: the NPC pursues its goal a step
+        # further (diminishing increments as progress approaches the target).
+        increment = 0.1 * (1.0 - float(row.goal_progress))
+        new_progress = min(1.0, float(row.goal_progress) + increment)
+        advanced_flag = new_progress > float(row.goal_progress)
+        row.goal_progress = new_progress
 
         # Update relationships with other NPCs deterministically.
         other_npcs = [
@@ -929,13 +926,6 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             },
         })
 
-        # Record activity for multiplayer synchronization
-        _record_activity(
-            user_id, "npc_autonomy_tick",
-            {"npc_id": row.npc_id, "activity": activity, "day_index": day_index},
-            db=db,
-            dedupe_key=f"npc_autonomy_tick:{user_id}:{day_index}",
-        )
 
     # Persist all changed rows in one commit.
     try:

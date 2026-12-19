@@ -118,13 +118,9 @@ def context_speech(
     *,
     known_facts: Optional[Dict[str, Any]] = None,
     verify_outcome: bool = True,
-) -> Tuple[str, Dict[str, Any]]:
-    """Context-aware line built only from supplied facts; otherwise honest.
+) -> str:
+    """Context-aware line built only from supplied facts; otherwise honest."""
 
-    Returns a ``(speech, verification)`` tuple where ``verification`` documents
-    which facts the speech was grounded in, enabling outcome verification for
-    P5.27 autonomy requirements.
-    """
     facts = known_facts or {}
     activity = str(ctx.get("activity") or "on_foot")
     weather = str(ctx.get("weather") or "")
@@ -143,28 +139,28 @@ def context_speech(
         speech = "I'll ride along while you drive — and wait by the car when you park."
         verification["grounded_in_facts"] = ["activity=driving"]
         verification["unknown_inputs_handled"] = False
-        return (speech, verification)
+        return speech
     if activity == "shopping":
         speech = "Shopping — I'll keep an eye on your bags and the time."
         verification["grounded_in_facts"] = ["activity=shopping"]
         verification["unknown_inputs_handled"] = False
-        return (speech, verification)
+        return speech
     if mission:
         speech = f"Your current mission is: {mission}. I'll stay close."
         verification["grounded_in_facts"] = ["mission_title=" + str(mission)]
-        return (speech, verification)
+        return speech
     if weather == "rain" and hour is not None and float(hour) >= 17:
         speech = "Rain this evening — sticking close so we both stay dry."
         verification["grounded_in_facts"] = ["weather=rain", "hour>=17"]
-        return (speech, verification)
+        return speech
     if place and "day_index" in facts:
         speech = f"We're at {place} on day {facts['day_index']}."
         verification["grounded_in_facts"] = ["place=" + str(place), "day_index=" + str(facts["day_index"])]
-        return (speech, verification)
+        return speech
     if place:
         speech = f"We're around {place}."
         verification["grounded_in_facts"] = ["place=" + str(place)]
-        return (speech, verification)
+        return speech
     # Social awareness: reference NPCs and other players
     parts: list[str] = []
     if npc_interactions:
@@ -178,23 +174,23 @@ def context_speech(
     if parts:
         speech = " " + " ".join(parts)
         verification["grounded_in_facts"].append("social_awareness_applied")
-        return (speech, verification)
+        return speech
     # World context fallback
     if ctx.get("world_awareness"):
         wa = ctx["world_awareness"]
         if wa.get("relevant_world_conditions", {}).get("weather") == "rain":
             speech = "It's raining outside — I hope you have a warm layer."
             verification["grounded_in_facts"].append("world_awareness_weather=rain")
-            return (speech, verification)
+            return speech
         if wa.get("relevant_world_conditions", {}).get("season") == "winter":
             speech = "Brisk winter day — stay warm out there."
             verification["grounded_in_facts"].append("world_awareness_season=winter")
-            return (speech, verification)
+            return speech
     # Honest unknown
     speech = "I don't know where we are right now — my context feed is empty."
     verification["grounded_in_facts"] = []
     verification["unknown_inputs_handled"] = True
-    return (speech, verification)
+    return speech
 
 
 def proactive_allowed(config: Dict[str, Any], category_epoch: float, now_epoch: float,

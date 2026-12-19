@@ -41,7 +41,7 @@ class Account(Base):
     # Session tracking for multi-device management
     # Each session gets a unique session_id; revoking a session_id invalidates
     # that specific device/session without affecting others
-    # (stored per-user as a JSON set in production, indexed via generated column)
+    session_ids = Column(JSON, nullable=True, default=dict)
 
 
 class DownstreamLink(Base):

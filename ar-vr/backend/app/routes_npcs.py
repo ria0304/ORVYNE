@@ -214,13 +214,20 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
         states = {
             row.npc_id: row for row in db.query(database.NpcStates).filter_by(user_id=auth_user_id).all()
         }
+        depth_states = {
+            row.npc_id: row for row in db.query(database.NpcDepthState).filter_by(user_id=auth_user_id).all()
+        }
         result = []
         for npc in NPC_CATALOG:
             state = states.get(npc["npc_id"])
+            depth = depth_states.get(npc["npc_id"])
             entry = _npc_schedule_entry(npc, current_hour)
             familiarity = int(state.familiarity or 0) if state else 0
             result.append({
                 "npc_id": npc["npc_id"], "name": npc["name"], "role": npc["role"], "color": npc["color"],
+                "last_seen_day": int(depth.last_seen_day or 0) if depth is not None else 0,
+                "goal_progress": float(depth.goal_progress or 0.0) if depth is not None else 0.0,
+                "mood": float(depth.mood) if depth is not None and depth.mood is not None else None,
                 "enabled": state.enabled if state else True,
                 "room_id": entry["room_id"], "activity": entry["activity"],
                 "dialogue": entry["dialogue"], "offset": entry["offset"],

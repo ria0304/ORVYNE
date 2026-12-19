@@ -385,13 +385,14 @@ def revoke_all_user_sessions(user_id: str) -> None:
 
     Increments the account's token_version so any JWT issued before the
     revocation is immediately rejected. This is the backend-equivalent of
-    clearing every device's session cookie.
+    clearing every device's session cookie. Also clears the stored session_ids.
     """
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(id=user_id).first()
         if acct is not None:
             acct.token_version = int(acct.token_version or 0) + 1
+            acct.session_ids = {}
             db.commit()
             # Audit the session revocation
             log_audit_event(
@@ -404,6 +405,23 @@ def revoke_all_user_sessions(user_id: str) -> None:
             )
     finally:
         db.close()
+
+
+def revoke_user_session(db: Session, user_id: str, session_id: str) -> None:
+    """Revoke a specific user session (e.g., logout from one device).
+
+    Removes the session_id from the user's stored session set and
+    increments token_version if it was the last active session.
+    """
+    acct = db.query(database.Account).filter_by(id=user_id).first()
+    if acct is not None:
+        stored_sessions = acct.session_ids or {}
+        stored_sessions.pop(session_id, None)
+        acct.session_ids = stored_sessions
+        # If no sessions remain, increment token_version to invalidate old tokens
+        if not stored_sessions:
+            acct.token_version = int(acct.token_version or 0) + 1
+        db.commit()
 
 
 async def get_tryon_user_id(user_id: str, force_new: bool = False) -> str:

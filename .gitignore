@@ -94,3 +94,4 @@ arvr_integration.db-shm
 
 # Runtime screen captures (keep locally, never commit)
 /ar-vr/backend/app/assets/captures/
+**/migrations/backups/

@@ -41,9 +41,12 @@ async def full_reconciliation_endpoint(
         # Check if user is admin or requesting own reconciliation
         # For now, allow any authenticated user to reconcile their own data
         result = full_reconciliation(db, user_id)
+        # Never report success when an operation failed. Downstream outages are
+        # counted in failed_wardrobe_sync but are not operation errors.
         return {
-            "success": True,
+            "success": result.ok,
             "user_id": user_id,
+            "errors": result.errors,
             "reconciliation": {
                 "missing_inventory": result.missing_inventory,
                 "inconsistent_ownership": result.inconsistent_ownership,

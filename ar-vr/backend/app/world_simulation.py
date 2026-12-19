@@ -20,7 +20,6 @@ from typing import Any, Dict, Optional
 from sqlalchemy import select
 
 from . import database
-from .models_npc_depth import WorldSimulationState
 
 logger = logging.getLogger(__name__)
 

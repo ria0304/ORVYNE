@@ -185,6 +185,21 @@ def user_id_from_token(token: str) -> str:
     return user_id
 
 
+def session_id_from_token(token: str) -> str | None:
+    """Extract the session id (sid) claim from a token without full validation.
+
+    Only used by the WebSocket layer to bind a connection to its persistent
+    session for revocation propagation. The token itself is already validated
+    by user_id_from_token() before this is called.
+    """
+    try:
+        payload = jwt.decode(token, options={"verify_signature": False})
+    except (jwt.PyJWTError, ValueError, TypeError):
+        return None
+    sid = payload.get("sid")
+    return sid if isinstance(sid, str) and sid.strip() else None
+
+
 def _wants_cookie_session(request: Request) -> bool:
     return request.headers.get("X-ORVYNE-SESSION", "").strip().lower() == "cookie"
 
@@ -417,20 +432,14 @@ def revoke_all_user_sessions(user_id: str) -> None:
     """
     db = database.get_db_session()
     try:
+        from .session_manager import revoke_all_sessions
+
+        revoke_all_sessions(db, user_id)
         acct = db.query(database.Account).filter_by(id=user_id).first()
         if acct is not None:
             acct.token_version = int(acct.token_version or 0) + 1
             acct.session_ids = {}
             db.commit()
-            # Audit the session revocation
-            log_audit_event(
-                AuditEvent(
-                    event_type="session_revocation",
-                    user_id=user_id,
-                    details={"reason": "logout_all_sessions"},
-                    outcome="success",
-                )
-            )
     finally:
         db.close()
 
@@ -459,9 +468,9 @@ def _issue_session_tokens(db, user_id: str, token_version: int, device_info: dic
     value is returned to the caller; only its hash is persisted.
     """
     from .session_manager import (
-        create_session,
         bind_access_token,
         bind_refresh_token,
+        create_session,
     )
 
     session = create_session(db, user_id, token_version=token_version, device_info=device_info)
@@ -597,9 +606,12 @@ async def register(
             "wya": "linking",
             "tryon": "linking",
         }
-        access_token = create_access_token(acct.id, acct.token_version)
+        access_token, refresh_token, session_id = _issue_session_tokens(
+            db, acct.id, acct.token_version, _device_info_from_request(request)
+        )
         payload: Dict[str, Any] = {
             "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec,
+            "session_id": session_id,
         }
         if _wants_cookie_session(request):
             # Browser session: the JWT lives only in the httpOnly cookie, never
@@ -607,6 +619,7 @@ async def register(
             _set_auth_cookie(response, access_token)
         else:
             payload["access_token"] = access_token
+            payload["refresh_token"] = refresh_token
             payload["token_type"] = "bearer"  # noqa: S105  (OAuth token type, not a password)
         return payload
     finally:
@@ -689,47 +702,176 @@ def me(request: Request, response: Response, user_id: str = Depends(get_current_
         db.close()
 
 
-@router.post("/logout", summary="Sign out: revokes all ORVYNE sessions and downstream tokens")
+class LogoutBody(BaseModel):
+    session_id: Optional[str] = None
+
+
+class RefreshBody(BaseModel):
+    refresh_token: Optional[str] = None
+
+
+@router.get("/sessions", summary="List this user's active and recent sessions")
 @limiter.limit("30/minute")
-def logout(request: Request, response: Response, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    revoke_all_user_sessions(user_id)
+def list_sessions(request: Request, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """List sessions for the authenticated user (no tokens returned)."""
+    from .session_manager import list_user_sessions
+
+    db = database.get_db_session()
+    try:
+        return {"sessions": list_user_sessions(db, user_id)}
+    finally:
+        db.close()
+
+
+@router.post("/sessions/revoke", summary="Revoke a specific session (must belong to the user)")
+@limiter.limit("30/minute")
+def revoke_session_endpoint(request: Request, body: LogoutBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    from .session_manager import revoke_session
+
+    if not body.session_id:
+        raise HTTPException(status_code=422, detail="session_id is required")
+    db = database.get_db_session()
+    try:
+        revoked = revoke_session(db, user_id, body.session_id)
+        if not revoked:
+            raise HTTPException(status_code=403, detail="Session does not belong to this user")
+        return {"success": True, "session_id": body.session_id}
+    finally:
+        db.close()
+
+
+@router.post("/logout", summary="Sign out: revoke this session or all sessions when requested")
+@limiter.limit("30/minute")
+def logout(
+    request: Request,
+    response: Response,
+    body: LogoutBody | None = None,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Revoke the intended session only. When no session_id is provided,
+    revokes every active session (global logout)."""
+    from .session_manager import revoke_all_sessions, revoke_session
+
+    db = database.get_db_session()
+    try:
+        if body and body.session_id:
+            # Never trust a client-supplied session id for ownership: verify
+            # the session actually belongs to the authenticated user.
+            revoked = revoke_session(db, user_id, body.session_id)
+            if not revoked:
+                raise HTTPException(status_code=403, detail="Session does not belong to this user")
+            scope = "single"
+        else:
+            revoke_all_sessions(db, user_id)
+            # Also bump token_version so pre-session legacy tokens are revoked.
+            acct = db.query(database.Account).filter_by(id=user_id).first()
+            if acct is not None:
+                acct.token_version = int(acct.token_version or 0) + 1
+                acct.session_ids = {}
+                db.commit()
+            scope = "all"
+    finally:
+        db.close()
     _clear_auth_cookie(response)
-    return {"success": True}
+    log_audit_event(
+        AuditEvent(
+            event_type="logout",
+            user_id=user_id,
+            details={"scope": scope},
+            outcome="success",
+        )
+    )
+    return {"success": True, "scope": scope}
 
 
-@router.post("/token/refresh", summary="Refresh access token using refresh token (rotation)")
+def _decode_refresh_token(token: str) -> Dict[str, Any]:
+    """Validate a refresh token. Access tokens are rejected."""
+    try:
+        payload = jwt.decode(
+            token,
+            config.INTEGRATION_JWT_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["exp", "sub"], "verify_aud": False},
+        )
+    except jwt.ExpiredSignatureError as e:
+        raise HTTPException(status_code=401, detail="Refresh token expired") from e
+    except jwt.PyJWTError as e:
+        raise _credentials_error() from e
+    if payload.get("typ") != "refresh":
+        # An access token (or any non-refresh token) is never accepted here.
+        raise _credentials_error()
+    return payload
+
+
+@router.post("/token/refresh", summary="Refresh access token using durable refresh-token rotation")
 @limiter.limit("60/minute")
 def refresh_token(
     request: Request,
     response: Response,
+    body: RefreshBody | None = None,
     user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Issue a new access token while rotating the token version.
+    """Rotate a refresh token and issue a new access token.
 
-    The old token is invalidated immediately. This supports refresh-token
-    rotation without exposing a long-lived refresh token.
+    Requires a refresh token in the request body. Reuse of a rotated token is
+    detected and revokes the whole session. For backward compatibility, if no
+    refresh token is supplied the legacy token-version rotation is used.
     """
-    db = database.get_db_session()
-    try:
-        acct = db.query(database.Account).filter_by(id=user_id).first()
-        if acct is not None:
-            # Rotate token version: old tokens become invalid
+    from .session_manager import get_active_session, rotate_refresh_token
+
+    if not body or not body.refresh_token:
+        # Legacy path: rotate token_version (already authenticated by access token).
+        db = database.get_db_session()
+        try:
+            acct = db.query(database.Account).filter_by(id=user_id).first()
+            if acct is None:
+                raise _credentials_error()
             old_version = int(acct.token_version or 0)
             acct.token_version = old_version + 1
             db.commit()
-            log_audit_event(
-                AuditEvent(
-                    event_type="token_refresh",
-                    user_id=user_id,
-                    details={"previous_token_version": old_version},
-                    outcome="success",
-                )
-            )
+            new_token = create_access_token(user_id, acct.token_version)
+            log_audit_event(AuditEvent(event_type="token_refresh", user_id=user_id,
+                                       details={"mode": "legacy", "previous_token_version": old_version},
+                                       outcome="success"))
+            return {"access_token": new_token, "token_type": "bearer"}
+        finally:
+            db.close()
+
+    payload = _decode_refresh_token(body.refresh_token)
+    token_user = payload.get("sub")
+    sid = payload.get("sid")
+    if token_user != user_id or not isinstance(sid, str):
+        raise _credentials_error()
+
+    db = database.get_db_session()
+    try:
+        session = get_active_session(db, sid)
+        if session is None or session.user_id != user_id:
+            raise _credentials_error()
+        # Verify token version matches the session
+        if int(payload.get("tv", 0)) != int(session.token_version):
+            raise _credentials_error()
+        new_refresh = create_refresh_token(user_id, sid, session.token_version)
+        outcome = rotate_refresh_token(db, sid, body.refresh_token, new_refresh)
+        if outcome == "reuse_detected":
+            raise HTTPException(status_code=401, detail="Refresh token reuse detected; session revoked")
+        if outcome != "ok":
+            raise _credentials_error()
+
+        new_access = create_access_token(user_id, session.token_version, jti=uuid.uuid4().hex, session_id=sid)
+        jti = jwt.decode(new_access, options={"verify_signature": False}).get("jti")
+        from .session_manager import bind_access_token
+
+        bind_access_token(db, sid, jti)
+        log_audit_event(AuditEvent(event_type="token_refresh", user_id=user_id,
+                                   details={"mode": "rotation", "session_id": sid}, outcome="success"))
+        return {
+            "access_token": new_access,
+            "refresh_token": new_refresh,
+            "token_type": "bearer",
+        }
     finally:
         db.close()
-    # Issue new access token with rotated version
-    new_token = create_access_token(user_id, acct.token_version)
-    return {"access_token": new_token, "token_type": "bearer"}
 
 
 @router.get("/account/export", summary="Download a portable JSON export of your gateway data")

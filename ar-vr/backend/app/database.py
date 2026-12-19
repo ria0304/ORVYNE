@@ -322,24 +322,109 @@ def validate_schema_compatibility(db: Session, target_version: str) -> dict[str,
 
 
 def _get_migration_table_requirements(version: str) -> list[str]:
-    """Get the list of required tables for a migration version."""
-    # Base minimum tables for any ORVYNE gateway
-    base_tables = {"accounts", "downstream_links", "sync_jobs"}
-    return list(base_tables)
+    """Get the list of required tables for a migration version.
+
+    The base schema that every ORVYNE gateway relies on. These must exist
+    for the application to function after a migration.
+    """
+    return [
+        "accounts",
+        "downstream_links",
+        "sync_jobs",
+        "jobs",
+        "permissions",
+        "migration_history",
+    ]
 
 
 def _get_migration_column_requirements(version: str) -> dict[str, dict[str, bool]]:
-    """Get the column requirements for a migration version."""
-    # Return per-table column check requirements
-    return {}
+    """Get the required columns for core tables.
+
+    Maps table -> {column: required}. Every column listed must be present
+    for the schema to be considered compatible with this gateway version.
+    """
+    return {
+        "accounts": {
+            "id": True,
+            "email": True,
+            "password_hash": True,
+            "is_active": True,
+            "token_version": True,
+            "username": True,
+        },
+        "downstream_links": {
+            "user_id": True,
+            "service": True,
+        },
+        "jobs": {
+            "job_id": True,
+            "status": True,
+            "idempotency_key": True,
+        },
+        "permissions": {
+            "grantee_user_id": True,
+            "resource_type": True,
+            "resource_id": True,
+            "role": True,
+        },
+    }
 
 
 def _check_data_integrity(inspector, target_version: str) -> list[str]:
-    """Check data integrity for the target migration version.
+    """Check essential data integrity for the target migration version.
 
     Returns a list of integrity issues found, or empty list if all good.
+    Checks:
+    - No duplicate account emails/usernames (would break unique indexes)
+    - No orphaned downstream links (referencing unknown users)
+    - Duplicate job ids (would break job delivery)
     """
     issues: list[str] = []
+    try:
+        with engine.connect() as conn:
+            # Duplicate accounts - these break unique indexes and auth lookups.
+            if inspector.has_table("accounts"):
+                try:
+                    row = conn.execute(text(
+                        "SELECT COUNT(*) FROM (SELECT email FROM accounts "
+                        "GROUP BY email HAVING COUNT(*) > 1)"
+                    )).scalar()
+                    if row and int(row) > 0:
+                        issues.append(f"Found {row} duplicate account email group(s)")
+                    row = conn.execute(text(
+                        "SELECT COUNT(*) FROM (SELECT username FROM accounts "
+                        "GROUP BY username HAVING COUNT(*) > 1)"
+                    )).scalar()
+                    if row and int(row) > 0:
+                        issues.append(f"Found {row} duplicate account username group(s)")
+                except SQLAlchemyError:
+                    logger.warning("account integrity check skipped", exc_info=True)
+
+            # Orphaned downstream links.
+            if inspector.has_table("downstream_links") and inspector.has_table("accounts"):
+                try:
+                    row = conn.execute(text(
+                        "SELECT COUNT(*) FROM downstream_links d "
+                        "LEFT JOIN accounts a ON a.id = d.user_id WHERE a.id IS NULL"
+                    )).scalar()
+                    if row and int(row) > 0:
+                        issues.append(f"Found {row} orphaned downstream link(s)")
+                except SQLAlchemyError:
+                    logger.warning("downstream link integrity check skipped", exc_info=True)
+
+            # Duplicate job ids break durable delivery.
+            if inspector.has_table("jobs"):
+                try:
+                    row = conn.execute(text(
+                        "SELECT COUNT(*) FROM (SELECT job_id FROM jobs "
+                        "GROUP BY job_id HAVING COUNT(*) > 1)"
+                    )).scalar()
+                    if row and int(row) > 0:
+                        issues.append(f"Found {row} duplicate job id group(s)")
+                except SQLAlchemyError:
+                    logger.warning("job integrity check skipped", exc_info=True)
+    except Exception:
+        logger.warning("data integrity check failed", exc_info=True)
     return issues
 
 

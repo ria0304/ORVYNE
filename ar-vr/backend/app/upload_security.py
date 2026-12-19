@@ -7,7 +7,6 @@ Prevents malicious assets from being distributed through the creation ecosystem.
 from __future__ import annotations
 
 import logging
-import mimetypes
 import os
 from typing import Any, Optional, Set, Tuple
 
@@ -55,7 +54,79 @@ DANGEROUS_MIME_PREFIXES: Tuple[str, ...] = (
 # Allowed content types for upload endpoints
 ALLOWED_UPLOAD_CONTENT_TYPES: Set[str] = ALLOWED_IMAGE_MIME | {
     "application/json",  # For GLB metadata, scene descriptions
+    "model/gltf-binary",  # GLB 3D models
+    "model/gltf+json",  # GLTF JSON models
+    "application/pdf",  # Floor plans
 }
+
+# Magic-byte signatures for content-based MIME detection.
+# Each entry is (offset, signature bytes, detected MIME).
+_FILE_SIGNATURES: tuple[tuple[int, bytes, str], ...] = (
+    (0, b"\xff\xd8\xff", "image/jpeg"),
+    (0, b"\x89PNG", "image/png"),  # 4-byte marker: the rest of the IHDR follows
+    (0, b"GIF87a", "image/gif"),
+    (0, b"GIF89a", "image/gif"),
+    (0, b"RIFF", "image/webp"),  # RIFF container; refined below
+    (0, b"II*\x00", "image/tiff"),
+    (0, b"MM\x00*", "image/tiff"),
+    (0, b"glTF", "model/gltf-binary"),  # GLB
+    (0, b"%PDF-", "application/pdf"),  # PDF (floor plans)
+    (0, b"PK\x03\x04", "application/zip"),  # potentially dangerous archive
+)
+
+# Extension -> expected MIME mapping used to cross-check filename against content.
+_EXTENSION_MIME: dict[str, set[str]] = {
+    ".jpg": {"image/jpeg"},
+    ".jpeg": {"image/jpeg"},
+    ".png": {"image/png"},
+    ".gif": {"image/gif"},
+    ".webp": {"image/webp"},
+    ".tiff": {"image/tiff"},
+    ".tif": {"image/tiff"},
+    ".svg": {"image/svg+xml"},
+    ".json": {"application/json"},
+    ".gltf": {"application/json", "model/gltf+json"},
+    ".glb": {"model/gltf-binary", "application/octet-stream"},
+}
+
+
+def detect_content_mime(content: bytes) -> str:
+    """Detect MIME type from actual file content (magic bytes), not the filename.
+
+    Returns the detected MIME string or 'application/octet-stream' when
+    the content cannot be identified.
+    """
+    if not content:
+        return "application/octet-stream"
+    # SVG and JSON are text-based: detect by leading markup/whitespace.
+    stripped = content[:256].lstrip().lstrip(b"\xef\xbb\xbf")
+    if stripped.startswith(b"<svg") or stripped.startswith(b"<?xml"):
+        if b"<svg" in content[:1024]:
+            return "image/svg+xml"
+    if stripped.startswith(b"{") or stripped.startswith(b"["):
+        return "application/json"
+
+    for offset, signature, mime in _FILE_SIGNATURES:
+        if content[offset:offset + len(signature)] == signature:
+            if mime == "image/webp" and content[8:12] == b"WEBP":
+                return "image/webp"
+            if mime == "image/webp":
+                continue  # RIFF but not WEBP (e.g. WAV/AVI) - do not classify
+            return mime
+    return "application/octet-stream"
+
+
+def _filename_is_safe(filename: str) -> bool:
+    """Reject path traversal and dangerous filename patterns."""
+    if not filename or "\x00" in filename:
+        return False
+    # No directory separators (either platform) or parent traversal.
+    if "/" in filename or "\\" in filename or ".." in filename:
+        return False
+    basename = os.path.basename(filename)
+    if basename != filename or basename in (".", ".."):
+        return False
+    return True
 
 
 def validate_upload_file(
@@ -79,9 +150,11 @@ def validate_upload_file(
     if not file.filename:
         raise HTTPException(status_code=400, detail=f"{field_name}: filename is required")
 
-    # Read a peek at the content to determine MIME type
-    # We need to seek back after reading
     original_filename = file.filename
+    # Path traversal / dangerous filename check (never trust the browser name).
+    if not _filename_is_safe(original_filename):
+        raise HTTPException(status_code=400, detail=f"{field_name}: invalid filename")
+
     try:
         content = file.file.read(max_bytes + 1)
         if not content:
@@ -93,10 +166,16 @@ def validate_upload_file(
                 detail=f"{field_name}: file exceeds {max_bytes // (1024 * 1024)} MB limit",
             )
 
-        # Determine MIME type from content bytes
-        detected_mime = mimetypes.guess_type(original_filename)[0] or "application/octet-stream"
+        # Detect MIME type from ACTUAL file content (magic bytes), never the
+        # browser-provided Content-Type or filename extension.
+        detected_mime = detect_content_mime(content)
 
-        # Check for dangerous MIME type prefixes
+        # Reject dangerous content categories and executable archives.
+        if detected_mime in ("application/zip",) and detected_mime not in allowed_mime:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{field_name}: archive/executable content is not allowed",
+            )
         for prefix in DANGEROUS_MIME_PREFIXES:
             if detected_mime.startswith(prefix):
                 raise HTTPException(
@@ -104,19 +183,29 @@ def validate_upload_file(
                     detail=f"{field_name}: dangerous MIME type '{detected_mime}' is not allowed",
                 )
 
-        # Check MIME type is in allowed set
+        # Check MIME type is in the allowed set for this category.
         if detected_mime not in allowed_mime and allowed_mime:
             raise HTTPException(
                 status_code=400,
-                detail=f"{field_name}: MIME type '{detected_mime}' is not allowed. Allowed: {', '.join(sorted(allowed_mime))}",
+                detail=f"{field_name}: content MIME type '{detected_mime}' is not allowed. Allowed: {', '.join(sorted(allowed_mime))}",
             )
 
-        # Check file extension
+        # Check file extension matches an allowed extension for this category.
         _, ext = os.path.splitext(original_filename)
-        if ext.lower() not in allowed_extensions:
+        ext = ext.lower()
+        if ext not in allowed_extensions:
             raise HTTPException(
                 status_code=400,
                 detail=f"{field_name}: file extension '{ext}' is not allowed. Allowed: {', '.join(sorted(allowed_extensions))}",
+            )
+
+        # Cross-check that the filename extension is consistent with content
+        # (prevents a .png that is actually a JPEG/HTML payload).
+        expected = _EXTENSION_MIME.get(ext)
+        if expected and detected_mime not in expected:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{field_name}: file extension '{ext}' does not match detected content type '{detected_mime}'",
             )
 
         # Reset file position for later reading
@@ -228,10 +317,46 @@ def validate_garment_upload(
     return result
 
 
+def _validate_gltf_structure(content: bytes) -> bool:
+    """Validate basic GLTF/GLB structure to reject malformed models."""
+    import json
+    import struct
+
+    if content[:4] == b"glTF":
+        # GLB: header is magic(4) + version(4) + length(4) + chunk0 length(4) + type(4)
+        if len(content) < 20:
+            return False
+        version, declared_length = struct.unpack("<II", content[4:12])
+        if version != 2:
+            return False
+        if declared_length != len(content):
+            return False
+        chunk_len, chunk_type = struct.unpack("<II", content[12:20])
+        if chunk_type != 0x4E4F534A:  # JSON chunk
+            return False
+        if chunk_len == 0 or 12 + 8 + chunk_len > len(content):
+            return False
+        try:
+            json.loads(content[20:20 + chunk_len].decode("utf-8"))
+        except ValueError:
+            return False
+        return True
+
+    # GLTF JSON: must be valid JSON with an asset/version field.
+    try:
+        data = json.loads(content.decode("utf-8"))
+        if not isinstance(data, dict):
+            return False
+        asset = data.get("asset")
+        return isinstance(asset, dict) and "version" in asset
+    except ValueError:
+        return False
+
+
 def validate_scene_upload(
     file: UploadFile,
 ) -> dict[str, Any]:
-    """Validate a scene/creation studio upload file."""
+    """Validate a scene/creation studio upload file (GLB/GLTF/JSON)."""
     result = validate_upload_file(
         file,
         max_bytes=MAX_GLTF_BYTES,
@@ -239,6 +364,15 @@ def validate_scene_upload(
         allowed_extensions={".json", ".gltf", ".glb"},
         field_name="scene",
     ) or {}
+    # Structural validation for 3D model files.
+    try:
+        file.file.seek(0)
+        content = file.file.read(MAX_GLTF_BYTES + 1)
+        ext = os.path.splitext(result.get("filename") or "")[1].lower()
+        if ext in (".gltf", ".glb") and not _validate_gltf_structure(content):
+            raise HTTPException(status_code=422, detail="scene: malformed GLTF/GLB structure")
+    finally:
+        file.file.seek(0)
     return result
 
 

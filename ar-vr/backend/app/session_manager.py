@@ -22,7 +22,6 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from . import database
 from .models_accounts import UserSession
 
 logger = logging.getLogger(__name__)
@@ -34,6 +33,13 @@ REPLAY_WINDOW_SECONDS = 5  # window in which refresh reuse is treated as theft
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    """Normalize a datetime to UTC-aware (SQLite returns naive datetimes)."""
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def _hash_token(token: str) -> str:
@@ -98,7 +104,8 @@ def get_active_session(db: Session, session_id: str) -> Optional[UserSession]:
     row = db.query(UserSession).filter_by(session_id=session_id, status="active").first()
     if row is None:
         return None
-    if row.expires_at and row.expires_at <= _now():
+    expires = _as_utc(row.expires_at)
+    if expires is not None and expires <= _now():
         # Lazily mark expired sessions so they never authenticate.
         row.status = "expired"
         db.commit()
@@ -206,8 +213,10 @@ def revoke_all_sessions(db: Session, user_id: str) -> int:
 def cleanup_expired_sessions(db: Session, older_than_days: int = 7) -> int:
     """Delete expired/revoked sessions older than a retention window."""
     cutoff = _now() - timedelta(days=older_than_days)
+    # Use SQL-level comparison so SQLite/Postgres handle their own datetime types.
     count = db.query(UserSession).filter(
         UserSession.status.in_(["expired", "revoked"]),
+        UserSession.revoked_at.isnot(None),
         UserSession.revoked_at < cutoff,
     ).delete(synchronize_session=False)
     if count:
@@ -266,17 +275,17 @@ def _record_session_event(
 
 
 __all__ = [
-    "create_session",
+    "REFRESH_TOKEN_TTL_SECONDS",
     "bind_access_token",
     "bind_refresh_token",
+    "cleanup_expired_sessions",
+    "create_session",
     "get_active_session",
+    "list_user_sessions",
+    "revoke_all_sessions",
+    "revoke_session",
+    "rotate_refresh_token",
+    "session_belongs_to_user",
     "session_is_valid",
     "touch_session",
-    "rotate_refresh_token",
-    "revoke_session",
-    "revoke_all_sessions",
-    "cleanup_expired_sessions",
-    "list_user_sessions",
-    "session_belongs_to_user",
-    "REFRESH_TOKEN_TTL_SECONDS",
 ]

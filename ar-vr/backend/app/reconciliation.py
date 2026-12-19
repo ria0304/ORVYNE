@@ -53,6 +53,7 @@ class ReconcileResult:
         missing_creation_assets: int = 0,
         repairs: int = 0,
         records: list[dict[str, Any]] | None = None,
+        errors: list[str] | None = None,
     ):
         self.missing_inventory = missing_inventory
         self.inconsistent_ownership = inconsistent_ownership
@@ -61,6 +62,8 @@ class ReconcileResult:
         self.missing_creation_assets = missing_creation_assets
         self.repairs = repairs
         self.records = records or []
+        # Operation-level failures that must be surfaced honestly to callers.
+        self.errors = errors or []
 
     def __add__(self, other: "ReconcileResult") -> "ReconcileResult":
         return ReconcileResult(
@@ -71,7 +74,13 @@ class ReconcileResult:
             missing_creation_assets=self.missing_creation_assets + other.missing_creation_assets,
             repairs=self.repairs + other.repairs,
             records=self.records + other.records,
+            errors=self.errors + other.errors,
         )
+
+    @property
+    def ok(self) -> bool:
+        """True only if no operation-level errors occurred."""
+        return not self.errors
 
     def __bool__(self) -> bool:
         return any(
@@ -456,6 +465,7 @@ def full_reconciliation(
         inv_result = reconcile_inventory_gaps(db, user_id)
         result += inv_result
     except Exception as e:
+        result.errors.append(f"inventory_gaps: {type(e).__name__}: {e}")
         logger.warning("Inventory gap reconciliation error: %s", e, exc_info=True)
 
     # 2. Ownership consistency
@@ -463,6 +473,7 @@ def full_reconciliation(
         own_result = reconcile_ownership_consistency(db, user_id)
         result += own_result
     except Exception as e:
+        result.errors.append(f"ownership_consistency: {type(e).__name__}: {e}")
         logger.warning("Ownership consistency reconciliation error: %s", e, exc_info=True)
 
     # 3. Wardrobe sync (may fail if WYA is down - that's OK)
@@ -470,6 +481,7 @@ def full_reconciliation(
         ws_result = reconcile_wardrobe_sync(db, user_id, wya_wardrobe)
         result += ws_result
     except Exception as e:
+        result.errors.append(f"wardrobe_sync: {type(e).__name__}: {e}")
         logger.warning("Wardrobe sync reconciliation error (non-fatal): %s", e, exc_info=True)
 
     # 4. Purchase completeness
@@ -477,6 +489,7 @@ def full_reconciliation(
         purchase_result = reconcile_purchase_completeness(db, user_id)
         result += purchase_result
     except Exception as e:
+        result.errors.append(f"purchase_completeness: {type(e).__name__}: {e}")
         logger.warning("Purchase completeness reconciliation error: %s", e, exc_info=True)
 
     # 5. Record all repairs in audit
@@ -493,7 +506,17 @@ def full_reconciliation(
                     "missing_creation_assets": result.missing_creation_assets,
                     "total_repairs": result.repairs,
                 },
-                outcome="success" if result.repairs > 0 else "info",
+                outcome="success" if result.ok and result.repairs > 0 else ("failed" if not result.ok else "info"),
+            )
+        )
+    elif not result.ok:
+        # Surface the failure in the audit trail even when no repairs ran.
+        log_audit_event(
+            AuditEvent(
+                event_type="cross_service_reconciliation",
+                user_id=user_id,
+                details={"errors": result.errors},
+                outcome="failed",
             )
         )
 

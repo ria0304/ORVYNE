@@ -291,10 +291,15 @@ class AuditEvent:
         "admin_action": "admin_action",
         "login": "login",
         "logout": "logout",
+        "token_refresh": "token_refresh",
         "session_revocation": "session_revocation",
         "suspicious_activity": "suspicious_activity",
         "file_upload": "file_upload",
         "asset_distribution": "asset_distribution",
+        "cross_service_reconciliation": "cross_service_reconciliation",
+        "job_execution": "job_execution",
+        "migration": "migration",
+        "rollback": "rollback",
     }
 
     def __init__(

@@ -94,6 +94,7 @@ module = [
     "app.services.tryon_service",
     "app.services.velaris_service",
     "app.services.wya_service",
+    "app.session_manager",
     "app.story_service",
     "app.style_colour",
     "app.style_costume",

@@ -48,6 +48,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
   onSelectPresetGarment,
   onUploadCustomImage,
   isLoading,
+  canonicalAsset,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1001,7 +1002,6 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
         return;
       }
 
-// @ts-expect-error - canonicalAsset accessed from component props closure
       const asset: any = canonicalAsset;
 
       if (!asset || !asset.alphaMaskUrl) {
@@ -1086,7 +1086,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
       const positions = geometry.attributes.position.array;
       setClothPhysics((prev) => ({
         ...prev,
-        velocityY: prev.velocityY + 0.01, // subtle drift
+        velocityY: new Float32Array([(prev.velocityY[0] ?? 0) + 0.01]), // subtle drift
       }));
     }
 
@@ -1154,7 +1154,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
 
       // Advance cloth physics state - subtle jiggle that persists per frame
       setClothPhysics((prev) => ({
-        velocityY: prev.velocityY * 0.95, // natural decay per frame
+        velocityY: new Float32Array([(prev.velocityY[0] ?? 0) * 0.95]), // natural decay per frame
         damping: prev.damping,
         stiffness: prev.stiffness,
       }));
@@ -1168,7 +1168,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
           // Use body-based floor height for collision (default -2, can be overridden)
           const floorY = -2;
           // Apply a simple vertical jitter based on physics velocity
-          const jitterAmt = clothPhysics.velocityY * 0.02;
+          const jitterAmt = (clothPhysics.velocityY[0] ?? 0) * 0.02;
           for (let i = 0; i < positions.length; i += 3) {
             // Only jiggle lower half of garment (hem area) for natural float effect
             if (positions[i + 1] < 0) {
@@ -1176,7 +1176,7 @@ export const ThreeMannequinViewer: React.FC<ThreeMannequinViewerProps> = ({
               // Bounce at floor/body
               if (positions[i + 1] < floorY) {
                 positions[i + 1] = floorY;
-                clothPhysics.velocityY *= -0.5 * clothPhysics.stiffness;
+                clothPhysics.velocityY[0] *= -0.5 * clothPhysics.stiffness;
               }
             }
           }

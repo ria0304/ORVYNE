@@ -10,7 +10,7 @@ from typing import Any, Dict, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from . import appearance_service, config, creation_studio, database, presence, presence_store
-from .auth import get_current_user, user_id_from_token
+from .auth import get_current_user, session_id_from_token, user_id_from_token
 from .gateway_helpers import _record_activity, _require_admin
 from .routes_social import _active_home_visit_session, _are_friends, _home_visit_allowed, _is_blocked, _is_muted
 
@@ -79,12 +79,14 @@ async def world_presence(
     header_token = header_protocols[0] if header_protocols else None
     cookie_token = websocket.cookies.get(config.AUTH_COOKIE_NAME)
     user_id = None
+    ws_session_id: str | None = None
     subprotocol_echo: str | None = None
     for candidate, from_header in ((header_token, True), (cookie_token, False), (token, False)):
         if not candidate:
             continue
         try:
             user_id = user_id_from_token(candidate)
+            ws_session_id = session_id_from_token(candidate)
             subprotocol_echo = candidate if from_header else None
             break
         except HTTPException:
@@ -225,10 +227,24 @@ async def world_presence(
     # Using a bounded deque with message identity, not just timestamps,
     # so timestamps cannot be manipulated to bypass protection.
     last_message_identities: Dict[Tuple[str, str], deque] = {}
+    last_session_check = 0.0
 
     try:
         while True:
             text = await websocket.receive_text()
+            # Session revocation propagation: if the bound persistent session
+            # was revoked (logout from another device), invalidate this socket.
+            if ws_session_id and time.time() - last_session_check >= 1.0:
+                last_session_check = time.time()
+                sess_db = database.get_db_session()
+                try:
+                    from .session_manager import get_active_session
+
+                    if get_active_session(sess_db, ws_session_id) is None:
+                        await websocket.close(code=1008)
+                        return
+                finally:
+                    sess_db.close()
             # Message size limit: reject oversized messages
             if len(text) > 8192:
                 logger.warning("Oversized WS message from %s", user_id)

@@ -30,7 +30,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 MAX_OBJECT_KEY = 120
 MAX_LOCATION = 80

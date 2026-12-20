@@ -29,7 +29,7 @@ import hashlib
 import math
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ...app import database
+from .. import database
 
 # ── Vocabulary ────────────────────────────────────────────────────────────
 

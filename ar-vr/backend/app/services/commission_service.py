@@ -9,8 +9,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..services import crafting_service, progression_service
-from ...app import database
+from . import crafting_service, progression_service
+from .. import database
 
 
 class CommissionError(Exception):

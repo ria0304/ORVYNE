@@ -6,7 +6,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...app import agents, database, ml_adapters, model_readiness
+from .. import agents, database, ml_adapters, model_readiness
 from ..avatar import reconstruction as avatar_reconstruction
 from ..services import memory_service
 from ..auth import get_current_user, get_wya_token

@@ -23,8 +23,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from sqlalchemy import or_
 
-from ...app import database
-from ..npc import life as npc_life
+from .. import database
+from . import life as npc_life
 
 DEFAULT_LEASE_SECONDS = 30.0
 MAX_IDEMPOTENT_KEYS = 50
@@ -313,12 +313,12 @@ def _decision_snapshot(state: Any) -> Dict[str, Any]:
 
 
 def _devtools() -> Any:
-    from ..npc import devtools as npc_devtools
+    from . import devtools as npc_devtools
     return npc_devtools
 
 
 def _presence() -> Any:
-    from ..npc import presence as npc_presence
+    from . import presence as npc_presence
     return npc_presence
 
 
@@ -340,7 +340,7 @@ def replay_decision(state: Any, *, now: float, weather: str = "clear") -> Dict[s
 
 def inspect_npc(state: Any, *, now: float = 0.0) -> Dict[str, Any]:
     """One payload that pulls every subsystem's view of an NPC together."""
-    from ..npc import society as npc_society, story as npc_story, world as npc_world
+    from . import society as npc_society, story as npc_story, world as npc_world
 
     return {
         "life": npc_life.state_payload(state, now=now),

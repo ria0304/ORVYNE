@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...app import database, vehicle_rules, vehicle_sessions
+from .. import database, vehicle_rules, vehicle_sessions
 from ..auth import get_current_user
 from ..schemas import VehicleSessionBody
 

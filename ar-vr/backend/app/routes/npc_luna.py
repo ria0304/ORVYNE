@@ -11,7 +11,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ...app import database
+from .. import database
 from ..game import clock as game_clock
 from ..luna import autonomy as luna_autonomy
 from ..npc import depth as npc_depth

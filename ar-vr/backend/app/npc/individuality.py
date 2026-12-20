@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ...app import npc_habits
-from ..npc import life as npc_life, population as npc_population
+from .. import npc_habits
+from . import life as npc_life, population as npc_population
 
 OCCUPATIONS: Tuple[str, ...] = (
     "shopkeeper", "vendor", "barista", "gallery host", "student", "designer", "collector",

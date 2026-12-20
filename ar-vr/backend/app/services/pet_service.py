@@ -23,7 +23,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 SPECIES = ("dog", "cat", "bird")
 ACCESSORIES = ("none", "collar", "bandana", "hat")

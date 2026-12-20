@@ -130,7 +130,7 @@ def echoes_provider(db: Any = None, user_id: str = "", district: str = "lane") -
     if db is None:
         return {}
     try:
-        from ...app import echoes
+        from .. import echoes
 
         trends = echoes.district_trends(db, day_index=0)
     except Exception:
@@ -237,7 +237,7 @@ def get_world_signals(db: Any = None, user_id: str = "", district: str = "lane")
     day_index = 0
     if db is not None:
         try:
-            from ...app import database
+            from .. import database
             world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
             if world_row is not None:
                 season = getattr(world_row, "season", "spring") or "spring"

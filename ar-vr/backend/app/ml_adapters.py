@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
-from ..app import model_readiness
+from . import model_readiness
 
 logger = logging.getLogger(__name__)
 

@@ -29,7 +29,7 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database
+from .. import database
 from ..auth import get_current_user
 from .missions import MISSIONS
 from .scoring import item_key

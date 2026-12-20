@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, List, Optional, Sequence
 
-from ..npc import life as npc_life
+from . import life as npc_life
 
 TOPICS: Sequence[str] = (
     "weather", "work", "friends", "hobbies", "plans", "memories", "local_news", "feelings",
@@ -340,7 +340,7 @@ def converse(
     if _recent_conversation(speaker, str(listener.npc_id), now) or _recent_conversation(listener, str(speaker.npc_id), now):
         return {"started": False, "reason": "cooldown", "turns": []}
 
-    from ..npc import knowledge as npc_knowledge
+    from . import knowledge as npc_knowledge
     kind = _conversation_kind(speaker, listener)
     topic = choose_topic(speaker, listener, now=now, context=place)
     seed = _seed(speaker.npc_id, listener.npc_id, int(now * 1440), topic)

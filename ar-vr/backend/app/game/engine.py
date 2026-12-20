@@ -14,8 +14,8 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database, mall
-from ..game import clock as game_clock
+from .. import database, mall
+from . import clock as game_clock
 from ..services import inventory_service, progression_service, story_service
 from ..npc import friendship as npc_friendship
 from ..home import build as _home_build_module
@@ -861,9 +861,9 @@ def reputation_ranks() -> Dict[str, Any]:
 
 # Home build (Pack 6) routes live in home_build.py under /api/game/home.
 router.include_router(_home_build_module.router)
-from ..game import events as _game_events_module
+from . import events as _game_events_module
 
 router.include_router(_game_events_module.router)
-from ..game import social as _game_social_module
+from . import social as _game_social_module
 
 router.include_router(_game_social_module.router)

@@ -6,7 +6,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from ..services import crafting_service
-from ...app import database
+from .. import database
 from ..auth import get_current_user
 from ..schemas import CraftActionBody, CraftingStationSyncBody, CraftStartBody, ResourceCollectBody, ResourceSyncBody
 

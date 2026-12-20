@@ -6,7 +6,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, Form, HTTPException
 from sqlalchemy import func
 
-from ...app import database
+from .. import database
 from ..auth import get_current_user
 from ..schemas import LunaExpression, LunaStateUpdate
 

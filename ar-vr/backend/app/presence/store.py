@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, text, update
 
-from ...app import database
+from .. import database
 
 logger = logging.getLogger(__name__)
 

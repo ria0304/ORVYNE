@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from .services import inventory_service
-from ..app import mall
+from . import mall
 
 JEWELLERY_SLOTS = ("necklace", "ring", "earrings", "bracelet")
 

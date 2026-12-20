@@ -16,7 +16,7 @@ import uuid
 from typing import Any, Iterable
 
 from .services import appearance_service, inventory_service
-from ..app import database, mall
+from . import database, mall
 
 logger = logging.getLogger(__name__)
 

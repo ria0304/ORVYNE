@@ -20,7 +20,7 @@ import heapq
 import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ..npc import life as npc_life, society as npc_society
+from . import life as npc_life, society as npc_society
 
 WALK_METRES_PER_MINUTE = 72.0
 DRIVE_METRES_PER_MINUTE = 600.0

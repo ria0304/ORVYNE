@@ -18,8 +18,8 @@ import json
 from typing import Any
 
 from ..avatar import generation as avatar_generation
-from ...app import database
-from ..services import inventory_service
+from .. import database
+from . import inventory_service
 
 SLOT_ATTACHMENT = {
     "top": "torso",

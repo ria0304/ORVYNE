@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 
-from ...app import database
+from .. import database
 from ..fashion import industry as fashion_industry, society as fashion_society, wardrobe as fashion_wardrobe
 from ..auth import get_current_user
 from ..fashion.common import FashionSystemError

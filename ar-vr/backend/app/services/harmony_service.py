@@ -6,8 +6,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ...app import database
-from ..services import progression_service
+from .. import database
+from . import progression_service
 
 FUNCTION_ALIASES: dict[str, str] = {
     "fitting_room": "fitting-room",

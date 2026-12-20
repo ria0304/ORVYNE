@@ -18,8 +18,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ...app import database
-from ..services import inventory_service, progression_service
+from .. import database
+from . import inventory_service, progression_service
 
 logger = logging.getLogger(__name__)
 

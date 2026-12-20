@@ -8,9 +8,9 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
-from ...app import capabilities as capabilities_mod
-from ...app import config, database
-from ...app import metrics as metrics_mod
+from .. import capabilities as capabilities_mod
+from .. import config, database
+from .. import metrics as metrics_mod
 from ..schemas import IntegrationHealth
 from ..services.batisse_service import get_batisse_service
 from ..services.tryon_service import get_tryon_service

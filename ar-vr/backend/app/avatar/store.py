@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ...app import config, database
+from .. import config, database
 
 MAX_VERSIONS_KEPT = 5
 _ASSET_ID = re.compile(r"^[0-9a-f]{32}$")

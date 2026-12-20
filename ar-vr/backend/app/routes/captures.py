@@ -12,7 +12,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from ...app import config, database
+from .. import config, database
 from ..auth import get_current_user
 from ..gateway_helpers import _activity_dedupe, _advance_story_for_activity, _record_activity
 from .social import _require_visit_context

@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 from .memory import list_memory as memory_list
 
 logger = logging.getLogger(__name__)
@@ -325,7 +325,7 @@ async def _tool_get_pets(user_id: str, db, args: dict[str, Any], wya_token: Opti
 
 
 async def _tool_get_reminders(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
-    from ..luna import reminders as luna_reminders
+    from . import reminders as luna_reminders
     return ToolResult(
         ok=True,
         tool="get_reminders",
@@ -350,7 +350,7 @@ async def _tool_get_recent_memories(user_id: str, db, args: dict[str, Any], wya_
 
 
 async def _tool_get_careers(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
-    from ...app import careers
+    from .. import careers
     data = careers.payload(db, user_id)
     return ToolResult(
         ok=True,
@@ -374,7 +374,7 @@ async def _tool_get_careers(user_id: str, db, args: dict[str, Any], wya_token: O
 
 
 async def _tool_get_daily_briefing(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
-    from ..luna import briefing as luna_briefing
+    from . import briefing as luna_briefing
     briefing = luna_briefing.build_briefing(db, user_id)
     return ToolResult(
         ok=True,
@@ -391,7 +391,7 @@ async def _tool_get_daily_briefing(user_id: str, db, args: dict[str, Any], wya_t
 
 
 async def _tool_consult_agent(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
-    from ...app import agents
+    from .. import agents
     name = args.get("agent")
     if not isinstance(name, str) or not name.strip():
         return ToolResult(ok=False, tool="consult_agent", error="agent is required")
@@ -718,7 +718,7 @@ async def _tool_wear_outfit(user_id: str, db, args: dict[str, Any], wya_token: O
     try:
         # Preserve the same ownership rule as PUT /api/identity/outfit: a
         # VELARIS catalogue piece can only be worn by its owner.
-        from ...app import velaris_catalogue
+        from .. import velaris_catalogue
         velaris_catalogue.assert_catalogue_ownership(
             db, user_id, [{**row, "metadata": row["metadata"]} for row in rows]
         )
@@ -839,7 +839,7 @@ async def _tool_style_home(user_id: str, db, args: dict[str, Any], wya_token: Op
 
 async def _tool_get_shop(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
     """Read the mall catalogue and the user's credits/owned items."""
-    from ...app import mall
+    from .. import mall
     category = str(args.get("category") or "").strip().lower()
     query = str(args.get("query") or "").strip().lower()
     products = []
@@ -869,7 +869,7 @@ async def _tool_get_shop(user_id: str, db, args: dict[str, Any], wya_token: Opti
 
 async def _tool_buy_item(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
     """Buy catalogue items with in-world ORVYNE credits (never real money)."""
-    from ...app import mall
+    from .. import mall
     raw_items = args.get("items")
     if not isinstance(raw_items, list) or not raw_items:
         raw_items = [{

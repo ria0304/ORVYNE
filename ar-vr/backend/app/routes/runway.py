@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database, runway_shows
+from .. import database, runway_shows
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/api/runway", tags=["runway"])

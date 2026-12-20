@@ -11,7 +11,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from ..services import appearance_service
-from ...app import config, creation_studio, database
+from .. import config, creation_studio, database
 from ..presence import core as presence, store as presence_store
 from ..world import parties as world_parties
 from ..auth import get_current_user, session_id_from_token, user_id_from_token

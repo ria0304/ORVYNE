@@ -120,7 +120,7 @@ def check_access(destination: DestinationInfo, user_id: str | None = None) -> bo
         return True
     if not user_id:
         return False
-    from ...app import database
+    from .. import database
 
     try:
         db = database.get_db_session()

@@ -21,7 +21,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from ...app import metrics
+from .. import metrics
 from .activity import ActivityMixin, SharedActivity
 from .constants import _HEX_COLOR, ACTIVITY_JOIN_RADIUS, ACTIVITY_MIN_PARTICIPANTS, ACTIVITY_TTL_SECONDS, ACTIVITY_TYPES, ALLOWED_HOME_SCOPES, ALLOWED_SCOPES, AVATAR_TYPES, COMPANION_ACCESSORIES, COMPANION_MODES, EMOTES, MAX_ACTIVE_ACTIVITIES, MAX_ACTIVITY_ID, MAX_CHAT_CHARS, MAX_COMPANION_NAME, MAX_DISPLAY_NAME, MAX_MESSAGE_BYTES, MAX_PETS_SHARED, MAX_PLAYER_SPEED, MAX_PLAYERS, MAX_POSITION_Y, MAX_ROOM_ID, MAX_VEHICLE_SPEED, MAX_YAW, MIN_POSITION_Y, PET_ACCESSORIES, PET_SPECIES, SPEED_GUARD_WINDOW_S, SPEED_SLACK_M, WORLD_LIMIT
 from .sanitize import _clamp, _clean_text, _distance, _finite, _home_host_access, _presence_url, _sanitize_presence_model_spec, _sanitize_presence_outfit, _single_line_text, _studio_access, _venue_access, parse_client_message, sanitize_activity_id, sanitize_activity_kind, sanitize_avatar, sanitize_chat, sanitize_companion, sanitize_emote, sanitize_object_state, sanitize_object_update, sanitize_pets, sanitize_scope, sanitize_studio_message, sanitize_studio_transform, sanitize_update, sanitize_vehicle, validate_presence_access

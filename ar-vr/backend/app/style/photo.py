@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import image_inputs
+from .. import image_inputs
 from ..auth import get_current_user
 from ..game.scoring import classify_colour, colour_key
 from .core import STARTER_PIECES, _slot_of, _slug

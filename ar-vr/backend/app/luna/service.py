@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 
-from ..luna import local_replies as luna_local_replies
+from . import local_replies as luna_local_replies
 
 LUNA_INTENTS = ("outfit-help", "gap-analysis", "conversation")
 

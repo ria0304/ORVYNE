@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
-from ...app import database, mall
+from .. import database, mall
 from ..services import inventory_service
 from ..auth import get_current_user
 from .core import _award_xp, _profile, _slug, _spend_coins

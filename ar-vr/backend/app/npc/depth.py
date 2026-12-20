@@ -17,7 +17,7 @@ import hashlib
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from ...app import database
+from .. import database
 from ..game.clock import derived_day
 from ..world.signals import get_world_signals
 

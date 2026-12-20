@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 from ..services import fitting_service, inventory_service
 from .common import ACCESSORY_CATEGORIES, CATEGORY_SLOT, GENDERS, LAYER_ORDER, MAX_DESIGNS, MAX_DESIGN_VERSIONS, MAX_OUTFITS, MAX_TAGS, OCCASIONS, PAIRED_SLOTS, RARITIES, SEASONS, FashionSystemError, average, bounded_float, bounded_int, clamp, clean_text, colour_list, enum_value, hex_colour, normalise_items, text_list, utcnow
 

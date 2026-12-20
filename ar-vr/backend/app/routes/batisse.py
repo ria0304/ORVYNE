@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database
+from .. import database
 from ..home import generation as home_generation, glb_export as home_glb_export
 from ..auth import get_current_user
 from ..gateway_helpers import downstream_error

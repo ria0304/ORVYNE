@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from app import auth, config, database
-from app.game.engine.events import season_for_day, trend_for_day, trend_match_percent
+from app.game.events import season_for_day, trend_for_day, trend_match_percent
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -307,7 +307,7 @@ def test_icon_mode_ng_plus_after_finale(client: TestClient):
     # now that the chain count (seeded) reaches 10 other completions.
     db = database.get_db_session()
     try:
-        from app.game.engine.missions import MISSIONS as _M
+        from app.game.missions import MISSIONS as _M
         for mid in _M:
             if mid in ("lane-welcome", "cafe-colours"):
                 continue

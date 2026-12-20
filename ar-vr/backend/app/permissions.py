@@ -226,7 +226,7 @@ def user_can_view_marketplace_listing(db: Session, user_id: str, listing_id: str
 
 def user_can_purchase_marketplace(listing_id: str, buyer_id: str) -> bool:
     """Check if buyer can purchase a marketplace listing (public viewer + wallet check)."""
-    from ..app import database as db_mod
+    from . import database as db_mod
     db = db_mod.get_db_session()
     try:
         result = check_resource_permission(db, buyer_id, "marketplace_listing", listing_id, allowed_roles={"public_viewer"})
@@ -410,7 +410,7 @@ def log_audit_event(event: AuditEvent, *, db: Session | None = None) -> None:
     transaction cannot roll it back. Failures are logged but never surface to
     break an otherwise successful operation.
     """
-    from ..app import metrics
+    from . import metrics
 
     log_level = logging.INFO if event.outcome == "success" else logging.WARNING
     logger.log(
@@ -431,7 +431,7 @@ def log_audit_event(event: AuditEvent, *, db: Session | None = None) -> None:
 
 
 def _audit_row(event: AuditEvent) -> Any:
-    from ..app import database
+    from . import database
 
     return database.AuditLog(
         event_type=event.event_type,
@@ -449,7 +449,7 @@ def _audit_row(event: AuditEvent) -> Any:
 def _persist_audit_event(event: AuditEvent, *, db: Session | None = None) -> bool:
     """Persist an audit event to the durable append-only store."""
     try:
-        from ..app import database
+        from . import database
 
         if db is not None:
             # Join the caller's transaction (see log_audit_event docstring).

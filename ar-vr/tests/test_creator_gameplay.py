@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 from app import auth, careers, config, database
-from app.game.engine.events import QUEST_TEMPLATES, _quest_for_day
-from app.game.engine.missions import MISSIONS
+from app.game.events import QUEST_TEMPLATES, _quest_for_day
+from app.game.missions import MISSIONS
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

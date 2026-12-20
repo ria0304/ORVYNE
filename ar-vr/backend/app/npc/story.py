@@ -18,8 +18,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
-from ...app import database
-from ..npc import life as npc_life
+from .. import database
+from . import life as npc_life
 
 REPUTATION_COMMUNITIES: Tuple[str, ...] = ("lane", "market", "studio", "cafe", "plaza", "garden")
 REPUTATION_BASELINE = 0.5

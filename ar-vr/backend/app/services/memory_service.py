@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 MAX_LIMIT = 100
 DEFAULT_LIMIT = 40

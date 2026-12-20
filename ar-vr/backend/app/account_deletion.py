@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterable, Set
 from sqlalchemy import or_, select
 
 from .avatar import store as avatar_store
-from ..app import database
+from . import database
 
 # Never include credentials or downstream bearer tokens in a data export.
 EXPORT_EXCLUDED_COLUMNS: Set[str] = {"password_hash", "token"}

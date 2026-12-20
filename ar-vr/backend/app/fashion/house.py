@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 MAX_BRANDS_PER_OWNER = 3
 MAX_PALETTE = 8

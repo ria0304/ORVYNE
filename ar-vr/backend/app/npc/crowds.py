@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ..npc import life as npc_life, population as npc_population
+from . import life as npc_life, population as npc_population
 
 # ── Population dynamics ──────────────────────────────────────────────
 

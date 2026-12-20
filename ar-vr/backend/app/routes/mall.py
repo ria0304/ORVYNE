@@ -6,7 +6,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
-from ...app import database, mall
+from .. import database, mall
 from ..services import inventory_service
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error

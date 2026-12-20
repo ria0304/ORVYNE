@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ...app import database
+from .. import database
 from ..luna import briefing as luna_briefing, companion as luna_companion, context as luna_context, memory as luna_memory, reminders as luna_reminders, tools as luna_tools
 from ..luna import proactive as luna_proactive_mod
 from ..auth import get_current_user, get_wya_token

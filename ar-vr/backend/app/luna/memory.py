@@ -18,7 +18,7 @@ from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 logger = logging.getLogger(__name__)
 

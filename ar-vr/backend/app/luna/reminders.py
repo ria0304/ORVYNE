@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 MAX_TEXT_LENGTH = 200
 MAX_AHEAD_DAYS = 365

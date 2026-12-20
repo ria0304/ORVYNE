@@ -20,7 +20,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ..app import database
+from . import database
 from .services.inventory_service import _clean, find_by_transaction, get_pending_sync_jobs, grant, kind_for_wya_category, list_owned, list_owned_rows, owns, reconcile_sync_jobs, record_marketplace_purchase, record_wya_garment, sync_wya_wardrobe
 from .permissions import AuditEvent, log_audit_event
 
@@ -142,7 +142,7 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
     records: list[dict[str, Any]] = []
 
     # 1. Check mall wallet vs unified inventory drift
-    from ..app import mall
+    from . import mall
     wallet = db.query(database.MallWallets).filter_by(user_id=user_id).first()
     wallet_owned: dict[str, Any] = wallet.owned if wallet and isinstance(wallet.owned, dict) else {}
 
@@ -301,7 +301,7 @@ def reconcile_ownership_consistency(db: Session, user_id: str) -> ReconcileResul
                 # Missing unified row
                 try:
                     # Try to find the listing
-                    from ..app import creation_studio
+                    from . import creation_studio
                     listing = creation_studio._listing_row(db, f"creation:{creation_id}")  # simplified
                     if listing:
                         record_marketplace_purchase(
@@ -425,7 +425,7 @@ def reconcile_purchase_completeness(db: Session, user_id: str) -> ReconcileResul
     records: list[dict[str, Any]] = []
 
     # 1. Check mall transactions vs inventory
-    from ..app import mall
+    from . import mall
     wallet = db.query(database.MallWallets).filter_by(user_id=user_id).first()
     if wallet and isinstance(wallet.owned, dict):
         for product_id, qty in wallet.owned.items():

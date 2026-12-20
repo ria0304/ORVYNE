@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database
+from .. import database
 from ..fashion import house as fashion_house
 from ..auth import get_current_user
 

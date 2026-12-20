@@ -27,13 +27,13 @@ from fastapi.responses import JSONResponse, Response
 from slowapi.middleware import SlowAPIMiddleware
 
 from .services import album_service, story_service
-from ..app import careers, communities, config, creation_studio, database, feature_flags, runway_shows
+from . import careers, communities, config, creation_studio, database, feature_flags, runway_shows
 from .fashion import common as fashion_common, house as fashion_house
 from .presence import core as presence, store as presence_store
 from .world import objects as world_objects, sessions as world_sessions
-from ..app import capsule as capsule_router
+from . import capsule as capsule_router
 from .game import engine as game_router
-from ..app import metrics as metrics_mod
+from . import metrics as metrics_mod
 from .style import features as style_router
 from .auth import router as auth_router
 from .rate_limiter import client_key, init_rate_limiter
@@ -230,7 +230,7 @@ app.include_router(world_sessions.router)
 app.include_router(game_router.router)
 app.include_router(style_router.router)
 app.include_router(capsule_router.router)
-from ..app import destination_commissions as destination_commissions_router
+from . import destination_commissions as destination_commissions_router
 from .routes import communities as communities_router
 from .routes import creations as creations_router
 from .routes import echoes as echoes_router

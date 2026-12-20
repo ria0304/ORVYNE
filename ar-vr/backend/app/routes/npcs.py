@@ -9,7 +9,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from ...app import database
+from .. import database
 from ..fashion import culture as fashion_culture
 from ..npc import dialogue as npc_dialogue
 from ..auth import get_current_user

@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 VISIBILITIES = ("private", "friends", "public")
 MAX_ALBUMS = 30

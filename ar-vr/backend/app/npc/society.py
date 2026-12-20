@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ..npc import life as npc_life
+from . import life as npc_life
 
 DAYS_PER_YEAR = 28
 MAX_TRANSACTIONS = 40

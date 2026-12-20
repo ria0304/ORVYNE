@@ -10,7 +10,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 
-from ...app import database, mall
+from .. import database, mall
 from ..services import progression_service
 from ..game.scoring import classify_colour, colour_key
 

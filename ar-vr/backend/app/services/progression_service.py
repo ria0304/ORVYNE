@@ -9,8 +9,8 @@ from typing import Any, Callable, Dict
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...app import database
-from ..services import inventory_service
+from .. import database
+from . import inventory_service
 from ..game.missions import MISSIONS
 from .inventory_service import total_quantity
 

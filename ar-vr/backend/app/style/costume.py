@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database
+from .. import database
 from ..auth import get_current_user
 from ..game.scoring import classify_colour, colour_key, item_key, look_signature
 from .core import _award_xp, _grant_coins_once, _slot_of, _stars_for

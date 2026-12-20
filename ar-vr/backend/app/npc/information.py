@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
 
-from ..npc import conversation as npc_conversation, life as npc_life
+from . import conversation as npc_conversation, life as npc_life
 
 def _words(text: Any) -> set:
     return {word for word in "".join(ch if ch.isalnum() else " " for ch in str(text).lower()).split() if len(word) > 2}

@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...app import database, mall
+from .. import database, mall
 from ..npc import friendship as npc_friendship
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error, _require_admin

@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from ...app import database
+from .. import database
 from ..presence import core as presence
 from ..world import parties as world_parties
 from ..auth import get_current_user

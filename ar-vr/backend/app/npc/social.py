@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, List, Sequence
 
-from ..npc import conversation as npc_conversation, life as npc_life, society as npc_society
+from . import conversation as npc_conversation, life as npc_life, society as npc_society
 
 MAX_INVENTORY = 20
 

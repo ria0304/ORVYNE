@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..app import database, mall
+from . import database, mall
 from .services import progression_service
 
 MAX_ACTIVE_PROJECTS = 3

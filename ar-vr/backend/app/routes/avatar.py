@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 
 from ..avatar import generation as avatar_generation, reconstruction as avatar_reconstruction, store as avatar_store
-from ...app import database
+from .. import database
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..rate_limiter import limiter

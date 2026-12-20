@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 DEFAULT_NAME = "Luna"
 DEFAULT_SHELL_COLOR = "#4a3d67"

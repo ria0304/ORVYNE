@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database
+from .. import database
 from ..game import clock as game_clock
 from ..npc import conversation as npc_conversation, life as npc_life, population as npc_population, runtime as npc_runtime, society as npc_society, story as npc_story, world as npc_world
 from ..auth import get_current_user

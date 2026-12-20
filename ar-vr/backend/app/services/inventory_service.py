@@ -32,7 +32,7 @@ from typing import Any, Dict
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from ...app import database, metrics
+from .. import database, metrics
 from ..permissions import AuditEvent, log_audit_event
 
 logger = logging.getLogger(__name__)
@@ -588,7 +588,7 @@ def transfer_mall_item(
     - when neither record backs the full quantity, the transfer is refused
       (``MallError`` 409) and the caller rolls back its whole transaction.
     """
-    from ...app import mall  # local import avoids an import cycle
+    from .. import mall  # local import avoids an import cycle
 
     product_id = _clean(product.get("id"))
     item_id = f"mall:{product_id}"
@@ -1182,7 +1182,7 @@ def reconciliation_report(db: Any, user_id: str) -> dict[str, Any]:
     mismatches, invalid quantities, mall rows naming unknown products, and
     thrift purchases with no unified row.
     """
-    from ...app import mall  # local import avoids an import cycle
+    from .. import mall  # local import avoids an import cycle
 
     discrepancies: list[dict[str, Any]] = []
     rows = list_owned_rows(db, user_id)
@@ -1269,7 +1269,7 @@ def _gateway_references(items: Any) -> list[tuple[str, str]]:
     until the WYA adapter migrates — they carry no gateway ownership claim.
     """
     try:
-        from ...app import mall as _mall
+        from .. import mall as _mall
 
         catalogue_ids = _mall.PRODUCTS
     except Exception:  # pragma as __exc: no cover - catalogue unavailable in isolation
@@ -1335,7 +1335,7 @@ CRAFTED_ONLY_FURNITURE = frozenset({
 
 
 def assert_crafted_furniture_ownership(db: Any, user_id: str, furniture_type: Any) -> None:
-    from ...app import mall  # local import avoids an import cycle
+    from .. import mall  # local import avoids an import cycle
 
     kind = _clean(furniture_type, 100)
     if kind in CRAFTED_ONLY_FURNITURE and not owns(db, user_id, kind):
@@ -1353,7 +1353,7 @@ def assert_gateway_ownership(db: Any, user_id: str, items: Any) -> None:
     catalogue pieces keep their dedicated, more specific check; WYA and custom
     items remain permissive until their path is migrated.
     """
-    from ...app import mall  # local import avoids an import cycle
+    from .. import mall  # local import avoids an import cycle
 
     for item_id, name in _gateway_references(items):
         if not owns(db, user_id, item_id):
@@ -1415,7 +1415,7 @@ def backfill_unified_inventory() -> int:
     are copied under their deterministic purchase transactions.
     Returns the number of adjustments made.
     """
-    from ...app import mall  # local import avoids an import cycle
+    from .. import mall  # local import avoids an import cycle
 
     session = database.SessionLocal()
     created = 0
@@ -1506,7 +1506,7 @@ def backfill_unified_inventory() -> int:
         # the unified record is missing. This only ever grants shortfalls —
         # consumption is mirrored by the crafting operations themselves, and
         # a placed item remains owned even after it leaves the hotbar.
-        from ...app import crafting as _crafting
+        from .. import crafting as _crafting
 
         for state in session.query(database.InventoryStates).all():
             totals: dict[str, int] = {}

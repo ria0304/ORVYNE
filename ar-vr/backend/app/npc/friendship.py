@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from ...app import database
+from .. import database
 from ..game.scoring import classify_colour, item_key, look_signature
 from .dialogue import build_npc_reply
 

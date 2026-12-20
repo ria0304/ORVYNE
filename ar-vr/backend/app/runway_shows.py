@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ..app import database
+from . import database
 from .fashion import house as fashion_house
 from .game.scoring import score_outfit
 

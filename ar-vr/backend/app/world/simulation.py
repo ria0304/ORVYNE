@@ -23,7 +23,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from ...app import database
+from .. import database
 from ..game.clock import DAY_SECONDS, START_ELAPSED_SECONDS
 
 logger = logging.getLogger(__name__)

@@ -14,8 +14,8 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...app import database, mall
-from ..game import clock as game_clock
+from .. import database, mall
+from . import clock as game_clock
 from ..services import inventory_service, progression_service
 from ..auth import get_current_user
 from .scoring import classify_colour, score_outfit

@@ -34,7 +34,7 @@ from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..app import config, database
+from . import config, database
 from .permissions import AuditEvent, log_audit_event
 from .rate_limiter import limiter
 from .services.tryon_service import get_tryon_service
@@ -325,7 +325,7 @@ def _classify(exc: Exception) -> str:
 
 async def _link_wya_background(user_id: str, email: str, password: str, full_name: str) -> None:
     """Background-safe WYA linking: creates its own DB session."""
-    from ..app import database
+    from . import database
     db = database.get_db_session()
     try:
         await _link_wya_inner(db, user_id, email, password, full_name)
@@ -366,7 +366,7 @@ async def link_wya(db: Session, user_id: str, email: str, password: str, full_na
 
 async def link_tryon_background(user_id: str) -> None:
     """Background-safe TryOn linking: creates its own DB session."""
-    from ..app import database
+    from . import database
     db = database.get_db_session()
     try:
         await _link_tryon_inner(db, user_id)
@@ -981,7 +981,7 @@ def export_account(
     response: Response,
     user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    from ..app import account_deletion
+    from . import account_deletion
 
     db = database.get_db_session()
     try:
@@ -1002,7 +1002,7 @@ def delete_account(
 ) -> Dict[str, Any]:
     if body.confirm.strip().upper() != "DELETE":
         raise HTTPException(status_code=400, detail="Type DELETE to confirm account deletion")
-    from ..app import account_deletion
+    from . import account_deletion
 
     db = database.get_db_session()
     try:

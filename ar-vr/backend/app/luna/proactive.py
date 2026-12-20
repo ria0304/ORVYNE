@@ -22,7 +22,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 
 SUGGESTION_CATEGORIES = (
     "unfinished_design",

@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..app import database, vehicle_rules
+from . import database, vehicle_rules
 
 logger = logging.getLogger(__name__)
 

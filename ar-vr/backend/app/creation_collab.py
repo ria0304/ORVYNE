@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ..app import creation_studio
+from . import creation_studio
 
 # Presence older than this is dropped from the active-editor list.
 SESSION_TTL_SECONDS = 30.0

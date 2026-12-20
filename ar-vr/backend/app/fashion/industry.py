@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
-from ...app import database, mall
+from .. import database, mall
 from ..services import inventory_service
 from .common import CAREER_RANKS, CAREER_ROLES, CATEGORY_SLOT, COMPETITION_KINDS, CONDITIONS, CONTRACT_STATUSES, GENDERS, MAX_BOUTIQUES, MAX_LISTINGS, OCCASIONS, RARITIES, RARITY_PRICE_MULTIPLIER, RARITY_WEIGHT, SEASONS, STYLE_AESTHETICS, TREND_STATES, VISIBILITIES, FashionSystemError, badge_for_rarity, bounded_float, bounded_int, clamp, clean_text, colour_list, enum_value, hex_colour, normalise_items, rank_for_xp, text_list, utcnow
 from .wardrobe import rate_outfit

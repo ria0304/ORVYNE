@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from ...app import database
+from .. import database
 from ..services import inventory_service
 from .missions import MISSIONS
 from ..npc.friendship import level_for_points

@@ -9,7 +9,7 @@ import hashlib
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from ..npc import life as npc_life, runtime as npc_runtime
+from . import life as npc_life, runtime as npc_runtime
 
 # ── Multi-gateway presence, handoff and conflict resolution ───────────
 

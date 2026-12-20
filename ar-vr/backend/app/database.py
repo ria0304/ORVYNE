@@ -995,7 +995,7 @@ def init_db() -> None:
     with _schema_lock:
         if _schema_ready:
             return
-        from ..app import config
+        from . import config
 
         production = config.ORVYNE_ENV == "production"
         if production:

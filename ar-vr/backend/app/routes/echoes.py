@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ...app import database, echoes
+from .. import database, echoes
 from ..game import clock as game_clock
 from ..world import signals as world_signals
 from ..auth import get_current_user

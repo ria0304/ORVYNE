@@ -6,7 +6,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends
 
 from ..services import album_service
-from ...app import database
+from .. import database
 from ..auth import get_current_user
 from ..schemas import AlbumCreateBody, AlbumItemBody, AlbumUpdateBody
 

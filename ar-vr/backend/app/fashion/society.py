@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
-from ...app import database
+from .. import database
 from .common import MAX_POSTS_PER_DAY, MAX_SESSIONS_PARTICIPANTS, OCCASIONS, SEASONS, STYLE_AESTHETICS, TREND_STATES, VISIBILITIES, FashionSystemError, bounded_float, bounded_int, clamp, clean_text, colour_list, enum_value, hex_colour, normalise_items, slugify, stable_id, text_list, utcnow
 from .industry import CATALOGUE_SEED, brand_profile
 from .wardrobe import colour_harmony, organise_wardrobe, rate_outfit, recommend_outfits

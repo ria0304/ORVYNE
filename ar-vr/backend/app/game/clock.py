@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from ...app import database
+from .. import database
 
 DAY_SECONDS = 240
 START_ELAPSED_SECONDS = 84

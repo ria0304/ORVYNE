@@ -11,8 +11,8 @@ from typing import Any, Iterable
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...app import crafting, database
-from ..services import inventory_service, progression_service
+from .. import crafting, database
+from . import inventory_service, progression_service
 
 MAX_WORLD_INTERACTION_DISTANCE = 4.0
 MAX_COLLECTION_REQUESTS_PER_MINUTE = 60

@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ...app import database
+from .. import database
 from ..world import simulation as world_simulation
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity

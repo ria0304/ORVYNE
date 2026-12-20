@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from httpx import AsyncClient
 
-from ...app import config, database, metrics
+from .. import config, database, metrics
 from ..luna import chat_actions as luna_chat_actions, context as luna_context, intent as luna_intent, memory as luna_memory, service as luna_service, tools as luna_tools
 from ..auth import get_current_user, get_wya_token
 from ..gateway_helpers import _activity_dedupe, _record_activity

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from app.npc import life as npc_life, population as npc_population, society as npc_society
+from app.npc import (crowds as npc_crowds, individuality as npc_individuality, life as npc_life,
+                     population as npc_population, society as npc_society)
 
 
 def _npc(db, npc_id="lumi"):
@@ -157,10 +158,10 @@ def test_presentation_merge_resolves_by_version(db_session):
 # ── Population dynamics ──────────────────────────────────────────────
 
 def test_visitor_population_follows_time_and_events():
-    midday = npc_population.visitor_population(hour=12.0, day=3)
-    night = npc_population.visitor_population(hour=23.0, day=3)
-    festival = npc_population.visitor_population(hour=12.0, day=3, event="festival")
-    assert midday == npc_population.visitor_population(hour=12.0, day=3)
+    midday = npc_crowds.visitor_population(hour=12.0, day=3)
+    night = npc_crowds.visitor_population(hour=23.0, day=3)
+    festival = npc_crowds.visitor_population(hour=12.0, day=3, event="festival")
+    assert midday == npc_crowds.visitor_population(hour=12.0, day=3)
     assert midday["commuters"] > night["commuters"]
     assert festival["tourists"] > midday["tourists"]
     assert festival["total"] == festival["tourists"] + festival["commuters"] + festival["regulars"]
@@ -174,7 +175,7 @@ def test_population_migration_keeps_identity(db_session):
     lone = npc_life.load_or_create(db_session, "suki", home_place="park")
     for state in residents + [lone]:
         npc_society.ensure_society(state)
-    outcome = npc_population.population_migration(residents + [lone], day=10.0, max_moves=2)
+    outcome = npc_crowds.population_migration(residents + [lone], day=10.0, max_moves=2)
     assert outcome["count"] == 2
     assert all(move["to"] == "park" for move in outcome["moved"])
     moved_ids = {move["npc_id"] for move in outcome["moved"]}
@@ -186,7 +187,7 @@ def test_population_migration_keeps_identity(db_session):
 
 def test_crowd_simulation_reports_density_and_comfort(db_session):
     states = [_npc(db_session, npc_id) for npc_id in ("lumi", "orin", "mia", "theo")]
-    crowd = npc_population.crowd_simulation(states, hour=12.0, day=3)
+    crowd = npc_crowds.crowd_simulation(states, hour=12.0, day=3)
     assert crowd["people"] == 4
     assert crowd["places"]
     assert 0.0 <= crowd["comfort"] <= 1.0
@@ -199,8 +200,8 @@ def test_crowd_simulation_reports_density_and_comfort(db_session):
 def test_culture_is_regional(db_session):
     npc = _npc(db_session)
     npc.home_place = "market"
-    culture = npc_population.apply_culture(npc)
-    assert culture == npc_population.regional_culture("market")
+    culture = npc_individuality.apply_culture(npc)
+    assert culture == npc_individuality.regional_culture("market")
     assert npc.identity["culture"]["specialty"] == "spiced noodles"
 
 
@@ -209,19 +210,19 @@ def test_unique_name_avoids_peers(db_session):
     peer = _npc(db_session, "orin")
     npc.name = "Ada"
     peer.name = "Ada"
-    chosen = npc_population.unique_name(npc, [peer])
+    chosen = npc_individuality.unique_name(npc, [peer])
     assert chosen != "Ada"
 
 
 def test_backstory_is_unique_deterministic_and_consistent(db_session):
     first = _npc(db_session, "lumi")
     second = _npc(db_session, "orin")
-    story = npc_population.generate_backstory(first)
+    story = npc_individuality.generate_backstory(first)
     assert story["generated"] is True
-    assert story["birthplace"] in npc_population.REGION_CULTURES
+    assert story["birthplace"] in npc_individuality.REGION_CULTURES
     assert first.career["occupation"] in story["current"]
-    assert npc_population.generate_backstory(first) == story
-    assert npc_population.generate_backstory(second) != story
+    assert npc_individuality.generate_backstory(first) == story
+    assert npc_individuality.generate_backstory(second) != story
 
 
 def test_unique_preferences_rotate_on_collision(db_session):
@@ -230,7 +231,7 @@ def test_unique_preferences_rotate_on_collision(db_session):
     shared = {"favourite_activity": "reading"}
     npc.identity = {**npc.identity, "preferences": {**npc.identity.get("preferences", {}), **shared}}
     peer.identity = {**peer.identity, "preferences": {**peer.identity.get("preferences", {}), **shared}}
-    outcome = npc_population.unique_preferences(npc, [peer])
+    outcome = npc_individuality.unique_preferences(npc, [peer])
     assert outcome["adjusted"] is True
     assert outcome["preferences"]["favourite_activity"] != "reading"
 
@@ -243,10 +244,10 @@ def test_unique_routine_diverges_from_a_copy(db_session):
         **second.routine,
         "weekday": [dict(segment) for segment in first.routine["weekday"]],
     }
-    assert npc_population.routine_signature(first) == npc_population.routine_signature(second)
-    outcome = npc_population.ensure_unique_routine(second, [first])
+    assert npc_individuality.routine_signature(first) == npc_individuality.routine_signature(second)
+    outcome = npc_individuality.ensure_unique_routine(second, [first])
     assert outcome["adjusted"] is True
-    assert npc_population.routine_signature(second) != npc_population.routine_signature(first)
+    assert npc_individuality.routine_signature(second) != npc_individuality.routine_signature(first)
     routine = second.routine["weekday"]
     assert routine[0]["from"] == 0.0 and routine[-1]["to"] == 24.0
 
@@ -257,7 +258,7 @@ def test_unique_occupation_avoids_a_crowded_profession(db_session):
     for person in [npc] + peers:
         person.career = {**person.career, "occupation": "barista"}
         person.identity = {**person.identity, "occupation": "barista"}
-    outcome = npc_population.assign_unique_occupation(npc, peers)
+    outcome = npc_individuality.assign_unique_occupation(npc, peers)
     assert outcome["changed"] is True
     assert outcome["occupation"] != "barista"
     assert npc.career["occupation"] == outcome["occupation"]

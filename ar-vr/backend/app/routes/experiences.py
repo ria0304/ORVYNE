@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ...app import config, experience_ai
+from .. import config, experience_ai
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..request_context import client_ip_var

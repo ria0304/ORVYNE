@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..app import config
+from . import config
 
 logger = logging.getLogger(__name__)
 

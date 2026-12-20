@@ -18,7 +18,7 @@ import hashlib
 import logging
 import threading
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -542,30 +542,31 @@ def _rounds(row: database.WorldDestinationCommissions) -> list[dict[str, Any]]:
 
 
 def _payload(row: database.WorldDestinationCommissions, *, anchored: bool = True) -> dict[str, Any]:
-    mechanic = row.mechanic if row.mechanic in MECHANICS else _mechanic_for(row.destination_id)
+    r: Any = row
+    mechanic = r.mechanic if r.mechanic in MECHANICS else _mechanic_for(r.destination_id)
     rounds = _rounds(row)
-    active = row.status == "active"
-    current = rounds[row.round_index] if active and 0 <= row.round_index < len(rounds) else None
+    active = r.status == "active"
+    current = rounds[r.round_index] if active and 0 <= r.round_index < len(rounds) else None
     return {
-        "commission_id": row.commission_id,
-        "destination_id": row.destination_id,
-        "day_index": int(row.day_index),
+        "commission_id": r.commission_id,
+        "destination_id": r.destination_id,
+        "day_index": int(r.day_index),
         "clock_anchored": anchored,
         "mechanic": mechanic,
         "mechanic_label": MECHANICS[mechanic]["label"],
-        "status": row.status,
-        "focus": int(row.focus),
+        "status": r.status,
+        "focus": int(r.focus),
         "focus_max": STARTING_FOCUS,
-        "round_index": int(row.round_index),
-        "rounds_total": int(row.rounds_total),
-        "solved_rounds": min(int(row.round_index), int(row.rounds_total)),
+        "round_index": int(r.round_index),
+        "rounds_total": int(r.rounds_total),
+        "solved_rounds": min(int(r.round_index), int(r.rounds_total)),
         "current_round": _public_round(current),
         "xp_reward": XP_REWARD,
-        "xp_awarded": int(row.xp_awarded or 0),
-        "reward_credits": int(row.reward_credits or 0) if row.status == "solved" else (CREDIT_REWARD if active else 0),
-        "reward_paid": bool(row.reward_paid),
+        "xp_awarded": int(r.xp_awarded or 0),
+        "reward_credits": int(r.reward_credits or 0) if r.status == "solved" else (CREDIT_REWARD if active else 0),
+        "reward_paid": bool(r.reward_paid),
         "started": True,
-        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
+        "completed_at": r.completed_at.isoformat() if r.completed_at else None,
         "destination_required": False,
     }
 
@@ -611,10 +612,11 @@ def _settle_solved(db: Session, user_id: str, row: database.WorldDestinationComm
     durable idempotency key (progression dedupe key / mall ledger key). A crash
     between completion and settlement is healed by the next read of the card.
     """
-    if row.status != "solved":
+    r = cast(Any, row)
+    if r.status != "solved":
         return
-    mechanic = row.mechanic if row.mechanic in MECHANICS else _mechanic_for(row.destination_id)
-    if int(row.xp_awarded or 0) == 0:
+    mechanic = r.mechanic if r.mechanic in MECHANICS else _mechanic_for(r.destination_id)
+    if int(r.xp_awarded or 0) == 0:
         try:
             progression_service.award_xp(
                 db,
@@ -622,30 +624,30 @@ def _settle_solved(db: Session, user_id: str, row: database.WorldDestinationComm
                 pillar=MECHANICS[mechanic]["pillar"],
                 xp=XP_REWARD,
                 source_kind="destination_commission_completed",
-                detail={"destination_id": row.destination_id, "commission_id": row.commission_id, "mechanic": mechanic},
-                dedupe_key=f"commission-xp:{row.commission_id}",
+                detail={"destination_id": r.destination_id, "commission_id": r.commission_id, "mechanic": mechanic},
+                dedupe_key=f"commission-xp:{r.commission_id}",
             )
-            row.xp_awarded = XP_REWARD
+            r.xp_awarded = XP_REWARD
             db.commit()
         except Exception:
             db.rollback()
-            logger.warning("Commission XP settlement failed for %s", row.commission_id, exc_info=True)
-    if int(row.reward_credits or 0) > 0 and not row.reward_paid:
+            logger.warning("Commission XP settlement failed for %s", r.commission_id, exc_info=True)
+    if int(r.reward_credits or 0) > 0 and not r.reward_paid:
         try:
             mall.apply_credit_delta(
                 db,
                 user_id,
-                amount=int(row.reward_credits),
+                amount=int(r.reward_credits),
                 kind="destination_commission",
-                description=f"Commission solved at {row.destination_id} (day {row.day_index})",
-                idempotency_key=f"commission-credit:{row.commission_id}",
-                details={"commission_id": row.commission_id, "destination_id": row.destination_id, "day_index": row.day_index},
+                description=f"Commission solved at {r.destination_id} (day {r.day_index})",
+                idempotency_key=f"commission-credit:{r.commission_id}",
+                details={"commission_id": r.commission_id, "destination_id": r.destination_id, "day_index": r.day_index},
             )
-            row.reward_paid = True
+            r.reward_paid = True
             db.commit()
         except Exception:
             db.rollback()
-            logger.warning("Commission credit settlement failed for %s", row.commission_id, exc_info=True)
+            logger.warning("Commission credit settlement failed for %s", r.commission_id, exc_info=True)
 
 
 def get_commission(db: Session, user_id: str, destination_id: str) -> dict[str, Any]:
@@ -719,55 +721,57 @@ def answer_commission(
     if not isinstance(round_index, int) or isinstance(round_index, bool) or round_index < 0:
         raise CommissionError(422, "round_index is invalid.", "invalid-round")
     with _LOCK:
-        row = _find(db, user_id, commission_id)
-        if row is None or row.destination_id != destination_id:
+        found = _find(db, user_id, commission_id)
+        r: Any = found
+        if found is None or r.destination_id != destination_id:
             raise CommissionError(404, "No commission with that id exists for this destination.", "unknown-commission")
         _, anchored = current_day(db, user_id)
-        if row.status != "active":
-            return {"commission": _payload(row, anchored=anchored), "outcome": row.status, "replayed": True, "focus_delta": 0, "round_delta": 0}
-        if int(round_index) != int(row.round_index):
+        if r.status != "active":
+            return {"commission": _payload(found, anchored=anchored), "outcome": r.status, "replayed": True, "focus_delta": 0, "round_delta": 0}
+        if int(round_index) != int(r.round_index):
             raise CommissionError(409, "This commission round has already advanced.", "stale-round")
-        rounds = _rounds(row)
-        if not (0 <= row.round_index < len(rounds)):
+        rounds = _rounds(found)
+        if not (0 <= r.round_index < len(rounds)):
             raise CommissionError(500, "Commission state is incomplete.", "corrupt-state")
-        current = rounds[row.round_index]
+        current = rounds[r.round_index]
         valid_ids = {option.get("id") for option in current.get("options", []) if isinstance(option, dict)}
         if choice not in valid_ids:
             raise CommissionError(422, "That option is not available in this round.", "invalid-choice")
         correct = choice == current.get("correct")
-        state = dict(_state(row))
+        state = dict(_state(found))
         history = list(state.get("history") or [])
         history.append({
             "round_id": current["id"],
-            "round_index": int(row.round_index),
+            "round_index": int(r.round_index),
             "choice_id": choice,
             "correct": correct,
             "at": _now().isoformat(),
         })
         state["history"] = history[-30:]
-        row.state = state
+        r.state = state
         focus_delta = 0
         round_delta = 0
         if correct:
-            row.round_index = int(row.round_index) + 1
+            r.round_index = int(r.round_index) + 1
             round_delta = 1
-            if row.round_index >= int(row.rounds_total):
-                row.status = "solved"
-                row.reward_credits = CREDIT_REWARD
-                row.completed_at = _now()
-            outcome = "solved" if row.status == "solved" else "correct"
+            if r.round_index >= int(r.rounds_total):
+                r.status = "solved"
+                r.reward_credits = CREDIT_REWARD
+                r.completed_at = _now()
+            outcome = "solved" if r.status == "solved" else "correct"
         else:
-            row.focus = max(0, int(row.focus) - 1)
+            r.focus = max(0, int(r.focus) - 1)
             focus_delta = -1
-            if row.focus <= 0:
-                row.status = "failed"
-                row.completed_at = _now()
-            outcome = "failed" if row.status == "failed" else "wrong"
+            if r.focus <= 0:
+                r.status = "failed"
+                r.completed_at = _now()
+            outcome = "failed" if r.status == "failed" else "wrong"
         db.commit()
-        db.refresh(row)
-        if row.status == "solved":
-            _settle_solved(db, user_id, row)
-            row = _find(db, user_id, commission_id) or row
+        db.refresh(found)
+        row = found
+        if r.status == "solved":
+            _settle_solved(db, user_id, found)
+            row = _find(db, user_id, commission_id) or found
         return {"commission": _payload(row, anchored=anchored), "outcome": outcome, "replayed": False, "focus_delta": focus_delta, "round_delta": round_delta}
 
 

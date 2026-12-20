@@ -554,6 +554,21 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
   .ory-activity-panel { right: 12px; bottom: 172px; width: min(300px, calc(100vw - 24px)); }
 }
 
+/* Daily destination commission, shown under the active venue in the map drawer. */
+.ory-commission {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 14px;
+  padding: 13px 14px;
+  border: 1px solid rgba(216, 185, 138, 0.4);
+  border-radius: var(--ory-radius-md, 12px);
+  background: rgba(216, 185, 138, 0.06);
+}
+.ory-commission p { margin: 0; font-size: 12px; line-height: 1.45; }
+.ory-commission .ory-row { flex-wrap: wrap; }
+.ory-commission .ory-btn { text-align: left; }
+
 /* Crafting: world station prompt + station workspace dialog (restored shell UI). */
 .ory-station-prompt {
   position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);

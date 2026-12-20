@@ -26,6 +26,7 @@ import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPan
 import { DESTINATION_SITES } from '../world/destinations'
 import { destinationActivityProgress, loadCompletions } from '../../lib/destinationActivities'
 import { CraftingPanel } from './CraftingPanel'
+import { DestinationCommissionCard } from './DestinationCommissionCard'
 import { InventoryPanel } from './InventoryPanel'
 import { emptyCraftingState, type CraftingState } from '../../lib/crafting'
 
@@ -479,29 +480,32 @@ export function Drawers(props: Props) {
               const here = props.placeId === site.destinationId
               const activityProgress = destinationActivityProgress(site.destinationId, loadCompletions())
               return (
-                <div key={site.destinationId} className="ory-codex-item">
-                  <div>
-                    <strong>{site.name}</strong>
-                    <p>{here ? 'You are inside' : metres === null ? site.category : metres < 4 ? 'At the door' : `About ${metres} metres to the door`}</p>
-                    {activityProgress.total > 0 && <p className="ory-note">{activityProgress.completed}/{activityProgress.total} activities · {activityProgress.percent}% complete</p>}
-                  </div>
-                  <span className="ory-row">
-                    {!here && (
+                <div key={site.destinationId}>
+                  <div className="ory-codex-item">
+                    <div>
+                      <strong>{site.name}</strong>
+                      <p>{here ? 'You are inside' : metres === null ? site.category : metres < 4 ? 'At the door' : `About ${metres} metres to the door`}</p>
+                      {activityProgress.total > 0 && <p className="ory-note">{activityProgress.completed}/{activityProgress.total} activities · {activityProgress.percent}% complete</p>}
+                    </div>
+                    <span className="ory-row">
+                      {!here && (
+                        <button
+                          type="button" className="ory-btn ory-btn--ghost"
+                          onClick={() => { props.onDestinationGuide?.(site.destinationId); onClose() }}
+                        >
+                          Guide me
+                        </button>
+                      )}
                       <button
                         type="button" className="ory-btn ory-btn--ghost"
-                        onClick={() => { props.onDestinationGuide?.(site.destinationId); onClose() }}
+                        disabled={here}
+                        onClick={() => { props.onDestinationTravel?.(site.destinationId); onClose() }}
                       >
-                        Guide me
+                        {here ? 'Inside' : 'Visit'}
                       </button>
-                    )}
-                    <button
-                      type="button" className="ory-btn ory-btn--ghost"
-                      disabled={here}
-                      onClick={() => { props.onDestinationTravel?.(site.destinationId); onClose() }}
-                    >
-                      {here ? 'Inside' : 'Visit'}
-                    </button>
-                  </span>
+                    </span>
+                  </div>
+                  {here && <DestinationCommissionCard destinationId={site.destinationId} />}
                 </div>
               )
             })}

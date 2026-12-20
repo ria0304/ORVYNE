@@ -362,3 +362,29 @@ def test_fashion_locations_and_culture_snapshot(db_session):
     summary = society.collect_an_industry_summary(db, "alice")
     assert summary["brands"] == ["brand-aster"]
     assert "1 label(s)" in summary["summary"]
+
+
+def test_npc_day_is_idempotent_and_influences_trends(db_session):
+    db = db_session
+    society.ensure_trends(db)
+    db.query(database.FashionTrend).update({"influence": 1.0})
+    db.commit()
+
+    first = society.npc_fashion_day(db, "npc-1", day=3)
+    second = society.npc_fashion_day(db, "npc-1", day=3)
+    assert second["replayed"] is True
+    assert second["outfit"]["items"] == first["outfit"]["items"]
+
+    history = [entry for entry in society.get_npc_fashion(db, "npc-1")["history"] if entry.get("day") == 3]
+    assert len(history) == 1
+
+    trends = society.list_trends(db)
+    assert any(
+        entry.get("by") == "npc-1"
+        for trend in trends for entry in trend["history"]
+        if isinstance(entry, dict)
+    )
+
+    next_day = society.npc_fashion_day(db, "npc-1", day=4)
+    assert next_day.get("replayed") is not True
+    assert next_day["outfit"]["day"] == 4

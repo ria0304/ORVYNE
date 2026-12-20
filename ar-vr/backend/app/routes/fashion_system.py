@@ -782,6 +782,15 @@ def boutique_transfer(boutique_id: str, body: FashionBody, auth_user_id: str = D
 # ── Marketplace ─────────────────────────────────────────────────
 
 
+@router.post("/market/gifts", summary="Gift an owned piece to another player")
+def gift_item(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "gift": fashion_industry.gift_item(
+        db, auth_user_id, recipient_id=data.get("recipient_id"),
+        item_id=data.get("item_id"), message=data.get("message", ""),
+    )}
+
+
 @router.post("/market/listings", summary="List an item or design for resale")
 def create_listing(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     data = _data(body)

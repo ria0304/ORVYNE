@@ -498,3 +498,27 @@ def test_catalogue_preview_tries_on_without_purchasing(db_session):
 
     with pytest.raises(FashionSystemError):
         industry.preview_catalogue_item(db, "alice", "no-such-piece")
+
+
+def test_gift_item_moves_ownership_without_creating_currency(db_session):
+    db = db_session
+    make_account(db, "friend")
+    grant_item(db, "alice", "mall:giftable", category="top")
+
+    gifted = industry.gift_item(db, "alice", recipient_id="friend", item_id="mall:giftable", message="For you")
+    assert gifted["from"] == "alice"
+    assert gifted["to"] == "friend"
+    assert inventory_service.owns(db, "friend", "mall:giftable")
+    assert not inventory_service.owns(db, "alice", "mall:giftable")
+
+    with pytest.raises(FashionSystemError):
+        industry.gift_item(db, "alice", recipient_id="friend", item_id="mall:giftable")
+    with pytest.raises(FashionSystemError):
+        industry.gift_item(db, "friend", recipient_id="friend", item_id="mall:giftable")
+    with pytest.raises(FashionSystemError):
+        industry.gift_item(db, "friend", recipient_id="ghost", item_id="mall:giftable")
+
+    grant_item(db, "alice", "mall:listed", category="top")
+    industry.create_listing(db, "alice", ref_id="mall:listed")
+    with pytest.raises(FashionSystemError):
+        industry.gift_item(db, "alice", recipient_id="friend", item_id="mall:listed")

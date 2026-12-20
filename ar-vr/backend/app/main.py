@@ -26,19 +26,37 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from slowapi.middleware import SlowAPIMiddleware
 
-from .services import album_service, story_service
-from . import careers, communities, config, creation_studio, database, feature_flags, runway_shows
-from .fashion import common as fashion_common, house as fashion_house
-from .presence import core as presence, store as presence_store
-from .world import objects as world_objects, sessions as world_sessions
 from . import capsule as capsule_router
-from .game import engine as game_router
+from . import careers, communities, config, creation_studio, database, feature_flags, runway_shows
 from . import metrics as metrics_mod
-from .style import features as style_router
 from .auth import router as auth_router
+from .fashion import common as fashion_common
+from .fashion import house as fashion_house
+from .game import engine as game_router
+from .presence import core as presence
+from .presence import store as presence_store
 from .rate_limiter import client_key, init_rate_limiter
-from .request_context import REQUEST_ID_HEADER, client_ip_var, configure_logging, new_request_id, reset_request_id, sanitize_request_id, set_request_id
-from .services import batisse_service, garment_geometry, tryon_service, velaris_service, wya_service  # noqa: F401
+from .request_context import (
+    REQUEST_ID_HEADER,
+    client_ip_var,
+    configure_logging,
+    new_request_id,
+    reset_request_id,
+    sanitize_request_id,
+    set_request_id,
+)
+from .services import (  # noqa: F401
+    album_service,
+    batisse_service,
+    garment_geometry,
+    story_service,
+    tryon_service,
+    velaris_service,
+    wya_service,
+)
+from .style import features as style_router
+from .world import objects as world_objects
+from .world import sessions as world_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -268,9 +286,11 @@ from .routes import economy as routes_economy
 
 app.include_router(routes_economy.router)
 
-from .routes import fashion as routes_fashion, runway as routes_runway, wardrobe as routes_wardrobe
+from .routes import fashion as routes_fashion
 from .routes import fashion_photography as routes_fashion_photography
 from .routes import fashion_system as routes_fashion_system
+from .routes import runway as routes_runway
+from .routes import wardrobe as routes_wardrobe
 
 app.include_router(routes_wardrobe.router)
 app.include_router(routes_fashion.router)
@@ -278,7 +298,8 @@ app.include_router(routes_runway.router)
 app.include_router(routes_fashion_photography.router)
 app.include_router(routes_fashion_system.router)
 
-from .routes import tryon as routes_tryon, velaris as routes_velaris
+from .routes import tryon as routes_tryon
+from .routes import velaris as routes_velaris
 
 app.include_router(routes_tryon.router)
 app.include_router(routes_velaris.router)
@@ -287,20 +308,39 @@ from .routes import luna as routes_luna
 
 app.include_router(routes_luna.router)
 
-from .routes import furniture as routes_furniture, integration as routes_integration, luna_state as routes_luna_state
+from .routes import furniture as routes_furniture
+from .routes import integration as routes_integration
+from .routes import luna_state as routes_luna_state
 
 app.include_router(routes_luna_state.router)
 app.include_router(routes_furniture.router)
 app.include_router(routes_integration.router)
 
-from .routes import crafting as routes_crafting, inventory_state as routes_inventory_state, mall as routes_mall, reconciliation as routes_reconciliation
+from .routes import crafting as routes_crafting
+from .routes import inventory_state as routes_inventory_state
+from .routes import mall as routes_mall
+from .routes import reconciliation as routes_reconciliation
 
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)
 app.include_router(routes_crafting.router)
 app.include_router(routes_reconciliation.router)
 
-from .routes import avatar as routes_avatar, batisse as routes_batisse, captures as routes_captures, collections as routes_collections, commissions as routes_commissions, experiences as routes_experiences, home as routes_home, identity as routes_identity, luna_memory as routes_luna_memory, meta as routes_meta, navigation as routes_navigation, npcs as routes_npcs, presence as routes_presence, vehicles as routes_vehicles, world as routes_world
+from .routes import avatar as routes_avatar
+from .routes import batisse as routes_batisse
+from .routes import captures as routes_captures
+from .routes import collections as routes_collections
+from .routes import commissions as routes_commissions
+from .routes import experiences as routes_experiences
+from .routes import home as routes_home
+from .routes import identity as routes_identity
+from .routes import luna_memory as routes_luna_memory
+from .routes import meta as routes_meta
+from .routes import navigation as routes_navigation
+from .routes import npcs as routes_npcs
+from .routes import presence as routes_presence
+from .routes import vehicles as routes_vehicles
+from .routes import world as routes_world
 
 app.include_router(routes_luna_memory.router)
 app.include_router(routes_world.router)

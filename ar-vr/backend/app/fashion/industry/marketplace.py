@@ -535,6 +535,47 @@ def review_asset(
     return _report_payload(row)
 
 
+def gift_item(
+    db: Session,
+    user_id: str,
+    *,
+    recipient_id: Any,
+    item_id: Any,
+    message: Any = "",
+) -> Dict[str, Any]:
+    """Hand one owned piece to another player. No currency is created."""
+    recipient = clean_text(recipient_id, 64)
+    if not recipient or recipient == user_id:
+        raise FashionSystemError(422, "Choose another player to gift.")
+    if db.query(database.Account).filter_by(id=recipient).first() is None:
+        raise FashionSystemError(404, "That player does not exist.")
+    reference = clean_text(item_id, 80)
+    if not reference:
+        raise FashionSystemError(422, "Choose an item to gift.")
+    if not inventory_service.owns(db, user_id, reference):
+        raise FashionSystemError(409, "You can only gift pieces you own.")
+    listed = (
+        db.query(database.FashionMarketListing)
+        .filter_by(seller_id=user_id, ref_id=reference, status="active")
+        .first()
+    )
+    if listed is not None:
+        raise FashionSystemError(409, "That piece is listed for sale; cancel the listing first.")
+    if not inventory_service.debit(db, user_id, reference, 1):
+        db.rollback()
+        raise FashionSystemError(409, "You no longer own that piece.")
+    gift_id = _new_id("gift")
+    inventory_service.grant(
+        db, recipient, item_id=reference, source="gift", kind="garment",
+        name=reference, quantity=1, transaction_id=gift_id, commit=False,
+    )
+    db.commit()
+    return {
+        "gift_id": gift_id, "item_id": reference, "from": user_id,
+        "to": recipient, "message": clean_text(message, 200),
+    }
+
+
 def set_listing_permissions(
     db: Session,
     user_id: str,

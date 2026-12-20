@@ -1,0 +1,500 @@
+"""Fashion System 2.0: catalogue, careers, studio, runway, retail and market."""
+
+from __future__ import annotations
+
+import pytest
+from app import database, mall
+from app.fashion import industry
+from app.fashion.common import FashionSystemError
+from app.services import inventory_service
+from fashion_support import grant_item, make_account, make_item, seed_wallet
+
+
+def _brand(db, brand_id: str = "brand-aster", owner: str = "alice") -> database.FashionBrand:
+    row = database.FashionBrand(
+        brand_id=brand_id, owner_id=owner, name="Aster Atelier",
+        slug=brand_id, tagline="Quiet structure", price_tier="luxury",
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+# ── Catalogue ──────────────────────────────────────────────────────────
+
+
+def test_catalogue_seeds_once_and_filters(db_session):
+    db = db_session
+    assert industry.ensure_catalogue(db) == len(industry.CATALOGUE_SEED)
+    assert industry.ensure_catalogue(db) == 0
+
+    page = industry.list_catalogue(db)
+    assert page["total"] == len(industry.CATALOGUE_SEED)
+    assert page["collections"]
+
+    dresses = industry.list_catalogue(db, category="dress")
+    assert dresses["total"] == 2
+    assert all(entry["category"] == "dress" for entry in dresses["items"])
+
+    cheap = industry.list_catalogue(db, max_price=100)
+    assert all(entry["price"] <= 100 for entry in cheap["items"])
+
+    searched = industry.list_catalogue(db, query="silk")
+    assert searched["total"] >= 1
+
+    ascending = industry.list_catalogue(db, sort="price_asc")["items"]
+    assert [entry["price"] for entry in ascending] == sorted(entry["price"] for entry in ascending)
+
+
+def test_catalogue_ownership_collection_and_rarity(db_session):
+    db = db_session
+    grant_item(db, "alice", "look-linen-shirt", category="top")
+    detail = industry.get_catalogue_item(db, "alice", "look-linen-shirt")
+    assert detail["owned"] is True
+    assert detail["collection_progress"]["owned"] >= 1
+
+    progress = industry.collection_progress(db, "alice", "Everyday Atelier")
+    assert progress["owned"] == 1
+    assert progress["complete"] is False
+    assert "look-linen-shirt" in progress["owned_item_ids"]
+
+    summary = industry.rarity_summary(db, "alice")
+    assert summary["tiers"]["common"]["owned"] >= 1
+    assert summary["score"] >= 1
+
+    with pytest.raises(FashionSystemError) as exc:
+        industry.get_catalogue_item(db, "alice", "does-not-exist")
+    assert exc.value.status_code == 404
+
+
+def test_register_catalogue_item_validates(db_session):
+    db = db_session
+    created = industry.register_catalogue_item(
+        db, name="Pleated midi skirt", category="bottom", rarity="rare",
+        price=180, colors=["#223344"], materials=["wool"], tags=["tailored"],
+        designer_id="alice",
+    )
+    assert created["item_id"].startswith("look-")
+    assert created["rarity_badge"]
+
+    with pytest.raises(FashionSystemError):
+        industry.register_catalogue_item(db, name="Bad", category="top", rarity="mythic")
+    with pytest.raises(FashionSystemError):
+        industry.register_catalogue_item(db, name="", category="top")
+
+
+# ── Brands ────────────────────────────────────────────────────────────
+
+
+def test_brand_profile_identity_campaign_and_acquisition(db_session):
+    db = db_session
+    make_account(db, "alice")
+    make_account(db, "bob")
+    _brand(db)
+
+    profile = industry.brand_profile(db, "brand-aster")
+    assert profile["brand"]["name"] == "Aster Atelier"
+    assert profile["rarity_of_house"] == "common"
+
+    with pytest.raises(FashionSystemError) as exc:
+        industry.update_brand_identity(db, "bob", "brand-aster", {"exclusivity": "invitation"})
+    assert exc.value.status_code == 403
+
+    updated = industry.update_brand_identity(db, "alice", "brand-aster", {
+        "exclusivity": "invitation",
+        "loyalty": {"programme": "Atelier Circle"},
+        "reputation": {"craft": 80},
+    })
+    assert updated["exclusivity"] == "invitation"
+    assert updated["loyalty"]["programme"] == "Atelier Circle"
+    assert updated["reputation_dimensions"]["craft"] == 80
+    assert updated["history"]
+
+    campaign = industry.launch_campaign(db, "alice", "brand-aster", title="First light", kind="seasonal", budget=500)
+    assert campaign["status"] == "planned"
+    assert industry.list_campaigns(db, "brand-aster")[0]["title"] == "First light"
+
+    seller_before = mall.get_wallet(db, "alice")["credits"]
+    buyer_before = mall.get_wallet(db, "bob")["credits"]
+    acquired = industry.acquire_brand(db, "bob", "brand-aster", price=100)
+    assert acquired["brand"]["owner_id"] == "bob"
+    assert acquired["acquired_from"] == "alice"
+    assert mall.get_wallet(db, "alice")["credits"] == seller_before + 100
+    assert mall.get_wallet(db, "bob")["credits"] == buyer_before - 100
+
+    with pytest.raises(FashionSystemError):
+        industry.acquire_brand(db, "bob", "brand-aster")
+
+
+# ── Careers and contracts ──────────────────────────────────────────────
+
+
+def test_career_progression_and_leaderboard(db_session):
+    db = db_session
+    career = industry.get_career(db, "alice", "designer")
+    assert career["rank"] == "aspirant"
+    assert career["specialisations"]
+
+    result = industry.award_career_xp(db, "alice", "designer", 120, reason="collection")
+    assert result["rank"] == "professional"
+    assert result["levelled_up"] is True
+    assert result["career"]["salary"] == industry.salary_for("designer", "professional")
+
+    with pytest.raises(FashionSystemError):
+        industry.award_career_xp(db, "alice", "designer", 0)
+    with pytest.raises(FashionSystemError):
+        industry.award_career_xp(db, "alice", "pilot", 5)
+
+    board = industry.career_leaderboard(db, "designer")
+    assert board[0]["user_id"] == "alice"
+
+    entry = industry.add_portfolio_entry(db, "alice", "designer", title="Silk gown", kind="collection")
+    assert entry["title"] == "Silk gown"
+    assert industry.get_progress(db, "alice")["xp"]["designer"] == 120
+
+
+def test_contract_lifecycle_and_payment(db_session):
+    db = db_session
+    contract = industry.offer_contract(
+        db, "alice", role="designer", title="Silk gown", brief={"theme": "midnight"},
+        budget=100, deadline_day=5,
+    )
+    assert contract["status"] == "offered"
+
+    industry.accept_contract(db, "alice", contract["contract_id"])
+    submitted = industry.submit_contract(db, "alice", contract["contract_id"], deliverable={"sketch": "v1"}, day=4)
+    assert submitted["status"] == "submitted"
+    assert submitted["deliverable"]["late"] is False
+
+    revision = industry.review_contract(db, "alice", contract["contract_id"], approve=False, feedback="Shorter hem")
+    assert revision["status"] == "revision"
+    assert revision["revisions"] == 1
+
+    industry.submit_contract(db, "alice", contract["contract_id"], deliverable={"sketch": "v2"}, day=5)
+    approved = industry.review_contract(db, "alice", contract["contract_id"], approve=True, rating=5)
+    assert approved["status"] == "approved"
+    assert approved["rating"] == 5
+
+    before = mall.get_wallet(db, "alice")["credits"]
+    payout = industry.claim_contract_reward(db, "alice", contract["contract_id"])
+    assert payout["paid"] == 100
+    assert mall.get_wallet(db, "alice")["credits"] == before + 100
+
+    with pytest.raises(FashionSystemError):
+        industry.claim_contract_reward(db, "alice", contract["contract_id"])
+
+
+def test_late_contract_submission_is_penalised(db_session):
+    db = db_session
+    contract = industry.offer_contract(db, "alice", budget=100, deadline_day=2)
+    industry.accept_contract(db, "alice", contract["contract_id"])
+    submitted = industry.submit_contract(db, "alice", contract["contract_id"], day=5)
+    assert submitted["deliverable"]["late"] is True
+    industry.review_contract(db, "alice", contract["contract_id"], approve=True)
+    payout = industry.claim_contract_reward(db, "alice", contract["contract_id"])
+    assert payout["penalty"] == 30
+    assert payout["paid"] == 70
+
+
+# ── Studio and production ────────────────────────────────────────────
+
+
+def test_studio_upgrade_and_production(db_session):
+    db = db_session
+    studio = industry.get_studio(db, "alice")
+    assert studio["level"] == 1
+    assert studio["materials"]["fabric"] == 20
+
+    upgraded = industry.upgrade_studio(db, "alice")
+    assert upgraded["level"] == 2
+    assert upgraded["materials"]["fabric"] == 15
+    assert upgraded["materials"]["thread"] == 17
+    assert "overlocker" in upgraded["equipment"]
+
+    order = industry.start_production(db, "alice", item_name="Silk top", category="top", quantity=2)
+    assert order["status"] == "running"
+    assert order["quality"] >= 40
+    assert order["materials"] == {"fabric": 4, "thread": 2}
+
+    first = industry.advance_production(db, "alice", order["order_id"], days=1)
+    assert first["progress"] == 40
+    finished = industry.advance_production(db, "alice", order["order_id"], days=2)
+    assert finished["status"] == "completed"
+    assert finished["progress"] == 100
+    assert inventory_service.owns(db, "alice", f"atelier:{order['order_id']}")
+    assert db.query(database.FashionCatalogueItem).filter_by(item_id=f"atelier:{order['order_id']}").first() is not None
+
+    with pytest.raises(FashionSystemError):
+        industry.advance_production(db, "alice", order["order_id"])
+    assert len(industry.list_production_orders(db, "alice")) == 1
+
+    industry.start_production(db, "alice", item_name="Line A")
+    industry.start_production(db, "alice", item_name="Line B")
+    industry.start_production(db, "alice", item_name="Line C")
+    with pytest.raises(FashionSystemError):
+        industry.start_production(db, "alice", item_name="Line D")
+
+
+# ── Runway shows ──────────────────────────────────────────────────────
+
+
+def test_runway_show_session_permissions_and_replay(db_session):
+    db = db_session
+    show = industry.open_show_session(
+        db, "host", title="Midnight", venue_id="runway-hall", judges=["judge"], lighting="neon",
+    )
+    show_id = show["show_id"]
+    assert show["seating"]["vip"] == 10
+    assert show["judges"] == [{"user_id": "judge", "role": "judge"}]
+
+    with pytest.raises(FashionSystemError):
+        industry.run_show(db, "host", show_id)
+
+    look = [make_item("gown", "dress")]
+    with pytest.raises(FashionSystemError) as exc:
+        industry.cast_show_models(db, "fan", show_id, [{"user_id": "model-1", "look": look}])
+    assert exc.value.status_code == 403
+
+    cast = industry.cast_show_models(db, "host", show_id, [
+        {"user_id": "model-1", "look": look},
+        {"user_id": "model-2", "look": [make_item("suit", "top")]},
+    ])
+    assert len(cast["stage"]["cast"]) == 2
+
+    prepared = industry.prepare_show_model(db, "host", show_id, "model-1", "fierce")
+    assert prepared["stage"]["prepared"][0]["walk_style"] == "fierce"
+
+    with pytest.raises(FashionSystemError):
+        industry.join_show_audience(db, "host", show_id)
+    audience = industry.join_show_audience(db, "fan", show_id, "vip")
+    assert audience["audience"][0]["seat"] == "vip"
+
+    with pytest.raises(FashionSystemError):
+        industry.react_to_show(db, "model-3", show_id, "cheer")
+    reacted = industry.react_to_show(db, "fan", show_id, "cheer")
+    assert reacted["reactions"]["counts"]["cheer"] == 1
+
+    with pytest.raises(FashionSystemError):
+        industry.run_show(db, "fan", show_id)
+    completed = industry.run_show(db, "host", show_id)
+    assert completed["status"] == "completed"
+    assert completed["awards"][0]["place"] == 1
+    assert len(completed["replay"]["rankings"]) == 2
+
+    replay = industry.show_replay(db, show_id)
+    assert replay["deterministic"] is True
+    with pytest.raises(FashionSystemError):
+        industry.run_show(db, "host", show_id)
+
+
+# ── Competitions ─────────────────────────────────────────────────────
+
+
+def test_competition_entries_votes_and_results(db_session):
+    db = db_session
+    competition = industry.create_competition(
+        db, "host", title="Spring Bloom", theme="floral romance",
+        starts_day=0, ends_day=7, judges=["judge"],
+    )
+    competition_id = competition["competition_id"]
+    assert round(sum(competition["criteria"].values()), 3) == 1.0
+
+    look = {"items": [make_item("dress", "dress", "#ff88aa"), make_item("heels", "footwear")], "caption": "Bloom"}
+    entry = industry.enter_competition(db, "alice", competition_id, look=look, day=0)
+    assert entry["user_id"] == "alice"
+
+    with pytest.raises(FashionSystemError):
+        industry.enter_competition(db, "alice", competition_id, look=look, day=0)
+    with pytest.raises(FashionSystemError):
+        industry.enter_competition(db, "bob", competition_id, look=look, day=20)
+
+    with pytest.raises(FashionSystemError):
+        industry.vote_competition(db, "alice", competition_id, "alice")
+    voted = industry.vote_competition(db, "bob", competition_id, "alice")
+    assert voted["votes"] == 1
+    with pytest.raises(FashionSystemError):
+        industry.vote_competition(db, "bob", competition_id, "alice")
+
+    board = industry.judge_competition(db, "judge", competition_id)
+    assert board["entries"][0]["scores"]["judge"] > 0
+
+    with pytest.raises(FashionSystemError):
+        industry.close_competition(db, "alice", competition_id)
+    closed = industry.close_competition(db, "host", competition_id)
+    assert closed["competition"]["status"] == "closed"
+    assert closed["competition"]["results"]["winner"] == "alice"
+
+
+def test_competition_entry_fee_moves_credits(db_session):
+    db = db_session
+    competition = industry.create_competition(db, "host", title="Paid", entry_fee=50)
+    before = mall.get_wallet(db, "alice")["credits"]
+    industry.enter_competition(
+        db, "alice", competition["competition_id"],
+        look={"items": [make_item("tee", "top")]}, day=0,
+    )
+    assert mall.get_wallet(db, "alice")["credits"] == before - 50
+
+
+# ── Boutiques ────────────────────────────────────────────────────────
+
+
+def test_boutique_stock_sale_report_and_upgrade(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    grant_item(db, "owner", "mall:sold-top", category="top")
+    seed_wallet(db, "buyer", 500)
+
+    boutique = industry.open_boutique(db, "owner", name="Aster", kind="luxury", destination_id="luxury-shopping-avenue")
+    boutique_id = boutique["boutique_id"]
+
+    with pytest.raises(FashionSystemError):
+        industry.stock_boutique(db, "buyer", boutique_id, item_id="mall:sold-top", price=100)
+    stocked = industry.stock_boutique(db, "owner", boutique_id, item_id="mall:sold-top", name="Silk top", price=100)
+    assert stocked["stock_units"] == 1
+
+    industry.set_boutique_pricing(db, "owner", boutique_id, 1.5, {"open": 10, "close": 21})
+    buyer_before = mall.get_wallet(db, "buyer")["credits"]
+    owner_before = mall.get_wallet(db, "owner")["credits"]
+
+    with pytest.raises(FashionSystemError):
+        industry.boutique_sale(db, "owner", boutique_id, "mall:sold-top")
+    sale = industry.boutique_sale(db, "buyer", boutique_id, "mall:sold-top")
+    assert sale["paid"] == 150
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before - 150
+    assert mall.get_wallet(db, "owner")["credits"] == owner_before + 150
+    assert inventory_service.owns(db, "buyer", "mall:sold-top")
+    assert not inventory_service.owns(db, "owner", "mall:sold-top")
+
+    report = industry.boutique_report(db, boutique_id)
+    assert report["units_sold"] == 1
+    assert report["revenue"] == 150
+    assert report["best_sellers"][0][0] == "mall:sold-top"
+
+    upgraded = industry.upgrade_boutique(db, "owner", boutique_id)
+    assert upgraded["interior"]["level"] == 2
+    closed = industry.close_boutique(db, "owner", boutique_id)
+    assert closed["status"] == "closed"
+
+    other = industry.open_boutique(db, "owner", name="Branch")
+    transferred = industry.transfer_boutique(db, "owner", other["boutique_id"], "buyer")
+    assert transferred["owner_id"] == "buyer"
+
+
+# ── Marketplace ─────────────────────────────────────────────────────
+
+
+def test_marketplace_listing_sale_and_ownership_transfer(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    make_account(db, "other")
+    grant_item(db, "seller", "mall:resale-dress", category="dress")
+    seed_wallet(db, "buyer", 500)
+
+    listing = industry.create_listing(
+        db, "seller", ref_id="mall:resale-dress", title="Slip dress", price=100, rarity="rare",
+    )
+    listing_id = listing["listing_id"]
+    with pytest.raises(FashionSystemError):
+        industry.create_listing(db, "seller", ref_id="mall:resale-dress")
+
+    with pytest.raises(FashionSystemError):
+        industry.place_market_bid(db, "seller", listing_id, 50)
+    bid = industry.place_market_bid(db, "buyer", listing_id, 50)
+    assert bid["amount"] == 50
+    with pytest.raises(FashionSystemError):
+        industry.place_market_bid(db, "buyer", listing_id, 40)
+    raised = industry.place_market_bid(db, "buyer", listing_id, 80)
+    assert raised["amount"] == 80
+
+    industry.add_wishlist(db, "buyer", "mall:resale-dress", alert_price=150)
+    wishlist = industry.list_wishlist(db, "buyer")
+    assert wishlist["alerts"][0]["listing_id"] == listing_id
+
+    with pytest.raises(FashionSystemError):
+        industry.buy_listing(db, "seller", listing_id)
+
+    buyer_before = mall.get_wallet(db, "buyer")["credits"]
+    seller_before = mall.get_wallet(db, "seller")["credits"]
+    sold = industry.buy_listing(db, "buyer", listing_id)
+    commission = industry.marketplace_commission(100)
+    assert sold["paid"] == 100
+    assert sold["commission"] == commission
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before - 100
+    assert mall.get_wallet(db, "seller")["credits"] == seller_before + 100 - commission
+    assert inventory_service.owns(db, "buyer", "mall:resale-dress")
+    assert not inventory_service.owns(db, "seller", "mall:resale-dress")
+
+    assert industry.buy_listing(db, "buyer", listing_id)["replayed"] is True
+    with pytest.raises(FashionSystemError):
+        industry.buy_listing(db, "other", listing_id)
+
+    history = industry.price_history(db, "mall:resale-dress")
+    assert history["count"] == 2
+    assert history["high"] == 100
+
+
+def test_marketplace_offer_accept_and_cancel(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    grant_item(db, "seller", "mall:offer-item", category="top")
+    seed_wallet(db, "buyer", 200)
+    listing = industry.create_listing(db, "seller", ref_id="mall:offer-item", price=200)
+
+    with pytest.raises(FashionSystemError):
+        industry.accept_market_offer(db, "seller", listing["listing_id"], "buyer")
+
+    industry.place_market_bid(db, "buyer", listing["listing_id"], 120, kind="offer")
+    sold = industry.accept_market_offer(db, "seller", listing["listing_id"], "buyer")
+    assert sold["paid"] == 120
+    assert inventory_service.owns(db, "buyer", "mall:offer-item")
+
+    grant_item(db, "seller", "mall:offer-item-2", category="top")
+    second = industry.create_listing(db, "seller", ref_id="mall:offer-item-2", price=50)
+    cancelled = industry.cancel_listing(db, "seller", second["listing_id"])
+    assert cancelled["status"] == "cancelled"
+    with pytest.raises(FashionSystemError):
+        industry.cancel_listing(db, "seller", second["listing_id"])
+
+
+def test_counterfeit_report_is_deduplicated(db_session):
+    db = db_session
+    report = industry.report_counterfeit(db, "alice", target_kind="listing", target_id="lst-1")
+    assert report["status"] == "open"
+    with pytest.raises(FashionSystemError):
+        industry.report_counterfeit(db, "alice", target_kind="listing", target_id="lst-1")
+
+
+# ── Economy helpers ──────────────────────────────────────────────────
+
+
+def test_economy_rules_are_transparent_and_bounded(db_session):
+    assert industry.marketplace_commission(0) == 0
+    assert industry.marketplace_commission(100) == 5
+    assert industry.marketplace_commission(10_000) == 500
+
+    common = industry.price_breakdown(100, rarity="common")
+    legendary = industry.price_breakdown(100, rarity="legendary")
+    assert legendary["retail"] > common["retail"]
+    assert common["designer_net"] == common["retail"] - common["manufacturing_cost"] - common["marketplace_commission"]
+
+    guard = industry.inflation_guard([100, 100, 100, 100, 100, 500])
+    assert guard["capped"] is True
+    assert guard["outliers"] == [500]
+
+    split = industry.royalty_split(1000)
+    assert split["total"] == 1000
+    assert split["designer"] + split["brand"] + split["platform"] + split["creator"] == 1000
+
+
+def test_catalogue_preview_tries_on_without_purchasing(db_session):
+    db = db_session
+    preview = industry.preview_catalogue_item(db, "alice", "look-wedding-gown")
+    assert preview["item"]["owned"] is False
+    assert preview["fit"]["verdict"]
+    assert len(preview["rating"]["dimensions"]) == 11
+    assert preview["pricing"]["retail"] > 0
+    assert inventory_service.owns(db, "alice", "look-wedding-gown") is False
+
+    with pytest.raises(FashionSystemError):
+        industry.preview_catalogue_item(db, "alice", "no-such-piece")

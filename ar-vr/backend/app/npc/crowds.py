@@ -19,7 +19,7 @@ def visitor_population(
     active_players: int = 0,
 ) -> Dict[str, Any]:
     """Visitors (tourists, commuters, regulars) separate from residents."""
-    commercial, workplace, leisure = _time_factors(float(hour), int(day))
+    commercial, workplace, leisure = npc_population._time_factors(float(hour), int(day))
     event_bonus = 4 if event in ("festival", "market", "holiday") else 0
     tourists = int(round(6.0 * leisure + 2.0 * commercial + 0.5 * max(0, int(active_players)))) + event_bonus
     commuters = int(round(8.0 * workplace + 3.0 * commercial))
@@ -32,7 +32,7 @@ def visitor_population(
 
 def population_migration(states: Sequence[Any], *, day: float, max_moves: int = 2) -> Dict[str, Any]:
     """Shift residents from overfull home areas to quieter ones, keeping identity."""
-    snapshot = population_snapshot(states)["by_home"]
+    snapshot = npc_population.population_snapshot(states)["by_home"]
     if len(snapshot) < 2:
         return {"moved": [], "reason": "not-enough-areas"}
     average = sum(snapshot.values()) / len(snapshot)
@@ -43,12 +43,12 @@ def population_migration(states: Sequence[Any], *, day: float, max_moves: int = 
         for destination in underfull:
             candidates = sorted(
                 [state for state in states if str(state.home_place) == origin],
-                key=lambda state: (_importance_hint(state), str(state.npc_id)),
+                key=lambda state: (npc_population._importance_hint(state), str(state.npc_id)),
             )
             for state in candidates:
                 if len(moved) >= max(0, int(max_moves)):
                     break
-                outcome = relocate_npc(state, destination, day=day)
+                outcome = npc_population.relocate_npc(state, destination, day=day)
                 moved.append({"npc_id": str(state.npc_id), **outcome})
             if len(moved) >= max(0, int(max_moves)):
                 break
@@ -71,7 +71,7 @@ def crowd_simulation(states: Sequence[Any], *, hour: float, day: int) -> Dict[st
         if following != place:
             key = f"{place}->{following}"
             flow[key] = flow.get(key, 0) + 1
-    capacities = {place: max(1, int(profile.get("residential", 0) + profile.get("commercial", 0) + profile.get("workplace", 0) + profile.get("tourist", 0))) for place, profile in POPULATION_PROFILES.items()}
+    capacities = {place: max(1, int(profile.get("residential", 0) + profile.get("commercial", 0) + profile.get("workplace", 0) + profile.get("tourist", 0))) for place, profile in npc_population.POPULATION_PROFILES.items()}
     density = {
         place: round(count / capacities.get(place, max(1, count)), 4)
         for place, count in sorted(counts.items())

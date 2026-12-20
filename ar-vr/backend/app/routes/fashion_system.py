@@ -18,8 +18,10 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 
 from .. import database
-from ..fashion import industry as fashion_industry, society as fashion_society, wardrobe as fashion_wardrobe
 from ..auth import get_current_user
+from ..fashion import industry as fashion_industry
+from ..fashion import society as fashion_society
+from ..fashion import wardrobe as fashion_wardrobe
 from ..fashion.common import FashionSystemError
 
 router = APIRouter(prefix="/api/fashion", tags=["fashion-system"])
@@ -171,6 +173,17 @@ def organise_wardrobe(auth_user_id: str = Depends(get_current_user), db=Depends(
     return {"success": True, **fashion_wardrobe.organise_wardrobe(db, auth_user_id)}
 
 
+@router.patch("/wardrobe/items/{item_id}", summary="Favourite, archive or tag an owned piece")
+def update_item_meta(item_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "item": fashion_wardrobe.update_item_meta(
+        db, auth_user_id, item_id,
+        favorite=data.get("favorite"), archived=data.get("archived"),
+        tags=data.get("tags"), occasions=data.get("occasions"),
+        seasons=data.get("seasons"), notes=data.get("notes"),
+    )}
+
+
 @router.get("/wardrobe/backup", summary="Export a wardrobe backup")
 def backup_wardrobe(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, "backup": fashion_wardrobe.backup_wardrobe(db, auth_user_id)}
@@ -318,6 +331,16 @@ def salon(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=D
     )}
 
 
+@router.get("/beauty/portfolio", summary="Your appearance portfolio: looks, history and style menu")
+def beauty_portfolio(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, **fashion_wardrobe.beauty_portfolio(db, auth_user_id)}
+
+
+@router.get("/beauty/hair-styles", summary="Available hairstyle collection")
+def hair_styles() -> Dict[str, Any]:
+    return {"success": True, "styles": fashion_wardrobe.hair_styles()}
+
+
 @router.post("/rate", summary="Transparent multi-dimensional outfit rating")
 def rate(body: FashionBody) -> Dict[str, Any]:
     data = _data(body)
@@ -372,6 +395,11 @@ def register_catalogue(body: FashionBody, auth_user_id: str = Depends(get_curren
 @router.get("/catalogue/collections/{collection}", summary="Collection completion progress")
 def catalogue_collection(collection: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, **fashion_industry.collection_progress(db, auth_user_id, collection)}
+
+
+@router.get("/catalogue/{item_id}/preview", summary="Try a catalogue piece on before buying")
+def catalogue_preview(item_id: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, **fashion_industry.preview_catalogue_item(db, auth_user_id, item_id)}
 
 
 @router.get("/rarity", summary="Your rarity and collectible summary")
@@ -448,6 +476,11 @@ def career_portfolio(role: str, body: FashionBody, auth_user_id: str = Depends(g
 @router.get("/progress", summary="Aggregate fashion XP, achievements and milestones")
 def fashion_progress(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, **fashion_industry.get_progress(db, auth_user_id)}
+
+
+@router.post("/achievements/evaluate", summary="Unlock every fashion achievement you now meet")
+def evaluate_achievements(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, **fashion_industry.evaluate_fashion_achievements(db, auth_user_id)}
 
 
 @router.post("/contracts", summary="Offer yourself a brief (or receive one)")
@@ -842,6 +875,39 @@ def report_fashion(body: FashionBody, auth_user_id: str = Depends(get_current_us
     )}
 
 
+@router.post("/market/disputes", summary="Request a refund for a marketplace purchase")
+def request_refund(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "dispute": fashion_industry.request_refund(
+        db, auth_user_id, data.get("listing_id", ""), data.get("reason", ""),
+    )}
+
+
+@router.post("/market/disputes/{report_id}/resolve", summary="Moderator resolution of a dispute (refund validated)")
+def resolve_dispute(report_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "dispute": fashion_industry.resolve_dispute(
+        db, auth_user_id, report_id, outcome=data.get("outcome", "upheld"),
+        refund_amount=data.get("refund_amount", 0), notes=data.get("notes", ""),
+    )}
+
+
+@router.post("/market/reports/{report_id}/review", summary="Moderator asset review of a report")
+def review_asset(report_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "report": fashion_industry.review_asset(
+        db, auth_user_id, report_id, decision=data.get("decision", "approved"),
+        notes=data.get("notes", ""),
+    )}
+
+
+@router.patch("/market/listings/{listing_id}/permissions", summary="Set resale, gift, trade or auction permissions")
+def listing_permissions(listing_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "listing": fashion_industry.set_listing_permissions(
+        db, auth_user_id, listing_id, _data(body),
+    )}
+
+
 # ── Economy ──────────────────────────────────────────────────────
 
 
@@ -875,6 +941,14 @@ def economy_commission(price: int = Query(default=0, ge=0)) -> Dict[str, Any]:
 @router.get("/economy/salary", summary="Career salary for a role and rank")
 def economy_salary(role: str = Query(default="designer"), rank: str = Query(default="aspirant")) -> Dict[str, Any]:
     return {"success": True, "role": role, "rank": rank, "salary": fashion_industry.salary_for(role, rank)}
+
+
+@router.get("/economy/seasonal-price", summary="Apply the seasonal pricing curve")
+def economy_seasonal_price(
+    base_price: int = Query(default=0, ge=0),
+    season: str = Query(default="all"),
+) -> Dict[str, Any]:
+    return {"success": True, **fashion_industry.seasonal_price(base_price, season)}
 
 
 # ── Social fashion network ──────────────────────────────────────
@@ -1199,6 +1273,53 @@ def ai_judging(body: FashionBody) -> Dict[str, Any]:
     return {"success": True, **fashion_society.ai_competition_judging(_data(body).get("entries") or [])}
 
 
+@router.post("/ai/collection-planning", summary="Plan a collection's looks")
+def ai_collection(body: FashionBody) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, **fashion_society.ai_collection_planning(
+        data.get("prompt", ""), data.get("season", "spring"), data.get("pieces", 6),
+    )}
+
+
+@router.get("/ai/npc/{npc_id}", summary="Fashion recommendations for one NPC")
+def ai_npc(npc_id: str, db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, **fashion_society.ai_npc_recommendations(db, npc_id)}
+
+
+# ── Photography sessions ───────────────────────────────────────
+
+
+@router.get("/photo-sessions", summary="Your photography sessions")
+def photo_sessions(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "sessions": fashion_society.list_photo_sessions(db, auth_user_id)}
+
+
+@router.post("/photo-sessions", summary="Open a photoshoot (model consent required)")
+def open_photo_session(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "session": fashion_society.open_photo_session(
+        db, auth_user_id, model_id=data.get("model_id", ""), studio_id=data.get("studio_id", ""),
+        setup=data.get("setup"), consent=bool(data.get("consent", False)),
+        contract_id=data.get("contract_id", ""),
+    )}
+
+
+@router.post("/photo-sessions/{session_id}/capture", summary="Capture a frame")
+def capture_photo(session_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "session": fashion_society.capture_photo(
+        db, auth_user_id, session_id, settings=data.get("settings"),
+    )}
+
+
+@router.post("/photo-sessions/{session_id}/publish", summary="Publish a photo editorial")
+def publish_photo_editorial(session_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "session": fashion_society.publish_photo_editorial(
+        db, auth_user_id, session_id, title=data.get("title", ""), note=data.get("note", ""),
+    )}
+
+
 # ── Multiplayer sessions ────────────────────────────────────────
 
 
@@ -1239,6 +1360,30 @@ def close_session(session_id: str, auth_user_id: str = Depends(get_current_user)
     return {"success": True, "session": fashion_society.close_session(db, auth_user_id, session_id)}
 
 
+@router.post("/sessions/{session_id}/invite", summary="Invite a player to your session")
+def invite_session(session_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "session": fashion_society.invite_to_session(
+        db, auth_user_id, session_id, data.get("invitee_id", ""),
+    )}
+
+
+@router.post("/sessions/{session_id}/activity", summary="Log a group activity in a session")
+def session_activity(session_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "session": fashion_society.session_activity(
+        db, auth_user_id, session_id, data.get("activity", ""), data.get("payload"),
+    )}
+
+
+@router.post("/sessions/{session_id}/moderate", summary="Host moderation: mute, unmute, warn or kick")
+def moderate_session(session_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "session": fashion_society.moderate_session(
+        db, auth_user_id, session_id, data.get("target_user_id", ""), data.get("action", "mute"),
+    )}
+
+
 # ── Advanced differentiators ───────────────────────────────────
 
 
@@ -1269,3 +1414,26 @@ def culture(db=Depends(_db)) -> Dict[str, Any]:
 @router.get("/industry-summary", summary="Your fashion industry footprint")
 def industry_summary(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, **fashion_society.collect_an_industry_summary(db, auth_user_id)}
+
+
+# ── Browse pages (wardrobe / brand / designer / model / collection) ────
+
+
+@router.get("/pages/brand/{brand_id}", summary="Brand page: identity, collections and catalogue")
+def brand_page(brand_id: str, db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "page": fashion_industry.brand_page(db, brand_id)}
+
+
+@router.get("/pages/collection/{collection}", summary="Collection page with rarity and price range")
+def collection_page(collection: str, db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "page": fashion_industry.collection_page(db, collection)}
+
+
+@router.get("/pages/designer/{user_id}", summary="Designer page: careers, labels and catalogue")
+def designer_page(user_id: str, db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "page": fashion_industry.designer_page(db, user_id)}
+
+
+@router.get("/pages/model/{user_id}", summary="Model portfolio page")
+def model_page(user_id: str, db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "page": fashion_industry.model_portfolio(db, user_id)}

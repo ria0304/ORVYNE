@@ -33,7 +33,6 @@ from sqlalchemy import (
 
 from ..db_base import Base, BaseModelMixin
 
-
 # ── Personal wardrobe ────────────────────────────────────────────────────
 
 
@@ -690,15 +689,39 @@ class FashionProgress(BaseModelMixin, Base):
 
 
 __all__ = [
-    "FashionOutfitPreset", "FashionOutfitWear", "FashionDesign",
-    "FashionDesignVersion", "FashionBodyProfile", "FashionBeautyProfile",
-    "FashionCatalogueItem", "FashionBrandProfile", "FashionTrend",
-    "FashionCareer", "FashionContract", "FashionStudio",
-    "FashionProductionOrder", "FashionShowSession", "FashionPhotoSession",
-    "FashionCompetition", "FashionCompetitionEntry", "FashionCompetitionVote",
-    "FashionProfile", "FashionFollow", "FashionPost", "FashionPostReaction",
-    "FashionPostComment", "FashionBoutique", "FashionBoutiqueSale",
-    "FashionMarketListing", "FashionMarketOffer", "FashionPriceHistory",
-    "FashionReport", "FashionWishlist", "NpcFashionProfile", "FashionEvent",
-    "FashionEventAttendance", "FashionSession", "FashionProgress",
+    "FashionBeautyProfile",
+    "FashionBodyProfile",
+    "FashionBoutique",
+    "FashionBoutiqueSale",
+    "FashionBrandProfile",
+    "FashionCareer",
+    "FashionCatalogueItem",
+    "FashionCompetition",
+    "FashionCompetitionEntry",
+    "FashionCompetitionVote",
+    "FashionContract",
+    "FashionDesign",
+    "FashionDesignVersion",
+    "FashionEvent",
+    "FashionEventAttendance",
+    "FashionFollow",
+    "FashionMarketListing",
+    "FashionMarketOffer",
+    "FashionOutfitPreset",
+    "FashionOutfitWear",
+    "FashionPhotoSession",
+    "FashionPost",
+    "FashionPostComment",
+    "FashionPostReaction",
+    "FashionPriceHistory",
+    "FashionProductionOrder",
+    "FashionProfile",
+    "FashionProgress",
+    "FashionReport",
+    "FashionSession",
+    "FashionShowSession",
+    "FashionStudio",
+    "FashionTrend",
+    "FashionWishlist",
+    "NpcFashionProfile",
 ]

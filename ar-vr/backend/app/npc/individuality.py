@@ -5,10 +5,12 @@ presentation layer and never the other way around.
 """
 from __future__ import annotations
 
+import hashlib
+
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .. import npc_habits
-from . import life as npc_life, population as npc_population
+
+from . import habits as npc_habits, life as npc_life, population as npc_population
 
 OCCUPATIONS: Tuple[str, ...] = (
     "shopkeeper", "vendor", "barista", "gallery host", "student", "designer", "collector",
@@ -48,11 +50,11 @@ def unique_name(state: Any, peers: Sequence[Any]) -> str:
     taken = {str(peer.name) for peer in peers if str(peer.npc_id) != str(state.npc_id)}
     if str(state.name) not in taken:
         return str(state.name)
-    for offset in range(len(NAME_POOL)):
-        candidate = NAME_POOL[(_seed("unique-name", state.npc_id) + offset) % len(NAME_POOL)]
+    for offset in range(len(npc_population.NAME_POOL)):
+        candidate = npc_population.NAME_POOL[(npc_population._seed("unique-name", state.npc_id) + offset) % len(npc_population.NAME_POOL)]
         if candidate not in taken:
             return candidate
-    return f"{state.name} {int(_seed('unique-suffix', state.npc_id)) % 90 + 10}"
+    return f"{state.name} {int(npc_population._seed('unique-suffix', state.npc_id)) % 90 + 10}"
 
 
 def generate_backstory(state: Any) -> Dict[str, Any]:
@@ -61,16 +63,16 @@ def generate_backstory(state: Any) -> Dict[str, Any]:
     existing = identity.get("backstory")
     if isinstance(existing, dict):
         return dict(existing)
-    seed = _seed("backstory", state.npc_id)
+    seed = npc_population._seed("backstory", state.npc_id)
     home = str(state.home_place or "lane")
     occupation = str((state.career or {}).get("occupation") or identity.get("occupation") or "resident")
-    birthplace = _pick(tuple(REGION_CULTURES), seed)
+    birthplace = npc_population._pick(tuple(REGION_CULTURES), seed)
     backstory = {
         "birthplace": birthplace,
-        "grew_up": _pick(("above a shop", "in a crowded flat", "near the river", "on the hill", "in the market noise"), seed >> 3),
-        "first_job": _pick(("delivering bread", "sorting records", "helping at a stall", "minding a garden", "tutoring"), seed >> 6),
-        "turning_point": _pick(("a mentor believed in me", "a shop closed and I started over", "I moved for someone", "a quiet year changed me"), seed >> 9),
-        "came_for": _pick(("work", "family", "a fresh start", "someone I love", "the light"), seed >> 12),
+        "grew_up": npc_population._pick(("above a shop", "in a crowded flat", "near the river", "on the hill", "in the market noise"), seed >> 3),
+        "first_job": npc_population._pick(("delivering bread", "sorting records", "helping at a stall", "minding a garden", "tutoring"), seed >> 6),
+        "turning_point": npc_population._pick(("a mentor believed in me", "a shop closed and I started over", "I moved for someone", "a quiet year changed me"), seed >> 9),
+        "came_for": npc_population._pick(("work", "family", "a fresh start", "someone I love", "the light"), seed >> 12),
         "current": f"{occupation} at the {home}",
         "generated": True,
     }
@@ -88,7 +90,7 @@ def unique_preferences(state: Any, peers: Sequence[Any]) -> Dict[str, Any]:
     current = preferences.get("favourite_activity")
     adjusted = False
     if current in peer_favourites:
-        offset = _seed("preference", state.npc_id) % len(pool)
+        offset = npc_population._seed("preference", state.npc_id) % len(pool)
         for step in range(len(pool)):
             candidate = pool[(offset + step) % len(pool)]
             if candidate not in peer_favourites:
@@ -122,10 +124,10 @@ def ensure_unique_routine(state: Any, peers: Sequence[Any]) -> Dict[str, Any]:
             break
         if segment.get("activity") != "leisure":
             continue
-        target = alternatives[(_seed("routine", state.npc_id) + len(changed)) % len(alternatives)]
+        target = alternatives[(npc_population._seed("routine", state.npc_id) + len(changed)) % len(alternatives)]
         if target == segment.get("place"):
             continue
-        npc_life.evolve_routine(
+        npc_habits.evolve_routine(
             state, activity="leisure", place=target,
             from_hour=float(segment["from"]), to_hour=float(segment["to"]),
             days=("weekday",), reason="making the day my own", now=0.0,
@@ -155,7 +157,7 @@ def assign_unique_occupation(state: Any, peers: Sequence[Any]) -> Dict[str, Any]
     candidates = sorted(set(OCCUPATIONS) - {occupation for occupation, count in counts.items() if count >= 2})
     if not candidates:
         return {"changed": False, "occupation": current}
-    chosen = candidates[_seed("occupation", state.npc_id) % len(candidates)]
+    chosen = candidates[npc_population._seed("occupation", state.npc_id) % len(candidates)]
     identity["occupation"] = chosen
     state.identity = identity
     if career:

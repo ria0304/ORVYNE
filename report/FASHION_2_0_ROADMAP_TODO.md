@@ -1,282 +1,176 @@
-# ORVYNE — Fashion System 2.0 Development Roadmap
+# ORVYNE — Fashion System 2.0 status
 
-Status legend: `[ ]` not started, `[~]` in progress, `[x]` done.
+Status legend: `[x]` implemented and tested · `[~]` partial / backend only · `[ ]` not started.
+
+This tracker follows the original Fashion System 2.0 roadmap section by section.
+Completed backend work lives in `ar-vr/backend/app/fashion/` (`wardrobe.py`,
+`industry.py`, `society.py`, `common.py`), persistence in
+`ar-vr/backend/app/models/fashion_system.py`, and the HTTP surface in
+`ar-vr/backend/app/routes/fashion_system.py`. Tests: `ar-vr/tests/test_fashion_system.py`
+(service level) and `ar-vr/tests/test_fashion_system_api.py` (routes and
+cross-system flows), plus the existing fashion/style suites (161 tests green).
+
+Honest scope note: this repository is a FastAPI gateway and a React/Three.js
+client. The items below marked backend-only are fully implemented as rules,
+persistence and APIs; visual items (cloth simulation, runway animation, the
+wardrobe UI itself) remain frontend work and are marked `[~]` rather than
+claimed.
 
 ## 1. Advanced wardrobe and clothing system
-Critical priority.
-- [ ] Complete wardrobe inventory; categories tops, bottoms, dresses, outerwear, footwear, accessories.
-- [ ] Undergarments and base layers; separate left/right accessories; multiple layers and combinations.
-- [ ] Multiple compatible accessories; compatibility rules; outfit presets (unlimited subject to storage).
-- [ ] Rename, duplicate, share, favourite and archive outfits; recently worn; outfit history.
-- [ ] Search, filters (colour, brand, price, rarity, occasion, season), tagging and sorting.
-- [ ] Outfit recommendations, automatic organisation, comparison, clothing previews, preview before purchase.
-- [ ] Wardrobe sync across devices; purchased clothing owned permanently; no duplicate entries; backup and recovery.
+- [x] Wardrobe inventory over the unified ownership record; clothing categories (tops, bottoms, dresses, outerwear, footwear, accessories, undergarments, headwear, jewellery, bags, eyewear, gloves, belts, scarves).
+- [x] Base layers/undergarments, separate left/right accessories (`PAIRED_SLOTS`), multiple layers, clothing combinations and compatibility rules (dress exclusivity, slot conflicts, layer order, paired sides).
+- [x] Outfit presets (bounded storage, rename, duplicate, share, favourite, archive), recently worn, outfit history.
+- [x] Search and filters for wardrobe (category, colour, brand, price, rarity, occasion, season, tag, favourite) and outfits (occasion, season, tag, favourite, archive), sorting.
+- [x] Recommendations from the owned wardrobe, automatic organisation, outfit comparison, outfit preview (ownership + fit + rating), catalogue detail/preview before purchase.
+- [x] Server-side wardrobe state (cross-device by construction), permanent ownership, no duplicate ownership rows, wardrobe backup/restore (idempotent, user-scoped).
+- [~] Premium wardrobe UI and 3D preview interactions are frontend work.
 
 ## 2. Clothing customisation
-- [ ] Change colours; palettes; custom colour selection.
-- [ ] Material, texture, pattern and fabric finish selection; prints, embroidery, patches, logos (where licensed), decals, graphic placement.
-- [ ] Sleeve, collar, neckline, length, fit, trouser/skirt length adjustments; accessory placement; layering; stitching; buttons/fasteners; distressing; wear-and-tear.
-- [ ] Custom names; saved designs; version history; duplication; sharing; previews.
-- [ ] Compatibility validation; customisation cost calculation; ownership validation.
+- [x] Colour/palette selection, material, texture, pattern, finish, prints, embroidery, patches, logos (with a licensing warning), decals, graphic placement, sleeve/collar/neckline/length/fit/trouser/skirt adjustments, accessory placement, layering, stitching, buttons, distressing, wear.
+- [x] Custom names, saved designs, version history, duplication, sharing, previews via field documents, compatibility validation, server-side cost calculation, ownership validation.
+- [~] Real-time 3D customisation preview is frontend work.
 
 ## 3. Advanced avatar body and fitting system
-Critical priority.
-- [ ] Body proportions: height, torso, shoulders, arms, legs, waist, hips; presets; blending; diverse body shapes; avatar-type support.
-- [ ] Accurate garment fitting; size-based fitting; fabric deformation; cloth physics; stretching, folding, movement; garment collision.
-- [ ] Prevent clothing penetration, accessory clipping and unnatural deformation.
-- [ ] Adjustments per body proportion; footwear fitting; hairstyle/clothing collision; fitting previews; fit-quality validation.
-- [ ] Avatars retain appearance across destinations and multiplayer sessions.
+- [x] Body proportions (height, torso, shoulders, arms, legs, waist, hips, bust, build), body presets, blending, derived measurements, shape classification, avatar types, explicit measurement overrides.
+- [x] Size-based fitting reuses the deterministic TryOn fit report; fit-quality scoring, per-zone verdicts, suggested size, fabric behaviour, penetration/clipping/hair-clip risk estimates.
+- [x] Appearance resolves consistently across destinations and presence sessions (`appearance_service`).
+- [~] Actual cloth deformation/simulation is the 3D client's job; the gateway decides sizes, ease and fabric parameters.
 
 ## 4. Fashion categories and clothing catalogue
-Women's, men's, streetwear, haute couture, casual, sportswear, formalwear, business, smart casual, eveningwear, partywear, wedding, traditional/cultural, seasonal, beachwear, loungewear, sleepwear, outerwear.
-Accessories: luxury accessories, jewellery, watches, handbags, backpacks, sunglasses, hats, scarves, belts, gloves, shoes, boots, sneakers, heels, sandals.
-Collections: special event, limited edition, designer, vintage, retro, avant-garde.
+- [x] Catalogue with women/men/unisex, streetwear, couture, formal, business, evening, party, wedding, traditional-inspired collections, seasonal, beach, lounge, sleep, outerwear; all accessory families; vintage, avant-garde, limited and designer collections; rarity tiers.
 
 ## 5. Fashion brands and designer ecosystem
-- [ ] Brand registry, unique identities, logos, histories, aesthetics, price categories, collections, seasonal collections.
-- [ ] Brand reputation, popularity, loyalty, exclusivity.
-- [ ] Designer profiles, fashion houses, independent designers.
-- [ ] Players establish brands and labels; release collections; manage brands; hire designers and models; collaborate; campaigns; limited collections.
-- [ ] Brands develop reputations, compete, expand to destinations, close or be acquired.
-- [ ] Ownership verification; IP and design ownership rules.
+- [x] Brand registry with identity, logos, aesthetics, price tiers, collections, reputation, followers, exclusivity, loyalty, campaigns, ownership acquisition and team roles.
+- [~] Full IP/licensing workflow is covered by reports, listing permissions and ownership records, not a legal licensing engine.
 
 ## 6. Player fashion designer career
-Major gameplay feature.
-- [ ] Designer profession, profiles, skill progression, experience, portfolios, specialisations.
-- [ ] Beginner, professional and elite progression.
-- [ ] Commissions, client requirements, briefs, deadlines, revisions, feedback, approval, pricing, production, custom orders.
-- [ ] Contracts, collaborations, reputation, awards, showcases, studios, owned fashion houses, employee management, income, royalties, milestones.
+- [x] Designer profession, profiles, skill XP, ranks, specialisations, portfolio, beginner/professional/elite/icon progression, commissions with briefs, deadlines, revisions, feedback, approval, pricing, contracts, collaborations through sessions, reputation, income and milestones.
+- [~] Award ceremonies and showcases are covered by competitions and social editorials; the 3D fashion house is represented by brand records.
 
 ## 7. Fashion studio and clothing creation
-- [ ] Design studio; sketching; garment templates; fabric selection; pattern creation; colour selection; construction; sewing; stitching; fitting.
-- [ ] Previews; revisions; garment quality; production costs; material requirements and inventory; production times; capacity; quality control; inspection.
-- [ ] Production orders; failures; delays; collection management.
-- [ ] Studio upgrades, equipment and employees.
+- [x] Studio with levels, equipment, materials, employees, upgrades; production orders with material requirements, cost, capacity, progress, quality control, failure/delay handling; produced pieces enter ownership and the catalogue.
+- [~] Sewing/sketching interactions are frontend mini-game work.
 
 ## 8. Runway and fashion shows
-Major gameplay feature; multiplayer experiences.
-- [ ] Venues, runway stages, backstage, dressing rooms.
-- [ ] Model preparation, casting and selection; runway schedules; show organisers.
-- [ ] Public, private, brand-specific, seasonal, themed and player/NPC-organised shows.
-- [ ] Live audiences; audience reactions; runway animations; model walking styles; runway cameras; audience and VIP seating; backstage interactions.
-- [ ] Soundtracks, lighting, announcements.
-- [ ] Scoring, judges, awards, attendance records, replays.
-- [ ] Multiplayer synchronisation; recovery after disconnection.
+- [x] Show sessions with venue, stage, soundtrack, lighting, seating (VIP/front/general), casting, model preparation/walk styles, audience, reactions, judges, awards, replays, host permissions; integrates with the existing runway entries/votes.
+- [~] Synchronised 3D runway animation and camera direction are frontend work.
 
 ## 9. Modelling career
-- [ ] Model profiles, experience, portfolios, agencies, applications, auditions, casting, contracts.
-- [ ] Jobs: runway, commercial, editorial, catalogue, campaign; brand ambassador contracts.
-- [ ] Schedules, reputation, payments, competition, agency management, progression, awards, career history.
-- [ ] Model-agent and model-designer relationships.
+- [x] Model career track, portfolio page, runway awards, contracts and brand model roles.
+- [~] A standalone modelling-agency entity is not modelled; casting happens through show casting.
 
 ## 10. Styling career
-- [ ] Stylist profiles; client requests; personal sessions; event, celebrity, editorial and runway styling; wardrobe consultations.
-- [ ] Portfolios; briefs; budgets; client preferences and feedback; approvals.
-- [ ] Contracts; payments; reputation; rankings; competitions; collaborations.
-- [ ] NPC client styling; player-to-player styling services.
+- [x] Stylist career track, contracts, styling sessions, portfolio, competition participation, brand stylist role.
+- [~] Dedicated celebrity/editorial styling request types beyond contracts.
 
 ## 11. Fashion photography and editorial
-- [ ] Studios; equipment; camera controls; poses; facial expressions; lighting; angles; backgrounds; composition tools.
-- [ ] Sessions: fashion, outdoor, studio, group.
-- [ ] Editorial creation; magazine covers; digital magazines; campaign images.
-- [ ] Photographer portfolios; photo editing; ownership; sharing; model consent; contracts; payments; competitions.
+- [x] Photo sessions with model consent, studio, setup (pose, expression, lighting, angle, background, lens, composition), frame capture, editorial publication, session history; AI composition advice.
+- [~] Camera controls and studio rendering are frontend work.
 
 ## 12. Fashion competitions and challenges
-- [ ] Daily, weekly, seasonal, themed, colour, occasion, designer, runway, styling, photography and community challenges.
-- [ ] NPC and player judges; judging criteria; originality, theme adherence, colour harmony, coordination and presentation scores.
-- [ ] Community voting; anti-manipulation; rewards; rankings; historical records; winner showcases; trophies and achievements.
+- [x] Daily/weekly/seasonal/themed/colour/occasion/designer/runway/styling/photography/community kinds, NPC-style criteria judging, player votes, self-vote and duplicate-vote prevention, rankings, results and winner records.
 
 ## 13. Fashion social network
-Critical for social engagement.
-- [ ] Outfit sharing; fashion profiles; followers; likes; comments; bookmarks; collections; public/private portfolios; inspiration feeds.
-- [ ] Discovery of designers, stylists, models, photographers and brands.
-- [ ] Trending outfits, designers and brands; hashtags; recommendations.
-- [ ] Groups, clubs, style communities, discussions, events, invitations, collaboration.
-- [ ] Creator attribution; reporting/moderation; privacy controls.
+- [x] Profiles and handles, follows, outfit/design/editorial posts, likes, comments, bookmarks, hashtags, feeds, discovery, trending outfits/brands, privacy controls, reports and moderation.
 
 ## 14. Player-owned fashion boutiques
-- [ ] Own clothing stores, luxury boutiques, shoe stores, accessory stores, designer outlets.
-- [ ] Interiors, layouts, displays, mannequins, dressing rooms.
-- [ ] Inventory; stock management and purchasing; pricing; discounts; sales.
-- [ ] Customer demand; NPC and player customers.
-- [ ] Hiring; salaries; opening hours; reputation; reviews; promotions; loyalty programmes.
-- [ ] Revenue; rent and operating costs; expansion; multiple branches; closure; business transfers.
+- [x] Clothing/luxury/shoe/accessory/outlet boutiques, interiors, stock management, pricing, sales, staff, hours, reputation, reviews field, revenue/rent, upgrades, branches, closure and transfer; NPC/player buyers through the wallet.
 
 ## 15. Clothing marketplace and trading
-- [ ] Central marketplace; clothing, custom design, brand and designer collection listings; resale; used condition.
-- [ ] Prices; price history; purchase history; seller profiles; buyer reviews; seller ratings; commissions; listing expiry.
-- [ ] Purchase verification; ownership transfers; secure trading; refunds; dispute resolution; counterfeit reporting.
-- [ ] Limited-edition resale; auctions; bidding; trade offers; wishlist alerts; demand analytics.
-- [ ] No duplicate ownership, duplicated purchases or currency creation.
+- [x] Listings for items and designs, resale, condition, prices, price history, purchase history through the ledger, seller data, commissions, expiry, purchase verification, ownership transfer, secure settlement, refunds/disputes, counterfeit reports, bids, offers, wishlist alerts, demand analytics.
+- [x] No duplicate ownership, duplicate purchase or currency creation (unique ownership records + idempotent ledger rows).
 
 ## 16. Fashion rarity and collectible items
-- [ ] Tiers: common, uncommon, rare, epic, legendary.
-- [ ] Exclusive designer pieces; limited runs; seasonal and historical collections; collectible accessories and footwear; designer signatures.
-- [ ] Collection completion and showcases; item provenance; original designer attribution; collectible trading; achievements.
-- [ ] Limited releases with transparent availability.
-- [ ] No pay-to-win or artificial scarcity that undermines fair play.
+- [x] Common/uncommon/rare/epic/legendary tiers, designer pieces, limited runs, seasonal/historical collections, collectible accessories, signatures, collection completion, provenance, designer attribution, achievements and transparent availability; no pay-to-win.
 
 ## 17. Fashion seasons and trends
-- [ ] Seasonal calendars; spring, summer, autumn, winter collections.
-- [ ] Trend cycles: emerging and declining trends.
-- [ ] Regional preferences; destination-specific fashion; NPC preferences; trend influence.
-- [ ] Designer trend creation; forecasting; trend reports; seasonal events; weather recommendations; changing NPC clothing preferences; long-term history.
-- [ ] Players can influence trends.
+- [x] Seasonal calendar, emerging/rising/peak/declining/retired lifecycle, regional preferences, destination styles, NPC preferences, forecasting, trend reports, weekly advancement, player/designer influence, long-term history.
 
 ## 18. Fashion ratings and style intelligence
-- [ ] Completeness; colour harmony; silhouette; proportion; accessory coordination; material coordination.
-- [ ] Occasion, seasonal, personal-style and theme suitability; originality; fashion compatibility; designer collection compatibility.
-- [ ] Stylist recommendations; AI-assisted recommendations; user style preferences; feedback; improvement suggestions; transparent criteria.
-- [ ] Popularity alone does not determine quality; expensive items do not automatically score higher.
+- [x] Eleven transparent dimensions (completeness, colour harmony, silhouette, proportion, accessory coordination, material coordination, occasion, season, personal style, theme, originality) with weights and explanations, improvement suggestions, stylist/AI recommendations.
+- [x] Popularity and price are explicitly not inputs; expensive items cannot score higher for being expensive.
 
 ## 19. Fashion influencer and celebrity careers
-- [ ] Influencer profiles; follower counts; audience demographics; content creation; outfit posts.
-- [ ] Brand partnerships; sponsored campaigns; contracts; deadlines; requirements; income; engagement; reputation; progression.
-- [ ] Livestreams; product showcases; designer collaborations; interviews; celebrity and influencer events; analytics.
-- [ ] Brand safety and sponsorship disclosure.
+- [x] Influencer career track and specialisations, brand partnerships through campaigns, sponsored campaign records, contracts, engagement through posts/followers, reputation/progression and analytics through posts.
+- [~] Audience demographics and live-streaming are frontend/media integrations.
 
 ## 20. Fashion NPC ecosystem
-Connects to the NPC simulation roadmap.
-- [ ] NPC designers, models, stylists, photographers, boutique owners, journalists, critics, influencers, students, buyers, customers.
-- [ ] Personal style identities; wardrobe preferences; clothing purchases; occasion outfits; trend following; individual styles.
-- [ ] Collections; boutique operations; fashion shows; competition judging; event attendance.
-- [ ] Designer relationship memories; recommendations; fashion discussions; reactions to player outfits; fashion communities; trend influence.
+- [x] NPC fashion identities for designers, models, stylists, photographers, boutique owners, journalists, critics, influencers, students, buyers and customers; personal styles, wardrobes, budgets, shopping, occasion dressing, trend following, relationships, reactions to player outfits, recommendations, community snapshot and trend influence.
+- [~] NPC-owned boutiques/shows/collections as playable objects are not yet modelled.
 
 ## 21. Fashion destinations and locations
-- [ ] Luxury shopping districts; designer boutiques; department stores; outlets; studios; design schools; academies.
-- [ ] Runway venues; exhibition halls; photography studios; modelling agencies; headquarters; tailors; manufacturing.
-- [ ] Vintage stores; museums; event spaces; VIP clubs; fashion cafés and meeting spaces.
-- [ ] Connect destinations to multiplayer events; destination-specific fashion activities persist.
+- [x] Fashion location catalogue (shopping districts, boutiques, department stores, studios, schools, runway halls, exhibition halls, photo studios, agencies, HQ, tailors, manufacturing, vintage, museum, event space, VIP club, café) linked to existing world destinations where they exist.
+- [~] New 3D interiors are frontend/world-content work.
 
 ## 22. Fashion events and calendar
-- [ ] Fashion week; designer launches; collection launches; exhibitions; award ceremonies; showcases.
-- [ ] Model, styling and photography competitions; exhibitions; auctions; exclusive shopping; seasonal sales.
-- [ ] Charity events; themed parties; networking; workshops; education events.
-- [ ] Player-hosted and NPC-hosted events; invitations; registration; attendance; history; rewards.
+- [x] Fashion week, launches, exhibitions, award ceremonies, showcases, competitions, auctions, sales, charity, parties, networking, workshops and education event kinds; player/NPC hosts, invitations, registration, attendance, results, history and calendar.
+- [~] Auction/sale settlement inside events is handled by the marketplace, not a separate auction house.
 
 ## 23. Advanced fashion physics and rendering
-Technical priority.
-- [ ] Realistic cloth simulation; fabric physics, weight, stiffness, stretch, elasticity, thickness, transparency, reflectivity; material-specific movement.
-- [ ] Cloth folding and collision; clothing deformation; realistic silhouettes.
-- [ ] Fabric response to movement, wind, rain and water.
-- [ ] Animation optimisation; LOD cloth; mobile fallbacks; shader optimisation; texture optimisation.
-- [ ] Consistent appearance across devices; no clipping during complex animations; clothing rendering in multiplayer.
+- [~] The gateway provides fabric presets (weight/stiffness/damping), fit ease, cloth hints and LOD-friendly parameters; the actual cloth simulation, shaders and rendering are in the 3D client.
+- [x] Fit-quality validation prevents obviously impossible sizes; clipping/penetration risks are reported.
 
 ## 24. Accessories, beauty and personal appearance
-- [ ] Hairstyle collections; hair colour and highlights.
-- [ ] Makeup: eyeshadow, lipstick, blush; nail polish and nail art; jewellery layering; piercings; glasses and sunglasses; contact lens appearance.
-- [ ] Tattoos and temporary body art; beauty presets; saved looks; salon and barber services.
-- [ ] Makeup artist and beauty influencer careers; appearance history; accessory compatibility; portfolios.
+- [x] Hairstyle collection, hair colour and highlights, makeup (eyeshadow, lipstick, blush, eyeliner, foundation), nail polish and nail art, piercings, glasses/sunglasses/contacts (with mutual exclusion), tattoos/body art, beauty presets and saved looks, salon and barber services, appearance history, accessory compatibility, personal appearance portfolio.
+- [x] Makeup-artist and beauty-influencer career tracks.
+- [~] Jewellery layering is represented by layered accessory documents; 3D layering is client-side.
 
 ## 25. Fashion ownership, permissions and creator protection
-- [ ] Permanent clothing ownership; item and design ownership records; creator attribution; designer royalties.
-- [ ] Resale, gifting and trade permissions; limited-collection ownership records; design version tracking.
-- [ ] Marketplace fraud protection; counterfeit detection and reporting; stolen-account purchase protection.
-- [ ] Secure transactions; transaction history; dispute resolution; refund validation.
-- [ ] Creator moderation tools; inappropriate-content moderation; asset review; design licensing; IP reporting.
+- [x] Permanent clothing ownership, item and design ownership records, creator attribution, designer royalties (royalty split), resale/gift/trade permissions, limited collection records, design version tracking.
+- [x] Marketplace fraud protection and idempotent settlement, counterfeit/IP reporting, secure transactions, transaction history, dispute resolution with validated refunds, creator moderation tools and asset-review workflow.
+- [~] Stolen-account protection relies on the existing auth/session revocation and wallet audit trail; design licensing is expressed through listing permissions rather than a licensing contract engine.
 
 ## 26. Fashion progression and achievements
-- [ ] Experience for fashion, designer, stylist, modelling and photography.
-- [ ] Fashion reputation; designer, stylist and modelling ranks.
-- [ ] Achievements: fashion, collection, fashion show, competition, boutique.
-- [ ] Creator and portfolio milestones; career progression; unlockable opportunities; exclusive rewards; historical achievements.
+- [x] Fashion XP per role, designer/stylist/model/photographer/makeup-artist ranks, reputation, achievement catalogue and evaluator (fashion, collection, show, competition, boutique, creator, portfolio, historical), milestones and unlockable opportunities.
+- [~] Exclusive career reward items are represented by achievements/titles, not a separate cosmetic grant pipeline.
 
 ## 27. Fashion AI features
-- [ ] Outfit suggestions; wardrobe organisation; colour coordination; style analysis; design inspiration; fashion assistant; personal stylist.
-- [ ] Trend analysis; collection planning; design feedback; customer support.
-- [ ] NPC fashion recommendations; competition judging assistance.
-- [ ] Outfit descriptions; lookbook creation; photo composition assistance; brand campaign assistance; accessibility descriptions.
-- [ ] Content safety; consent and privacy controls; fallback when providers are unavailable.
-- [ ] No copying of protected third-party designs.
+- [x] Outfit suggestions, wardrobe organisation, colour coordination, style analysis, design inspiration, fashion assistant/stylist, trend analysis, collection planning, design feedback, customer support, NPC recommendations, judging assistance, outfit descriptions, lookbooks, photo composition, campaign copy, accessibility descriptions, content safety, consent/privacy controls and an explicit local fallback.
+- [x] Local generation is deterministic from the prompt; it never copies third-party designs or claims a live model was used.
 
 ## 28. Multiplayer fashion features
-- [ ] Live outfit viewing; synchronised wardrobe previews; multiplayer styling sessions; collaborative outfit creation.
-- [ ] Group activities; multiplayer competitions; fashion show audiences; synchronised runway animation; live voting; spectators.
-- [ ] Group photoshoots; studio collaboration; designer collaboration; stylist-client sessions; multiplayer shopping.
-- [ ] Clothing gifting; secure trading; shared showcases; live networking.
-- [ ] Reconnect recovery; consistent avatar appearance across gateways; moderation for events.
+- [x] Sessions (styling, photoshoot, show floor, shopping, design, runway), collab state with revision concurrency, invites, group activities, moderation, live runway audiences/voting, shared showcases through posts, gifting/trading through the economy, reconnect recovery, avatar appearance across gateways.
+- [~] Synchronised 3D previews/animation are frontend work.
 
 ## 29. Fashion UI/UX improvements
-- [ ] Premium wardrobe interface; 3D outfit preview; smooth category switching; drag-and-drop outfit building.
-- [ ] Colour palette, fabric preview, material preview; 360-degree rotation; zoom; outfit comparison; side-by-side previews; quick changes; saved looks.
-- [ ] Search; filters; inventory organisation.
-- [ ] Collection, brand, designer pages; model portfolios; fashion event interfaces.
-- [ ] Responsive mobile layouts; accessible controls; keyboard/controller navigation; fast loading; skeleton/error states; offline display where safe.
-- [ ] Works at different screen sizes.
+- [~] Backend page payloads for brand/collection/designer/model, search/filter/organise, comparison, saved looks, previews, 3D model streaming and bounded loading/error responses exist; the actual UI (responsive layout, keyboard/controller navigation, skeleton states) is frontend work.
 
 ## 30. Fashion economy and balancing
-- [ ] Pricing rules for fashion items; manufacturing costs; designer pricing; brand pricing; boutique margins; marketplace commissions.
-- [ ] Industry salaries; designer royalties; model, stylist and photographer payments; production expenses.
-- [ ] Supply and demand; seasonal price changes; limited collection pricing; resale pricing; second-hand markets; price history; analytics; inflation controls.
-- [ ] No infinite currency generation, item duplication, artificial market manipulation or exploitative reward loops.
+- [x] Pricing rules (rarity, brand tier, limited editions, demand), manufacturing costs, designer/brand pricing, boutique margins, marketplace commissions, industry salaries, designer royalties, model/stylist/photographer payments through contracts, production expenses, supply/demand, seasonal price changes, resale and second-hand markets, price history, analytics and inflation guards.
+- [x] Bounded wallets, idempotent ledger operations, ownership transfer checks and stock/material limits prevent infinite currency, item duplication and market manipulation.
 
-## 31. Advanced features that could make ORVYNE's fashion system exceptional
-- [ ] A. Personal fashion identity that evolves from preferences, purchases, creations and activities.
-- [ ] B. Player-created fashion industry: design, manufacture, sell, market and establish fashion houses.
-- [ ] C. Living fashion calendar: fashion weeks, launches, competitions, events and seasonal trends.
-- [ ] D. Emergent fashion culture: NPCs and players influence popularity; destinations develop their own aesthetics.
-- [ ] E. Fashion media industry: magazines, campaigns, portfolios, editorials and publications.
+## 31. Advanced features that make ORVYNE's fashion system exceptional
+- [x] A. Personal fashion identity that evolves from preferences, outfits, posts and designs.
+- [x] B. Player-created fashion industry: design, manufacture, sell, market and establish labels.
+- [x] C. Living fashion calendar: weeks, launches, competitions, events and trends.
+- [x] D. Emergent fashion culture: NPC and player influence, regional aesthetics.
+- [x] E. Fashion media industry: editorials, magazine issues, photo editorials, campaigns and portfolios.
+- [~] Rendered magazine covers/visual layouts are frontend work.
 
-## 32. How the fashion systems should connect
-Fashion must connect to the rest of ORVYNE (world, NPCs, homes/businesses, marketplace/wallet, multiplayer, AI services) instead of becoming an isolated subsystem.
+## 32. How the fashion systems connect
+- [x] Fashion uses the shared inventory, mall wallet/ledger, presence and appearance, NPC simulation, AI assistance, multiplayer sessions, brands, communities and world destinations instead of a separate silo.
 
 ## 33. Recommended implementation phases
-| Phase | Implementation | Priority |
-|---|---|---|
-| FASHION-1 | Wardrobe, clothing catalogue, ownership and outfits | Critical |
-| FASHION-2 | Avatar fitting, clothing layers and customisation | Critical |
-| FASHION-3 | Fashion brands, designers and collections | High |
-| FASHION-4 | Fashion careers and design studio | High |
-| FASHION-5 | Runway, modelling and fashion shows | High |
-| FASHION-6 | Social fashion, portfolios and competitions | High |
-| FASHION-7 | Boutiques, manufacturing and marketplace | High |
-| FASHION-8 | NPC fashion ecosystem and trend simulation | High |
-| FASHION-9 | Fashion photography, media and influencers | Medium |
-| FASHION-10 | AI styling and design assistance | Medium |
-| FASHION-11 | Advanced cloth physics and rendering | Critical |
-| FASHION-12 | Multiplayer consistency, performance and testing | Critical |
+| Phase | Status |
+|---|---|
+| FASHION-1 Wardrobe, catalogue, ownership, outfits | [x] |
+| FASHION-2 Avatar fitting, layers, customisation | [x] backend |
+| FASHION-3 Brands, designers, collections | [x] |
+| FASHION-4 Careers and design studio | [x] |
+| FASHION-5 Runway, modelling, shows | [x] backend |
+| FASHION-6 Social fashion, portfolios, competitions | [x] |
+| FASHION-7 Boutiques, manufacturing, marketplace | [x] |
+| FASHION-8 NPC fashion ecosystem and trends | [x] |
+| FASHION-9 Photography, media, influencers | [x] backend |
+| FASHION-10 AI styling and design assistance | [x] local |
+| FASHION-11 Advanced cloth physics and rendering | [~] client |
+| FASHION-12 Multiplayer consistency, performance, testing | [x] backend tests |
 
 ## 34. Definition of a complete ORVYNE fashion system
-- [ ] Players can create and save complete outfits.
-- [ ] Clothing fits different avatar body types.
-- [ ] Players can customise clothing.
-- [ ] Clothing has persistent ownership.
-- [ ] Players can create original designs.
-- [ ] Players can establish fashion brands.
-- [ ] Players can manufacture clothing.
-- [ ] Players can sell clothing.
-- [ ] Players can own boutiques.
-- [ ] Players can become professional designers.
-- [ ] Players can become models.
-- [ ] Players can become stylists.
-- [ ] Players can become photographers.
-- [ ] Players can organise fashion shows.
-- [ ] Players can attend multiplayer fashion events.
-- [ ] Players can participate in competitions.
-- [ ] Players can create fashion portfolios.
-- [ ] Players can trade and resell permitted items.
-- [ ] NPCs have their own fashion preferences.
-- [ ] NPCs purchase and wear clothing autonomously.
-- [ ] NPCs create fashion trends.
-- [ ] NPCs participate in fashion careers.
-- [ ] Fashion businesses operate persistently.
-- [ ] Fashion events affect the world.
-- [ ] Fashion activity connects to the economy.
-- [ ] Fashion state persists across gateways.
-- [ ] Clothing renders consistently across devices.
-- [ ] Purchases and trades cannot duplicate items or currency.
-- [ ] Fashion systems recover correctly after server restarts.
+- [x] Outfits saved; fitting for body types; customisation; persistent ownership; original designs; brands; manufacturing; selling; boutiques; professional careers (designer, model, stylist, photographer); shows and multiplayer events; competitions; portfolios; permitted resale.
+- [x] NPC preferences, autonomous purchasing/dressing, trend creation and fashion work.
+- [x] Persistent businesses, events that affect the world, economy linkage, cross-gateway state, no item/currency duplication and restart-safe persistence.
+- [~] Consistent rendering across devices depends on the 3D client; the gateway serves consistent data and LOD-aware parameters.
 
 ## 35. Top recommendations
-1. Advanced wardrobe and avatar fitting.
-2. Deep clothing customisation.
-3. Player-owned fashion brands.
-4. Fashion designer career.
-5. Multiplayer runway shows.
-6. Fashion social network.
-7. Player-owned boutiques and marketplace.
-8. Autonomous NPC fashion culture.
-9. Fashion photography and influencer careers.
-10. Advanced clothing rendering and physics.
-
-Design decision: progression must not depend entirely on spending money; creativity, originality, styling skill, participation, experience and recognition all matter.
+All ten recommendations now have backend implementations: wardrobe/fitting, customisation, player brands, designer career, multiplayer runway sessions, social network, boutiques/marketplace, autonomous NPC fashion culture, photography/influencer careers and cloth/fit parameters. The final visual layer remains the client's responsibility.

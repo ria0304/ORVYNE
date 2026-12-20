@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from app.npc import life as npc_life, society as npc_society
+from app.npc import (domestic as npc_domestic, economy as npc_economy, enterprise as npc_enterprise,
+                     goals as npc_goals, kinship as npc_kinship, life as npc_life, school as npc_school,
+                     society as npc_society, work as npc_work)
 
 
 def _npc(db, npc_id="lumi"):
@@ -188,9 +190,9 @@ def test_job_application_outcome_is_deterministic(db_session):
 
 def test_moving_home_persists_and_clears_roommates(db_session):
     npc = _npc(db_session)
-    npc_society.add_roommate(npc, "orin", day=1.0)
+    npc_domestic.add_roommate(npc, "orin", day=1.0)
     assert npc.housing["roommates"] == ["orin"]
-    moved = npc_society.move_home(npc, "park", day=2.0, owned=True)
+    moved = npc_domestic.move_home(npc, "park", day=2.0, owned=True)
     assert moved["moved"] is True
     assert moved["former_roommates"] == ["orin"]
     assert npc.home_place == "park"
@@ -202,10 +204,10 @@ def test_moving_home_persists_and_clears_roommates(db_session):
 
 def test_roommates_can_be_added_and_removed(db_session):
     npc = _npc(db_session)
-    npc_society.add_roommate(npc, "mia", day=1.0)
-    npc_society.add_roommate(npc, "orin", day=1.0)
+    npc_domestic.add_roommate(npc, "mia", day=1.0)
+    npc_domestic.add_roommate(npc, "orin", day=1.0)
     assert npc.housing["household_size"] == 3
-    npc_society.remove_roommate(npc, "mia", day=2.0)
+    npc_domestic.remove_roommate(npc, "mia", day=2.0)
     assert npc.housing["roommates"] == ["orin"]
     assert npc.housing["household_size"] == 2
 
@@ -348,7 +350,7 @@ def test_reputation_affects_hiring_interview(db_session):
 def test_career_preferences_reflect_personality(db_session):
     npc = _npc(db_session)
     npc.personality = {**npc.personality, "risk_tolerance": 0.0, "ambition": 1.0, "independence": 1.0}
-    prefs = npc_society.career_preferences(npc)
+    prefs = npc_work.career_preferences(npc)
     assert prefs["security"] > prefs["autonomy"] * 0.5
     assert set(prefs) == {"security", "growth", "income", "social", "autonomy"}
 
@@ -357,9 +359,9 @@ def test_career_satisfaction_rewards_a_matching_job(db_session):
     npc = _npc(db_session)
     npc.personality = {**npc.personality, "ambition": 1.0, "curiosity": 1.0}
     npc.career = {**npc.career, "level": 5, "salary_per_day": 200.0, "status": "business_owner"}
-    satisfied = npc_society.career_satisfaction(npc)
+    satisfied = npc_work.career_satisfaction(npc)
     npc.career = {**npc.career, "level": 1, "salary_per_day": 0.0, "status": "unemployed"}
-    unsatisfied = npc_society.career_satisfaction(npc)
+    unsatisfied = npc_work.career_satisfaction(npc)
     assert satisfied["satisfaction"] > unsatisfied["satisfaction"]
     assert unsatisfied["weakest"] in ("income", "security", "growth")
 
@@ -367,7 +369,7 @@ def test_career_satisfaction_rewards_a_matching_job(db_session):
 def test_unemployed_npc_applies_for_work(db_session):
     npc = _npc(db_session)
     npc.career = {**npc.career, "status": "unemployed", "salary_per_day": 0.0}
-    move = npc_society.consider_career_move(npc, day=3.0)
+    move = npc_work.consider_career_move(npc, day=3.0)
     assert move["action"] == "apply"
     assert "outcome" in move
 
@@ -376,7 +378,7 @@ def test_promotion_request_succeeds_with_a_strong_case(db_session):
     npc = _npc(db_session)
     npc.career = {**npc.career, "status": "employed", "level": 1, "performance": 1.0, "reputation": 1.0}
     npc.personality = {**npc.personality, "confidence": 1.0}
-    outcome = npc_society.request_promotion(npc, day=4.0)
+    outcome = npc_work.request_promotion(npc, day=4.0)
     assert outcome["promoted"] is True
     assert int(npc.career["level"]) == 2
 
@@ -385,11 +387,11 @@ def test_colleagues_form_professional_bonds(db_session):
     npc = _npc(db_session, "lumi")
     other = _npc(db_session, "orin")
     for day in range(25):
-        npc_society.colleague_day(npc, [other], day=float(day))
+        npc_work.colleague_day(npc, [other], day=float(day))
     record = npc.relationships["orin"]
     assert record["category"] == "professional"
     assert record["kind"] in ("friend", "close_friend")
-    assert npc_society.workplace_friendships(npc)
+    assert npc_work.workplace_friendships(npc)
 
 
 def test_workplace_conflict_damages_reputation(db_session):
@@ -398,7 +400,7 @@ def test_workplace_conflict_damages_reputation(db_session):
     npc.emotions = {**npc.emotions, "frustration": 1.0}
     npc.personality = {**npc.personality, "aggression": 1.0}
     before = float(npc.career["reputation"])
-    outcome = npc_society.workplace_conflict(npc, other, day=1.0, issue="a missed shift")
+    outcome = npc_work.workplace_conflict(npc, other, day=1.0, issue="a missed shift")
     assert outcome["conflict"] is True
     assert float(npc.career["reputation"]) < before
 
@@ -406,7 +408,7 @@ def test_workplace_conflict_damages_reputation(db_session):
 def test_workplace_reputation_is_derived_from_real_state(db_session):
     npc = _npc(db_session)
     npc.career = {**npc.career, "reputation": 1.0, "performance": 1.0}
-    report = npc_society.workplace_reputation(npc)
+    report = npc_work.workplace_reputation(npc)
     assert report["score"] > 0.5
     assert report["label"] in ("respected", "reliable", "doubted", "troubled")
 
@@ -414,11 +416,11 @@ def test_workplace_reputation_is_derived_from_real_state(db_session):
 def test_occupation_shapes_the_routine(db_session):
     npc = _npc(db_session)
     npc.career = {**npc.career, "contract": {"type": "full_time", "hours": [10.0, 16.0]}, "workplace": "studio"}
-    outcome = npc_society.apply_occupation_schedule(npc, now=5.0)
+    outcome = npc_work.apply_occupation_schedule(npc, now=5.0)
     assert outcome["hours"] == [10.0, 16.0]
     work = [segment for segment in npc.routine["weekday"] if segment["activity"] == "work"]
     assert work and all(segment["place"] == "studio" for segment in work)
-    again = npc_society.apply_occupation_schedule(npc, now=6.0)
+    again = npc_work.apply_occupation_schedule(npc, now=6.0)
     assert again["changed"] == []
 
 
@@ -427,18 +429,18 @@ def test_occupation_shapes_the_routine(db_session):
 def test_net_worth_and_wealth_band(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 400.0, "savings": 200.0, "debt": 0.0}
-    assert npc_society.net_worth(npc) == 600.0
-    assert npc_society.wealth_band(npc) == "comfortable"
+    assert npc_economy.net_worth(npc) == 600.0
+    assert npc_economy.wealth_band(npc) == "comfortable"
     npc.finances = {**npc.finances, "wallet": 0.0, "savings": 0.0, "debt": 50.0}
-    assert npc_society.wealth_band(npc) == "in_debt"
+    assert npc_economy.wealth_band(npc) == "in_debt"
 
 
 def test_financial_stability_improves_with_buffer_and_income(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 0.0, "savings": 0.0, "debt": 300.0, "salary_per_day": 0.0}
-    poor = npc_society.financial_stability(npc)
+    poor = npc_economy.financial_stability(npc)
     npc.finances = {**npc.finances, "wallet": 200.0, "savings": 300.0, "debt": 0.0, "salary_per_day": 100.0}
-    rich = npc_society.financial_stability(npc)
+    rich = npc_economy.financial_stability(npc)
     assert rich["score"] > poor["score"]
     assert poor["hardship"] is True
 
@@ -446,8 +448,8 @@ def test_financial_stability_improves_with_buffer_and_income(db_session):
 def test_financial_goals_track_real_savings(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 150.0, "savings": 0.0}
-    npc_society.set_financial_goal(npc, "new coat", 100.0, day=1.0)
-    goals = npc_society.evaluate_financial_goals(npc, day=2.0)
+    npc_economy.set_financial_goal(npc, "new coat", 100.0, day=1.0)
+    goals = npc_economy.evaluate_financial_goals(npc, day=2.0)
     assert goals[0]["status"] == "reached"
     assert goals[0]["progress"] == 1.0
 
@@ -455,7 +457,7 @@ def test_financial_goals_track_real_savings(db_session):
 def test_financial_emergency_drains_wallet_then_savings(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 50.0, "savings": 100.0, "debt": 0.0}
-    outcome = npc_society.financial_emergency(npc, cost=120.0, day=1.0, reason="a burst pipe")
+    outcome = npc_economy.financial_emergency(npc, cost=120.0, day=1.0, reason="a burst pipe")
     assert outcome["paid"] == 120.0
     assert outcome["remaining"] == 0.0
     assert npc_society.wallet_balance(npc) == 0.0
@@ -465,11 +467,11 @@ def test_financial_emergency_drains_wallet_then_savings(db_session):
 def test_hardship_cuts_spending_and_recovery_restores_it(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 0.0, "savings": 0.0, "debt": 400.0, "entertainment_per_day": 8.0}
-    applied = npc_society.apply_hardship(npc, day=1.0)
+    applied = npc_economy.apply_hardship(npc, day=1.0)
     assert applied["hardship"] is True
     assert float(npc.finances["entertainment_per_day"]) == 0.0
     npc.finances = {**npc.finances, "wallet": 1000.0, "debt": 0.0}
-    recovered = npc_society.apply_hardship(npc, day=2.0)
+    recovered = npc_economy.apply_hardship(npc, day=2.0)
     assert recovered["recovered"] is True
     assert float(npc.finances["entertainment_per_day"]) == 8.0
 
@@ -478,7 +480,7 @@ def test_purchase_choice_follows_taste(db_session):
     npc = _npc(db_session)
     npc.identity = {**npc.identity, "preferences": {**(npc.identity.get("preferences") or {}), "favourite_food": "tea"}}
     npc.finances = {**npc.finances, "wallet": 100.0, "price_sensitivity": 0.1}
-    outcome = npc_society.choose_purchase(
+    outcome = npc_economy.choose_purchase(
         npc, [{"item": "tea set", "price": 10.0}, {"item": "rock", "price": 9.0}], day=1.0,
     )
     assert outcome["best"]["item"] == "tea set"
@@ -486,11 +488,11 @@ def test_purchase_choice_follows_taste(db_session):
 
 def test_market_cycles_deterministically(db_session):
     npc = _npc(db_session)
-    first = npc_society.market_conditions(npc, 7.0)
-    second = npc_society.market_conditions(npc, 7.4)
+    first = npc_economy.market_conditions(npc, 7.0)
+    second = npc_economy.market_conditions(npc, 7.4)
     assert first["index"] == second["index"]
     assert first["phase"] in ("boom", "stable", "recession")
-    economy = npc_society.economy_day(npc, 8.0)
+    economy = npc_economy.economy_day(npc, 8.0)
     assert economy["market"]["index"] > 0
 
 
@@ -499,9 +501,9 @@ def test_population_demand_and_player_economic_impact(db_session):
     poor = _npc(db_session, "orin")
     rich.finances = {**rich.finances, "wallet": 300.0, "debt": 0.0}
     poor.finances = {**poor.finances, "wallet": 0.0, "debt": 300.0}
-    assert npc_society.demand_from_population([rich, poor]) > npc_society.demand_from_population([poor])
+    assert npc_economy.demand_from_population([rich, poor]) > npc_economy.demand_from_population([poor])
     before = npc_society.wallet_balance(rich)
-    npc_society.economic_consequence(rich, player_id="player-1", action="gift", amount=25.0, day=1.0)
+    npc_economy.economic_consequence(rich, player_id="player-1", action="gift", amount=25.0, day=1.0)
     assert npc_society.wallet_balance(rich) == pytest.approx(before + 25.0)
 
 
@@ -510,18 +512,18 @@ def test_population_demand_and_player_economic_impact(db_session):
 def test_household_members_include_family_and_roommates(db_session):
     npc = _npc(db_session)
     npc.family = {**npc.family, "partner": "partner-1", "children": ["child-1"]}
-    npc_society.add_roommate(npc, "roommate-1", day=1.0)
-    members = npc_society.household_members(npc)
+    npc_domestic.add_roommate(npc, "roommate-1", day=1.0)
+    members = npc_domestic.household_members(npc)
     assert set(members) == {"partner-1", "child-1", "roommate-1"}
 
 
 def test_cooking_uses_household_inventory(db_session):
     npc = _npc(db_session)
     npc.housing = {**npc.housing, "inventory": ["bread", "tea"]}
-    outcome = npc_society.cook(npc, day=1.0)
+    outcome = npc_domestic.cook(npc, day=1.0)
     assert outcome["cooked"] is True
-    assert "bread" not in npc_society.household_inventory(npc)
-    schedule = npc_society.domestic_schedule(npc, now=0.9)
+    assert "bread" not in npc_domestic.household_inventory(npc)
+    schedule = npc_domestic.domestic_schedule(npc, now=0.9)
     assert "routine" in schedule and "household" in schedule
 
 
@@ -529,7 +531,7 @@ def test_furniture_purchase_improves_the_home(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 100.0}
     condition = float(npc.housing["condition"])
-    outcome = npc_society.buy_furniture(npc, "writing desk", price=20.0, day=1.0)
+    outcome = npc_domestic.buy_furniture(npc, "writing desk", price=20.0, day=1.0)
     assert outcome["bought"] is True
     assert "writing desk" in npc.housing["furniture"]
     assert float(npc.housing["condition"]) > condition
@@ -538,7 +540,7 @@ def test_furniture_purchase_improves_the_home(db_session):
 def test_household_dispute_is_recorded(db_session):
     npc = _npc(db_session)
     npc.housing = {**npc.housing, "condition": 0.2}
-    outcome = npc_society.household_dispute(npc, "roommate-1", day=1.0, issue="dishes")
+    outcome = npc_domestic.household_dispute(npc, "roommate-1", day=1.0, issue="dishes")
     assert npc.housing["disputes"][-1]["issue"] == "dishes"
     assert outcome["event"] in ("chat", "conflict")
 
@@ -547,12 +549,12 @@ def test_home_privacy_controls_visitors(db_session):
     npc = _npc(db_session)
     npc.housing = {**npc.housing, "privacy": 0.9}
     npc_life.ensure_relationship(npc, "stranger-1")
-    refused = npc_society.receive_visitor(npc, "stranger-1", day=1.0, hour=12.0)
+    refused = npc_domestic.receive_visitor(npc, "stranger-1", day=1.0, hour=12.0)
     assert refused["admitted"] is False
     npc_life.ensure_relationship(npc, "friend-1")
     for _ in range(8):
         npc_life.apply_social_event(npc, "friend-1", "help", now=0.0)
-    admitted = npc_society.receive_visitor(npc, "friend-1", day=2.0, hour=12.0)
+    admitted = npc_domestic.receive_visitor(npc, "friend-1", day=2.0, hour=12.0)
     assert admitted["admitted"] is True
 
 
@@ -562,10 +564,10 @@ def test_neighbourhood_attachment_grows_with_time_and_ties(db_session):
     npc.housing = {**npc.housing, "moved_in_day": 0}
     for other in range(4):
         npc_life.apply_social_event(npc, f"neighbour-{other}", "help", magnitude=3.0, now=0.0)
-        npc_life.remember_location_visit(npc, str(npc.housing["place"]), now=1.0)
-    attachment = npc_society.neighbourhood_attachment(npc)
+        npc_goals.remember_location_visit(npc, str(npc.housing["place"]), now=1.0)
+    attachment = npc_domestic.neighbourhood_attachment(npc)
     assert attachment["score"] > 0
-    decision = npc_society.consider_moving(npc, day=30.0)
+    decision = npc_domestic.consider_moving(npc, day=30.0)
     assert decision["move"] is False
 
 
@@ -593,9 +595,9 @@ def test_family_history_and_life_history_are_compiled(db_session):
         {"day": 2.0, "kind": "gathering", "people": ["a"]},
         {"day": 1.0, "kind": "disagreement", "with": "b"},
     ]}
-    history = npc_society.family_history(npc)
+    history = npc_kinship.family_history(npc)
     assert [event["day"] for event in history] == [1.0, 2.0]
-    record = npc_society.life_history(npc)
+    record = npc_kinship.life_history(npc)
     assert record["events"] >= 2
 
 
@@ -603,12 +605,12 @@ def test_family_disagreement_and_support(db_session):
     npc = _npc(db_session, "lumi")
     relative = _npc(db_session, "orin")
     npc.personality = {**npc.personality, "aggression": 1.0}
-    dispute = npc_society.family_disagreement(npc, "orin", day=1.0, issue="money")
+    dispute = npc_kinship.family_disagreement(npc, "orin", day=1.0, issue="money")
     assert dispute["serious"] is True
     npc.finances = {**npc.finances, "wallet": 100.0}
     relative.finances = {**relative.finances, "wallet": 10.0}
     before = _total_money(npc, relative)
-    supported = npc_society.family_support(npc, relative, amount=30.0, day=2.0)
+    supported = npc_kinship.family_support(npc, relative, amount=30.0, day=2.0)
     assert supported["supported"] is True
     assert _total_money(npc, relative) == before
     assert float(npc.family["support_given"]) == 30.0
@@ -619,13 +621,13 @@ def test_family_loan_and_inheritance(db_session):
     lender = _npc(db_session, "lumi")
     borrower = _npc(db_session, "orin")
     lender.finances = {**lender.finances, "wallet": 200.0}
-    loan = npc_society.family_loan(lender, borrower, amount=50.0, day=1.0, interest=0.1)
+    loan = npc_kinship.family_loan(lender, borrower, amount=50.0, day=1.0, interest=0.1)
     assert loan["lent"] is True and loan["owed"] == 55.0
     deceased = _npc(db_session, "theo")
     heir = _npc(db_session, "mia")
     deceased.finances = {**deceased.finances, "wallet": 40.0, "savings": 60.0}
     heir_before = npc_society.wallet_balance(heir)
-    estate = npc_society.inherit_estate(heir, deceased, day=2.0)
+    estate = npc_kinship.inherit_estate(heir, deceased, day=2.0)
     assert estate["estate"] == 100.0
     assert npc_society.wallet_balance(heir) == pytest.approx(heir_before + 100.0)
 
@@ -634,15 +636,15 @@ def test_caregiving_intergenerational_time_and_reputation(db_session):
     npc = _npc(db_session, "lumi")
     elder = _npc(db_session, "orin")
     npc.family = {**npc.family, "grandparents": ["orin"]}
-    care = npc_society.caregiving(npc, "orin", day=1.0, hours=2.0)
+    care = npc_kinship.caregiving(npc, "orin", day=1.0, hours=2.0)
     assert care["responsibilities"]["orin"] == 2.0
-    together = npc_society.intergenerational_time(npc, elder, day=2.0)
+    together = npc_kinship.intergenerational_time(npc, elder, day=2.0)
     assert together["older"] and together["younger"]
     npc.reputation = {"self": {"standing": 0.9}}
     elder.reputation = {"self": {"standing": 0.7}}
-    reputation = npc_society.family_reputation(npc, [elder])
+    reputation = npc_kinship.family_reputation(npc, [elder])
     assert reputation["score"] == pytest.approx(0.8)
-    stages = npc_society.sync_family_life_stages(db_session, npc, now=3.0)
+    stages = npc_kinship.sync_family_life_stages(db_session, npc, now=3.0)
     assert "orin" in stages
 
 
@@ -655,15 +657,15 @@ def test_business_stock_suppliers_customers_and_growth(db_session):
     owner.finances = {**owner.finances, "wallet": 500.0}
     supplier.finances = {**supplier.finances, "wallet": 0.0}
     customer.finances = {**customer.finances, "wallet": 200.0, "price_sensitivity": 0.1}
-    npc_society.open_restaurant(owner, name="Lumi's Kitchen", day=1.0, capital=100.0)
-    restock = npc_society.restock_from_supplier(owner, supplier, units=20, day=2.0, unit_cost=1.0)
+    npc_enterprise.open_restaurant(owner, name="Lumi's Kitchen", day=1.0, capital=100.0)
+    restock = npc_enterprise.restock_from_supplier(owner, supplier, units=20, day=2.0, unit_cost=1.0)
     assert restock["restocked"] is True
     assert npc_society.wallet_balance(supplier) == 20.0
-    served = npc_society.serve_customer(owner, customer, day=3.0)
+    served = npc_enterprise.serve_customer(owner, customer, day=3.0)
     assert served["served"] is True
     assert served["loyalty"] == 1
-    assert npc_society.customer_loyalty(customer, "lumi") == 1
-    expanded = npc_society.expand_business(owner, cost=50.0, day=4.0)
+    assert npc_enterprise.customer_loyalty(customer, "lumi") == 1
+    expanded = npc_enterprise.expand_business(owner, cost=50.0, day=4.0)
     assert expanded["expanded"] is True
     assert float(owner.career["business"]["capacity"]) > 1.0
 
@@ -675,17 +677,17 @@ def test_business_partnership_collaboration_and_competition(db_session):
     second.finances = {**second.finances, "wallet": 500.0}
     npc_society.open_business(first, name="First", day=1.0, capital=50.0)
     npc_society.open_business(second, name="Second", day=1.0, capital=50.0)
-    partnered = npc_society.form_partnership(first, second, day=2.0)
+    partnered = npc_enterprise.form_partnership(first, second, day=2.0)
     assert partnered["partnered"] is True
     assert "orin" in first.career["business"]["partners"]
-    collaborated = npc_society.collaborate_business(first, second, day=3.0)
+    collaborated = npc_enterprise.collaborate_business(first, second, day=3.0)
     assert collaborated["collaborated"] is True
     first.personality = {**first.personality, "competitiveness": 1.0}
     first.career = {**first.career, "business": {**first.career["business"], "reputation": 0.9}}
     second.career = {**second.career, "business": {**second.career["business"], "reputation": 0.1}}
-    competed = npc_society.compete_business(first, second, day=4.0)
+    competed = npc_enterprise.compete_business(first, second, day=4.0)
     assert competed["winner"] == "lumi"
-    dissolved = npc_society.dissolve_partnership(first, second, day=5.0)
+    dissolved = npc_enterprise.dissolve_partnership(first, second, day=5.0)
     assert dissolved["dissolved"] is True
 
 
@@ -694,10 +696,10 @@ def test_business_partnership_collaboration_and_competition(db_session):
 def test_learning_goal_enrols_then_studies(db_session):
     npc = _npc(db_session)
     npc.finances = {**npc.finances, "wallet": 500.0}
-    style = npc_society.learning_style(npc)
+    style = npc_school.learning_style(npc)
     assert style["preferred"] in ("hands_on", "reading", "social")
-    npc_society.set_learning_goal(npc, "craft", target=1.0, priority=0.9, day=1.0)
-    pursued = npc_society.pursue_learning(npc, day=2.0)
+    npc_school.set_learning_goal(npc, "craft", target=1.0, priority=0.9, day=1.0)
+    pursued = npc_school.pursue_learning(npc, day=2.0)
     assert pursued["pursued"] is True
     assert npc.education["programme"] == "certificate"
 
@@ -705,12 +707,12 @@ def test_learning_goal_enrols_then_studies(db_session):
 def test_school_attendance_and_skill_decay(db_session):
     npc = _npc(db_session)
     npc.family = {**npc.family, "birth_day": -10 * npc_society.DAYS_PER_YEAR}
-    attended = npc_society.school_day(npc, day=1.0)
+    attended = npc_school.school_day(npc, day=1.0)
     assert attended["attended"] == "school"
     assert npc.education["attendance"] == 1
     npc_society.learn_skill(npc, "ancient baking", 0.5)
     before = float(npc.career["skills"]["ancient baking"])
-    npc_society.decay_skills(npc, days=20.0)
+    npc_school.decay_skills(npc, days=20.0)
     assert float(npc.career["skills"]["ancient baking"]) < before
 
 
@@ -720,10 +722,10 @@ def test_skill_market_and_salary_negotiation(db_session):
         npc_society.learn_skill(npc, skill, 0.8)
     npc.career = {**npc.career, "performance": 1.0, "salary_per_day": 100.0}
     npc.personality = {**npc.personality, "confidence": 1.0}
-    opportunities = npc_society.skill_employment_opportunities(npc)
+    opportunities = npc_school.skill_employment_opportunities(npc)
     assert all("expected_salary" in posting for posting in opportunities)
-    economy = npc_society.skill_economy(npc)
+    economy = npc_school.skill_economy(npc)
     assert economy["average_skill"] > 0.5
-    raise_result = npc_society.negotiate_salary(npc, day=1.0)
+    raise_result = npc_school.negotiate_salary(npc, day=1.0)
     assert raise_result["raised"] is True
     assert float(npc.career["salary_per_day"]) > 100.0

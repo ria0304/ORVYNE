@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, List, Sequence
 
-from . import conversation as npc_conversation, life as npc_life, society as npc_society
+from . import conversation as npc_conversation, goals as npc_goals, life as npc_life, society as npc_society
 
 MAX_INVENTORY = 20
 
@@ -317,7 +317,7 @@ def court(state: Any, other: Any, *, day: float) -> Dict[str, Any]:
             categorise_relationship(person, str(partner.npc_id), "romantic", label="partner")
             npc_life.apply_social_event(person, str(partner.npc_id), "gift", now=day, note="started a romance")
             npc_life.trigger_emotion(person, "affection", 0.35, reason="new love", now=day)
-            npc_life.remember_friend_event(
+            npc_goals.remember_friend_event(
                 person, friend_id=str(partner.npc_id), what="Started a relationship",
                 now=day, valence=0.8,
             )
@@ -355,7 +355,7 @@ def break_up(state: Any, partner: Any, *, day: float) -> Dict[str, Any]:
         person.family = family
         npc_life.apply_social_event(person, str(other.npc_id), "betrayal" if not was_partner else "conflict", now=day, note="a break-up")
         npc_life.trigger_emotion(person, "sadness", 0.35, reason="a break-up", now=day)
-        npc_life.remember_friend_event(
+        npc_goals.remember_friend_event(
             person, friend_id=str(other.npc_id), what="Broke up", now=day, valence=-0.7,
         )
     return {"broke_up": True, "was_partner": was_partner}

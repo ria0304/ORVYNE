@@ -269,11 +269,13 @@ from .routes import economy as routes_economy
 app.include_router(routes_economy.router)
 
 from .routes import fashion as routes_fashion, runway as routes_runway, wardrobe as routes_wardrobe
+from .routes import fashion_photography as routes_fashion_photography
 from .routes import fashion_system as routes_fashion_system
 
 app.include_router(routes_wardrobe.router)
 app.include_router(routes_fashion.router)
 app.include_router(routes_runway.router)
+app.include_router(routes_fashion_photography.router)
 app.include_router(routes_fashion_system.router)
 
 from .routes import tryon as routes_tryon, velaris as routes_velaris

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from app.npc import life as npc_life, society as npc_society, story as npc_story
+from app.npc import (domestic as npc_domestic, events as npc_events, goals as npc_goals,
+                     influence as npc_influence, life as npc_life, society as npc_society,
+                     story as npc_story)
 
 
 def _npc(db, npc_id="lumi"):
@@ -84,7 +86,7 @@ def test_business_and_housing_milestones(db_session):
     career = dict(npc.career)
     career["business"] = {"name": "Corner Studio"}
     npc.career = career
-    npc_society.move_home(npc, "cafe", day=3.0)
+    npc_domestic.move_home(npc, "cafe", day=3.0)
     found = npc_story.detect_milestones(npc, now=3.0)
     kinds = {milestone["kind"] for milestone in found}
     assert "business" in kinds
@@ -225,18 +227,18 @@ def test_rumour_changes_target_reputation_and_can_recover(db_session):
 # ── Celebrations, festivals and community events ──────────────────────
 
 def test_festival_calendar_is_deterministic():
-    first = npc_story.local_festival(3.4)
-    second = npc_story.local_festival(3.9)
+    first = npc_events.local_festival(3.4)
+    second = npc_events.local_festival(3.9)
     assert first == second
     assert first["name"] == "Lantern Day"
-    assert npc_story.local_festival(4.0) is None
-    later = npc_story.local_festival(31.0)
+    assert npc_events.local_festival(4.0) is None
+    later = npc_events.local_festival(31.0)
     assert later["key"] != first["key"]
 
 
 def test_celebration_is_a_milestone_and_memory(db_session):
     npc = _npc(db_session)
-    outcome = npc_story.celebrate(npc, "a new home", now=2.0)
+    outcome = npc_events.celebrate(npc, "a new home", now=2.0)
     assert outcome["celebrated"] is True
     assert any(milestone["kind"] == "celebration" for milestone in npc.story["milestones"])
     assert any("new home" in memory["content"] for memory in npc.memories)
@@ -245,14 +247,14 @@ def test_celebration_is_a_milestone_and_memory(db_session):
 
 def test_relationship_milestone_touches_the_relationship(db_session):
     npc = _npc(db_session)
-    outcome = npc_story.relationship_milestone(npc, "orin", years=1, now=3.0)
+    outcome = npc_events.relationship_milestone(npc, "orin", years=1, now=3.0)
     assert outcome["other_id"] == "orin"
     assert npc.relationships["orin"]["interactions"] == 1
 
 
 def test_disappointment_is_recorded_persistently(db_session):
     npc = _npc(db_session)
-    outcome = npc_story.record_disappointment(npc, "missed the audition", now=4.0, severity=0.8)
+    outcome = npc_events.record_disappointment(npc, "missed the audition", now=4.0, severity=0.8)
     assert outcome["recorded"] is True
     assert any(milestone["kind"] == "setback" for milestone in npc.story["milestones"])
     assert float(npc.emotions["disappointment"]) > npc_life.baseline_emotions(npc.personality)["disappointment"]
@@ -261,7 +263,7 @@ def test_disappointment_is_recorded_persistently(db_session):
 def test_community_event_includes_attendees(db_session):
     npc = _npc(db_session, "lumi")
     friend = _npc(db_session, "orin")
-    outcome = npc_story.community_event(npc, title="Street cleanup", place="lane", attendees=[friend], now=5.0)
+    outcome = npc_events.community_event(npc, title="Street cleanup", place="lane", attendees=[friend], now=5.0)
     assert outcome["attendees"] == ["orin"]
     assert npc.relationships["orin"]["interactions"] == 1
     assert any(milestone["key"].startswith("community:") for milestone in npc.story["milestones"])
@@ -270,7 +272,7 @@ def test_community_event_includes_attendees(db_session):
 def test_public_celebration_raises_popularity(db_session):
     npc = _npc(db_session)
     before = float(npc.reputation["self"]["popularity"])
-    outcome = npc_story.public_celebration(npc, reason="opening a stall", now=6.0, crowd=3)
+    outcome = npc_events.public_celebration(npc, reason="opening a stall", now=6.0, crowd=3)
     assert outcome["crowd"] == 3
     assert float(npc.reputation["self"]["popularity"]) > before
 
@@ -279,12 +281,12 @@ def test_event_participation_and_missed_consequences(db_session):
     npc = _npc(db_session)
     npc.personality = {**npc.personality, "introversion": 0.0, "curiosity": 1.0}
     npc.needs = {**npc.needs, "social": 0.0}
-    decision = npc_story.consider_event(npc, {"title": "Plaza concert", "place": "plaza", "hour": 19.0}, now=6.5)
+    decision = npc_events.consider_event(npc, {"title": "Plaza concert", "place": "plaza", "hour": 19.0}, now=6.5)
     assert decision["attend"] is True
-    assert npc_life.current_intention(npc)["place"] == "plaza"
+    assert npc_goals.current_intention(npc)["place"] == "plaza"
     assert len(npc.story["event_rsvps"]) == 1
     before_trust = float(npc.reputation["self"]["public_trust"])
-    missed = npc_story.missed_event(npc, {"title": "Town meeting", "public": True}, now=7.0)
+    missed = npc_events.missed_event(npc, {"title": "Town meeting", "public": True}, now=7.0)
     assert missed["public"] is True
     assert float(npc.reputation["self"]["public_trust"]) < before_trust
 
@@ -293,8 +295,8 @@ def test_event_participation_and_missed_consequences(db_session):
 
 def test_reaction_respects_player_reputation(db_session):
     npc = _npc(db_session)
-    respected = npc_story.react_to_player_reputation(npc, player_id="player-1", reputation={"standing": 0.9}, now=1.0)
-    distrusted = npc_story.react_to_player_reputation(npc, player_id="player-2", reputation={"standing": 0.1}, now=1.0)
+    respected = npc_influence.react_to_player_reputation(npc, player_id="player-1", reputation={"standing": 0.9}, now=1.0)
+    distrusted = npc_influence.react_to_player_reputation(npc, player_id="player-2", reputation={"standing": 0.1}, now=1.0)
     assert respected["perceived_standing"] > distrusted["perceived_standing"]
     assert respected["admiration"] > distrusted["admiration"]
     assert respected["stimulus"] == "help"
@@ -303,13 +305,13 @@ def test_reaction_respects_player_reputation(db_session):
 
 def test_reaction_to_player_business_and_home(db_session):
     npc = _npc(db_session)
-    business = npc_story.react_to_player_business(
+    business = npc_influence.react_to_player_business(
         npc, player_id="player-1", business={"name": "Corner Tea", "reputation": 0.8}, now=2.0,
     )
     assert "Corner Tea" in business["text"]
     assert business["business_reputation"] == 0.8
     npc_life.apply_social_event(npc, "player-1", "help", now=0.0)
-    home = npc_story.react_to_player_home(
+    home = npc_influence.react_to_player_home(
         npc, player_id="player-1", home={"place": "plaza", "condition": 0.9}, now=3.0,
     )
     assert home["home"] == "plaza"
@@ -323,7 +325,7 @@ def test_player_can_influence_an_npc_story(db_session):
     npc_story.advance_stories(npc, now=1.0)
     arc = next(arc for arc in npc.story["arcs"] if arc["status"] == "active")
     before = float(arc["progress"])
-    outcome = npc_story.player_influence_story(npc, player_id="player-1", choice="encourage", now=2.0, arc_id=arc["id"])
+    outcome = npc_influence.player_influence_story(npc, player_id="player-1", choice="encourage", now=2.0, arc_id=arc["id"])
     assert outcome["influenced"] is True
     assert outcome["progress"] == before + 0.15
     assert npc.relationships["player-1"]["interactions"] == 1
@@ -331,7 +333,7 @@ def test_player_can_influence_an_npc_story(db_session):
 
 def test_introduction_links_player_and_friend(db_session):
     npc = _npc(db_session)
-    outcome = npc_story.introduce_player_to(npc, player_id="player-1", friend_id="orin", now=1.0)
+    outcome = npc_influence.introduce_player_to(npc, player_id="player-1", friend_id="orin", now=1.0)
     assert outcome["introduced"] is True
     assert any("Introduced the player to orin" in memory["content"] for memory in npc.memories)
 

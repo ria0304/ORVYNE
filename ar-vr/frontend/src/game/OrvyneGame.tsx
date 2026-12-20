@@ -264,6 +264,13 @@ function GameShell() {
     await logout()
   }, [logout])
 
+  const handleChangePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    await api('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    })
+  }, [])
+
   const handleClearGuestSave = useCallback(() => {
     try { globalThis.localStorage?.removeItem('ory-guest-avatar') } catch { /* storage unavailable */ }
     clearResumeSave()
@@ -708,6 +715,7 @@ function GameShell() {
         onDownloadData={handleDownloadData}
         onDeleteAvatar={handleDeleteAvatar}
         onDeleteAccount={handleDeleteAccount}
+        onChangePassword={handleChangePassword}
         onClearGuestSave={handleClearGuestSave}
         qualityTier={settings.qualityTier}
         effectiveTier={settings.effectiveTier}

@@ -327,6 +327,7 @@ class AuditEvent:
         "rollback": "rollback",
         "account_recovery_requested": "account_recovery_requested",
         "account_recovery_completed": "account_recovery_completed",
+        "account_password_changed": "account_password_changed",
     }
 
     # Events that must be durably persisted (security + financial + recovery).
@@ -335,6 +336,7 @@ class AuditEvent:
         "ownership_transfer", "wallet_operation", "permission_change",
         "admin_action", "suspicious_activity", "cross_service_reconciliation",
         "migration", "rollback", "account_recovery_requested", "account_recovery_completed",
+        "account_password_changed",
     })
     # Keys never written to the audit store.
     SENSITIVE_KEYS = frozenset({

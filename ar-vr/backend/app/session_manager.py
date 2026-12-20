@@ -233,6 +233,29 @@ def revoke_all_sessions(db: Session, user_id: str) -> int:
     return len(rows)
 
 
+def revoke_other_sessions(db: Session, user_id: str, keep_session_id: Optional[str]) -> int:
+    """Revoke every active session of a user except the one making the request.
+
+    Used after a password change: the current device stays signed in, while
+    every other device must sign in again with the new password.
+    """
+    rows = db.query(UserSession).filter_by(user_id=user_id, status="active").all()
+    now = _now()
+    revoked = 0
+    for row in rows:
+        if keep_session_id and row.session_id == keep_session_id:
+            continue
+        row.status = "revoked"
+        row.revoked_at = now
+        revoked += 1
+    if revoked:
+        db.commit()
+        # Record only after the commit releases the SQLite write lock: the
+        # audit helper may open its own connection.
+        _record_session_event(user_id, "session_revoked_others", keep_session_id, "success", count=revoked)
+    return revoked
+
+
 def cleanup_expired_sessions(db: Session, older_than_days: int = 7) -> int:
     """Delete expired/revoked sessions older than a retention window."""
     cutoff = _now() - timedelta(days=older_than_days)
@@ -306,6 +329,7 @@ __all__ = [
     "get_active_session",
     "list_user_sessions",
     "revoke_all_sessions",
+    "revoke_other_sessions",
     "revoke_session",
     "rotate_refresh_token",
     "session_belongs_to_user",

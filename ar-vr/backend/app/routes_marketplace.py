@@ -14,6 +14,7 @@ from .schemas import (
     ListingModerateBody,
     ListingReportBody,
     ListingReviewBody,
+    ListingUpdateBody,
     RefundRequestBody,
     RefundResolveBody,
 )
@@ -63,6 +64,33 @@ async def marketplace_wishlist(auth_user_id: str = Depends(get_current_user)) ->
     db = database.get_db_session()
     try:
         return {"listings": creation_studio.wishlist_list(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@router.get("/api/marketplace/my-listings", tags=["marketplace"], summary="My marketplace listings in every state")
+async def marketplace_my_listings(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        listings = creation_studio.list_my_listings(db, auth_user_id)
+        return {"listings": listings, "total": len(listings)}
+    finally:
+        db.close()
+
+
+@router.patch("/api/marketplace/listings/{listing_id}", tags=["marketplace"], summary="Edit my listing's title, description, category or price")
+async def marketplace_update_listing(listing_id: str, body: ListingUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = creation_studio.update_listing(
+            db, auth_user_id, listing_id,
+            title=body.title,
+            description=body.description,
+            price_credits=body.price_credits,
+            category=body.category,
+        )
+        _record_activity(auth_user_id, "marketplace_listing_updated", {"listing_id": listing_id}, db=db)
+        return result
     finally:
         db.close()
 

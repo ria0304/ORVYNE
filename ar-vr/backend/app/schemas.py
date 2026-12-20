@@ -1170,6 +1170,15 @@ class ListingCreateBody(BaseModel):
     price_credits: int = Field(default=10, ge=1, le=100000)
 
 
+class ListingUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    price_credits: int | None = Field(default=None, ge=1, le=100000)
+    category: str | None = Field(default=None, max_length=32)
+
+
 class ListingModerateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

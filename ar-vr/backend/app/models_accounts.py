@@ -42,6 +42,11 @@ class Account(Base):
     # Each session gets a unique session_id; revoking a session_id invalidates
     # that specific device/session without affecting others
     session_ids = Column(JSON, nullable=True, default=dict)
+    # Per-account sign-in protection against distributed guessing (IP limits
+    # alone do not stop an attacker spread across many addresses).
+    failed_login_attempts = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    last_failed_login_at = Column(DateTime(timezone=True), nullable=True)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
 
 
 class PasswordResetToken(Base):

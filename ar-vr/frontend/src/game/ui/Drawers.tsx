@@ -92,6 +92,7 @@ interface Props {
   onDownloadData?: () => Promise<void>
   onDeleteAvatar?: () => Promise<void>
   onDeleteAccount?: () => Promise<void>
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>
   onClearGuestSave?: () => void
   onEndVisit?: () => void
   visitingSessionId?: string | null
@@ -566,6 +567,7 @@ export function Drawers(props: Props) {
             onDownloadData={props.onDownloadData}
             onDeleteAvatar={props.onDeleteAvatar}
             onDeleteAccount={props.onDeleteAccount}
+            onChangePassword={props.onChangePassword}
             onClearGuestSave={props.onClearGuestSave}
           />
         )}

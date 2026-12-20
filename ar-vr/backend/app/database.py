@@ -725,6 +725,9 @@ _ADDITIVE_COLUMNS = {
         "is_active": "BOOLEAN DEFAULT TRUE NOT NULL",
         "token_version": "INTEGER DEFAULT 0 NOT NULL",
         "session_ids": "JSON",
+        "failed_login_attempts": "INTEGER DEFAULT 0 NOT NULL",
+        "last_failed_login_at": "TIMESTAMP",
+        "locked_until": "TIMESTAMP",
     },
     "npc_friendships": {
         "memories": "TEXT DEFAULT '[]' NOT NULL",

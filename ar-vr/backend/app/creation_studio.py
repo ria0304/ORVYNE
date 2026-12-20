@@ -849,6 +849,7 @@ def _listing_payload(db: Session, row: database.MarketplaceListings, user_id: Op
         "listing_id": row.listing_id,
         "creation_id": row.creation_id,
         "seller_id": row.seller_id,
+        "mine": bool(user_id and row.seller_id == user_id),
         "category": row.category,
         "title": row.title,
         "description": row.description,
@@ -941,6 +942,61 @@ def delist_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]
     db.commit()
     db.refresh(row)
     return _listing_payload(db, row, user_id)
+
+
+def update_listing(
+    db: Session,
+    user_id: str,
+    listing_id: str,
+    *,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    price_credits: Optional[int] = None,
+    category: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Edit an owned listing's sale terms before or while it is on sale."""
+    row = _listing_row(db, listing_id)
+    if row.seller_id != user_id:
+        raise StudioError(403, "Only the seller can edit this listing")
+    if row.status not in ("active", "pending_review"):
+        raise StudioError(409, "Only an active or pending listing can be edited")
+    changed = False
+    if title is not None:
+        cleaned = _clean_text(title, MAX_TITLE)
+        if not cleaned:
+            raise StudioError(422, "title must contain at least one visible character")
+        row.title = cleaned
+        changed = True
+    if description is not None:
+        row.description = _clean_text(description, MAX_DESCRIPTION)
+        changed = True
+    if price_credits is not None:
+        if isinstance(price_credits, bool) or not isinstance(price_credits, int) or not (1 <= price_credits <= MAX_PRICE):
+            raise StudioError(422, f"price_credits must be an integer between 1 and {MAX_PRICE}")
+        row.price_credits = price_credits
+        changed = True
+    if category is not None:
+        cleaned_category = category.strip().lower()
+        if cleaned_category not in MARKETPLACE_CATEGORIES:
+            raise StudioError(422, f"Unsupported marketplace category: {cleaned_category or '(missing)'}")
+        row.category = cleaned_category
+        changed = True
+    if not changed:
+        raise StudioError(422, "No changes were supplied")
+    db.commit()
+    db.refresh(row)
+    return _listing_payload(db, row, user_id)
+
+
+def list_my_listings(db: Session, user_id: str) -> list[Dict[str, Any]]:
+    """Every listing owned by this seller, in every moderation state."""
+    rows = (
+        db.query(database.MarketplaceListings)
+        .filter_by(seller_id=user_id)
+        .order_by(database.MarketplaceListings.created_at.desc())
+        .all()
+    )
+    return [_listing_payload(db, row, user_id) for row in rows]
 
 
 def search_listings(

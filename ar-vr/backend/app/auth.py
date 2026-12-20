@@ -82,6 +82,12 @@ def verify_password(password: str, stored: str) -> bool:
 # and "wrong password" take the same time.
 _DUMMY_HASH = hash_password("orvyne-timing-equaliser")
 
+# Per-account sign-in protection. IP rate limits stop one source; this stops an
+# attacker spread across many addresses from guessing one account's password.
+LOGIN_MAX_FAILURES = 5
+LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
+LOGIN_LOCKOUT_DURATION = timedelta(minutes=15)
+
 
 # ── Tokens ────────────────────────────────────────────────────────────────────
 
@@ -633,10 +639,51 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(email=email).first()
+        now = datetime.now(timezone.utc)
+        if acct is not None and acct.locked_until is not None:
+            locked_until = _as_utc(acct.locked_until)
+            if locked_until is not None and locked_until > now:
+                retry_after = max(1, int((locked_until - now).total_seconds()))
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many failed sign-in attempts. Try again later.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            # The lockout has expired: start a fresh window.
+            acct.locked_until = None
+            acct.failed_login_attempts = 0
+            acct.last_failed_login_at = None
         ok = verify_password(body.password, acct.password_hash if acct else _DUMMY_HASH)
         if not acct or not ok:
+            if acct is not None:
+                last_failed = _as_utc(acct.last_failed_login_at)
+                attempts = int(acct.failed_login_attempts or 0)
+                if last_failed is None or now - last_failed > LOGIN_FAILURE_WINDOW:
+                    attempts = 0
+                attempts += 1
+                if attempts >= LOGIN_MAX_FAILURES:
+                    acct.locked_until = now + LOGIN_LOCKOUT_DURATION
+                    acct.failed_login_attempts = 0
+                    acct.last_failed_login_at = None
+                    outcome, reason = "failure", "locked_out"
+                else:
+                    acct.failed_login_attempts = attempts
+                    acct.last_failed_login_at = now
+                    outcome, reason = "failure", "bad_credentials"
+                db.commit()
+                log_audit_event(AuditEvent(
+                    event_type="login",
+                    user_id=acct.id,
+                    details={"reason": reason},
+                    outcome=outcome,
+                ), db=db)
             raise HTTPException(status_code=401, detail="Invalid email or password")
-        acct.last_login_at = datetime.now(timezone.utc)
+        # A good sign-in clears any earlier failed-attempt window.
+        if acct.failed_login_attempts or acct.last_failed_login_at or acct.locked_until:
+            acct.failed_login_attempts = 0
+            acct.last_failed_login_at = None
+            acct.locked_until = None
+        acct.last_login_at = now
         db.commit()
         # Anchor the server game clock on first credential login too, so
         # legacy accounts cannot keep farming per-day rewards with invented
@@ -684,6 +731,59 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
             payload["refresh_token"] = refresh_token
             payload["token_type"] = "bearer"  # noqa: S105  (OAuth token type, not a password)
         return payload
+    finally:
+        db.close()
+
+
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/password", summary="Change password while signed in; signs out every other device")
+@limiter.limit("5/minute")
+def change_password(
+    request: Request,
+    response: Response,
+    body: ChangePasswordBody,
+    token: Optional[str] = Depends(oauth2_scheme),
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Change the password after re-checking the current one.
+
+    The device that asks keeps its session. Every other session is revoked,
+    and unused recovery links stop working.
+    """
+    from .session_manager import revoke_other_sessions, session_belongs_to_user
+
+    raw_token = token or request.cookies.get(config.AUTH_COOKIE_NAME)
+    sid = session_id_from_token(raw_token) if raw_token else None
+    db = database.get_db_session()
+    try:
+        acct = db.query(database.Account).filter_by(id=user_id).first()
+        if acct is None or not acct.is_active:
+            raise HTTPException(status_code=401, detail="Account no longer exists")
+        if not verify_password(body.current_password, acct.password_hash):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+        if verify_password(body.new_password, acct.password_hash):
+            raise HTTPException(status_code=422, detail="New password must be different from the current password")
+        acct.password_hash = hash_password(body.new_password)
+        acct.failed_login_attempts = 0
+        acct.last_failed_login_at = None
+        acct.locked_until = None
+        db.query(database.PasswordResetToken).filter_by(account_id=acct.id).delete()
+        keep = sid if sid and session_belongs_to_user(db, sid, user_id) else None
+        revoked = revoke_other_sessions(db, user_id, keep)
+        db.commit()
+        log_audit_event(
+            AuditEvent(
+                event_type="account_password_changed",
+                user_id=user_id,
+                details={"other_sessions_revoked": revoked, "current_session_kept": bool(keep)},
+                outcome="success",
+            )
+        )
+        return {"success": True, "revoked_other_sessions": revoked, "current_session_kept": bool(keep)}
     finally:
         db.close()
 

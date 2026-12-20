@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-20 — Account security pack and live listing edits
+
+Re-verification: gateway pytest **952 passed, 9 skipped**; legacy P1 suite **24 passed**; frontend Vitest **1168 passed in 147 files**; `tsc --noEmit` + production build **passed**; `ruff check` clean; `mypy` clean (159 modules). Playwright this pass: `sso-home` **9 passed**, new `account-security` **1 passed**, `creator-lifecycle` **1 passed**, `account-recovery` **2 passed** (previous pass).
+
+### What changed
+- **Per-account sign-in lockout** — five failed sign-ins in 15 minutes lock that account for 15 minutes. A locked account gets 429 with `Retry-After`, even with the right password. A good sign-in clears the window. Other accounts are unaffected. Added additive columns on `accounts` (`failed_login_attempts`, `last_failed_login_at`, `locked_until`) with an automatic in-place migration. Failed and locked attempts write audit events.
+- **Signed-in password change** — new `POST /api/auth/password` checks the current password, refuses short or unchanged passwords, revokes every other device session while keeping the current one, clears unused recovery tokens, and writes an `account_password_changed` audit event. Settings now has a Change password form. Fixed a SQLite write-lock stall found by the browser test: the session-revoked audit event ran before the commit when only one session existed.
+- **Marketplace listing edits** — new `PATCH /api/marketplace/listings/{listing_id}` (seller-only, active or pending listings only, validated title/description/category/price) and `GET /api/marketplace/my-listings`. Listing payloads now include a `mine` flag. Creator Panel has a "My listings" section with price update and delist, so sellers can change terms without leaving the game.
+- **Tests** — `ar-vr/tests/test_account_security.py` (4 tests), `ar-vr/tests/test_marketplace_listing_updates.py` (2 tests), `ar-vr/frontend/tests/e2e/account-security.spec.ts` (1 browser journey: change password in Settings, old password refused, new password signs in).
+
+### Remaining gaps after this entry (honest)
+- External blockers unchanged: real SMTP delivery, live WYA/TryOn/VELARIS services, Redis presence broker, AI provider keys, physical/mobile devices and performance hardware measurements.
+- No per-device session list or "sign out this device" control in the Settings UI yet; the session list/revoke API exists.
+
 ## 2026-12-19 (late) — Cross-phase acceptance, marketplace refunds and account recovery
 
 Re-verification: gateway pytest **946 passed, 9 skipped**; legacy P1 suite **24 passed**; frontend Vitest **1168 passed in 147 files**; `tsc --noEmit` + production build **passed**; `ruff check` clean; `mypy` clean (159 modules). Playwright this pass: `sso-home` **9 passed**, new `account-recovery` **2 passed**, `creator-lifecycle` **1 passed**, `complete-player-journey` **1 passed**, `careers` **1 passed**, `home-visit` **1 passed**.

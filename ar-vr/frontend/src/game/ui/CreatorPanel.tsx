@@ -360,6 +360,8 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [communities, setCommunities] = useState<CommunityRow[]>([])
   const [creations, setCreations] = useState<CreationRow[]>([])
   const [listings, setListings] = useState<ListingRow[]>([])
+  const [myListings, setMyListings] = useState<ListingRow[]>([])
+  const [listingPriceDrafts, setListingPriceDrafts] = useState<Record<string, number>>({})
   const [owned, setOwned] = useState<OwnedRow[]>([])
   const [refunds, setRefunds] = useState<RefundRow[]>([])
   const [discover, setDiscover] = useState<DiscoveryRow[]>([])
@@ -431,6 +433,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     gw.social.listCommunities().then(setCommunities).catch(() => setCommunities([]))
     gw.creator.listCreations(true).then(setCreations).catch(() => setCreations([]))
     gw.creator.searchListings().then(setListings).catch(() => setListings([]))
+    gw.creator.listMyListings().then(setMyListings).catch(() => setMyListings([]))
     gw.creator.listOwned().then(setOwned).catch(() => setOwned([]))
     gw.creator.listRefunds().then(setRefunds).catch(() => setRefunds([]))
     gw.creator.discoverCreations('', undefined, 'featured').then(result => setDiscover(result.creations)).catch(() => setDiscover([]))
@@ -484,6 +487,22 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     void run(
       () => gw.creator.purchaseListing(listing.listing_id),
       `Bought “${listing.title}” — it is in “I own these” below, ready to place in your home.`,
+    )
+  }
+
+  const updateListingPrice = (listing: ListingRow) => {
+    const draft = listingPriceDrafts[listing.listing_id]
+    const price = Math.max(1, Math.round(typeof draft === 'number' && Number.isFinite(draft) ? draft : listing.price_credits) || 1)
+    void run(
+      () => gw.creator.updateListing(listing.listing_id, { priceCredits: price }),
+      `“${listing.title}” now sells for ${price} ORV — buyers see the new price at once.`,
+    )
+  }
+
+  const delistMine = (listing: ListingRow) => {
+    void run(
+      () => gw.creator.delistListing(listing.listing_id),
+      `“${listing.title}” is off the market. Existing owners keep what they bought.`,
     )
   }
 
@@ -720,6 +739,39 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
           </div>
         </div>
       )) : <p className="ory-note">No active listings match — approved creations from residents will appear here.</p>}
+
+      {myListings.length > 0 && (
+        <>
+          <h3 className="ory-mission-season">My listings</h3>
+          <p className="ory-note">Pending listings wait for admin approval. Active listings can change price or leave the market at any time.</p>
+          {myListings.slice(0, 8).map(listing => (
+            <div key={listing.listing_id} className="ory-friend-row">
+              <strong>{listing.title}</strong>
+              <small>{listing.status.replace('_', ' ')} · {listing.category} · {listing.price_credits} ORV</small>
+              {(listing.status === 'active' || listing.status === 'pending_review') && (
+                <div className="ory-row">
+                  <input
+                    type="number" min={1} max={100000}
+                    value={listingPriceDrafts[listing.listing_id] ?? listing.price_credits}
+                    onChange={event => setListingPriceDrafts(prev => ({ ...prev, [listing.listing_id]: Number(event.target.value) }))}
+                    aria-label={`New price for ${listing.title}`} style={{ width: '5.5rem' }}
+                  />
+                  <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                    onClick={() => updateListingPrice(listing)}>
+                    Update price
+                  </button>
+                  {listing.status === 'active' && (
+                    <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                      onClick={() => delistMine(listing)}>
+                      Delist
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </>
+      )}
 
       {owned.length > 0 && (
         <>

@@ -276,6 +276,7 @@ export function SettingsPanel({
   onDownloadData,
   onDeleteAvatar,
   onDeleteAccount,
+  onChangePassword,
   onClearGuestSave,
 }: {
   soundOn?: boolean
@@ -297,6 +298,7 @@ export function SettingsPanel({
   onDownloadData?: () => Promise<void>
   onDeleteAvatar?: () => Promise<void>
   onDeleteAccount?: () => Promise<void>
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>
   onClearGuestSave?: () => void
 } = {}) {
   const game = sanitiseGameSettings(gameSettings)
@@ -325,6 +327,9 @@ export function SettingsPanel({
   const [accountBusy, setAccountBusy] = useState(false)
   const [accountMessage, setAccountMessage] = useState('')
   const [accountError, setAccountError] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const runAccountAction = async (action: () => Promise<void>) => {
     setAccountBusy(true)
     setAccountError('')
@@ -711,6 +716,38 @@ export function SettingsPanel({
             <p className="ory-note" role="alert">
               This cannot be undone. If you are sure, confirm above — you will be signed out immediately.
             </p>
+          )}
+          {onChangePassword && (
+            <div className="ory-password-change">
+              <h4>Change password</h4>
+              <label>
+                <span>Current password</span>
+                <input type="password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} autoComplete="current-password" />
+              </label>
+              <label>
+                <span>New password (at least 8 characters)</span>
+                <input type="password" value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" />
+              </label>
+              <label>
+                <span>Confirm new password</span>
+                <input type="password" value={confirmNewPassword} onChange={event => setConfirmNewPassword(event.target.value)} autoComplete="new-password" />
+              </label>
+              <button
+                type="button" className="ory-btn ory-btn--ghost"
+                disabled={accountBusy || !currentPassword || !newPassword}
+                onClick={() => void runAccountAction(async () => {
+                  if (newPassword.length < 8) throw new Error('Use at least 8 characters for your new password.')
+                  if (newPassword !== confirmNewPassword) throw new Error('The two new passwords do not match.')
+                  await onChangePassword(currentPassword, newPassword)
+                  setCurrentPassword('')
+                  setNewPassword('')
+                  setConfirmNewPassword('')
+                  setAccountMessage('Password changed. Other devices are signed out.')
+                })}
+              >
+                {accountBusy ? 'Saving…' : 'Change password'}
+              </button>
+            </div>
           )}
           {accountMessage && <p className="ory-note" role="status">{accountMessage}</p>}
           {accountError && <p className="ory-error" role="alert">{accountError}</p>}

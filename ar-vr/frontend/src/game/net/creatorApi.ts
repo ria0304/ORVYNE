@@ -69,6 +69,7 @@ export interface ListingRow {
   review_count?: number
   purchased?: boolean
   wishlisted?: boolean
+  mine?: boolean
   [key: string]: unknown
 }
 
@@ -198,6 +199,36 @@ export async function purchaseListing(listingId: string): Promise<unknown> {
 export async function listOwned(): Promise<OwnedRow[]> {
   const response = await api<{ owned: OwnedRow[] }>('/api/marketplace/owned')
   return response.owned ?? []
+}
+
+/** Every listing I sell, in every moderation state. */
+export async function listMyListings(): Promise<ListingRow[]> {
+  const response = await api<{ listings: ListingRow[] }>('/api/marketplace/my-listings')
+  return response.listings ?? []
+}
+
+/** Edit the terms of one of my listings. */
+export async function updateListing(
+  listingId: string,
+  patch: { priceCredits?: number; title?: string; description?: string; category?: string },
+): Promise<ListingRow> {
+  const body: Record<string, unknown> = {}
+  if (patch.priceCredits !== undefined) body.price_credits = patch.priceCredits
+  if (patch.title !== undefined) body.title = patch.title
+  if (patch.description !== undefined) body.description = patch.description
+  if (patch.category !== undefined) body.category = patch.category
+  return api<ListingRow>(`/api/marketplace/listings/${encodeURIComponent(listingId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
+/** Take one of my active listings off the market. */
+export async function delistListing(listingId: string): Promise<ListingRow> {
+  return api<ListingRow>(`/api/marketplace/listings/${encodeURIComponent(listingId)}/delist`, {
+    method: 'POST',
+    body: '{}',
+  })
 }
 
 /** Open a refund request for one of my marketplace purchases (admin resolves it). */

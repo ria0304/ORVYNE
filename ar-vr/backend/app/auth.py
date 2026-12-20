@@ -807,20 +807,29 @@ class LogoutBody(BaseModel):
 
 @router.get("/sessions", summary="List this user's active and recent sessions")
 @limiter.limit("30/minute")
-def list_sessions(request: Request, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def list_sessions(
+    request: Request,
+    response: Response,
+    token: Optional[str] = Depends(oauth2_scheme),
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
     """List sessions for the authenticated user (no tokens returned)."""
     from .session_manager import list_user_sessions
 
+    raw_token = token or request.cookies.get(config.AUTH_COOKIE_NAME)
+    sid = session_id_from_token(raw_token) if raw_token else None
     db = database.get_db_session()
     try:
-        return {"sessions": list_user_sessions(db, user_id)}
+        return {"sessions": list_user_sessions(db, user_id, current_session_id=sid)}
     finally:
         db.close()
 
 
 @router.post("/sessions/revoke", summary="Revoke a specific session (must belong to the user)")
 @limiter.limit("30/minute")
-def revoke_session_endpoint(request: Request, body: LogoutBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def revoke_session_endpoint(
+    request: Request, response: Response, body: LogoutBody, user_id: str = Depends(get_current_user)
+) -> Dict[str, Any]:
     from .session_manager import revoke_session
 
     if not body.session_id:

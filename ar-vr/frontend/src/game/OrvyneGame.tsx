@@ -271,6 +271,18 @@ function GameShell() {
     })
   }, [])
 
+  const handleListSessions = useCallback(async () => {
+    const data = await api<{ sessions: import('./screens/Screens').AccountSession[] }>('/api/auth/sessions')
+    return data.sessions ?? []
+  }, [])
+
+  const handleRevokeSession = useCallback(async (sessionId: string) => {
+    await api('/api/auth/sessions/revoke', {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionId }),
+    })
+  }, [])
+
   const handleClearGuestSave = useCallback(() => {
     try { globalThis.localStorage?.removeItem('ory-guest-avatar') } catch { /* storage unavailable */ }
     clearResumeSave()
@@ -716,6 +728,8 @@ function GameShell() {
         onDeleteAvatar={handleDeleteAvatar}
         onDeleteAccount={handleDeleteAccount}
         onChangePassword={handleChangePassword}
+        onListSessions={handleListSessions}
+        onRevokeSession={handleRevokeSession}
         onClearGuestSave={handleClearGuestSave}
         qualityTier={settings.qualityTier}
         effectiveTier={settings.effectiveTier}

@@ -14,6 +14,30 @@ import {
 } from '../../lib/avatarModel'
 import { PhotoAvatarFlow } from './PhotoAvatarFlow'
 
+export type AccountSession = {
+  session_id: string
+  status: string
+  created_at: string | null
+  expires_at: string | null
+  last_activity_at: string | null
+  device_info?: { user_agent?: string; ip?: string } | null
+  current?: boolean
+}
+
+function describeDevice(agent: string | undefined): string {
+  if (!agent) return 'Unknown device'
+  const browser = /Edg\//.test(agent) ? 'Edge' : /Chrome\//.test(agent) ? 'Chrome' : /Firefox\//.test(agent) ? 'Firefox' : /Safari\//.test(agent) ? 'Safari' : 'Browser'
+  const os = /Android/.test(agent) ? 'Android' : /iPhone|iPad/.test(agent) ? 'iOS' : /Windows/.test(agent) ? 'Windows' : /Mac OS X|Macintosh/.test(agent) ? 'macOS' : /Linux/.test(agent) ? 'Linux' : 'unknown system'
+  return `${browser} on ${os}`
+}
+
+function formatSessionTime(value: string | null | undefined): string {
+  if (!value) return 'unknown time'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'unknown time'
+  return date.toLocaleString()
+}
+
 export function TitleScreen({
   savedName, canContinue, onNew, onContinue, onSettings, resumeHint,
 }: {
@@ -277,6 +301,8 @@ export function SettingsPanel({
   onDeleteAvatar,
   onDeleteAccount,
   onChangePassword,
+  onListSessions,
+  onRevokeSession,
   onClearGuestSave,
 }: {
   soundOn?: boolean
@@ -299,6 +325,8 @@ export function SettingsPanel({
   onDeleteAvatar?: () => Promise<void>
   onDeleteAccount?: () => Promise<void>
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>
+  onListSessions?: () => Promise<AccountSession[]>
+  onRevokeSession?: (sessionId: string) => Promise<void>
   onClearGuestSave?: () => void
 } = {}) {
   const game = sanitiseGameSettings(gameSettings)
@@ -330,6 +358,60 @@ export function SettingsPanel({
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [sessions, setSessions] = useState<AccountSession[] | null>(null)
+  const [sessionsBusy, setSessionsBusy] = useState(false)
+  const loadSessions = async () => {
+    if (!onListSessions) return
+    setSessionsBusy(true)
+    setAccountError('')
+    try {
+      setSessions(await onListSessions())
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Devices could not be loaded right now.')
+    } finally {
+      setSessionsBusy(false)
+    }
+  }
+  useEffect(() => {
+    if (!isGuest && onListSessions) void loadSessions()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isGuest, onListSessions])
+  const revokeOne = async (sessionId: string) => {
+    if (!onRevokeSession) return
+    setSessionsBusy(true)
+    setAccountError('')
+    setAccountMessage('')
+    try {
+      await onRevokeSession(sessionId)
+      setSessions(prev => prev ? prev.map(s => s.session_id === sessionId ? { ...s, status: 'revoked' } : s) : prev)
+      setAccountMessage('That device is signed out.')
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'That device could not be signed out.')
+    } finally {
+      setSessionsBusy(false)
+    }
+  }
+  const revokeOthers = async () => {
+    if (!onRevokeSession || !sessions) return
+    const targets = sessions.filter(s => s.status === 'active' && !s.current)
+    if (!targets.length) return
+    setSessionsBusy(true)
+    setAccountError('')
+    setAccountMessage('')
+    const revokedIds = new Set<string>()
+    try {
+      for (const session of targets) {
+        await onRevokeSession(session.session_id)
+        revokedIds.add(session.session_id)
+      }
+      setAccountMessage(revokedIds.size === 1 ? '1 other device is signed out.' : `${revokedIds.size} other devices are signed out.`)
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Not every device could be signed out.')
+    } finally {
+      setSessions(prev => prev ? prev.map(s => revokedIds.has(s.session_id) ? { ...s, status: 'revoked' } : s) : prev)
+      setSessionsBusy(false)
+    }
+  }
   const runAccountAction = async (action: () => Promise<void>) => {
     setAccountBusy(true)
     setAccountError('')
@@ -716,6 +798,39 @@ export function SettingsPanel({
             <p className="ory-note" role="alert">
               This cannot be undone. If you are sure, confirm above — you will be signed out immediately.
             </p>
+          )}
+          {onListSessions && sessions && (
+            <div className="ory-sessions">
+              <h4>Devices &amp; sessions</h4>
+              <p className="ory-note">Devices signed in to this account. Signing one out ends its session at once.</p>
+              <ul className="ory-session-list">
+                {sessions.map(session => (
+                  <li key={session.session_id} className="ory-session-row">
+                    <div>
+                      <strong>{describeDevice(session.device_info?.user_agent)}</strong>
+                      {session.current && <span className="ory-session-badge">This device</span>}
+                      <span className="ory-session-meta">
+                        {session.status === 'active' ? 'Active' : session.status === 'revoked' ? 'Signed out' : session.status === 'expired' ? 'Expired' : session.status}
+                        {' · '}Last active {formatSessionTime(session.last_activity_at ?? session.created_at)}
+                      </span>
+                    </div>
+                    {session.status === 'active' && !session.current && onRevokeSession && (
+                      <button
+                        type="button" className="ory-btn ory-btn--ghost" disabled={sessionsBusy}
+                        onClick={() => void revokeOne(session.session_id)}
+                      >
+                        Sign out
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {onRevokeSession && sessions.some(s => s.status === 'active' && !s.current) && (
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={sessionsBusy} onClick={() => void revokeOthers()}>
+                  Sign out other devices
+                </button>
+              )}
+            </div>
           )}
           {onChangePassword && (
             <div className="ory-password-change">

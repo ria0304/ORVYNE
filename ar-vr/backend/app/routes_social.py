@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from . import database, presence
 from .auth import get_current_user
@@ -662,7 +662,10 @@ def social_list_mutes(auth_user_id: str = Depends(get_current_user)) -> Dict[str
 @router.post("/api/social/report", tags=["social"], summary="Report a user for moderation review")
 @limiter.limit("5/minute")
 def social_report_user(
-    request: Request, body: ReportUserBody, auth_user_id: str = Depends(get_current_user)
+    request: Request,
+    response: Response,
+    body: ReportUserBody,
+    auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     if body.target_user_id == auth_user_id:
         raise HTTPException(status_code=422, detail="Cannot report yourself")

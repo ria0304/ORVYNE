@@ -101,6 +101,13 @@
 .ory-settings dt { color: var(--ory-muted); font-size: var(--ory-text-sm); }
 .ory-settings dd { margin: 0; font-size: var(--ory-text-sm); text-align: right; color: var(--ory-text); }
 .ory-settings p { color: var(--ory-muted); font-size: var(--ory-text-sm); line-height: 1.6; }
+.ory-sessions { margin-top: 12px; }
+.ory-sessions h4 { font-size: 0.95rem; margin: 0 0 6px; color: var(--ory-text); }
+.ory-session-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ory-session-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--ory-radius-sm); border: 1px solid var(--ory-line); background: var(--ory-glass); }
+.ory-session-row strong { display: block; font-size: var(--ory-text-sm); font-weight: 500; color: var(--ory-text); }
+.ory-session-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: var(--ory-text-xxs, 0.68rem); color: var(--ory-gold); border: 1px solid var(--ory-gold); }
+.ory-session-meta { display: block; margin-top: 2px; font-size: var(--ory-text-xs); color: var(--ory-muted); }
 
 .ory-result { display: flex; flex-direction: column; gap: 14px; }
 .ory-result > strong { font-family: var(--ory-font-display); font-size: 2rem; font-weight: 500; color: var(--ory-gold-bright); }

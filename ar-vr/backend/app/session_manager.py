@@ -270,20 +270,37 @@ def cleanup_expired_sessions(db: Session, older_than_days: int = 7) -> int:
     return count
 
 
-def list_user_sessions(db: Session, user_id: str) -> list[Dict[str, Any]]:
-    """List a user's sessions with metadata (no tokens)."""
+def list_user_sessions(
+    db: Session,
+    user_id: str,
+    current_session_id: Optional[str] = None,
+) -> list[Dict[str, Any]]:
+    """List a user's sessions with metadata (no tokens).
+
+    A session past its expiry is reported as ``expired`` even before the next
+    request lazily marks it, and ``current`` flags the session making the call
+    so the client can separate this device from the rest.
+    """
     rows = db.query(UserSession).filter_by(user_id=user_id).order_by(UserSession.created_at.desc()).all()
-    return [
-        {
-            "session_id": row.session_id,
-            "status": row.status,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-            "expires_at": row.expires_at.isoformat() if row.expires_at else None,
-            "last_activity_at": row.last_activity_at.isoformat() if row.last_activity_at else None,
-            "device_info": row.device_info,
-        }
-        for row in rows
-    ]
+    now = _now()
+    sessions: list[Dict[str, Any]] = []
+    for row in rows:
+        status = row.status
+        expires = _as_utc(row.expires_at)
+        if status == "active" and expires is not None and expires <= now:
+            status = "expired"
+        sessions.append(
+            {
+                "session_id": row.session_id,
+                "status": status,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+                "last_activity_at": row.last_activity_at.isoformat() if row.last_activity_at else None,
+                "device_info": row.device_info or {},
+                "current": bool(current_session_id and row.session_id == current_session_id),
+            }
+        )
+    return sessions
 
 
 def session_belongs_to_user(db: Session, session_id: str, user_id: str) -> bool:

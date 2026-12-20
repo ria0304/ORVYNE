@@ -38,7 +38,7 @@ Feature work is secondary to those gates until they are green.
 - UI register → title can still be slow while services are cold (the smoke suite passes on a warm harness; the full suite remains the arbiter).
 - Redis presence is exercised only where a broker is available (CI); local runs use the database outbox.
 - Downstream WYA/TryOn/VELARIS flows require those services to be running; unavailable services are reported honestly rather than faked.
-- Sign-in has per-IP rate limits and per-account lockout (5 failures in 15 minutes locks that account for 15 minutes). Signed-in password change revokes every other session; there is no per-device session list in the Settings UI yet (the sessions API exists).
+- Sign-in has per-IP rate limits and per-account lockout (5 failures in 15 minutes locks that account for 15 minutes). Signed-in password change revokes every other session. Settings lists devices and sessions, marks the current device, and can sign out one device or all other devices.
 - Account recovery is implemented end to end (single-use expiring tokens, session revocation, audit events) and tested with a fake mail transport. Real email delivery needs `SMTP_HOST`/`SMTP_FROM` (and credentials) configured; without them the endpoint honestly answers 503. Real SMTP delivery was not verified here.
 - Multiplayer is partial: presence, social state and shared editing work; full movement sync between every scene is incomplete.
 - Avatar generation is parametric/photo-derived, not photogrammetry; VELARIS trained classifiers and live model providers are optional upgrades.

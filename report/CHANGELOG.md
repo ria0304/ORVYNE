@@ -4,6 +4,16 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-20 (later) — Device sessions in Settings and two crashing rate-limited routes
+
+Verification this pass: gateway targeted tests **25 passed** (`test_account_security.py`, `test_account_recovery.py`, `test_economy.py`), including a new session-list/revoke test; frontend `tsc --noEmit` + production build **passed**; `eslint` on changed files **0 errors**; `ruff check` on changed files clean. Full suites were green before this pass (954 passed, 9 skipped; Vitest 1168 passed).
+
+### What changed
+- **Devices & sessions in Settings** — Settings now lists the account's sessions (device label from the user agent, status, last activity), marks "This device", and offers per-device "Sign out" plus "Sign out other devices". Uses the existing `/api/auth/sessions` and `/api/auth/sessions/revoke` endpoints through new gateway handlers in `OrvyneGame.tsx`.
+- **Sessions API** — `GET /api/auth/sessions` now marks which row is the caller's session (`current`), and reports a past-expiry active row as `expired` without waiting for the next request to touch it. `list_user_sessions` takes an optional `current_session_id`.
+- **Fixed real crashes in rate-limited routes** — slowapi's header injection raised `parameter response must be an instance of starlette.responses.Response` on three rate-limited sync routes that returned a dict without a `response: Response` parameter: `GET /api/auth/sessions`, `POST /api/auth/sessions/revoke` and `POST /api/social/report`. These endpoints returned 500 whenever called; all three now take `response: Response`.
+- **Tests** — added `test_session_list_marks_current_and_revokes_another_device` to `ar-vr/tests/test_account_security.py` (current marker, no token leakage, revoke another device, cross-user refusal).
+
 ## 2026-12-20 — Account security pack and live listing edits
 
 Re-verification: gateway pytest **952 passed, 9 skipped**; legacy P1 suite **24 passed**; frontend Vitest **1168 passed in 147 files**; `tsc --noEmit` + production build **passed**; `ruff check` clean; `mypy` clean (159 modules). Playwright this pass: `sso-home` **9 passed**, new `account-security` **1 passed**, `creator-lifecycle` **1 passed**, `account-recovery` **2 passed** (previous pass).

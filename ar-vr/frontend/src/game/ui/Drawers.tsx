@@ -93,6 +93,8 @@ interface Props {
   onDeleteAvatar?: () => Promise<void>
   onDeleteAccount?: () => Promise<void>
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>
+  onListSessions?: () => Promise<import('../screens/Screens').AccountSession[]>
+  onRevokeSession?: (sessionId: string) => Promise<void>
   onClearGuestSave?: () => void
   onEndVisit?: () => void
   visitingSessionId?: string | null
@@ -568,6 +570,8 @@ export function Drawers(props: Props) {
             onDeleteAvatar={props.onDeleteAvatar}
             onDeleteAccount={props.onDeleteAccount}
             onChangePassword={props.onChangePassword}
+            onListSessions={props.onListSessions}
+            onRevokeSession={props.onRevokeSession}
             onClearGuestSave={props.onClearGuestSave}
           />
         )}

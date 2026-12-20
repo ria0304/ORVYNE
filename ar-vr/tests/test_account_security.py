@@ -179,3 +179,47 @@ def test_password_change_requires_authentication(isolated_client):
         json={"current_password": "whatever", "new_password": "new-password-2"},
     )
     assert res.status_code == 401
+
+
+def test_session_list_marks_current_and_revokes_another_device(isolated_client):
+    client = isolated_client
+    email, password = "devices@example.com", "device-password-1"
+    first = _register(client, email, password)
+    first_token = first["access_token"]
+    second = _login(client, email, password)
+    assert second.status_code == 200, second.text
+    second_token = second.json()["access_token"]
+
+    listed = client.get("/api/auth/sessions", headers=_bearer(first_token))
+    assert listed.status_code == 200, listed.text
+    sessions = listed.json()["sessions"]
+    assert len(sessions) == 2
+    current = [s for s in sessions if s["current"]]
+    others = [s for s in sessions if not s["current"]]
+    assert len(current) == 1 and len(others) == 1
+    assert current[0]["status"] == "active"
+    assert current[0]["device_info"] is not None
+    # No token material leaks through the listing.
+    assert all("token" not in key for s in sessions for key in s)
+
+    # The current device signs the other session out by id.
+    revoked = client.post(
+        "/api/auth/sessions/revoke",
+        headers=_bearer(first_token),
+        json={"session_id": others[0]["session_id"]},
+    )
+    assert revoked.status_code == 200, revoked.text
+    assert client.get("/api/auth/me", headers=_bearer(second_token)).status_code == 401
+    assert client.get("/api/auth/me", headers=_bearer(first_token)).status_code == 200
+
+    # Another user's session cannot be revoked.
+    stranger = _register(client, "device-stranger@example.com", "stranger-password-1")
+    cross = client.post(
+        "/api/auth/sessions/revoke",
+        headers=_bearer(stranger["access_token"]),
+        json={"session_id": current[0]["session_id"]},
+    )
+    assert cross.status_code == 403
+
+    after = client.get("/api/auth/sessions", headers=_bearer(first_token)).json()["sessions"]
+    assert any(s["session_id"] == others[0]["session_id"] and s["status"] == "revoked" for s in after)

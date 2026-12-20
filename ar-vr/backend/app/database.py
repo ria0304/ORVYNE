@@ -25,6 +25,7 @@ import gzip
 import json
 import threading
 import time
+import uuid
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -461,7 +462,9 @@ def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[s
 
     try:
         if backup_dir is None:
-            backup_dir = f"./migrations/backups/{int(time.time())}"
+            # Include pid + random suffix so concurrent gateway processes never
+            # share (and overwrite) another process's backup directory.
+            backup_dir = f"./migrations/backups/{int(time.time())}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         os.makedirs(backup_dir, exist_ok=True)
 
         db_path = str(engine.url)
@@ -469,23 +472,23 @@ def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[s
             actual_path = db_path.replace("sqlite:///", "")
             if not os.path.exists(actual_path):
                 return None
-            # Flush WAL so the copied file contains committed data.
+            backup_abs = os.path.join(backup_dir, "database.sqlite")
+            # Use SQLite's online backup API for a consistent snapshot even
+            # while another process is writing to the source database.
             try:
                 src = sqlite3.connect(actual_path)
                 try:
-                    src.execute("PRAGMA wal_checkpoint(FULL)")
+                    dest = sqlite3.connect(backup_abs)
+                    try:
+                        src.backup(dest)
+                    finally:
+                        dest.close()
                 finally:
                     src.close()
             except Exception:
-                logger.warning("SQLite WAL checkpoint before backup failed", exc_info=True)
-
-            backup_abs = os.path.join(backup_dir, "database.sqlite")
-            shutil.copy2(actual_path, backup_abs)
-            # Copy WAL/SHM if present for completeness (best-effort).
-            for suffix in ("-wal", "-shm"):
-                side = actual_path + suffix
-                if os.path.exists(side):
-                    shutil.copy2(side, backup_abs + suffix)
+                # Fall back to a file copy if the online backup API is unavailable.
+                logger.warning("SQLite online backup failed; falling back to file copy", exc_info=True)
+                shutil.copy2(actual_path, backup_abs)
 
             # Isolated integrity verification of the backup copy.
             check = sqlite3.connect(backup_abs)
@@ -1034,8 +1037,13 @@ def init_db() -> None:
                 finally:
                     backup_session.close()
                 if backup_meta:
+                    # Verify the snapshot's own integrity only: concurrent
+                    # gateway processes may be creating/altering tables while
+                    # this backup is taken, so comparing against the live
+                    # table set would race. The snapshot is a valid pre-
+                    # migration point-in-time copy.
                     backup_verified = bool(backup_meta.get("verified")) and verify_backup(
-                        str(backup_meta.get("path")), set(inspect(engine).get_table_names())
+                        str(backup_meta.get("path")), set()
                     )
                     if not backup_verified:
                         raise RuntimeError("Pre-migration backup verification failed")

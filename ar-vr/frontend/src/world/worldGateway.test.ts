@@ -80,6 +80,34 @@ describe('world gateway adapter', () => {
     })
   })
 
+  it('creates parties, invites, coordinates travel and arrives through the gateway', async () => {
+    api.mockResolvedValueOnce({ party: { party_id: 'prty_1', leader_id: 'u1' } })
+      .mockResolvedValueOnce({ invite: { invite_id: 'pinv_1', party_id: 'prty_1', invitee_id: 'u2' } })
+      .mockResolvedValueOnce({ party: { party_id: 'prty_1', travel_id: 'ptrv_1', travel_state: 'gathering' } })
+      .mockResolvedValueOnce({ party: { party_id: 'prty_1', travel_id: 'ptrv_1', travel_state: 'ready' } })
+      .mockResolvedValueOnce({ arrived: true, already: false, party: { party_id: 'prty_1' }, world_session: { destination_id: 'orvyne-museum' } })
+    const gateway = createWorldGateway()
+    const party = await gateway.createParty('Lantern Walkers')
+    const invite = await gateway.inviteToParty(party.party_id, 'u2')
+    await gateway.proposePartyTravel('prty_1', 'orvyne-museum', 'interior')
+    await gateway.setPartyTravelReady('prty_1', true, 'ptrv_1')
+    const arrival = await gateway.arrivePartyTravel('prty_1', 'ptrv_1')
+    expect(invite.invite_id).toBe('pinv_1')
+    expect(arrival.arrived).toBe(true)
+    expect(api.mock.calls.map(call => call[0])).toEqual([
+      '/api/parties',
+      '/api/parties/prty_1/invite',
+      '/api/parties/prty_1/travel',
+      '/api/parties/prty_1/travel/ready',
+      '/api/parties/prty_1/travel/arrive',
+    ])
+    expect(JSON.parse((api.mock.calls[0][1] as { body: string }).body)).toEqual({ name: 'Lantern Walkers' })
+    expect(JSON.parse((api.mock.calls[1][1] as { body: string }).body)).toEqual({ user_id: 'u2' })
+    expect(JSON.parse((api.mock.calls[2][1] as { body: string }).body)).toEqual({ destination_id: 'orvyne-museum', destination_kind: 'interior' })
+    expect(JSON.parse((api.mock.calls[3][1] as { body: string }).body)).toEqual({ ready: true, travel_id: 'ptrv_1' })
+    expect(JSON.parse((api.mock.calls[4][1] as { body: string }).body)).toEqual({ travel_id: 'ptrv_1' })
+  })
+
   it('propagates gateway failures instead of inventing a result', async () => {
     api.mockRejectedValueOnce(new Error('401 Unauthorized'))
     await expect(createWorldGateway().enterDestination('x', 'interior')).rejects.toThrow(/401/)

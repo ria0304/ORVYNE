@@ -557,6 +557,48 @@ class PresenceHub(ActivityMixin):
         await self.broadcast(message, exclude=exclude, scope=scope)
         await self.publish_event(kind, scope, message)
 
+    async def send_to_users(self, user_ids: List[str], message: Dict[str, Any]) -> None:
+        """Send a targeted payload to locally connected users only."""
+        targets = {uid for uid in user_ids if isinstance(uid, str)}
+        if not targets:
+            return
+        async with self._lock:
+            local = [(uid, self._sockets.get(uid)) for uid in targets]
+            local = [(uid, socket) for uid, socket in local if socket is not None]
+        dead: List[str] = []
+        for uid, socket in local:
+            try:
+                await socket.send_json(message)
+            except Exception:  # noqa: BLE001 - drop dead targeted sockets best-effort
+                dead.append(uid)
+        for uid in dead:
+            removed, dead_scope, shared_closed = await self.leave(uid)
+            if removed and dead_scope is not None:
+                await self.broadcast({"type": "leave", "user_id": uid}, scope=dead_scope)
+                if shared_closed:
+                    await self.publish_event("leave", dead_scope, {"type": "leave", "user_id": uid})
+
+    async def notify_party_users(self, user_ids: List[str], message: Dict[str, Any]) -> None:
+        """Deliver a party update locally and via the outbox to other workers.
+
+        The synthetic public ``city`` scope is only an outbox transport: every
+        worker filters delivery to the explicit target user IDs in the payload.
+        """
+        targets = sorted({uid for uid in user_ids if isinstance(uid, str)})
+        if not targets:
+            return
+        await self.send_to_users(targets, message)
+        if self._store is not None:
+            try:
+                self._store.publish(
+                    "city",
+                    self.instance_id,
+                    "party",
+                    {"user_ids": targets, "party_message": message},
+                )
+            except Exception:
+                logger.warning("Party update could not be published", exc_info=True)
+
     async def publish_event(self, kind: str, scope: Optional[str], message: Dict[str, Any]) -> None:
         """Write an event to the shared outbox without re-broadcasting locally."""
         if self._store is None or scope is None:
@@ -687,6 +729,14 @@ class PresenceHub(ActivityMixin):
             return
         message = payload.get("message")
         if not isinstance(message, dict) or not isinstance(scope, str):
+            return
+        if kind == "party":
+            targets = payload.get("user_ids")
+            if isinstance(targets, list) and isinstance(payload.get("party_message"), dict):
+                await self.send_to_users(
+                    [uid for uid in targets if isinstance(uid, str)],
+                    payload["party_message"],
+                )
             return
         if kind == "activity":
             if await self._apply_remote_activity(message, scope):

@@ -568,6 +568,14 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 .ory-commission p { margin: 0; font-size: 12px; line-height: 1.45; }
 .ory-commission .ory-row { flex-wrap: wrap; }
 .ory-commission .ory-btn { text-align: left; }
+.ory-party-section { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.ory-party-section:first-of-type { padding-top: 0; border-top: 0; }
+.ory-party-section .ory-row { flex-wrap: wrap; align-items: center; gap: 6px; }
+.ory-party-section input, .ory-party-section select {
+  min-height: 34px; padding: 6px 9px; border-radius: var(--ory-radius-sm, 8px);
+  border: 1px solid var(--ory-line); background: rgba(12, 13, 18, 0.72); color: var(--ory-text);
+}
+.ory-party-roster { display: flex; flex-direction: column; gap: 4px; }
 
 /* Crafting: world station prompt + station workspace dialog (restored shell UI). */
 .ory-station-prompt {

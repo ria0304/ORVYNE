@@ -43,6 +43,18 @@ export interface WorldGateway extends WorldServicePort {
   loadCommission(destinationId: string): Promise<DestinationCommission>
   startCommission(destinationId: string): Promise<DestinationCommission>
   answerCommission(destinationId: string, commissionId: string, roundIndex: number, choiceId: string): Promise<DestinationCommissionAnswer>
+  loadParty(): Promise<PartyMe>
+  createParty(name: string): Promise<PartyState>
+  inviteToParty(partyId: string, userId: string): Promise<PartyInviteSummary>
+  respondPartyInvite(inviteId: string, accept: boolean): Promise<{ invite_id: string; status: string; party: PartyState | null }>
+  leaveParty(partyId: string): Promise<{ left: boolean; disbanded: boolean; party: PartyState | null }>
+  kickPartyMember(partyId: string, userId: string): Promise<{ kicked: string; party: PartyState }>
+  promotePartyMember(partyId: string, userId: string): Promise<{ party: PartyState }>
+  disbandParty(partyId: string): Promise<{ disbanded: boolean; party: null }>
+  proposePartyTravel(partyId: string, destinationId: string, destinationKind?: string): Promise<PartyState>
+  setPartyTravelReady(partyId: string, ready: boolean, travelId?: string | null): Promise<PartyState>
+  arrivePartyTravel(partyId: string, travelId: string): Promise<PartyTravelArrival>
+  cancelPartyTravel(partyId: string): Promise<PartyState>
   loadWorldState(): Promise<WorldStateRestore>
   saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void>
 }
@@ -111,6 +123,55 @@ export interface DestinationCommissionAnswer {
   replayed: boolean
   focus_delta: number
   round_delta: number
+}
+
+export interface PartyMember {
+  user_id: string
+  display_name: string
+  role: 'leader' | 'member'
+  travel_ready: boolean
+  arrived: boolean
+  joined_at: string | null
+}
+
+export interface PartyState {
+  party_id: string
+  name: string
+  status: 'active' | 'disbanded'
+  leader_id: string
+  max_members: number
+  destination_id: string | null
+  destination_kind: string
+  travel_id: string | null
+  travel_state: 'idle' | 'gathering' | 'ready' | 'arrived'
+  created_at: string | null
+  updated_at: string | null
+  members: PartyMember[]
+}
+
+export interface PartyInviteSummary {
+  invite_id: string
+  party_id: string
+  party_name: string
+  inviter_id: string
+  inviter_name?: string
+  invitee_id?: string
+  status?: string
+  member_count?: number
+  max_members?: number
+  created_at: string | null
+}
+
+export interface PartyMe {
+  party: PartyState | null
+  invites: PartyInviteSummary[]
+}
+
+export interface PartyTravelArrival {
+  arrived: boolean
+  already: boolean
+  party: PartyState
+  world_session: DestinationSessionView | null
 }
 
 interface RawObjectResult {
@@ -227,6 +288,86 @@ export function createWorldGateway(): WorldGateway {
           body: JSON.stringify({ commission_id: commissionId, round_index: roundIndex, choice_id: choiceId }),
         },
       )
+    },
+
+    loadParty(): Promise<PartyMe> {
+      return api<PartyMe>('/api/parties/me')
+    },
+
+    async createParty(name: string): Promise<PartyState> {
+      const result = await api<{ party: PartyState }>('/api/parties', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      })
+      return result.party
+    },
+
+    async inviteToParty(partyId: string, userId: string): Promise<PartyInviteSummary> {
+      const result = await api<{ invite: PartyInviteSummary }>(
+        `/api/parties/${encodeURIComponent(partyId)}/invite`,
+        { method: 'POST', body: JSON.stringify({ user_id: userId }) },
+      )
+      return result.invite
+    },
+
+    respondPartyInvite(inviteId: string, accept: boolean): Promise<{ invite_id: string; status: string; party: PartyState | null }> {
+      return api(`/api/parties/invites/${encodeURIComponent(inviteId)}/respond`, {
+        method: 'POST',
+        body: JSON.stringify({ accept }),
+      })
+    },
+
+    leaveParty(partyId: string): Promise<{ left: boolean; disbanded: boolean; party: PartyState | null }> {
+      return api(`/api/parties/${encodeURIComponent(partyId)}/leave`, { method: 'POST' })
+    },
+
+    kickPartyMember(partyId: string, userId: string): Promise<{ kicked: string; party: PartyState }> {
+      return api(`/api/parties/${encodeURIComponent(partyId)}/kick`, {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId }),
+      })
+    },
+
+    promotePartyMember(partyId: string, userId: string): Promise<{ party: PartyState }> {
+      return api(`/api/parties/${encodeURIComponent(partyId)}/promote`, {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId }),
+      })
+    },
+
+    disbandParty(partyId: string): Promise<{ disbanded: boolean; party: null }> {
+      return api(`/api/parties/${encodeURIComponent(partyId)}`, { method: 'DELETE' })
+    },
+
+    async proposePartyTravel(partyId: string, destinationId: string, destinationKind = 'interior'): Promise<PartyState> {
+      const result = await api<{ party: PartyState }>(
+        `/api/parties/${encodeURIComponent(partyId)}/travel`,
+        { method: 'POST', body: JSON.stringify({ destination_id: destinationId, destination_kind: destinationKind }) },
+      )
+      return result.party
+    },
+
+    async setPartyTravelReady(partyId: string, ready: boolean, travelId?: string | null): Promise<PartyState> {
+      const result = await api<{ party: PartyState }>(
+        `/api/parties/${encodeURIComponent(partyId)}/travel/ready`,
+        { method: 'POST', body: JSON.stringify({ ready, travel_id: travelId ?? null }) },
+      )
+      return result.party
+    },
+
+    arrivePartyTravel(partyId: string, travelId: string): Promise<PartyTravelArrival> {
+      return api(`/api/parties/${encodeURIComponent(partyId)}/travel/arrive`, {
+        method: 'POST',
+        body: JSON.stringify({ travel_id: travelId }),
+      })
+    },
+
+    async cancelPartyTravel(partyId: string): Promise<PartyState> {
+      const result = await api<{ party: PartyState }>(
+        `/api/parties/${encodeURIComponent(partyId)}/travel/cancel`,
+        { method: 'POST' },
+      )
+      return result.party
     },
 
     loadWorldState(): Promise<WorldStateRestore> {

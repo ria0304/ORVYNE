@@ -681,6 +681,7 @@ from .models_inventory import *  # noqa: F403
 from .models_journey import *  # noqa: F403
 from .models_luna_state import *  # noqa: F403
 from .models_npc_depth import *  # noqa: F403
+from .models_parties import *  # noqa: F403
 from .models_presence import *  # noqa: F403
 from .models_social import *  # noqa: F403
 from .models_style import *  # noqa: F403

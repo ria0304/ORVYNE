@@ -8,7 +8,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from . import appearance_service, config, creation_studio, database, presence, presence_store
+from . import appearance_service, config, creation_studio, database, presence, presence_store, world_parties
 from .auth import get_current_user, session_id_from_token, user_id_from_token
 from .gateway_helpers import _record_activity, _require_admin
 from .routes_social import _active_home_visit_session, _are_friends, _home_visit_allowed, _is_blocked, _is_muted
@@ -425,6 +425,14 @@ async def world_presence(
                                 },
                                 dedupe_key=f"shared-{payload.get('activity_id')}-{participant_id}",
                             )
+                        try:
+                            world_parties.settle_shared_activity_rewards(
+                                str(payload.get("activity_id") or ""),
+                                str(payload.get("kind") or ""),
+                                participant_ids,
+                            )
+                        except Exception:
+                            logger.warning("Party group reward settlement failed", exc_info=True)
                 elif error and error not in ("invalid_activity", "not_in_scope"):
                     await websocket.send_json({"type": "activity_error", "action": "finish", "error": error})
                 continue

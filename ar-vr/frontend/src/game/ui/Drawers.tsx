@@ -27,6 +27,7 @@ import { DESTINATION_SITES } from '../world/destinations'
 import { destinationActivityProgress, loadCompletions } from '../../lib/destinationActivities'
 import { CraftingPanel } from './CraftingPanel'
 import { DestinationCommissionCard } from './DestinationCommissionCard'
+import { PartyCard } from './PartyCard'
 import { InventoryPanel } from './InventoryPanel'
 import { emptyCraftingState, type CraftingState } from '../../lib/crafting'
 
@@ -443,6 +444,7 @@ export function Drawers(props: Props) {
         {drawer === 'map' && (
           <>
             <p className="ory-lead">The Lane at a glance — distances update as you walk. “Guide me” asks Luna for the way; roads themselves are walked, never teleported.</p>
+            <PartyCard onDestinationTravel={(id) => { props.onDestinationTravel?.(id); onClose() }} />
             {Object.entries(LANE_MISSION_LOCATIONS).map(([id, place]) => {
               const metres = props.playerPos ? metersBetween(props.playerPos.x, props.playerPos.z, place.x, place.z) : null
               return (

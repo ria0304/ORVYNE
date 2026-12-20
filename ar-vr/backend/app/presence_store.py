@@ -384,39 +384,44 @@ class DatabasePresenceStore(PresenceStore):
         finally:
             db.close()
 
-    def force_rebalance_sessions(self, target_instance_id: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
-        """Force rebalance sessions from an unhealthy instance to a target instance.
+    def force_rebalance_sessions(
+        self,
+        source_instance_id: str,
+        target_instance_id: Optional[str] = None,
+        now: Optional[float] = None,
+    ) -> List[Dict[str, Any]]:
+        """Move open sessions from an unhealthy instance to a healthy target.
 
-        This is called by a healthy instance to take over sessions from an unhealthy
-        instance.  The sessions are marked as available on the target instance without
-        closing them on the source (the source instance may recover and sessions can
-        be migrated back).
+        Called by a healthy instance to take over sessions from an instance that
+        stopped sending heartbeats. The sessions are re-homed onto the target
+        instance and their heartbeat is refreshed, so other instances stop
+        treating the users as attached to the dead instance. When no target is
+        given the sessions are only marked with a fresh heartbeat.
 
-        Returns a list of sessions that were rebalanced.
+        Returns the rows that moved.
         """
         current = now if now is not None else time.time()
+        target = target_instance_id or source_instance_id
         db = self._session()
         try:
-            # Find sessions on the unhealthy instance
             rows = (
                 db.query(database.PresenceSessions)
                 .filter(
-                    database.PresenceSessions.instance_id == target_instance_id,
+                    database.PresenceSessions.instance_id == source_instance_id,
                     database.PresenceSessions.closed_epoch.is_(None),
                 )
                 .all()
             )
             rebalanced: List[Dict[str, Any]] = []
             for row in rows:
-                # Change instance_id to the target (healthy) instance
-                row.instance_id = target_instance_id
+                row.instance_id = target
                 row.heartbeat_epoch = current
                 db.add(row)
                 rebalanced.append({
                     "session_id": row.session_id,
                     "user_id": row.user_id,
-                    "previous_instance": target_instance_id,
-                    "new_instance": target_instance_id,
+                    "previous_instance": source_instance_id,
+                    "new_instance": target,
                     "scope": row.scope,
                     "display_name": row.display_name,
                 })
@@ -628,7 +633,18 @@ class RedisPresenceStore(PresenceStore):
             raise PresenceStoreUnavailable("Redis presence requires the redis package and REDIS_URL")
         if self._client is None:
             import redis
-            self._client = redis.Redis.from_url(self.url, decode_responses=True)
+            # Bound connection/socket timeouts so an unreachable broker fails
+            # fast instead of stalling gateway startup or a request thread.
+            try:
+                connect_timeout = float(os.environ.get("REDIS_CONNECT_TIMEOUT_SECONDS", "1.0"))
+            except ValueError:
+                connect_timeout = 1.0
+            self._client = redis.Redis.from_url(
+                self.url,
+                decode_responses=True,
+                socket_connect_timeout=connect_timeout,
+                socket_timeout=connect_timeout,
+            )
         return self._client
 
     def _session_key(self, user_id: str) -> str:
@@ -863,19 +879,170 @@ class RedisPresenceStore(PresenceStore):
         return removed
 
 
+def _is_broker_failure(exc: BaseException) -> bool:
+    """True when the error says the primary transport is unreachable, not that
+    the request itself was invalid."""
+    if isinstance(exc, (PresenceStoreUnavailable, AttributeError, ConnectionError, TimeoutError, OSError)):
+        return True
+    try:
+        from redis.exceptions import RedisError
+    except Exception:
+        logger.debug("redis package not importable", exc_info=True)
+        return False
+    return isinstance(exc, RedisError)
+
+
+class FallbackPresenceStore(PresenceStore):
+    """Use the primary store while it answers; degrade to the fallback on failure.
+
+    A broker that is reachable at selection time can still die later. This
+    wrapper catches transport failures, routes calls to the fallback, and probes
+    the primary again after ``retry_interval`` seconds so a recovered broker is
+    used again. Methods the primary does not implement (instance health and
+    takeover on the Redis adapter) also go to the fallback.
+    """
+
+    def __init__(self, primary: PresenceStore, fallback: PresenceStore, retry_interval: float = 5.0) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._retry_interval = retry_interval
+        self._degraded_until = 0.0
+
+    @property
+    def name(self) -> str:  # type: ignore[override]
+        return self._primary.name if self._primary_usable() else self._fallback.name
+
+    def _probe(self) -> bool:
+        checker = getattr(self._primary, "verified", None) or getattr(self._primary, "available", None)
+        if checker is None:
+            return True
+        try:
+            return bool(checker())
+        except Exception:
+            logger.debug("Presence primary transport probe failed", exc_info=True)
+            return False
+
+    def _primary_usable(self) -> bool:
+        if self._degraded_until <= 0:
+            return True
+        now = time.monotonic()
+        if now < self._degraded_until:
+            return False
+        if self._probe():
+            logger.info("Presence primary transport %s recovered", self._primary.name)
+            self._degraded_until = 0.0
+            return True
+        self._degraded_until = now + self._retry_interval
+        return False
+
+    def _mark_degraded(self) -> None:
+        if self._degraded_until <= 0:
+            logger.warning("Presence primary transport %s failed; using %s", self._primary.name, self._fallback.name)
+        self._degraded_until = time.monotonic() + self._retry_interval
+
+    def _call(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        if self._primary_usable():
+            primary_method = getattr(self._primary, method, None)
+            if primary_method is not None:
+                try:
+                    return primary_method(*args, **kwargs)
+                except Exception as exc:
+                    if not _is_broker_failure(exc):
+                        raise
+                    self._mark_degraded()
+        return getattr(self._fallback, method)(*args, **kwargs)
+
+    def available(self) -> bool:
+        return self._call("available")
+
+    def verified(self) -> bool:
+        return self._call("available")
+
+    def upsert_session(self, **kwargs: Any) -> Dict[str, Any]:
+        return self._call("upsert_session", **kwargs)
+
+    def update_session(self, **kwargs: Any) -> bool:
+        return self._call("update_session", **kwargs)
+
+    def close_session(self, **kwargs: Any) -> bool:
+        return self._call("close_session", **kwargs)
+
+    def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        return self._call("list_sessions", scope, now)
+
+    def recent_session(self, user_id: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        return self._call("recent_session", user_id, now)
+
+    def heartbeat(self, instance_id: str, user_ids: List[str], now: Optional[float] = None) -> int:
+        return self._call("heartbeat", instance_id, user_ids, now)
+
+    def prune(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        return self._call("prune", now)
+
+    def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
+        return self._call("publish", scope, origin, kind, payload)
+
+    def read_events(self, after_id: int, limit: int = 200) -> List[Dict[str, Any]]:
+        return self._call("read_events", after_id, limit)
+
+    def max_event_id(self) -> int:
+        return self._call("max_event_id")
+
+    def prune_events(self, now: Optional[float] = None) -> int:
+        return self._call("prune_events", now)
+
+    def upsert_activity(self, record: Dict[str, Any], expected_version: Optional[int] = None) -> Optional[int]:
+        return self._call("upsert_activity", record, expected_version)
+
+    def get_activity(self, activity_id: str) -> Optional[Dict[str, Any]]:
+        return self._call("get_activity", activity_id)
+
+    def list_activities(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        return self._call("list_activities", scope, now)
+
+    def delete_activity(self, activity_id: str) -> bool:
+        return self._call("delete_activity", activity_id)
+
+    def prune_activities(self, cutoff_epoch: float) -> int:
+        return self._call("prune_activities", cutoff_epoch)
+
+    def detect_unhealthy_instances(self, now: Optional[float] = None) -> Dict[str, List[str]]:
+        return self._call("detect_unhealthy_instances", now)
+
+    def force_rebalance_sessions(
+        self, source_instance_id: str, target_instance_id: Optional[str] = None, now: Optional[float] = None
+    ) -> List[Dict[str, Any]]:
+        return self._call("force_rebalance_sessions", source_instance_id, target_instance_id, now)
+
+    def list_active_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        return self._call("list_active_sessions", scope, now)
+
+
 def create_presence_store() -> PresenceStore:
-    """Choose the best configured transport without introducing a second system."""
+    """Choose the best configured transport without introducing a second system.
+
+    Redis is selected only when its broker actually answers a ping. A configured
+    URL with the package installed but no reachable server must fall back to
+    the verified database transport rather than breaking shared presence. A
+    working broker is wrapped so a later outage degrades to the database and
+    recovers when the broker returns.
+    """
+    database_store = DatabasePresenceStore()
     redis_store = RedisPresenceStore()
+    if redis_store.available() and redis_store.verified():
+        return FallbackPresenceStore(redis_store, database_store)
     if redis_store.available():
-        return redis_store
-    return DatabasePresenceStore()
+        logger.warning("Redis presence broker is unreachable; falling back to database transport")
+    return database_store
 
 
 def presence_store_status() -> Dict[str, Any]:
     """Readiness of the shared transports. Never exposes broker credentials."""
     database_store = DatabasePresenceStore()
     redis_store = RedisPresenceStore()
+    redis_ready = redis_store.available() and redis_store.verified()
     return {
+        "selected": "redis" if redis_ready else database_store.name,
         "database": {"available": database_store.available(), "verified": True, "required": True, "role": "default transport and outbox"},
         "redis": {
             "available": redis_store.available(),

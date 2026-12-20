@@ -23,10 +23,19 @@ async def experience_ai_capabilities(auth_user_id: str = Depends(get_current_use
 @router.post("/api/experiences/ai/generate", tags=["experiences"], summary="Generate an AI-assisted design, story or recommendation")
 async def experience_ai_generate(body: ExperienceAIBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     if config.LUNA_CHAT_MODE != "live":
-        raise HTTPException(
-            status_code=503,
-            detail=experience_ai.capabilities(config.LUNA_CHAT_MODE, config.LUNA_LIVE_PROVIDER)["blocker"],
-        )
+        try:
+            experience_ai.build_prompt(body.kind, body.prompt, body.context)
+            content = experience_ai.local_generate(body.kind, body.prompt, body.context)
+        except experience_ai.ExperienceAIError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+        _record_activity(auth_user_id, "ai_experience_generated", {"kind": body.kind, "mode": "local"})
+        return {
+            "kind": body.kind,
+            "content": content,
+            "mode": "local",
+            "provider": "local-generator",
+            "notice": "Generated locally without a language-model provider.",
+        }
     try:
         prompt = experience_ai.build_prompt(body.kind, body.prompt, body.context)
     except experience_ai.ExperienceAIError as error:

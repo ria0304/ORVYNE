@@ -250,6 +250,19 @@ def test_redis_store_contract():
     assert store.verified() is True
 
 
+def test_store_selection_skips_unreachable_redis_broker(monkeypatch):
+    """A configured URL + installed package is not enough: the broker must answer."""
+    from app.presence_store import DatabasePresenceStore, create_presence_store
+
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
+    monkeypatch.setenv("REDIS_CONNECT_TIMEOUT_SECONDS", "0.05")
+    probe = RedisPresenceStore()
+    if not probe.available():
+        pytest.skip("redis package not installed")
+    assert probe.verified() is False
+    assert isinstance(create_presence_store(), DatabasePresenceStore)
+
+
 def test_redis_store_reports_unavailable_without_broker():
     store = RedisPresenceStore()
     if store.available():
@@ -307,3 +320,57 @@ def test_a_reconnecting_user_resumes_their_session(db_session):
         assert other_payload["position"]["x"] == pytest.approx(0.0)
 
     asyncio.run(scenario())
+
+
+def test_force_rebalance_moves_sessions_from_dead_instance_to_healthy_target(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_dead = presence.PresenceHub(instance_id="instance-dead", store=store)
+        ws = FakeSocket()
+        await hub_dead.join("orphan-user", ws, scope="mall")
+
+        moved = store.force_rebalance_sessions("instance-dead", "instance-healthy", time.time())
+        assert [row["user_id"] for row in moved] == ["orphan-user"]
+        assert moved[0]["previous_instance"] == "instance-dead"
+        assert moved[0]["new_instance"] == "instance-healthy"
+        sessions = store.list_sessions("mall")
+        assert sessions and sessions[0]["instance_id"] == "instance-healthy"
+
+    asyncio.run(scenario())
+
+
+def test_fallback_store_degrades_to_database_and_recovers(db_session):
+    from app.presence_store import FallbackPresenceStore
+
+    class FlakyStore(DatabasePresenceStore):
+        name = "flaky"
+        broken = False
+        pings = 0
+
+        def verified(self) -> bool:
+            FlakyStore.pings += 1
+            return not FlakyStore.broken
+
+        def publish(self, scope, origin, kind, payload):  # type: ignore[override]
+            if FlakyStore.broken:
+                raise ConnectionError("broker down")
+            return super().publish(scope, origin, kind, payload)
+
+    primary = FlakyStore()
+    fallback = DatabasePresenceStore()
+    store = FallbackPresenceStore(primary, fallback, retry_interval=0.0)
+    assert store.name == "flaky"
+    assert isinstance(store.publish("mall", "i1", "update", {"message": {}}), int)
+
+    FlakyStore.broken = True
+    event_id = store.publish("mall", "i1", "update", {"message": {"second": True}})
+    assert isinstance(event_id, int), "a dead broker must fall back to the database"
+    assert store.name == "database"
+
+    FlakyStore.broken = False
+    assert store.name == "flaky", "the primary is used again after it recovers"
+    assert any(e["id"] == event_id for e in store.read_events(0))
+
+    # A request error is not a broker failure and must not silently move stores.
+    with pytest.raises(ValueError):
+        store.publish("mall", "i1", "update", {"blob": "x" * 40000})

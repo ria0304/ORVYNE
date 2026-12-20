@@ -857,9 +857,10 @@ class PresenceBridge:
                 # Skip our own instance
                 if instance_id == self._hub.instance_id:
                     continue
-                # Force rebalance these users to a healthy instance
-                # Find a healthy instance (not the unhealthy one)
-                rebalanced = self._store.force_rebalance_sessions(instance_id, current)
+                # Hand the dead instance's users over to this healthy instance
+                rebalanced = self._store.force_rebalance_sessions(
+                    instance_id, self._hub.instance_id, current
+                )
                 for session in rebalanced:
                     # Publish take-over event so other instances know
                     try:

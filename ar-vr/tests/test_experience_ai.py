@@ -34,29 +34,49 @@ def auth_headers(user_id: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 
-def test_capabilities_report_mock_mode_as_unavailable():
+def test_capabilities_label_the_local_generator_in_mock_mode():
     payload = experience_ai.capabilities("mock", "wya")
-    assert payload["available"] is False
-    assert "LUNA_CHAT_MODE" in payload["blocker"]
+    assert payload["available"] is True
+    assert payload["provider"] == "local-generator"
+    assert payload["local_fallback"] is True
+    assert "no language model" in payload["note"]
     live = experience_ai.capabilities("live", "wya")
     assert live["available"] is True
-    assert live["blocker"] is None
+    assert live["provider"] == "wya"
+    assert live["local_fallback"] is False
 
 
-def test_generate_route_returns_explicit_blocker_in_mock_mode(isolated_client, monkeypatch):
+def test_generate_route_uses_the_labelled_local_generator_in_mock_mode(isolated_client, monkeypatch):
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
     headers = auth_headers("ai-user")
     response = isolated_client.post(
         "/api/experiences/ai/generate",
         headers=headers,
-        json={"kind": "home-design", "prompt": "A calm reading corner"},
+        json={"kind": "home-design", "prompt": "A calm reading corner", "context": {"style": "minimal"}},
     )
-    assert response.status_code == 503
-    assert "LUNA_CHAT_MODE" in response.json()["detail"]
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["mode"] == "local"
+    assert body["provider"] == "local-generator"
+    assert "calm reading corner" in body["content"].lower()
+    assert "not a language-model answer" in body["content"].lower()
+
+    # Bad input is still rejected in local mode.
+    bad = isolated_client.post(
+        "/api/experiences/ai/generate", headers=headers, json={"kind": "teleportation", "prompt": "x"},
+    )
+    assert bad.status_code == 422
 
     capabilities = isolated_client.get("/api/experiences/ai/capabilities", headers=headers)
     assert capabilities.status_code == 200
-    assert capabilities.json()["available"] is False
+    assert capabilities.json()["provider"] == "local-generator"
+
+
+def test_local_generator_passes_through_moderation():
+    text = experience_ai.local_generate("story-generation", "A lantern festival in the rain")
+    assert experience_ai.validate_output(text) == text
+    with pytest.raises(experience_ai.ExperienceAIError):
+        experience_ai.local_generate("story-generation", "   ")
 
 
 def test_prompt_rejects_unknown_kind_and_empty_prompt():

@@ -52,21 +52,72 @@ class ExperienceAIError(Exception):
 
 
 def capabilities(mode: str, provider: str) -> Dict[str, Any]:
-    available = mode == "live"
+    """Report the generator that will answer right now.
+
+    Live mode uses the configured provider. Without one (mock mode, no provider
+    key) the labelled local generator answers, so the feature still works
+    offline; the caller can always tell the two apart by ``provider``/``mode``.
+    """
+    live = mode == "live"
     return {
         "mode": mode,
-        "provider": provider if available else "unavailable",
-        "available": available,
+        "provider": provider if live else "local-generator",
+        "available": True,
+        "local_fallback": not live,
         "kinds": [
             {"kind": key, "label": label}
             for key, label in EXPERIENCE_KINDS.items()
         ],
-        "blocker": None if available else (
-            "AI generation is unavailable: LUNA_CHAT_MODE is 'mock'. Configure a live WYA Luna provider to enable it."
+        "blocker": None,
+        "note": None if live else (
+            "Illuminated by the local generator: deterministic templates from your prompt and context, no language model was contacted."
         ),
         "moderation": True,
         "personal_data_redaction": True,
     }
+
+
+_LOCAL_LINES = {
+    "home-design": ("Layout", "Materials", "Palette", "Lighting", "Feature"),
+    "fashion-inspiration": ("Base pieces", "Colours", "Layer", "Accessory", "Occasion"),
+    "jewellery-concept": ("Form", "Metal", "Stone", "Finish", "Wear with"),
+    "activity-recommendation": ("Place", "Company", "Time", "Plan", "Reward"),
+    "destination-discovery": ("Place", "Why now", "Highlight", "Bring", "After"),
+    "npc-dialogue": ("Open", "Ask", "Share", "React", "Close"),
+    "story-generation": ("Setting", "Character", "Goal", "Trouble", "Turn"),
+    "event-recommendation": ("Event", "Where", "Who", "When", "Mood"),
+    "world-organisation": ("Group", "Order", "Cut", "Keep", "Next"),
+}
+
+
+def local_generate(kind: str, prompt: str, context: Dict[str, Any] | None = None) -> str:
+    """Deterministic, clearly labelled concept built from the request alone.
+
+    No model is called. The text is passed through the same moderation and
+    contact-detail checks as provider output."""
+    if kind not in EXPERIENCE_KINDS:
+        raise ExperienceAIError(422, f"Unsupported experience kind: {kind or '(missing)'}")
+    request = _clean(prompt, 160)
+    if not request:
+        raise ExperienceAIError(422, "prompt must contain at least one visible character")
+    parts = [
+        f"Let me sketch a {EXPERIENCE_KINDS[kind].lower()} around: {request}."
+    ]
+    safe_context = {
+        key: _clean(str(value), 60)
+        for key, value in (context or {}).items()
+        if key in ("room", "style", "season", "location", "occasion", "colour", "material", "audience", "mood")
+        and str(value).strip()
+    }
+    labels = _LOCAL_LINES[kind]
+    lines = list(safe_context.items()) or [("style", "everyday")]
+    for index, label in enumerate(labels):
+        key, value = lines[index % len(lines)]
+        parts.append(f"{label}: {value} ({key})." if index < 2 else f"{label}: keep the {value} feel and build from there.")
+    parts.append(
+        "This is a local suggestion from ORVYNE's template generator, not a language-model answer."
+    )
+    return validate_output("\n".join(parts[:7]))
 
 
 def _clean(value: str, limit: int) -> str:

@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-20 (presence selection and recovery)
+
+Verification this pass: gateway pytest **958 passed, 9 skipped** (full suite, includes the eight scenarios); `test_presence_distributed.py` **13 passed, 1 skipped**; frontend `tsc --noEmit` **passed**; frontend Vitest **1168 passed in 147 files**; `ruff check` on changed files clean; `mypy` clean on changed files. Playwright was not run in this pass.
+
+### What changed
+- **Redis selection requires a live broker** — `create_presence_store()` now selects Redis only when the package is installed, `REDIS_URL` is set and the broker answers a ping; otherwise it logs a warning and uses `DatabasePresenceStore`. Redis connections have bounded connect/socket timeouts (`REDIS_CONNECT_TIMEOUT_SECONDS`, default 1 s).
+- **Outage fallback and recovery** — new `FallbackPresenceStore`: a selected Redis transport is wrapped so transport failures (connection refused, timeout, `PresenceStoreUnavailable`, missing methods such as instance health/takeover) route to the database store while a `retry_interval` probe marks it degraded, and the broker is used again after the probe succeeds. Request errors such as an oversized payload still raise instead of switching stores.
+- **Correct failover takeover** — `force_rebalance_sessions(source, target, now)` now moves sessions from the unhealthy instance to the healthy caller and reports the true previous/new instance; `PresenceBridge.pump` passes the hub's own instance as the target. Previously it filtered on the target id and rewrote it to itself, so no session actually moved.
+- **Status** — `/api/presence/status` now reports `selected` (`redis` or `database`).
+- **Tests** — `test_store_selection_skips_unreachable_redis_broker`, `test_force_rebalance_moves_sessions_from_dead_instance_to_healthy_target`, `test_fallback_store_degrades_to_database_and_recovers` in `ar-vr/tests/test_presence_distributed.py`.
+
+### Remaining gaps after this entry (honest)
+- Redis contract test still skips here: no broker runs in this workspace. No gateway, downstream service (WYA/TryOn/VELARIS/BATISSE), SMTP server, AI provider key or Playwright browser run was available this pass.
+
 ## 2026-12-20 (later) — Device sessions in Settings and two crashing rate-limited routes
 
 Verification this pass: gateway targeted tests **25 passed** (`test_account_security.py`, `test_account_recovery.py`, `test_economy.py`), including a new session-list/revoke test; frontend `tsc --noEmit` + production build **passed**; `eslint` on changed files **0 errors**; `ruff check` on changed files clean. Full suites were green before this pass (954 passed, 9 skipped; Vitest 1168 passed).

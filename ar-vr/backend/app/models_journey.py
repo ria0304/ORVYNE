@@ -41,6 +41,27 @@ class WorldDestinationSessions(Base):
     )
 
 
+class WorldDestinationEntryKeys(Base):
+    """Processed entry idempotency keys for destination entries.
+
+    A row is written atomically with the entry increment it represents. A
+    retry of the same key therefore replays the recorded entry, while a new
+    key for an already-visited destination still counts as a fresh visit.
+    """
+
+    __tablename__ = "world_destination_entry_keys"
+
+    id = Column(Integer, primary_key=True, index=True)
+    idempotency_key = Column(String(160), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    destination_id = Column(String(80), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_world_entry_key", "idempotency_key", unique=True),
+    )
+
+
 class WorldJourneyProgress(Base):
     """Server-authoritative journey/quest progress for one user and stage.
 

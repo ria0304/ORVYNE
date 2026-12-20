@@ -145,11 +145,53 @@ def record_entry(
     destination = _clean(destination_id, MAX_ID)
     if not destination:
         raise ValueError("destination_id is required")
+    key = None
+    if idempotency_key is not None:
+        key = _clean(idempotency_key, 160)
+        if not key:
+            raise ValueError("idempotency_key must not be empty")
+        previous_key = (
+            db.query(database.WorldDestinationEntryKeys)
+            .filter_by(idempotency_key=key)
+            .first()
+        )
+        if previous_key is not None:
+            if str(previous_key.user_id) != str(user_id) or str(previous_key.destination_id) != destination:
+                raise ValueError("idempotency_key belongs to another entry")
+            row = db.query(database.WorldDestinationSessions).filter_by(
+                user_id=user_id, destination_id=destination,
+            ).first()
+            if row is not None:
+                # Genuine replay: this exact entry key was already processed.
+                return _session_payload(row)
+        else:
+            # Claim the key before touching the visit count so a concurrent
+            # replay of the same key cannot increment it twice. The savepoint
+            # covers the unique-key conflict without aborting the outer work.
+            try:
+                with db.begin_nested():
+                    db.add(database.WorldDestinationEntryKeys(
+                        idempotency_key=key,
+                        user_id=user_id,
+                        destination_id=destination,
+                        created_at=_now(),
+                    ))
+                    db.flush()
+            except IntegrityError:
+                previous_key = (
+                    db.query(database.WorldDestinationEntryKeys)
+                    .filter_by(idempotency_key=key)
+                    .first()
+                )
+                if previous_key is not None:
+                    if str(previous_key.user_id) != str(user_id) or str(previous_key.destination_id) != destination:
+                        raise ValueError("idempotency_key belongs to another entry")
+                    row = db.query(database.WorldDestinationSessions).filter_by(
+                        user_id=user_id, destination_id=destination,
+                    ).first()
+                    if row is not None:
+                        return _session_payload(row)
     row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).first()
-    if idempotency_key is not None and row is not None:
-        # Idempotent replay for this entry key: the entry already exists, so
-        # retries do not duplicate (or double count) it.
-        return _session_payload(row)
     if row is None:
         row = database.WorldDestinationSessions(
             user_id=user_id, destination_id=destination, phase="active",
@@ -183,15 +225,20 @@ def record_entry(
     return _session_payload(row)
 
 
-def record_exit(db: Session, user_id: str, destination_id: str, phase: str = "exited") -> Dict[str, Any]:
+def record_exit(db: Session, user_id: str, destination_id: str, phase: str = "exited", *, commit: bool = True) -> Dict[str, Any]:
     destination = _clean(destination_id, MAX_ID)
     safe_phase = _clean(phase, 16) or "exited"
     row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).first()
     if row is None:
-        raise ValueError("No active session for that destination")
+        # The public route keeps its 404 contract for an unknown session.
+        # Internal callers that opt out of committing may treat it as a no-op.
+        if commit:
+            raise ValueError("No active session for that destination")
+        return {"destination_id": destination, "phase": "idle", "last_phase": safe_phase, "entered_count": 0, "entered_at": None, "updated_at": None}
     row.phase = "idle"
     row.last_phase = safe_phase
-    db.commit()
+    if commit:
+        db.commit()
     return _session_payload(row)
 
 
@@ -480,11 +527,13 @@ class SessionEnterBody(BaseModel):
     destination_id: str = Field(min_length=1, max_length=MAX_ID)
     destination_kind: str = Field(default="interior", max_length=24)
     category: str = Field(default="recreational", max_length=24)
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class SessionExitBody(BaseModel):
     destination_id: str = Field(min_length=1, max_length=MAX_ID)
     phase: str = Field(default="exited", max_length=16)
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class JourneyAdvanceBody(BaseModel):
@@ -504,7 +553,7 @@ class ActivityCompleteBody(BaseModel):
 def session_enter(request: Request, response: Response, body: SessionEnterBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        result = record_entry(db, user_id, body.destination_id)
+        result = record_entry(db, user_id, body.destination_id, idempotency_key=body.idempotency_key)
         if body.destination_kind:
             advance_journey(
                 db, user_id, "destination.entered", source_event="session_enter",

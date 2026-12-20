@@ -111,8 +111,8 @@ def test_personal_cruiser_heartbeat_while_parked_is_rejected():
 
 def test_personal_vehicle_motion_rejects_invalid_position_and_yaw():
     import pytest
-    from fastapi import HTTPException
     from app.routes_vehicles import _apply_personal_vehicle_motion
+    from fastapi import HTTPException
 
     class _Row:
         parked = False
@@ -129,3 +129,43 @@ def test_personal_vehicle_motion_rejects_invalid_position_and_yaw():
         with pytest.raises(HTTPException) as exc:
             _apply_personal_vehicle_motion(_Row(), position=None, yaw=bad_yaw, allow_parked=False)
         assert exc.value.status_code == 422
+
+
+def test_shared_vehicle_rejects_non_finite_position_and_yaw():
+    import math as _math
+
+    import pytest
+    from app import vehicle_sessions
+
+    for bad_position in ([float('nan'), 0, 0], [float('inf'), 0, 0], [float('-inf'), 0, 0], ['a', 0, 0]):
+        assert vehicle_sessions._position(bad_position) is None, bad_position
+
+    for bad_yaw in (float('nan'), float('inf'), float('-inf'), 'abc'):
+        with pytest.raises(vehicle_sessions.VehicleError) as exc:
+            vehicle_sessions.normalize_yaw(bad_yaw)
+        assert exc.value.status_code == 422
+
+    assert vehicle_sessions.normalize_yaw(None) is None
+    assert abs(vehicle_sessions.normalize_yaw(3 * _math.pi) - (-_math.pi)) < 1e-9
+    assert vehicle_sessions.stored_yaw(float('nan')) == 0.0
+
+
+def test_shared_vehicle_heartbeat_rejects_invalid_yaw_via_http():
+    ha = _auth('vehicle-shared-http-a')
+    vehicle = '/api/vehicles/hover-bus-http/session'
+    assert client.post(vehicle, headers=ha, json={'action': 'enter', 'position': [0, 0, 0], 'yaw': 0}).status_code == 200
+    bad = client.post(vehicle, headers=ha, json={'action': 'heartbeat', 'position': [1, 0, 1], 'yaw': 'abc'})
+    assert bad.status_code == 422, bad.text
+    ok = client.post(vehicle, headers=ha, json={'action': 'heartbeat', 'position': [1, 0, 1], 'yaw': 0.5})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()['session']['yaw'] == 0.5
+
+
+def test_vehicle_yaw_is_normalised_to_canonical_range():
+    import math as _math
+    ha = _auth('vehicle-yaw-wrap-a')
+    vehicle = '/api/vehicles/hover-bus-yaw/session'
+    assert client.post(vehicle, headers=ha, json={'action': 'enter', 'position': [0, 0, 0], 'yaw': 0}).status_code == 200
+    res = client.post(vehicle, headers=ha, json={'action': 'heartbeat', 'position': [1, 0, 1], 'yaw': 3 * _math.pi})
+    assert res.status_code == 200, res.text
+    assert abs(res.json()['session']['yaw'] - (-_math.pi)) < 1e-9

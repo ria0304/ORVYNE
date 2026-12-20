@@ -506,3 +506,64 @@ def test_refund_revoke_failure_leaves_refund_pending(isolated_client, monkeypatc
     assert credits(isolated_client, seller_headers) == seller_before
     inventory = isolated_client.get("/api/inventory", headers=buyer_headers).json()["items"]
     assert not any(item["item_id"] == f"creation:{creation_id}" for item in inventory)
+
+
+@pytest.mark.parametrize(
+    ("under_test", "winner"),
+    [("approve", "rejected"), ("reject", "approved")],
+)
+def test_concurrent_refund_resolution_settles_exactly_once(isolated_client, monkeypatch, under_test, winner):
+    """A resolution that loses the race must not overwrite the winner.
+
+    The competing admin resolves the same request right before the request
+    under test takes the write lock; the loser must re-check the status under
+    the lock and return 409 instead of applying a stale decision.
+    """
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "txn-admin,race-admin")
+    seller_headers = auth_headers("race-seller")
+    buyer = "race-buyer"
+    buyer_headers = auth_headers(buyer)
+    _, listing_id, _ = _listed_creation(isolated_client, seller_headers, price=25)
+    purchase = _purchase(isolated_client, buyer_headers, listing_id)
+    requested = isolated_client.post(
+        f"/api/marketplace/purchases/{purchase['purchase_id']}/refund",
+        headers=buyer_headers,
+        json={"reason": "race"},
+    )
+    assert requested.status_code == 200, requested.text
+    refund_id = requested.json()["refund_id"]
+
+    real_begin = mall._begin_write_transaction
+    fired = {"done": False}
+
+    def racing_begin(db):
+        if not fired["done"]:
+            fired["done"] = True
+            # Release the request's read snapshot, then let the other admin win.
+            db.rollback()
+            other = _fresh_session()
+            try:
+                row = other.query(database.MarketplaceRefunds).filter_by(refund_id=refund_id).one()
+                row.status = winner
+                row.resolved_by = "other-admin"
+                other.commit()
+            finally:
+                other.close()
+        real_begin(db)
+
+    monkeypatch.setattr(mall, "_begin_write_transaction", racing_begin)
+
+    resolved = isolated_client.post(
+        f"/api/marketplace/refunds/{refund_id}/resolve",
+        headers=auth_headers("race-admin"),
+        json={"decision": under_test, "reason": "late"},
+    )
+    assert resolved.status_code == 409, resolved.text
+
+    session = _fresh_session()
+    try:
+        row = session.query(database.MarketplaceRefunds).filter_by(refund_id=refund_id).one()
+        assert row.status == winner, "the losing resolver must not overwrite the winner"
+        assert row.resolved_by == "other-admin"
+    finally:
+        session.close()

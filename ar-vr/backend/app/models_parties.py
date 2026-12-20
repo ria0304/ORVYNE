@@ -21,6 +21,7 @@ class WorldParties(BaseModelMixin, Base):
     travel_id = Column(String(64), nullable=True, index=True)
     travel_state = Column(String(16), nullable=False, default="idle")  # idle | gathering | ready | arrived
     max_members = Column(Integer, nullable=False, default=8)
+    privacy = Column(String(16), nullable=False, default="invite_only")  # invite_only | friends | public
 
 
 class WorldPartyMembers(BaseModelMixin, Base):
@@ -58,4 +59,22 @@ class WorldPartyInvites(Base):
     __table_args__ = (
         Index("ux_party_invite_party_invitee", "party_id", "invitee_id", unique=True),
         Index("ix_party_invite_invitee_status", "invitee_id", "status"),
+    )
+
+
+class WorldPartyMessages(Base):
+    """Simple party text chat/history (persistent)."""
+
+    __tablename__ = "world_party_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(String(64), nullable=False, unique=True, index=True)
+    party_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    kind = Column(String(16), nullable=False, default="chat")  # chat | system
+    body = Column(String(500), nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_party_message_party_created", "party_id", "created_at"),
     )

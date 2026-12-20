@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 import sqlalchemy
 from app import auth, database, world_parties
@@ -344,6 +347,147 @@ def test_leave_promotes_next_member_and_disband_clears_everyone(isolated_client)
     assert isolated_client.get("/api/parties/me", headers=headers("frank")).json()["party"] is None
 
 
+def test_travel_kind_matches_registry_and_arrival_records_registry_category(isolated_client):
+    alice = headers("alice")
+    bob = headers("bob")
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    invite_and_accept(isolated_client, party_id, "alice", "bob")
+
+    def propose(destination_id: str, kind: str):
+        return isolated_client.post(
+            f"/api/parties/{party_id}/travel",
+            headers=alice,
+            json={"destination_id": destination_id, "destination_kind": kind},
+        )
+
+    # Exterior destination recorded as interior is rejected.
+    assert propose("luxury-residences", "interior").status_code == 422
+    exterior = propose("luxury-residences", "exterior")
+    assert exterior.status_code == 200, exterior.text
+    assert exterior.json()["party"]["destination_kind"] == "exterior"
+
+    # Interior destination accepts its registered kind.
+    interior = propose("orvyne-museum", "interior")
+    assert interior.status_code == 200, interior.text
+    assert interior.json()["party"]["destination_kind"] == "interior"
+
+    # Home destination accepts only "home".
+    assert propose("orvyne-home", "exterior").status_code == 422
+    home = propose("orvyne-home", "home")
+    assert home.status_code == 200, home.text
+    assert home.json()["party"]["destination_kind"] == "home"
+
+    # Arrival at the museum records the registry category, not the kind.
+    proposed = propose("orvyne-museum", "interior")
+    travel_id = proposed.json()["party"]["travel_id"]
+    ready = isolated_client.post(
+        f"/api/parties/{party_id}/travel/ready",
+        headers=bob,
+        json={"ready": True, "travel_id": travel_id},
+    )
+    assert ready.status_code == 200, ready.text
+    arrived = isolated_client.post(
+        f"/api/parties/{party_id}/travel/arrive",
+        headers=bob,
+        json={"travel_id": travel_id},
+    )
+    assert arrived.status_code == 200, arrived.text
+    visits = isolated_client.get("/api/world/destinations/visits", headers=bob)
+    assert visits.status_code == 200, visits.text
+    rows = {row["destination_id"]: row for row in visits.json()["visits"]}
+    assert rows["orvyne-museum"]["category"] == "cultural"
+    assert rows["orvyne-museum"]["visit_count"] == 1
+
+
+def test_concurrent_acceptance_of_same_invite_returns_a_controlled_conflict(isolated_client):
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    ensure_account("bob")
+    sent = isolated_client.post(
+        f"/api/parties/{party_id}/invite", headers=headers("alice"), json={"user_id": "bob"}
+    )
+    assert sent.status_code == 200, sent.text
+    invite_id = sent.json()["invite"]["invite_id"]
+
+    barrier = threading.Barrier(2)
+
+    def accept() -> tuple:
+        db = database.SessionLocal()
+        try:
+            barrier.wait(timeout=5)
+            result, _ = world_parties.respond_invite(db, "bob", invite_id, True)
+            return ("ok", result["status"])
+        except world_parties.PartyError as error:
+            return ("error", error.status_code, error.reason)
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: accept(), range(2)))
+
+    assert sum(1 for outcome in outcomes if outcome[0] == "ok") == 1
+    errors = [outcome for outcome in outcomes if outcome[0] == "error"]
+    assert len(errors) == 1
+    assert errors[0][1] == 409
+    db = database.SessionLocal()
+    try:
+        members = (
+            db.query(database.WorldPartyMembers).filter_by(user_id="bob").all()
+        )
+        assert len(members) == 1
+        assert str(members[0].party_id) == party_id
+    finally:
+        db.close()
+
+
+def test_concurrent_acceptances_cannot_exceed_party_capacity(isolated_client):
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    ensure_account("bob")
+    ensure_account("carol")
+    invites = {}
+    for invitee in ("bob", "carol"):
+        sent = isolated_client.post(
+            f"/api/parties/{party_id}/invite",
+            headers=headers("alice"),
+            json={"user_id": invitee},
+        )
+        assert sent.status_code == 200, sent.text
+        invites[invitee] = sent.json()["invite"]["invite_id"]
+    db = database.SessionLocal()
+    try:
+        party = db.query(database.WorldParties).filter_by(party_id=party_id).one()
+        party.max_members = 2
+        db.commit()
+    finally:
+        db.close()
+
+    barrier = threading.Barrier(2)
+
+    def accept(user_id: str) -> tuple:
+        db = database.SessionLocal()
+        try:
+            barrier.wait(timeout=5)
+            result, _ = world_parties.respond_invite(db, user_id, invites[user_id], True)
+            return ("ok", user_id)
+        except world_parties.PartyError as error:
+            return ("error", error.status_code, error.reason)
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(accept, ("bob", "carol")))
+
+    assert sum(1 for outcome in outcomes if outcome[0] == "ok") == 1
+    errors = [outcome for outcome in outcomes if outcome[0] == "error"]
+    assert len(errors) == 1
+    assert errors[0][1] == 409
+    assert errors[0][2] in ("party_full", "membership_conflict")
+    db = database.SessionLocal()
+    try:
+        assert db.query(database.WorldPartyMembers).filter_by(party_id=party_id).count() == 2
+    finally:
+        db.close()
+
+
 def test_shared_activity_party_reward_is_idempotent_and_requires_two_members(isolated_client):
     party_id = create_party(isolated_client, "alice")["party_id"]
     invite_and_accept(isolated_client, party_id, "alice", "bob")
@@ -388,3 +532,80 @@ def test_shared_activity_party_reward_is_idempotent_and_requires_two_members(iso
         assert db.query(database.MallTransactions).filter_by(type="party_bonus").count() == 2
     finally:
         db.close()
+
+
+def _travelling_party(client, party_id: str, alice: dict, bob: dict) -> str:
+    proposed = client.post(
+        f"/api/parties/{party_id}/travel",
+        headers=alice,
+        json={"destination_id": "orvyne-museum", "destination_kind": "interior"},
+    )
+    assert proposed.status_code == 200, proposed.text
+    travel_id = proposed.json()["party"]["travel_id"]
+    for member in (alice, bob):
+        ready = client.post(
+            f"/api/parties/{party_id}/travel/ready",
+            headers=member,
+            json={"ready": True, "travel_id": travel_id},
+        )
+        assert ready.status_code == 200, ready.text
+    return travel_id
+
+
+def test_arrival_rolls_back_when_destination_entry_fails(isolated_client, monkeypatch):
+    from app import world_sessions
+
+    alice, bob = headers("alice"), headers("bob")
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    invite_and_accept(isolated_client, party_id, "alice", "bob")
+    travel_id = _travelling_party(isolated_client, party_id, alice, bob)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("destination entry failed")
+
+    monkeypatch.setattr(world_sessions, "record_entry", boom)
+
+    session = database.SessionLocal()
+    try:
+        with pytest.raises(RuntimeError):
+            world_parties.arrive_travel(session, "bob", party_id, travel_id)
+        session.rollback()
+        # Nothing from the failed arrival may be left behind.
+        member = session.query(database.WorldPartyMembers).filter_by(party_id=party_id, user_id="bob").one()
+        assert member.arrived is False
+        assert session.query(database.WorldDestinationSessions).filter_by(user_id="bob").count() == 0
+        assert session.query(database.WorldParties).filter_by(party_id=party_id).one().travel_state == "ready"
+    finally:
+        session.close()
+
+
+def test_arrival_rejects_a_travel_plan_cancelled_mid_flight(isolated_client, monkeypatch):
+    alice, bob = headers("alice"), headers("bob")
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    invite_and_accept(isolated_client, party_id, "alice", "bob")
+    travel_id = _travelling_party(isolated_client, party_id, alice, bob)
+
+    real_lock = world_parties._lock_party_travel
+
+    def racing_cancel(db, party_id_arg, destination_id, travel_id_arg):
+        # A concurrent leader cancel lands after the request's first read but
+        # before it takes the row lock.
+        row = db.query(database.WorldParties).filter_by(party_id=party_id_arg).one()
+        row.travel_id = None
+        row.destination_id = ""
+        row.travel_state = "idle"
+        db.flush()
+        return real_lock(db, party_id_arg, destination_id, travel_id_arg)
+
+    monkeypatch.setattr(world_parties, "_lock_party_travel", racing_cancel)
+
+    session = database.SessionLocal()
+    try:
+        with pytest.raises(world_parties.PartyError) as exc:
+            world_parties.arrive_travel(session, "bob", party_id, travel_id)
+        assert exc.value.reason == "stale_travel"
+        session.rollback()
+        # The rejected arrival did not record a destination session.
+        assert session.query(database.WorldDestinationSessions).filter_by(user_id="bob").count() == 0
+    finally:
+        session.close()

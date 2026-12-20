@@ -43,6 +43,14 @@ class PartyTravelArriveRequest(BaseModel):
     travel_id: str = Field(min_length=1, max_length=64)
 
 
+class PartyPrivacyRequest(BaseModel):
+    privacy: str = Field(min_length=1, max_length=16)
+
+
+class PartyMessageRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=500)
+
+
 async def _notify(user_ids: list[str], event: str, payload: dict[str, Any] | None) -> None:
     if not user_ids:
         return
@@ -230,3 +238,35 @@ async def party_travel_cancel(
     payload, notify_ids = _run(world_parties.cancel_travel, user_id, party_id)
     await _notify(notify_ids, "travel_cancelled", payload)
     return {"party": payload}
+
+@router.post("/{party_id}/privacy", summary="Set party privacy")
+@limiter.limit("60/minute")
+async def party_privacy(
+    request: Request,
+    response: Response,
+    party_id: str,
+    body: PartyPrivacyRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
+    party, notify_ids = _run(world_parties.set_privacy, user_id, party_id, body.privacy)
+    await _notify(notify_ids, "privacy", party)
+    return {"party": party}
+
+
+@router.get("/{party_id}/messages", summary="List party messages")
+def party_messages(party_id: str, limit: int = 50, user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    return _run(world_parties.list_messages, user_id, party_id, limit)
+
+
+@router.post("/{party_id}/messages", summary="Post a party message")
+@limiter.limit("120/minute")
+async def party_message_post(
+    request: Request,
+    response: Response,
+    party_id: str,
+    body: PartyMessageRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
+    message, notify_ids = _run(world_parties.post_message, user_id, party_id, body.body)
+    await _notify(notify_ids, "message", {"party_id": party_id, "message": message})
+    return {"message": message}

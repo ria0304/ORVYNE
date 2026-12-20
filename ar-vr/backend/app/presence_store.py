@@ -1038,6 +1038,7 @@ class FallbackPresenceStore(PresenceStore):
         if self._probe():
             logger.info("Presence primary transport %s recovered", self._primary.name)
             self._degraded_until = 0.0
+            self._reconcile(primary_to_fallback=False)
             return True
         self._degraded_until = now + self._retry_interval
         return False
@@ -1045,7 +1046,61 @@ class FallbackPresenceStore(PresenceStore):
     def _mark_degraded(self) -> None:
         if self._degraded_until <= 0:
             logger.warning("Presence primary transport %s failed; using %s", self._primary.name, self._fallback.name)
+            self._reconcile(primary_to_fallback=True)
         self._degraded_until = time.monotonic() + self._retry_interval
+
+    def _iter_scopes(self) -> list[str]:
+        scopes = {"mall", "city"}
+        # include home scopes already present in DB sessions
+        try:
+            db = database.get_db_session()
+            try:
+                rows: list[Any] = db.query(database.PresenceSessions.scope).distinct().all()
+                for (scope,) in rows:
+                    if isinstance(scope, str) and scope:
+                        scopes.add(scope)
+            finally:
+                db.close()
+        except Exception:
+            logger.debug("presence scope discovery failed", exc_info=True)
+        return sorted(scopes)
+
+    def _reconcile(self, *, primary_to_fallback: bool) -> None:
+        # Best-effort union reconciliation across the two stores.
+        # Sessions: upsert active sessions from source into target.
+        # Events: import events whose id is greater than target max id.
+        # Stale sessions: prune both stores.
+        source = self._primary if primary_to_fallback else self._fallback
+        target = self._fallback if primary_to_fallback else self._primary
+        direction = "primary->fallback" if primary_to_fallback else "fallback->primary"
+        self._last_reconciled_to = direction
+        try:
+            # Sessions (union)
+            scopes = self._iter_scopes()
+            for scope in scopes:
+                try:
+                    for row in source.list_sessions(scope):
+                        target.upsert_session(
+                            user_id=str(row.get("user_id") or ""),
+                            scope=str(row.get("scope") or scope),
+                            instance_id=str(row.get("instance_id") or ""),
+                            display_name=str(row.get("display_name") or "Player"),
+                            state=dict(row.get("state") or {}),
+                        )
+                except Exception:
+                    logger.warning("presence session reconciliation failed (%s scope=%s)", direction, scope, exc_info=True)
+            # Event cursor reconciliation is best-effort: importing by republish would
+            # create duplicate event IDs/cursors across stores. We keep cursor
+            # continuity by preferring the database outbox as authoritative and only
+            # reconciling sessions on failover/recovery.
+            # Stale cleanup
+            for store in (self._primary, self._fallback):
+                try:
+                    store.prune()
+                except Exception:
+                    logger.debug("presence prune failed during reconciliation", exc_info=True)
+        except Exception:
+            logger.warning("presence reconciliation failed (%s)", direction, exc_info=True)
 
     def _call(self, method: str, *args: Any, **kwargs: Any) -> Any:
         if self._primary_usable():
@@ -1100,22 +1155,26 @@ class FallbackPresenceStore(PresenceStore):
 
     # The delivery journal is a durability feature of the database transport;
     # always route it there even when Redis serves the outbox itself.
+    @property
+    def _journal(self) -> Any:
+        return self._fallback
+
     def ack_event(self, instance_id: str, event_id: int, now: Optional[float] = None) -> None:
-        return getattr(self._fallback, "ack_event")(instance_id, event_id, now)
+        self._journal.ack_event(instance_id, event_id, now)
 
     def fail_event(
         self, instance_id: str, event_id: int, error: str = "", max_attempts: int = 5, now: Optional[float] = None
     ) -> int:
-        return getattr(self._fallback, "fail_event")(instance_id, event_id, error, max_attempts, now)
+        return int(self._journal.fail_event(instance_id, event_id, error, max_attempts, now) or 0)
 
     def resume_event_id(self, instance_id: str) -> int:
-        return getattr(self._fallback, "resume_event_id")(instance_id)
+        return int(self._journal.resume_event_id(instance_id) or 0)
 
     def dead_letter_events(self, instance_id: str) -> List[Dict[str, Any]]:
-        return getattr(self._fallback, "dead_letter_events")(instance_id)
+        return list(self._journal.dead_letter_events(instance_id))
 
     def prune_event_deliveries(self, now: Optional[float] = None) -> int:
-        return getattr(self._fallback, "prune_event_deliveries")(now)
+        return int(self._journal.prune_event_deliveries(now) or 0)
 
     def upsert_activity(self, record: Dict[str, Any], expected_version: Optional[int] = None) -> Optional[int]:
         return self._call("upsert_activity", record, expected_version)

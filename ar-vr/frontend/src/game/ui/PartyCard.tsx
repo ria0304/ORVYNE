@@ -3,8 +3,10 @@ import { useAuth } from '../../lib/auth'
 import { createWorldGateway, type PartyInviteSummary, type PartyState } from '../../world/worldGateway'
 import { listFriends, personId, personName, type PublicPerson } from '../net/socialApi'
 import { DESTINATION_SITES } from '../world/destinations'
+import { laneDestinationRegistry } from '../world/worldRuntimeBridge'
 
 const gateway = createWorldGateway()
+const destinationRegistry = laneDestinationRegistry()
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
@@ -132,7 +134,8 @@ export function PartyCard({ onDestinationTravel }: { onDestinationTravel?: (dest
   const propose = () => {
     if (!party) return
     void run(async () => {
-      const next = await gateway.proposePartyTravel(party.party_id, destinationId, 'interior')
+      const destinationKind = destinationRegistry.get(destinationId)?.kind ?? 'interior'
+      const next = await gateway.proposePartyTravel(party.party_id, destinationId, destinationKind)
       updateParty(next)
       setFeedback('Destination proposed. Everyone needs to ready up before the trip can begin.')
     }, 'The trip could not be proposed.')

@@ -57,12 +57,11 @@ def _personal_yaw(yaw: Any) -> float | None:
     if yaw is None:
         return None
     try:
-        value = float(yaw)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail="yaw must be a finite number") from exc
-    if not math.isfinite(value):
-        raise HTTPException(status_code=422, detail="yaw must be a finite number")
-    return value
+        # Shared helper: finite check plus the canonical [-pi, pi) range, so
+        # personal and shared vehicles normalise identically.
+        return vehicle_sessions.normalize_yaw(yaw)
+    except vehicle_sessions.VehicleError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
 
 
 def _apply_personal_vehicle_motion(row: Any, *, position: Any, yaw: float | None, allow_parked: bool, check_teleport: bool = True) -> None:

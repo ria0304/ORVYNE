@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -139,6 +139,7 @@ def _party_payload(db: Session, party: Any) -> dict[str, Any]:
         "status": str(party.status or "active"),
         "leader_id": str(party.leader_id),
         "max_members": int(party.max_members or MAX_PARTY_MEMBERS),
+        "privacy": str(getattr(party, "privacy", "invite_only") or "invite_only"),
         "destination_id": party.destination_id,
         "destination_kind": str(party.destination_kind or ""),
         "travel_id": party.travel_id,
@@ -165,6 +166,38 @@ def _refresh_travel(party: Any, members: list[Any]) -> None:
         party.travel_state = "ready"
     else:
         party.travel_state = "gathering"
+
+
+def _lock_party_row(db: Session, party_id: str) -> None:
+    """Serialize membership changes for one party at the database level.
+
+    The UPDATE takes the party row lock on PostgreSQL and the write lock on
+    SQLite, before any membership count or insert runs in this transaction.
+    """
+    result = db.execute(
+        update(database.WorldParties)
+        .where(database.WorldParties.party_id == party_id)
+        .values(updated_at=func.now())
+    )
+    if int(result.rowcount or 0) != 1:
+        raise PartyError(404, "Party not found", "party_not_found")
+
+
+def _lock_party_for_invite(db: Session, invite_id: str, user_id: str) -> None:
+    """Lock the party behind an invitation as the first statement of the transaction."""
+    party_id_subq = (
+        select(database.WorldPartyInvites.party_id)
+        .where(
+            database.WorldPartyInvites.invite_id == invite_id,
+            database.WorldPartyInvites.invitee_id == user_id,
+        )
+        .scalar_subquery()
+    )
+    db.execute(
+        update(database.WorldParties)
+        .where(database.WorldParties.party_id == party_id_subq)
+        .values(updated_at=func.now())
+    )
 
 
 def _active_membership(db: Session, user_id: str) -> Any:
@@ -199,13 +232,19 @@ def _validate_travel_destination(
 ) -> tuple[str, str]:
     """Validate a travel destination against the authoritative registry."""
     destination = _clean_destination(destination_id)
-    kind = _clean_kind(destination_kind)
     if not world_destinations.is_known(destination):
         raise PartyError(404, f"Unknown destination: {destination}", "destination_not_found")
     info = world_destinations.require(destination)
+    kind = _clean_kind(destination_kind)
+    if kind != info.kind:
+        raise PartyError(
+            422,
+            f"Destination '{destination}' is {info.kind}, not {kind}",
+            "invalid_destination_kind",
+        )
     if not world_destinations.check_access(info, user_id):
         raise PartyError(403, "Destination is not accessible", "destination_access")
-    return destination, kind
+    return destination, info.kind
 
 
 def me(db: Session, user_id: str) -> dict[str, Any]:
@@ -250,6 +289,70 @@ def me(db: Session, user_id: str) -> dict[str, Any]:
     return {"party": party_payload, "invites": invite_payloads}
 
 
+def set_privacy(db: Session, user_id: str, party_id: str, privacy: str) -> tuple[dict[str, Any], list[str]]:
+    value = (privacy or "").strip().lower()
+    if value not in {"invite_only", "friends", "public"}:
+        raise PartyError(422, "Invalid privacy setting", "invalid_privacy")
+    with _db_transaction(db):
+        party = _party_or_404(db, party_id)
+        _leader_or_403(db, party, user_id)
+        party.privacy = value
+    return _party_payload(db, party), _member_ids(db, party_id)
+
+
+def post_message(db: Session, user_id: str, party_id: str, body: str) -> tuple[dict[str, Any], list[str]]:
+    text = " ".join((body or "").split())[:500]
+    if not text:
+        raise PartyError(422, "Message cannot be empty", "empty_message")
+    with _db_transaction(db):
+        party = _party_or_404(db, party_id)
+        _member_or_404(db, party_id, user_id)
+        if party.status != "active":
+            raise PartyError(409, "That party is no longer active", "party_inactive")
+        row = database.WorldPartyMessages(
+            message_id=f"pmsg_{uuid.uuid4().hex[:16]}",
+            party_id=party_id,
+            user_id=user_id,
+            kind="chat",
+            body=text,
+        )
+        db.add(row)
+    payload = {
+        "message_id": row.message_id,
+        "party_id": party_id,
+        "user_id": user_id,
+        "kind": "chat",
+        "body": text,
+        "created_at": _now_iso(row.created_at),
+    }
+    return payload, _member_ids(db, party_id)
+
+
+def list_messages(db: Session, user_id: str, party_id: str, limit: int = 50) -> dict[str, Any]:
+    _member_or_404(db, party_id, user_id)
+    rows = (
+        db.query(database.WorldPartyMessages)
+        .filter_by(party_id=party_id)
+        .order_by(database.WorldPartyMessages.created_at.desc())
+        .limit(max(1, min(200, limit)))
+        .all()
+    )
+    names = _display_names(db, [str(r.user_id) for r in rows])
+    items = [
+        {
+            "message_id": str(r.message_id),
+            "party_id": str(r.party_id),
+            "user_id": str(r.user_id),
+            "display_name": names.get(str(r.user_id), "Player"),
+            "kind": str(r.kind or "chat"),
+            "body": str(r.body or ""),
+            "created_at": _now_iso(r.created_at),
+        }
+        for r in reversed(rows)
+    ]
+    return {"party_id": party_id, "messages": items}
+
+
 def create_party(db: Session, user_id: str, name: str | None = None) -> tuple[dict[str, Any], list[str]]:
     try:
         with _db_transaction(db):
@@ -290,6 +393,7 @@ def invite(db: Session, user_id: str, party_id: str, invitee_id: str) -> tuple[d
         raise PartyError(422, "A valid invitee user_id is required", "invalid_invitee")
     try:
         with _db_transaction(db):
+            _lock_party_row(db, party_id)
             party = _party_or_404(db, party_id)
             if party.status != "active":
                 raise PartyError(409, "That party is no longer active", "party_inactive")
@@ -346,72 +450,96 @@ def _invite_payload(row: Any, party: Any, inviter_id: str) -> dict[str, Any]:
 def respond_invite(
     db: Session, user_id: str, invite_id: str, accept: bool
 ) -> tuple[dict[str, Any], list[str]]:
-    row = (
-        db.query(database.WorldPartyInvites)
-        .filter_by(invite_id=invite_id, invitee_id=user_id)
-        .first()
-    )
-    if row is None:
-        raise PartyError(404, "Invitation not found", "invite_not_found")
-    if row.status != "pending":
-        raise PartyError(409, "That invitation is no longer pending", "invite_not_pending")
-    party = _party_or_404(db, str(row.party_id))
-    if not accept:
+    pending_error: PartyError | None = None
+    result: tuple[dict[str, Any], list[str]] | None = None
+    try:
         with _db_transaction(db):
-            row.status = "declined"
-            row.responded_at = datetime.now(timezone.utc)
-        return {
-            "invite_id": str(row.invite_id),
-            "status": "declined",
-            "party": None,
-        }, [user_id]
-    if party.status != "active":
-        row.status = "cancelled"
-        row.responded_at = datetime.now(timezone.utc)
-        db.commit()
-        raise PartyError(409, "That party is no longer active", "party_inactive")
-    membership = _active_membership(db, user_id)
-    if membership is not None:
-        if str(membership.party_id) == str(party.party_id):
-            with _db_transaction(db):
-                row.status = "accepted"
-                row.responded_at = datetime.now(timezone.utc)
-            payload = _party_payload(db, party)
-            return {"invite_id": str(row.invite_id), "status": "accepted", "party": payload}, _member_ids(db, party.party_id)
-        raise PartyError(409, "You are already in another party", "already_in_party")
-    members = _members(db, str(party.party_id))
-    if len(members) >= int(party.max_members or MAX_PARTY_MEMBERS):
-        row.status = "cancelled"
-        row.responded_at = datetime.now(timezone.utc)
-        db.commit()
-        raise PartyError(409, "That party is full", "party_full")
-    with _db_transaction(db):
-        db.add(
-            database.WorldPartyMembers(
-                party_id=str(party.party_id),
-                user_id=user_id,
-                role="member",
-                travel_ready=False,
-                arrived=False,
-                joined_at=datetime.now(timezone.utc),
+            # Acquire the party write lock before reading membership or
+            # capacity, so concurrent acceptances serialize and see each
+            # other's committed roster. The losing unique-key insert is
+            # converted into a controlled 409 below.
+            _lock_party_for_invite(db, invite_id, user_id)
+            row = (
+                db.query(database.WorldPartyInvites)
+                .filter_by(invite_id=invite_id, invitee_id=user_id)
+                .first()
             )
-        )
-        row.status = "accepted"
-        row.responded_at = datetime.now(timezone.utc)
-        other = (
-            db.query(database.WorldPartyInvites)
-            .filter_by(invitee_id=user_id, status="pending")
-            .filter(database.WorldPartyInvites.invite_id != row.invite_id)
-            .all()
-        )
-        for item in other:
-            item.status = "cancelled"
-    payload = _party_payload(db, party)
-    return {"invite_id": str(row.invite_id), "status": "accepted", "party": payload}, _member_ids(db, party.party_id)
+            if row is None:
+                raise PartyError(404, "Invitation not found", "invite_not_found")
+            db.refresh(row)
+            if row.status != "pending":
+                raise PartyError(409, "That invitation is no longer pending", "invite_not_pending")
+            party = _party_or_404(db, str(row.party_id))
+            if not accept:
+                row.status = "declined"
+                row.responded_at = datetime.now(timezone.utc)
+                result = (
+                    {"invite_id": str(row.invite_id), "status": "declined", "party": None},
+                    [user_id],
+                )
+            elif party.status != "active":
+                row.status = "cancelled"
+                row.responded_at = datetime.now(timezone.utc)
+                pending_error = PartyError(409, "That party is no longer active", "party_inactive")
+            else:
+                membership = _active_membership(db, user_id)
+                if membership is not None:
+                    if str(membership.party_id) == str(party.party_id):
+                        row.status = "accepted"
+                        row.responded_at = datetime.now(timezone.utc)
+                        payload = _party_payload(db, party)
+                        result = (
+                            {"invite_id": str(row.invite_id), "status": "accepted", "party": payload},
+                            _member_ids(db, party.party_id),
+                        )
+                    else:
+                        pending_error = PartyError(409, "You are already in another party", "already_in_party")
+                else:
+                    members = _members(db, str(party.party_id))
+                    if len(members) >= int(party.max_members or MAX_PARTY_MEMBERS):
+                        row.status = "cancelled"
+                        row.responded_at = datetime.now(timezone.utc)
+                        pending_error = PartyError(409, "That party is full", "party_full")
+                    else:
+                        db.add(
+                            database.WorldPartyMembers(
+                                party_id=str(party.party_id),
+                                user_id=user_id,
+                                role="member",
+                                travel_ready=False,
+                                arrived=False,
+                                joined_at=datetime.now(timezone.utc),
+                            )
+                        )
+                        row.status = "accepted"
+                        row.responded_at = datetime.now(timezone.utc)
+                        other = (
+                            db.query(database.WorldPartyInvites)
+                            .filter_by(invitee_id=user_id, status="pending")
+                            .filter(database.WorldPartyInvites.invite_id != row.invite_id)
+                            .all()
+                        )
+                        for item in other:
+                            item.status = "cancelled"
+                        db.flush()
+                        payload = _party_payload(db, party)
+                        result = (
+                            {"invite_id": str(row.invite_id), "status": "accepted", "party": payload},
+                            _member_ids(db, party.party_id),
+                        )
+    except IntegrityError as error:
+        raise PartyError(
+            409, "Party membership changed concurrently; please retry", "membership_conflict"
+        ) from error
+    if pending_error is not None:
+        raise pending_error
+    assert result is not None
+    return result
 
 
 def leave_party(db: Session, user_id: str, party_id: str) -> tuple[dict[str, Any], list[str]]:
     with _db_transaction(db):
+        _lock_party_row(db, party_id)
         party = _party_or_404(db, party_id)
         member = _member_or_404(db, party_id, user_id)
         notify_ids = _member_ids(db, party_id)
@@ -442,6 +570,7 @@ def kick_member(
     db: Session, user_id: str, party_id: str, target_id: str
 ) -> tuple[dict[str, Any], list[str]]:
     with _db_transaction(db):
+        _lock_party_row(db, party_id)
         party = _party_or_404(db, party_id)
         _leader_or_403(db, party, user_id)
         if target_id == user_id:
@@ -471,6 +600,7 @@ def promote_member(
 
 def disband_party(db: Session, user_id: str, party_id: str) -> tuple[dict[str, Any], list[str]]:
     with _db_transaction(db):
+        _lock_party_row(db, party_id)
         party = _party_or_404(db, party_id)
         _leader_or_403(db, party, user_id)
         notify_ids = _member_ids(db, party_id)
@@ -579,7 +709,9 @@ def arrive_travel(
     if party.travel_state == "gathering":
         raise PartyError(409, "Not every party member is ready yet", "party_not_ready")
     destination = str(party.destination_id)
-    kind = str(party.destination_kind or "interior")
+    info = world_destinations.require(destination)
+    kind = info.kind
+    category = info.category
     used_travel_id = str(party.travel_id)
 
     with _db_transaction(db):
@@ -633,7 +765,7 @@ def arrive_travel(
             idempotency_key=f"world_entry:{used_travel_id}:{user_id}",
             commit=False,
         )
-        world_objects.record_destination_visit(db, user_id, destination, category=kind, commit=False)
+        world_objects.record_destination_visit(db, user_id, destination, category=category, commit=False)
         world_sessions.advance_journey(
             db,
             user_id,

@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import logging
 import math
+import os
 import threading
 import time
 import uuid
@@ -145,7 +146,11 @@ class PresenceHub(ActivityMixin):
     """
 
     def __init__(self, instance_id: Optional[str] = None, store: Any = None) -> None:
-        self.instance_id = instance_id or uuid.uuid4().hex
+        self.instance_id = (
+            instance_id
+            or os.environ.get("ORVYNE_INSTANCE_ID", "").strip()
+            or uuid.uuid4().hex
+        )
         self._store = store
         self._players: Dict[str, PresencePlayer] = {}
         self._sockets: Dict[str, Any] = {}
@@ -850,9 +855,26 @@ class PresenceBridge:
     Instance health detection: the bridge tracks heartbeat freshness per instance
     and can detect when an instance has crashed or become unresponsive, enabling
     other instances to take over its users' sessions.
+
+    Delivery is at-least-once: the cursor only advances after ``deliver_remote``
+    succeeded and the acknowledgement was recorded. A failed event is retried on
+    later pumps (blocking the queue to preserve order) until the attempt budget
+    is exhausted, at which point it is dead-lettered and skipped. When the store
+    keeps a delivery journal, a restarted bridge with the same ``delivery_id``
+    resumes from its last acknowledged event instead of skipping the backlog.
     """
 
-    def __init__(self, hub: PresenceHub, store: Any, poll_interval: float = 0.15, heartbeat_interval: float = 10.0) -> None:
+    MAX_DELIVERY_ATTEMPTS = 5
+
+    def __init__(
+        self,
+        hub: PresenceHub,
+        store: Any,
+        poll_interval: float = 0.15,
+        heartbeat_interval: float = 10.0,
+        delivery_id: Optional[str] = None,
+        max_delivery_attempts: Optional[int] = None,
+    ) -> None:
         self._hub = hub
         self._store = store
         self._poll_interval = poll_interval
@@ -862,9 +884,24 @@ class PresenceBridge:
         self._task: Optional[asyncio.Task] = None
         # Track last heartbeat per instance for health detection
         self._instance_heartbeats: Dict[str, float] = {}
+        self._delivery_id = delivery_id or hub.instance_id
+        self._max_delivery_attempts = max(1, int(max_delivery_attempts or self.MAX_DELIVERY_ATTEMPTS))
+        self._attempts: Dict[int, int] = {}
+        self._dead_lettered: List[Dict[str, Any]] = []
 
     async def start(self) -> None:
-        self._cursor = int(self._store.max_event_id())
+        resumed = 0
+        resume = getattr(self._store, "resume_event_id", None)
+        if resume is not None:
+            try:
+                resumed = int(resume(self._delivery_id) or 0)
+            except Exception:
+                logger.warning("Could not resume presence delivery cursor", exc_info=True)
+        # A brand-new instance starts at the head (ephemeral presence events
+        # produced before it existed are not replayed); a restarted one resumes
+        # from its last acknowledgement so nothing produced while it was down is
+        # silently skipped.
+        self._cursor = resumed if resumed > 0 else int(self._store.max_event_id())
         self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
@@ -885,15 +922,69 @@ class PresenceBridge:
             except Exception:
                 logger.warning("Presence bridge pump failed; retrying", exc_info=True)
 
+    async def _deliver_event(self, event: Dict[str, Any], current: float) -> str:
+        """Deliver one event with acknowledgement, retry and dead-letter semantics.
+
+        Returns ``"delivered"``, ``"dead"`` (attempt budget exhausted) or
+        ``"retry"`` (the cursor must stay put so the event is retried).
+        """
+        event_id = int(event.get("id") or 0)
+        try:
+            await self._hub.deliver_remote(event)
+        except Exception as exc:
+            attempts = self._attempts.get(event_id, 0) + 1
+            self._attempts[event_id] = attempts
+            logger.warning("Presence event %s delivery failed (attempt %s)", event_id, attempts, exc_info=True)
+            fail = getattr(self._store, "fail_event", None)
+            if fail is not None:
+                try:
+                    recorded = int(fail(self._delivery_id, event_id, str(exc), self._max_delivery_attempts, current) or 0)
+                    attempts = max(attempts, recorded)
+                except Exception:
+                    logger.warning("Could not record presence delivery failure", exc_info=True)
+            if attempts < self._max_delivery_attempts:
+                return "retry"
+            # Poison event: dead-letter it so the queue can make progress.
+            self._attempts.pop(event_id, None)
+            self._dead_lettered.append(
+                {"event_id": event_id, "attempts": attempts, "last_error": str(exc)[:256]}
+            )
+            return "dead"
+        self._attempts.pop(event_id, None)
+        ack = getattr(self._store, "ack_event", None)
+        if ack is not None:
+            try:
+                ack(self._delivery_id, event_id, current)
+            except Exception:
+                logger.warning("Could not acknowledge presence event %s", event_id, exc_info=True)
+        return "delivered"
+
+    def dead_letters(self) -> List[Dict[str, Any]]:
+        reader = getattr(self._store, "dead_letter_events", None)
+        if reader is not None:
+            try:
+                return list(reader(self._delivery_id))
+            except Exception:
+                logger.warning("Could not read dead-lettered presence events", exc_info=True)
+        return list(self._dead_lettered)
+
     async def pump(self, now: Optional[float] = None) -> Dict[str, int]:
         """One deterministic delivery/heartbeat cycle (called by the loop and by tests)."""
         current = time.time() if now is None else now
         delivered = 0
+        dead_lettered = 0
         unhealthy: Dict[str, List[str]] = {}
         for event in self._store.read_events(self._cursor, limit=200):
-            self._cursor = max(self._cursor, int(event.get("id") or 0))
-            await self._hub.deliver_remote(event)
-            delivered += 1
+            event_id = int(event.get("id") or 0)
+            status = await self._deliver_event(event, current)
+            if status == "retry":
+                # Preserve ordering: retry this event before any later one.
+                break
+            self._cursor = max(self._cursor, event_id)
+            if status == "dead":
+                dead_lettered += 1
+            else:
+                delivered += 1
             # Track instance heartbeats from event origin
             origin = event.get("origin")
             if origin and origin != self._hub.instance_id:
@@ -929,9 +1020,17 @@ class PresenceBridge:
                     )
                     pruned += 1
                 self._store.prune_events(current)
+                prune_deliveries = getattr(self._store, "prune_event_deliveries", None)
+                if prune_deliveries is not None:
+                    prune_deliveries(current)
             except Exception:
                 logger.warning("Presence heartbeat/prune failed", exc_info=True)
-        return {"delivered": delivered, "pruned": pruned, "unhealthy_instances": len(unhealthy)}
+        return {
+            "delivered": delivered,
+            "pruned": pruned,
+            "unhealthy_instances": len(unhealthy),
+            "dead_lettered": dead_lettered,
+        }
 
 
 _hub: Optional[PresenceHub] = None

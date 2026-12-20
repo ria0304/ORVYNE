@@ -398,3 +398,106 @@ def test_fallback_store_degrades_to_database_and_recovers(db_session):
     # A request error is not a broker failure and must not silently move stores.
     with pytest.raises(ValueError):
         store.publish("mall", "i1", "update", {"blob": "x" * 40000})
+
+
+def test_bridge_retries_a_failed_delivery_before_advancing_the_cursor(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub = presence.PresenceHub(instance_id="retry-instance", store=store)
+        bridge = presence.PresenceBridge(hub, store, heartbeat_interval=10 ** 9)
+        bridge._cursor = store.max_event_id()
+        event_id = store.publish("mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "u"}}})
+
+        original = hub.deliver_remote
+        calls = {"n": 0}
+
+        async def flaky(event):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise RuntimeError("socket blew up")
+            await original(event)
+
+        hub.deliver_remote = flaky  # type: ignore[method-assign]
+
+        first = await bridge.pump(now=1)
+        assert first["delivered"] == 0
+        assert bridge._cursor < event_id, "the cursor must not move past an undelivered event"
+        assert store.resume_event_id("retry-instance") == 0
+
+        await bridge.pump(now=2)
+        assert bridge._cursor < event_id
+
+        third = await bridge.pump(now=3)
+        assert third["delivered"] == 1
+        assert bridge._cursor == event_id
+        assert store.resume_event_id("retry-instance") == event_id, "delivery is acknowledged durably"
+
+    asyncio.run(scenario())
+
+
+def test_bridge_dead_letters_a_poison_event_and_keeps_delivering(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub = presence.PresenceHub(instance_id="poison-instance", store=store)
+        bridge = presence.PresenceBridge(hub, store, heartbeat_interval=10 ** 9, max_delivery_attempts=2)
+        bridge._cursor = store.max_event_id()
+        poison = store.publish("mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "p"}}})
+        healthy = store.publish("mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "h"}}})
+
+        delivered_ids = []
+
+        async def deliver(event):
+            if int(event["id"]) == poison:
+                raise RuntimeError("poison")
+            delivered_ids.append(int(event["id"]))
+
+        hub.deliver_remote = deliver  # type: ignore[method-assign]
+
+        await bridge.pump(now=1)
+        assert bridge._cursor == poison - 1, "one retry remains, the cursor stays behind"
+
+        result = await bridge.pump(now=2)
+        assert result["dead_lettered"] == 1
+        assert result["delivered"] == 1
+        assert delivered_ids == [healthy], "a poison event must not block later events forever"
+        assert bridge._cursor == healthy
+        assert [item["event_id"] for item in bridge.dead_letters()] == [poison]
+
+    asyncio.run(scenario())
+
+
+def test_bridge_resumes_from_its_durable_cursor_after_a_restart(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub = presence.PresenceHub(instance_id="stable-bridge", store=store)
+        bridge = presence.PresenceBridge(hub, store, heartbeat_interval=10 ** 9)
+        bridge._cursor = store.max_event_id()
+        event_id = store.publish("mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "u"}}})
+        await bridge.pump(now=1)
+        assert store.resume_event_id("stable-bridge") == event_id
+
+        restarted = presence.PresenceBridge(
+            presence.PresenceHub(instance_id="stable-bridge", store=store), store, heartbeat_interval=10 ** 9
+        )
+        await restarted.start()
+        await restarted.stop()
+        assert restarted._cursor == event_id, "a restarted worker resumes instead of skipping the backlog"
+
+        fresh = presence.PresenceBridge(
+            presence.PresenceHub(instance_id="fresh-bridge", store=store), store, heartbeat_interval=10 ** 9
+        )
+        await fresh.start()
+        await fresh.stop()
+        assert fresh._cursor == store.max_event_id(), "a brand-new worker starts at the head"
+
+    asyncio.run(scenario())
+
+
+def test_delivery_journal_rows_expire_with_the_events(db_session):
+    store = DatabasePresenceStore()
+    event_id = store.publish("mall", "i1", "update", {"message": {}})
+    store.ack_event("journal-instance", event_id, now=100.0)
+    assert store.resume_event_id("journal-instance") == event_id
+    assert store.prune_event_deliveries(now=120.0) == 0
+    assert store.prune_event_deliveries(now=100.0 + 3600.0 + 1) == 1
+    assert store.resume_event_id("journal-instance") == 0

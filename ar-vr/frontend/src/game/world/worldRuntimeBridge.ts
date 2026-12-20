@@ -33,7 +33,7 @@ export function laneDestinationRegistry(): DestinationRegistry {
       id: site.destinationId,
       name: site.name,
       category: site.category,
-      kind: 'interior' as const,
+      kind: site.kind,
       blueprintId: site.destinationId,
       spawn: { x: site.entrance.x, y: 0, z: site.entrance.z },
       capabilities: ['luna'],

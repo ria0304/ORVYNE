@@ -656,11 +656,53 @@ def get_commission(db: Session, user_id: str, destination_id: str) -> dict[str, 
     commission_id = _commission_id(destination_id, day_index)
     row = _find(db, user_id, commission_id)
     if row is None:
-        return _preview_payload(user_id, destination_id, day_index, mechanic, anchored)
+        payload = _preview_payload(user_id, destination_id, day_index, mechanic, anchored)
+        payload["history"] = list_commission_history(db, user_id, destination_id=destination_id, limit=10)
+        payload["issuer"] = {"type": "destination", "id": destination_id, "name": MECHANICS[mechanic]["label"]}
+        return payload
     if row.status == "solved" and (not row.reward_paid or not row.xp_awarded):
         _settle_solved(db, user_id, row)
         row = _find(db, user_id, commission_id) or row
-    return _payload(row, anchored=anchored)
+    payload = _payload(row, anchored=anchored)
+    payload["history"] = list_commission_history(db, user_id, destination_id=destination_id, limit=10)
+    payload["issuer"] = {"type": "destination", "id": destination_id, "name": MECHANICS[row.mechanic]["label"]}
+    return payload
+
+
+def list_commission_history(db: Session, user_id: str, destination_id: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
+    q = db.query(database.WorldDestinationCommissions).filter_by(user_id=user_id)
+    if destination_id:
+        q = q.filter_by(destination_id=destination_id)
+    rows = q.order_by(database.WorldDestinationCommissions.updated_at.desc()).limit(max(1, min(100, limit))).all()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        state = row.state if isinstance(row.state, dict) else {}
+        history = state.get("history") if isinstance(state.get("history"), list) else []
+        out.append({
+            "commission_id": row.commission_id,
+            "destination_id": row.destination_id,
+            "day_index": int(row.day_index or 0),
+            "status": row.status,
+            "rounds_total": int(row.rounds_total or ROUNDS_PER_COMMISSION),
+            "solved_rounds": sum(1 for h in history if isinstance(h, dict) and h.get("correct")),
+            "reward_credits": int(row.reward_credits or 0),
+            "reward_paid": bool(row.reward_paid),
+            "completed_at": row.completed_at.isoformat() if row.completed_at else None,
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        })
+    return out
+
+
+def commission_leaderboard(db: Session, destination_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    rows = (
+        db.query(database.WorldDestinationCommissions.user_id, func.count(database.WorldDestinationCommissions.id).label("solved"))
+        .filter_by(destination_id=destination_id, status="solved")
+        .group_by(database.WorldDestinationCommissions.user_id)
+        .order_by(func.count(database.WorldDestinationCommissions.id).desc())
+        .limit(max(1, min(100, limit)))
+        .all()
+    )
+    return [{"user_id": str(uid), "solved_commissions": int(count or 0)} for uid, count in rows]
 
 
 def start_commission(db: Session, user_id: str, destination_id: str) -> dict[str, Any]:
@@ -843,5 +885,23 @@ def commission_answer(request: Request, response: Response, destination_id: str,
         )
     except CommissionError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    finally:
+        db.close()
+
+
+@router.get("/destinations/{destination_id}/commission/history", summary="Commission history for a destination")
+def commission_history(destination_id: str, limit: int = 20, user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"destination_id": destination_id[:80], "history": list_commission_history(db, user_id, destination_id=destination_id[:80], limit=limit)}
+    finally:
+        db.close()
+
+
+@router.get("/destinations/{destination_id}/commission/leaderboard", summary="Commission leaderboard for a destination")
+def commission_leaderboard_route(destination_id: str, limit: int = 20, user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"destination_id": destination_id[:80], "leaderboard": commission_leaderboard(db, destination_id=destination_id[:80], limit=limit)}
     finally:
         db.close()

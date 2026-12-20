@@ -29,6 +29,7 @@
  */
 
 import { DESTINATIONS, findDestination, type DestinationCategory } from '../../lib/worldDestinations'
+import type { DestinationKind } from '../../world/destinationRegistry'
 
 export interface Vec2 { x: number; z: number }
 
@@ -39,6 +40,8 @@ export interface DestinationSite {
   destinationId: string
   name: string
   category: DestinationCategory
+  /** Physical kind from the destination registry: interior, exterior or home. */
+  kind: DestinationKind
   /** Door centre on the facade front line (street side). */
   entrance: Vec2
   /** Outward normal toward the street. */
@@ -184,10 +187,14 @@ function buildSite(spec: SiteSpec): DestinationSite {
   const destination = findDestination(spec.destinationId)
   if (!destination) throw new Error(`Unknown destination for site: ${spec.destinationId}`)
   const into = { x: -spec.outward.x, z: -spec.outward.z }
+  const kind: DestinationKind = destination.id === 'home' || destination.id === 'orvyne-home'
+    ? 'home'
+    : destination.indoor ? 'interior' : 'exterior'
   return {
     destinationId: spec.destinationId,
     name: destination.name,
     category: destination.category,
+    kind,
     entrance: { ...spec.entrance },
     outward: { ...spec.outward },
     returnSpot: {
@@ -269,6 +276,7 @@ export function makeDynamicSite(
     destinationId,
     name,
     category,
+    kind: 'interior',
     entrance,
     outward,
     returnSpot: {

@@ -87,6 +87,40 @@ def test_exiting_an_unknown_session_is_404(isolated_client):
     assert response.status_code == 404
 
 
+def test_entry_idempotency_key_replays_same_visit_but_counts_new_visits(isolated_client):
+    db = database.get_db_session()
+    try:
+        first = world_sessions.record_entry(
+            db, "walk-user", "orvyne-museum", idempotency_key="world_entry:trip-1:walk-user"
+        )
+        assert first["entered_count"] == 1
+
+        replay = world_sessions.record_entry(
+            db, "walk-user", "orvyne-museum", idempotency_key="world_entry:trip-1:walk-user"
+        )
+        assert replay["entered_count"] == 1
+
+        world_sessions.record_exit(db, "walk-user", "orvyne-museum")
+
+        second = world_sessions.record_entry(
+            db, "walk-user", "orvyne-museum", idempotency_key="world_entry:trip-2:walk-user"
+        )
+        assert second["entered_count"] == 2
+
+        retry = world_sessions.record_entry(
+            db, "walk-user", "orvyne-museum", idempotency_key="world_entry:trip-2:walk-user"
+        )
+        assert retry["entered_count"] == 2
+        assert (
+            db.query(database.WorldDestinationEntryKeys)
+            .filter_by(user_id="walk-user")
+            .count()
+            == 2
+        )
+    finally:
+        db.close()
+
+
 def test_journey_advances_once_per_stage(isolated_client):
     headers = auth_headers("journey-user")
     first = isolated_client.post("/api/world/journey/advance", headers=headers, json={"event_kind": "vehicle.ridden"})

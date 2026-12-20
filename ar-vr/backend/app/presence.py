@@ -727,9 +727,6 @@ class PresenceHub(ActivityMixin):
                     with contextlib.suppress(Exception):
                         await socket.close(code=1008)
             return
-        message = payload.get("message")
-        if not isinstance(message, dict) or not isinstance(scope, str):
-            return
         if kind == "party":
             targets = payload.get("user_ids")
             if isinstance(targets, list) and isinstance(payload.get("party_message"), dict):
@@ -737,6 +734,9 @@ class PresenceHub(ActivityMixin):
                     [uid for uid in targets if isinstance(uid, str)],
                     payload["party_message"],
                 )
+            return
+        message = payload.get("message")
+        if not isinstance(message, dict) or not isinstance(scope, str):
             return
         if kind == "activity":
             if await self._apply_remote_activity(message, scope):

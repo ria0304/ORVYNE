@@ -721,7 +721,10 @@ def answer_commission(
     if not isinstance(round_index, int) or isinstance(round_index, bool) or round_index < 0:
         raise CommissionError(422, "round_index is invalid.", "invalid-round")
     with _LOCK:
-        found = _find(db, user_id, commission_id)
+        query = db.query(database.WorldDestinationCommissions).filter_by(
+            commission_id=commission_id, user_id=user_id,
+        ).with_for_update()
+        found = query.first()
         r: Any = found
         if found is None or r.destination_id != destination_id:
             raise CommissionError(404, "No commission with that id exists for this destination.", "unknown-commission")
@@ -740,7 +743,9 @@ def answer_commission(
         correct = choice == current.get("correct")
         state = dict(_state(found))
         history = list(state.get("history") or [])
+        submission_key = f"{commission_id}:{int(round_index)}:{int(r.focus)}:{choice}"
         history.append({
+            "submission_key": submission_key,
             "round_id": current["id"],
             "round_index": int(r.round_index),
             "choice_id": choice,
@@ -748,30 +753,54 @@ def answer_commission(
             "at": _now().isoformat(),
         })
         state["history"] = history[-30:]
-        r.state = state
+        next_round = int(r.round_index)
+        next_focus = int(r.focus)
+        next_status = str(r.status)
+        next_completed = r.completed_at
+        next_reward = int(r.reward_credits or 0)
         focus_delta = 0
         round_delta = 0
         if correct:
-            r.round_index = int(r.round_index) + 1
+            next_round = int(r.round_index) + 1
             round_delta = 1
-            if r.round_index >= int(r.rounds_total):
-                r.status = "solved"
-                r.reward_credits = CREDIT_REWARD
-                r.completed_at = _now()
-            outcome = "solved" if r.status == "solved" else "correct"
+            if next_round >= int(r.rounds_total):
+                next_status = "solved"
+                next_reward = CREDIT_REWARD
+                next_completed = _now()
+            outcome = "solved" if next_status == "solved" else "correct"
         else:
-            r.focus = max(0, int(r.focus) - 1)
+            next_focus = max(0, int(r.focus) - 1)
             focus_delta = -1
-            if r.focus <= 0:
-                r.status = "failed"
-                r.completed_at = _now()
-            outcome = "failed" if r.status == "failed" else "wrong"
+            if next_focus <= 0:
+                next_status = "failed"
+                next_completed = _now()
+            outcome = "failed" if next_status == "failed" else "wrong"
+        updated = db.query(database.WorldDestinationCommissions).filter(
+            database.WorldDestinationCommissions.id == r.id,
+            database.WorldDestinationCommissions.status == "active",
+            database.WorldDestinationCommissions.round_index == int(round_index),
+            database.WorldDestinationCommissions.focus == int(r.focus),
+        ).update({
+            "state": state,
+            "round_index": next_round,
+            "focus": next_focus,
+            "status": next_status,
+            "completed_at": next_completed,
+            "reward_credits": next_reward,
+        }, synchronize_session=False)
+        if not updated:
+            db.rollback()
+            fresh = _find(db, user_id, commission_id)
+            if fresh is None:
+                raise CommissionError(404, "No commission with that id exists for this destination.", "unknown-commission")
+            return {"commission": _payload(fresh, anchored=anchored), "outcome": "stale", "replayed": True, "focus_delta": 0, "round_delta": 0}
         db.commit()
-        db.refresh(found)
-        row = found
-        if r.status == "solved":
-            _settle_solved(db, user_id, found)
-            row = _find(db, user_id, commission_id) or found
+        row = _find(db, user_id, commission_id)
+        if row is None:
+            raise CommissionError(404, "No commission with that id exists for this destination.", "unknown-commission")
+        if row.status == "solved":
+            _settle_solved(db, user_id, row)
+            row = _find(db, user_id, commission_id) or row
         return {"commission": _payload(row, anchored=anchored), "outcome": outcome, "replayed": False, "focus_delta": focus_delta, "round_delta": round_delta}
 
 

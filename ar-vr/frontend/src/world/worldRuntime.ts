@@ -43,6 +43,20 @@ export interface WorldRuntimeOptions {
   onEvent?: (event: WorldEvent) => void
 }
 
+export type DestinationSyncAction = 'enter' | 'exit'
+
+export interface DestinationSyncState {
+  action: DestinationSyncAction
+  destinationId: string
+  destinationKind?: string
+  category?: string
+  idempotencyKey: string
+  attempts: number
+  status: 'pending' | 'failed' | 'confirmed'
+  error: string | null
+  updatedAt: number
+}
+
 export interface WorldRuntimeState {
   status: 'idle' | 'entering' | 'active' | 'exiting' | 'failed'
   destinationId: string | null
@@ -50,6 +64,8 @@ export interface WorldRuntimeState {
   activities: number
   /** Activities counted since last session reset. */
   activitiesSinceReset: number
+  pendingSync: DestinationSyncState | null
+  serverConfirmedDestinationId: string | null
 }
 
 export class WorldRuntime {
@@ -64,6 +80,8 @@ export class WorldRuntime {
   private activitiesSinceReset = 0
   private lastEventId: string | null = null
   private status: WorldRuntimeState['status'] = 'idle'
+  private pendingSync: DestinationSyncState | null = null
+  private serverConfirmedDestinationId: string | null = null
 
   constructor(options: WorldRuntimeOptions = {}) {
     this.registry = options.registry ?? new DestinationRegistry()
@@ -83,18 +101,10 @@ export class WorldRuntime {
       load: () => undefined,
       initialize: async destination => {
         this.publish({ kind: 'destination.entered', source: 'world', destinationId: destination.id, payload: { destinationKind: destination.kind } })
-        try {
-          await this.services?.enterDestination(destination.id, destination.kind, destination.category)
-        } catch {
-          // Offline or downstream unavailable: the local world still works.
-        }
+        await this.syncDestination('enter', destination)
       },
       persist: async destination => {
-        try {
-          await this.services?.exitDestination(destination.id)
-        } catch {
-          // A lost server record must not trap the user in the destination.
-        }
+        await this.syncDestination('exit', destination)
       },
       unload: destination => {
         this.publish({ kind: 'destination.exited', source: 'world', destinationId: destination.id })
@@ -117,6 +127,8 @@ export class WorldRuntime {
       lastEventId: this.lastEventId,
       activities: this.activityCount,
       activitiesSinceReset: this.activitiesSinceReset,
+      pendingSync: this.pendingSync ? { ...this.pendingSync } : null,
+      serverConfirmedDestinationId: this.serverConfirmedDestinationId,
     }
   }
 
@@ -143,6 +155,68 @@ export class WorldRuntime {
     this.status = 'exiting'
     await this.session.exit()
     this.status = 'idle'
+  }
+
+  async retryPendingSync(): Promise<boolean> {
+    const pending = this.pendingSync
+    if (!pending || pending.status !== 'failed' || !this.services) return false
+    const destination = this.registry.get(pending.destinationId)
+    if (!destination) return false
+    this.pendingSync = { ...pending, status: 'pending', error: null, updatedAt: Date.now(), attempts: pending.attempts + 1 }
+    try {
+      if (pending.action === 'enter') {
+        await this.services.enterDestination(destination.id, pending.destinationKind ?? destination.kind, pending.category ?? destination.category)
+        this.serverConfirmedDestinationId = destination.id
+      } else {
+        await this.services.exitDestination(destination.id)
+        if (this.serverConfirmedDestinationId === destination.id) this.serverConfirmedDestinationId = null
+      }
+      this.pendingSync = { ...pending, status: 'confirmed', error: null, updatedAt: Date.now(), attempts: pending.attempts + 1 }
+      return true
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.pendingSync = { ...pending, status: 'failed', error: message, updatedAt: Date.now(), attempts: pending.attempts + 1 }
+      this.publish({ kind: 'destination.sync_failed', source: 'world', destinationId: destination.id, payload: { action: pending.action, message, attempts: this.pendingSync.attempts } })
+      return false
+    }
+  }
+
+  private async syncDestination(action: DestinationSyncAction, destination: DestinationDescriptor): Promise<void> {
+    if (!this.services) {
+      this.pendingSync = {
+        action, destinationId: destination.id, destinationKind: destination.kind, category: destination.category,
+        idempotencyKey: `${action}:${destination.id}:${Date.now()}`, attempts: 0, status: 'failed',
+        error: 'No world service connected', updatedAt: Date.now(),
+      }
+      return
+    }
+    const pending: DestinationSyncState = {
+      action,
+      destinationId: destination.id,
+      destinationKind: destination.kind,
+      category: destination.category,
+      idempotencyKey: `${action}:${destination.id}:${Date.now()}`,
+      attempts: 1,
+      status: 'pending',
+      error: null,
+      updatedAt: Date.now(),
+    }
+    this.pendingSync = pending
+    try {
+      if (action === 'enter') {
+        await this.services.enterDestination(destination.id, destination.kind, destination.category)
+        this.serverConfirmedDestinationId = destination.id
+      } else {
+        await this.services.exitDestination(destination.id)
+        if (this.serverConfirmedDestinationId === destination.id) this.serverConfirmedDestinationId = null
+      }
+      this.pendingSync = { ...pending, status: 'confirmed', error: null, updatedAt: Date.now() }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.pendingSync = { ...pending, status: 'failed', error: message, updatedAt: Date.now() }
+      this.publish({ kind: 'destination.sync_failed', source: 'world', destinationId: destination.id, payload: { action, message } })
+      // Do not trap local navigation; caller can inspect pendingSync / retryPendingSync().
+    }
   }
 
   /** Route one interaction: publish the intent, call the authoritative service, publish the result. */
@@ -181,3 +255,4 @@ export class WorldRuntime {
 
   activityHistory(): ActivityRecord[] { return this.bridge.history() }
 }
+

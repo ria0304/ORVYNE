@@ -33,6 +33,17 @@ MAX_OUTPUT = 4000
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d\s().-]{7,}\d)(?!\d)")
 _SCRIPT_RE = re.compile(r"<\s*/?\s*(script|iframe|object|embed)\b", re.IGNORECASE)
+_ADDRESS_RE = re.compile(
+    r"\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,4}\s+"
+    r"(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|court|ct|way|place|pl|terrace|ter)\b",
+    re.IGNORECASE,
+)
+_POSTCODE_RE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b|\b\d{5}(?:-\d{4})?\b", re.IGNORECASE)
+_SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_IDENTITY_HINT_RE = re.compile(
+    r"\b(?:my name is|i am|i'm|full name|date of birth|dob|passport|national id|ssn|social security)\s*[:,-]?\s*[^,.\n]{1,80}",
+    re.IGNORECASE,
+)
 
 # Conservative, small blocklist for clearly unsafe generated content. Real
 # moderation can replace this without changing the API contract.
@@ -97,18 +108,19 @@ def local_generate(kind: str, prompt: str, context: Dict[str, Any] | None = None
     contact-detail checks as provider output."""
     if kind not in EXPERIENCE_KINDS:
         raise ExperienceAIError(422, f"Unsupported experience kind: {kind or '(missing)'}")
-    request = _clean(prompt, 160)
-    if not request:
+    request = _sanitise_prompt(prompt, 160)
+    if not request or request == "[redacted-personal]":
         raise ExperienceAIError(422, "prompt must contain at least one visible character")
     parts = [
         f"Let me sketch a {EXPERIENCE_KINDS[kind].lower()} around: {request}."
     ]
     safe_context = {
-        key: _clean(str(value), 60)
+        key: _sanitise_prompt(str(value), 60)
         for key, value in (context or {}).items()
         if key in ("room", "style", "season", "location", "occasion", "colour", "material", "audience", "mood")
         and str(value).strip()
     }
+    safe_context = {k: v for k, v in safe_context.items() if v}
     labels = _LOCAL_LINES[kind]
     lines = list(safe_context.items()) or [("style", "everyday")]
     for index, label in enumerate(labels):
@@ -124,17 +136,33 @@ def _clean(value: str, limit: int) -> str:
     return " ".join((value or "").split())[:limit]
 
 
+def _redact_personal_data(value: str) -> str:
+    redacted = str(value or "")
+    redacted = _EMAIL_RE.sub("[redacted-email]", redacted)
+    redacted = _PHONE_RE.sub("[redacted-phone]", redacted)
+    redacted = _ADDRESS_RE.sub("[redacted-address]", redacted)
+    redacted = _POSTCODE_RE.sub("[redacted-postcode]", redacted)
+    redacted = _SSN_RE.sub("[redacted-id]", redacted)
+    redacted = _IDENTITY_HINT_RE.sub("[redacted-personal]", redacted)
+    return redacted
+
+
+def _sanitise_prompt(value: str, limit: int) -> str:
+    return _clean(_redact_personal_data(value), limit)
+
+
 def build_prompt(kind: str, prompt: str, context: Dict[str, Any] | None = None) -> str:
     if kind not in EXPERIENCE_KINDS:
         raise ExperienceAIError(422, f"Unsupported experience kind: {kind or '(missing)'}")
-    request = _clean(prompt, MAX_PROMPT)
-    if not request:
+    request = _sanitise_prompt(prompt, MAX_PROMPT)
+    if not request or request == "[redacted-personal]":
         raise ExperienceAIError(422, "prompt must contain at least one visible character")
     safe_context = {
-        key: str(value)[:120]
+        key: _sanitise_prompt(str(value), 120)
         for key, value in (context or {}).items()
         if key in ("room", "style", "season", "location", "occasion", "colour", "material", "audience", "mood")
     }
+    safe_context = {k: v for k, v in safe_context.items() if v}
     context_line = ", ".join(f"{key}={value}" for key, value in safe_context.items())
     return (
         f"You are Luna, ORVYNE's world companion, helping with: {EXPERIENCE_KINDS[kind]}.\n"

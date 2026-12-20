@@ -1063,6 +1063,23 @@ def get_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
     return payload
 
 
+def _purchase_payload(db: Session, purchase: database.MarketplacePurchases) -> Dict[str, Any]:
+    buyer_wallet = mall.get_wallet(db, purchase.buyer_id)
+    seller_wallet = mall.get_wallet(db, purchase.seller_id)
+    return {
+        "purchase_id": purchase.purchase_id,
+        "listing_id": purchase.listing_id,
+        "creation_id": purchase.creation_id,
+        "buyer_id": purchase.buyer_id,
+        "seller_id": purchase.seller_id,
+        "price_credits": purchase.price_credits,
+        "currency": "ORV",
+        "wallet": buyer_wallet,
+        "seller_wallet": seller_wallet,
+        "created_at": purchase.created_at.isoformat() if purchase.created_at else None,
+    }
+
+
 def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
     row = _listing_row(db, listing_id)
     if row.status != "active":
@@ -1071,7 +1088,8 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
         raise StudioError(409, "You cannot purchase your own listing")
     if _blocked_between(db, user_id, row.seller_id):
         raise StudioError(403, "You cannot purchase from this creator")
-    if db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first() is not None:
+    existing = db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first()
+    if existing is not None:
         raise StudioError(409, "You already own this creation")
     # Each purchase cycle gets its own ledger key: after a refund the same
     # buyer may buy the listing again and must be charged again. A retry of
@@ -1079,7 +1097,22 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
     refunded_count = int(db.query(func.count(database.MarketplaceRefunds.id)).filter_by(
         listing_id=row.listing_id, buyer_id=user_id, status="approved",
     ).scalar() or 0)
+    idem_key = f"marketplace:{row.listing_id}:{user_id}:{refunded_count}"
     try:
+        mall.get_wallet(db, user_id)
+        mall.get_wallet(db, row.seller_id)
+        mall._begin_write_transaction(db)
+        row = db.query(database.MarketplaceListings).filter_by(listing_id=listing_id).with_for_update().one_or_none()
+        if row is None:
+            db.rollback()
+            raise StudioError(404, "Listing not found")
+        if row.status != "active":
+            db.rollback()
+            raise StudioError(409, "This listing is not available for purchase")
+        existing = db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first()
+        if existing is not None:
+            db.rollback()
+            raise StudioError(409, "You already own this creation")
         transfer = mall.transfer_credits(
             db,
             sender_id=user_id,
@@ -1087,37 +1120,42 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
             amount=int(row.price_credits),
             kind="marketplace_purchase",
             description=f"ORVYNE marketplace purchase {row.listing_id}",
-            idempotency_key=f"marketplace:{row.listing_id}:{user_id}:{refunded_count}",
+            idempotency_key=idem_key,
             details={"listing_id": row.listing_id, "creation_id": row.creation_id},
+            commit=False,
         )
+        # Replay-safe recovery: if transfer already happened but purchase row was
+        # not fully recorded, complete the ownership record in this transaction.
+        existing = db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first()
+        if existing is not None:
+            inventory_service.record_marketplace_purchase(db, user_id, existing, row)
+            db.commit()
+            return _purchase_payload(db, existing)
+        purchase = database.MarketplacePurchases(
+            purchase_id=f"buy_{uuid.uuid4().hex[:16]}",
+            listing_id=row.listing_id,
+            buyer_id=user_id,
+            seller_id=row.seller_id,
+            creation_id=row.creation_id,
+            price_credits=int(row.price_credits),
+            transaction_id=transfer.get("transaction_id"),
+        )
+        db.add(purchase)
+        db.flush()
+        inventory_service.record_marketplace_purchase(db, user_id, purchase, row)
+        row.purchase_count = int(row.purchase_count or 0) + 1
+        db.commit()
+        db.refresh(purchase)
+        return _purchase_payload(db, purchase)
     except mall.MallError as error:
+        db.rollback()
         raise StudioError(error.status_code, error.detail) from error
-    purchase = database.MarketplacePurchases(
-        purchase_id=f"buy_{uuid.uuid4().hex[:16]}",
-        listing_id=row.listing_id,
-        buyer_id=user_id,
-        seller_id=row.seller_id,
-        creation_id=row.creation_id,
-        price_credits=int(row.price_credits),
-        transaction_id=transfer.get("transaction_id"),
-    )
-    db.add(purchase)
-    inventory_service.record_marketplace_purchase(db, user_id, purchase, row)
-    row.purchase_count = int(row.purchase_count or 0) + 1
-    db.commit()
-    db.refresh(purchase)
-    return {
-        "purchase_id": purchase.purchase_id,
-        "listing_id": row.listing_id,
-        "creation_id": row.creation_id,
-        "buyer_id": user_id,
-        "seller_id": row.seller_id,
-        "price_credits": row.price_credits,
-        "currency": "ORV",
-        "wallet": transfer.get("sender_wallet"),
-        "seller_wallet": transfer.get("receiver_wallet"),
-        "created_at": purchase.created_at.isoformat() if purchase.created_at else None,
-    }
+    except StudioError:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
 
 
 def list_owned(db: Session, user_id: str) -> list[Dict[str, Any]]:
@@ -1330,11 +1368,19 @@ def resolve_refund(db: Session, admin_id: str, refund_id: str, decision: str, re
         db.refresh(row)
         return _refund_payload(row)
 
-    purchase = db.query(database.MarketplacePurchases).filter_by(purchase_id=row.purchase_id).first()
-    if purchase is None:
-        raise StudioError(409, "This purchase has already been refunded")
-    key = f"marketplace-refund:{purchase.purchase_id}"
+    key = f"marketplace-refund:{row.purchase_id}"
     try:
+        mall.get_wallet(db, row.seller_id)
+        mall.get_wallet(db, row.buyer_id)
+        mall._begin_write_transaction(db)
+        row = db.query(database.MarketplaceRefunds).filter_by(refund_id=refund_id).with_for_update().one_or_none()
+        if row is None:
+            db.rollback()
+            raise StudioError(404, "Refund request not found")
+        if row.status != "pending":
+            db.rollback()
+            raise StudioError(409, "This refund request was already resolved")
+        purchase = db.query(database.MarketplacePurchases).filter_by(purchase_id=row.purchase_id).first()
         transfer = mall.transfer_credits(
             db,
             sender_id=row.seller_id,
@@ -1344,28 +1390,41 @@ def resolve_refund(db: Session, admin_id: str, refund_id: str, decision: str, re
             description=f"ORVYNE marketplace refund {row.listing_id}",
             idempotency_key=key,
             details={"listing_id": row.listing_id, "creation_id": row.creation_id, "refund_id": row.refund_id},
+            commit=False,
         )
+        tx = db.query(database.MallTransactions).filter_by(user_id=row.seller_id, idempotency_key=key).first()
+        if purchase is None:
+            # Recovery: transfer may have committed in a previous crashed attempt.
+            if tx is None:
+                db.rollback()
+                raise StudioError(409, "This purchase has already been refunded")
+            inventory_service.revoke_marketplace_purchase(db, row.buyer_id, row.creation_id)
+        else:
+            inventory_service.revoke_marketplace_purchase(db, row.buyer_id, row.creation_id)
+            db.delete(purchase)
+            listing = db.query(database.MarketplaceListings).filter_by(listing_id=row.listing_id).first()
+            if listing is not None and int(listing.purchase_count or 0) > 0:
+                listing.purchase_count = int(listing.purchase_count) - 1
+        row.status = "approved"
+        row.resolution_reason = _clean_text(reason, 500)
+        row.resolved_by = admin_id
+        row.resolved_at = datetime.now(timezone.utc)
+        row.refund_transaction_id = int(tx.id) if tx is not None else None
+        db.commit()
+        db.refresh(row)
+        payload = _refund_payload(row)
+        payload["wallet"] = transfer.get("receiver_wallet")
+        payload["seller_wallet"] = transfer.get("sender_wallet")
+        return payload
     except mall.MallError as error:
+        db.rollback()
         raise StudioError(error.status_code, error.detail) from error
-    inventory_service.revoke_marketplace_purchase(db, row.buyer_id, row.creation_id)
-    db.delete(purchase)
-    listing = db.query(database.MarketplaceListings).filter_by(listing_id=row.listing_id).first()
-    if listing is not None and int(listing.purchase_count or 0) > 0:
-        listing.purchase_count = int(listing.purchase_count) - 1
-    tx = db.query(database.MallTransactions).filter_by(
-        user_id=row.seller_id, idempotency_key=key,
-    ).first()
-    row.status = "approved"
-    row.resolution_reason = _clean_text(reason, 500)
-    row.resolved_by = admin_id
-    row.resolved_at = datetime.now(timezone.utc)
-    row.refund_transaction_id = int(tx.id) if tx is not None else None
-    db.commit()
-    db.refresh(row)
-    payload = _refund_payload(row)
-    payload["wallet"] = transfer.get("receiver_wallet")
-    payload["seller_wallet"] = transfer.get("sender_wallet")
-    return payload
+    except StudioError:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
 
 
 def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = None, bio: Optional[str] = None, attribution_name: Optional[str] = None, website: Optional[str] = None, location: Optional[str] = None, portfolio_type: Optional[str] = None, creative_fields: Optional[List[str]] = None, social_links: Optional[Dict[str, str]] = None) -> Dict[str, Any]:

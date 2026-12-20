@@ -600,7 +600,7 @@ def _find_existing_transaction(db: Any, user_id: str, idempotency_key: str | Non
     return db.query(database.MallTransactions).filter_by(user_id=user_id, idempotency_key=idempotency_key).first()
 
 
-def apply_credit_delta(
+def _apply_credit_delta_once(
     db: Any,
     user_id: str,
     *,
@@ -613,31 +613,53 @@ def apply_credit_delta(
     key = _normalise_key(idempotency_key)
     if not isinstance(amount, int) or isinstance(amount, bool) or amount == 0:
         raise MallError(422, "amount must be a non-zero integer", "invalid-amount")
+    get_wallet(db, user_id)
+    row = _locked_wallet(db, user_id)
+    if key is not None:
+        existing = _find_existing_transaction(db, user_id, key)
+        if existing is not None:
+            return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": _row_payload(row)}
+    state = sanitise_wallet(row.credits, row.stock, row.owned)
+    new_balance = int(state["credits"]) + int(amount)
+    if new_balance < 0:
+        raise MallError(409, "Insufficient Orvyne credits.", "insufficient-credits")
+    if new_balance > MAX_CREDITS:
+        raise MallError(409, "Credit balance limit exceeded.", "credit-limit")
+    row.credits = new_balance
+    row.version = int(row.version or 0) + 1
+    tx = _ledger_row(row, kind=kind, amount=amount, balance_after=new_balance, description=description[:255], idempotency_key=key, details=details or {})
+    db.add(tx)
+    db.flush()
+    return {"success": True, "replayed": False, "transaction_id": tx.id, "wallet": _row_payload(row)}
+
+
+def apply_credit_delta(
+    db: Any,
+    user_id: str,
+    *,
+    amount: int,
+    kind: str,
+    description: str,
+    idempotency_key: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    key = _normalise_key(idempotency_key)
     with _PURCHASE_LOCK:
         get_wallet(db, user_id)
         _begin_write_transaction(db)
-        row = _locked_wallet(db, user_id)
-        if key is not None:
-            existing = _find_existing_transaction(db, user_id, key)
-            if existing is not None:
-                payload = _row_payload(row)
-                db.rollback()
-                return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": payload}
-        state = sanitise_wallet(row.credits, row.stock, row.owned)
-        new_balance = int(state["credits"]) + int(amount)
-        if new_balance < 0:
-            db.rollback()
-            raise MallError(409, "Insufficient Orvyne credits.", "insufficient-credits")
-        if new_balance > MAX_CREDITS:
-            db.rollback()
-            raise MallError(409, "Credit balance limit exceeded.", "credit-limit")
-        row.credits = new_balance
-        row.version = int(row.version or 0) + 1
-        tx = _ledger_row(row, kind=kind, amount=amount, balance_after=new_balance, description=description[:255], idempotency_key=key, details=details or {})
-        db.add(tx)
         try:
-            db.flush()
+            result = _apply_credit_delta_once(
+                db, user_id, amount=amount, kind=kind, description=description,
+                idempotency_key=key, details=details,
+            )
+            if result.get("replayed"):
+                db.rollback()
+                return result
             db.commit()
+            return result
+        except MallError:
+            db.rollback()
+            raise
         except IntegrityError:
             db.rollback()
             if key is not None:
@@ -646,10 +668,19 @@ def apply_credit_delta(
                 if existing is not None:
                     return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": _row_payload(fresh)}
             raise
-        return {"success": True, "replayed": False, "transaction_id": tx.id, "wallet": _row_payload(row)}
+        except Exception:
+            db.rollback()
+            raise
 
 
-def transfer_credits(
+def _locked_wallet_in_order(db: Any, first_id: str, second_id: str) -> tuple[database.MallWallets, database.MallWallets]:
+    # Lock wallets in stable order to reduce deadlock risk; SQLite serializes anyway.
+    ordered = sorted({first_id, second_id})
+    rows = {uid: _locked_wallet(db, uid) for uid in ordered}
+    return rows[first_id], rows[second_id]
+
+
+def _transfer_credits_once(
     db: Any,
     *,
     sender_id: str,
@@ -665,58 +696,94 @@ def transfer_credits(
         raise MallError(422, "Amount must be between 1 and 100000.", "invalid-amount")
     if sender_id == receiver_id:
         raise MallError(422, "Cannot transfer credits to yourself.", "self-transfer")
+    get_wallet(db, sender_id)
+    get_wallet(db, receiver_id)
+    if key is not None:
+        existing = _find_existing_transaction(db, sender_id, key)
+        if existing is not None:
+            sender, receiver = _locked_wallet_in_order(db, sender_id, receiver_id)
+            return {"success": True, "replayed": True, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver), "transaction_id": existing.id}
+    sender, receiver = _locked_wallet_in_order(db, sender_id, receiver_id)
+    sender_state = sanitise_wallet(sender.credits, sender.stock, sender.owned)
+    receiver_state = sanitise_wallet(receiver.credits, receiver.stock, receiver.owned)
+    if sender_state["credits"] < amount:
+        raise MallError(409, "Insufficient Orvyne credits.", "insufficient-credits")
+    new_sender = sender_state["credits"] - amount
+    new_receiver = receiver_state["credits"] + amount
+    if new_receiver > MAX_CREDITS:
+        raise MallError(409, "Recipient credit balance limit exceeded.", "credit-limit")
+    sender.credits = new_sender
+    receiver.credits = new_receiver
+    sender.version = int(sender.version or 0) + 1
+    receiver.version = int(receiver.version or 0) + 1
+    db.add(_ledger_row(sender, kind=kind, amount=-amount, balance_after=new_sender, description=description[:255], idempotency_key=key, details={**(details or {}), "counterparty": receiver_id, "direction": "out"}))
+    db.add(_ledger_row(receiver, kind=kind, amount=amount, balance_after=new_receiver, description=description[:255], idempotency_key=(f"{key}:recv" if key else None), details={**(details or {}), "counterparty": sender_id, "direction": "in"}))
+    record_economic_event(
+        db, user_id=sender_id,
+        event_type=ECONOMY_LOG_DESTROY,
+        amount=-amount,
+        description=f"Credits destroyed — transfer to {receiver_id}",
+        details={"counterparty": receiver_id, "direction": "out", "amount": amount},
+    )
+    record_economic_event(
+        db, user_id=receiver_id,
+        event_type=ECONOMY_LOG_GRANT,
+        amount=amount,
+        description=f"Credits received — transfer from {sender_id}",
+        details={"counterparty": sender_id, "direction": "in", "amount": amount},
+    )
+    db.flush()
+    sender_tx = _find_existing_transaction(db, sender_id, key) if key else None
+    return {"success": True, "replayed": False, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver), "transaction_id": getattr(sender_tx, "id", None)}
+
+
+def transfer_credits(
+    db: Any,
+    *,
+    sender_id: str,
+    receiver_id: str,
+    amount: int,
+    kind: str,
+    description: str,
+    idempotency_key: str | None = None,
+    details: dict[str, Any] | None = None,
+    commit: bool = True,
+) -> dict[str, Any]:
+    """Transfer credits atomically. When commit=False, caller owns the transaction."""
+    key = _normalise_key(idempotency_key)
     with _PURCHASE_LOCK:
-        get_wallet(db, sender_id)
-        get_wallet(db, receiver_id)
-        _begin_write_transaction(db)
-        if key is not None:
-            existing = _find_existing_transaction(db, sender_id, key)
-            if existing is not None:
-                sender = _locked_wallet(db, sender_id)
-                receiver = _locked_wallet(db, receiver_id)
+        if commit:
+            _begin_write_transaction(db)
+        try:
+            result = _transfer_credits_once(
+                db, sender_id=sender_id, receiver_id=receiver_id, amount=amount,
+                kind=kind, description=description, idempotency_key=key, details=details,
+            )
+            if result.get("replayed"):
+                if commit:
+                    db.rollback()
+                return result
+            if commit:
+                db.commit()
+            return result
+        except MallError:
+            if commit:
                 db.rollback()
-                return {"success": True, "replayed": True, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
-        sender = _locked_wallet(db, sender_id)
-        receiver = _locked_wallet(db, receiver_id)
-        # deterministic lock ordering to avoid deadlocks
-        if str(receiver.user_id) < str(sender.user_id):
-            # re-query in stable order; SQLite serializes anyway
-            pass
-        sender_state = sanitise_wallet(sender.credits, sender.stock, sender.owned)
-        receiver_state = sanitise_wallet(receiver.credits, receiver.stock, receiver.owned)
-        if sender_state["credits"] < amount:
-            db.rollback()
-            raise MallError(409, "Insufficient Orvyne credits.", "insufficient-credits")
-        new_sender = sender_state["credits"] - amount
-        new_receiver = receiver_state["credits"] + amount
-        if new_receiver > MAX_CREDITS:
-            db.rollback()
-            raise MallError(409, "Recipient credit balance limit exceeded.", "credit-limit")
-        sender.credits = new_sender
-        receiver.credits = new_receiver
-        sender.version = int(sender.version or 0) + 1
-        receiver.version = int(receiver.version or 0) + 1
-        # Record economic events in the authoritative ledger
-        db.add(_ledger_row(sender, kind=kind, amount=-amount, balance_after=new_sender, description=description[:255], idempotency_key=key, details={**(details or {}), "counterparty": receiver_id, "direction": "out"}))
-        db.add(_ledger_row(receiver, kind=kind, amount=amount, balance_after=new_receiver, description=description[:255], idempotency_key=(f"{key}:recv" if key else None), details={**(details or {}), "counterparty": sender_id, "direction": "in"}))
-        # Economic event tracking
-        record_economic_event(
-            db, user_id=sender_id,
-            event_type=ECONOMY_LOG_DESTROY,
-            amount=-amount,
-            description=f"Credits destroyed — transfer to {receiver_id}",
-            details={"counterparty": receiver_id, "direction": "out", "amount": amount},
-        )
-        record_economic_event(
-            db, user_id=receiver_id,
-            event_type=ECONOMY_LOG_GRANT,
-            amount=amount,
-            description=f"Credits received — transfer from {sender_id}",
-            details={"counterparty": sender_id, "direction": "in", "amount": amount},
-        )
-        db.flush()
-        db.commit()
-        return {"success": True, "replayed": False, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
+            raise
+        except IntegrityError:
+            if commit:
+                db.rollback()
+            if key is not None:
+                existing = _find_existing_transaction(db, sender_id, key)
+                if existing is not None:
+                    fresh_s = db.query(database.MallWallets).filter_by(user_id=sender_id).one()
+                    fresh_r = db.query(database.MallWallets).filter_by(user_id=receiver_id).one()
+                    return {"success": True, "replayed": True, "sender_wallet": _row_payload(fresh_s), "receiver_wallet": _row_payload(fresh_r), "transaction_id": existing.id}
+            raise
+        except Exception:
+            if commit:
+                db.rollback()
+            raise
 
 
 def refund_credits(

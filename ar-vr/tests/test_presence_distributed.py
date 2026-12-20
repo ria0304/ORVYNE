@@ -92,6 +92,30 @@ def test_presence_and_companion_cross_the_process_boundary(db_session):
     asyncio.run(scenario())
 
 
+def test_party_updates_are_delivered_only_to_targeted_users_across_workers(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        ws1, ws2, ws3, ws4 = FakeSocket(), FakeSocket(), FakeSocket(), FakeSocket()
+        await hub_a.join("party-one", ws1, scope="mall")
+        await hub_a.join("party-bystander", ws4, scope="mall")
+        await hub_b.join("party-two", ws2, scope="mall")
+        await hub_b.join("party-other", ws3, scope="city")
+        bridge_b = make_bridge(hub_b, store)
+
+        message = {"type": "party", "event": "travel_ready", "party": {"party_id": "prty_1"}}
+        await hub_a.notify_party_users(["party-one", "party-two"], message)
+        assert message in ws1.drain()
+        assert ws4.drain() == []
+
+        await bridge_b.pump(now=0)
+        assert message in ws2.drain()
+        assert ws3.drain() == []
+
+    asyncio.run(scenario())
+
+
 def test_leave_is_delivered_and_removes_the_remote_player(db_session):
     async def scenario():
         store = DatabasePresenceStore()

@@ -101,4 +101,53 @@ describe('world runtime', () => {
     expect(after.lastEventId).not.toBeNull()
     expect(after.activities).toBe(2) // destination.entered + luna.chatted
   })
+
+  it('records failed destination persistence and retries it', async () => {
+    let fail = true
+    const seen: string[] = []
+    const port = services({
+      enterDestination: vi.fn(async () => {
+        if (fail) throw new Error('offline')
+      }),
+    })
+    const runtime = new WorldRuntime({ registry: registry(), services: port, onEvent: event => seen.push(event.kind) })
+    await runtime.enter('orvyne-museum')
+    expect(runtime.state).toMatchObject({
+      status: 'active',
+      destinationId: 'orvyne-museum',
+      serverConfirmedDestinationId: null,
+      pendingSync: { action: 'enter', destinationId: 'orvyne-museum', status: 'failed', error: 'offline' },
+    })
+    expect(seen).toContain('destination.sync_failed')
+
+    fail = false
+    expect(await runtime.retryPendingSync()).toBe(true)
+    expect(port.enterDestination).toHaveBeenCalledTimes(2)
+    expect(runtime.state.pendingSync).toMatchObject({ action: 'enter', status: 'confirmed', error: null })
+    expect(runtime.state.serverConfirmedDestinationId).toBe('orvyne-museum')
+  })
+
+  it('records failed destination exit and reconciles it without trapping the player', async () => {
+    let fail = true
+    const port = services({
+      exitDestination: vi.fn(async () => {
+        if (fail) throw new Error('offline')
+      }),
+    })
+    const runtime = new WorldRuntime({ registry: registry(), services: port })
+    await runtime.enter('orvyne-museum')
+    await runtime.exit()
+    expect(runtime.state).toMatchObject({
+      status: 'idle',
+      destinationId: null,
+      serverConfirmedDestinationId: 'orvyne-museum',
+      pendingSync: { action: 'exit', destinationId: 'orvyne-museum', status: 'failed', error: 'offline' },
+    })
+
+    fail = false
+    expect(await runtime.retryPendingSync()).toBe(true)
+    expect(port.exitDestination).toHaveBeenCalledTimes(2)
+    expect(runtime.state.pendingSync).toMatchObject({ action: 'exit', status: 'confirmed', error: null })
+    expect(runtime.state.serverConfirmedDestinationId).toBeNull()
+  })
 })

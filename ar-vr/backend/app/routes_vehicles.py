@@ -1,11 +1,13 @@
 """Vehicle driver-session endpoints extracted from main.py."""
 from __future__ import annotations
 
+import math
+from datetime import datetime, timezone
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from . import database, vehicle_sessions
+from . import database, vehicle_rules, vehicle_sessions
 from .auth import get_current_user
 from .schemas import VehicleSessionBody
 
@@ -33,6 +35,43 @@ def _vehicle_session_for(db: Any, user_id: str, vehicle_id: str) -> Any:
         db.commit()
         db.refresh(row)
     return row
+
+
+def _personal_position(position: Any) -> list[float] | None:
+    if position is None:
+        return None
+    if not isinstance(position, (list, tuple)) or len(position) != 3:
+        raise HTTPException(status_code=422, detail="position must be three finite numbers")
+    try:
+        numbers = [float(position[0]), float(position[1]), float(position[2])]
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="position must be three finite numbers") from exc
+    if any(not math.isfinite(n) for n in numbers):
+        raise HTTPException(status_code=422, detail="position must be three finite numbers")
+    if any(abs(n) > 5000 for n in numbers):
+        raise HTTPException(status_code=422, detail="position out of bounds")
+    return numbers
+
+
+def _apply_personal_vehicle_motion(row: Any, *, position: Any, yaw: float | None, allow_parked: bool) -> None:
+    if row.parked and not allow_parked:
+        raise HTTPException(status_code=403, detail="Not the active driver")
+    safe_position = _personal_position(position)
+    if safe_position is not None and row.position and not row.parked:
+        updated = getattr(row, "updated_at", None)
+        elapsed = 0.0
+        if updated is not None:
+            try:
+                aware = updated if updated.tzinfo is not None else updated.replace(tzinfo=timezone.utc)
+                elapsed = max(0.0, (datetime.now(timezone.utc) - aware).total_seconds())
+            except (AttributeError, OverflowError, TypeError, ValueError):
+                elapsed = 0.0
+        if vehicle_rules.implies_teleport(row.position, safe_position, elapsed):
+            raise HTTPException(status_code=422, detail="position jump implies impossible speed; vehicle movement rejected")
+    if safe_position is not None:
+        row.position = safe_position
+    if yaw is not None:
+        row.yaw = float(yaw)
 
 
 @router.get("/api/vehicles/{vehicle_id}/session", tags=["world"], summary="Get vehicle ownership/driver session")
@@ -65,15 +104,14 @@ def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id
         action = body.action
         if action == "enter":
             row.parked = False
+            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=True)
         elif action in ("exit", "release"):
+            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=True)
             row.parked = True
         elif action == "heartbeat":
-            if row.parked:
-                raise HTTPException(status_code=403, detail="Not the active driver")
-        if body.position and len(body.position) == 3:
-            row.position = [float(body.position[0]), float(body.position[1]), float(body.position[2])]
-        if body.yaw is not None:
-            row.yaw = float(body.yaw)
+            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=False)
+        else:
+            raise HTTPException(status_code=422, detail="Unsupported vehicle action")
         db.commit(); db.refresh(row)
         return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
     except vehicle_sessions.VehicleError as error:

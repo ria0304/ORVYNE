@@ -256,6 +256,7 @@ from . import routes_pets as pets_router
 from . import routes_photo_albums as albums_router
 from . import routes_stories as stories_router
 from . import routes_world_objects as world_objects_router
+from . import destination_commissions as destination_commissions_router
 
 app.include_router(communities_router.router)
 app.include_router(creations_router.router)
@@ -265,6 +266,7 @@ app.include_router(pets_router.router)
 app.include_router(albums_router.router)
 app.include_router(stories_router.router)
 app.include_router(world_objects_router.router)
+app.include_router(destination_commissions_router.router)
 app.include_router(echoes_router.router)
 from . import routes_npc_luna as npc_luna_router  # NPC depth + Luna autonomy
 

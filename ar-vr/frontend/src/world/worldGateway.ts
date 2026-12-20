@@ -40,6 +40,9 @@ export interface WorldGateway extends WorldServicePort {
   loadSessions(): Promise<{ sessions: DestinationSessionView[]; active: string | null }>
   loadActivityCompletions(destinationId?: string): Promise<WorldActivityCompletion[]>
   completeActivity(destinationId: string, activityId: string): Promise<{ activity: WorldActivityCompletion; newly_completed: boolean }>
+  loadCommission(destinationId: string): Promise<DestinationCommission>
+  startCommission(destinationId: string): Promise<DestinationCommission>
+  answerCommission(destinationId: string, commissionId: string, roundIndex: number, choiceId: string): Promise<DestinationCommissionAnswer>
   loadWorldState(): Promise<WorldStateRestore>
   saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void>
 }
@@ -64,6 +67,50 @@ export interface WorldActivityCompletion {
   activity_id: string
   shared_with?: number
   completed_at: string | null
+}
+
+export interface DestinationCommissionOption {
+  id: string
+  label: string
+}
+
+export interface DestinationCommissionRound {
+  id: string
+  title: string
+  prompt: string
+  brief: string
+  options: DestinationCommissionOption[]
+}
+
+export interface DestinationCommission {
+  commission_id: string
+  destination_id: string
+  day_index: number
+  clock_anchored: boolean
+  mechanic: string
+  mechanic_label: string
+  status: 'available' | 'active' | 'solved' | 'failed'
+  focus: number
+  focus_max: number
+  round_index: number
+  rounds_total: number
+  solved_rounds: number
+  current_round: DestinationCommissionRound | null
+  xp_reward: number
+  xp_awarded: number
+  reward_credits: number
+  reward_paid: boolean
+  started: boolean
+  completed_at: string | null
+  destination_required: boolean
+}
+
+export interface DestinationCommissionAnswer {
+  commission: DestinationCommission
+  outcome: 'correct' | 'wrong' | 'solved' | 'failed'
+  replayed: boolean
+  focus_delta: number
+  round_delta: number
 }
 
 interface RawObjectResult {
@@ -159,6 +206,27 @@ export function createWorldGateway(): WorldGateway {
         method: 'POST',
         body: JSON.stringify({ destination_id: destinationId, activity_id: activityId }),
       })
+    },
+
+    loadCommission(destinationId: string): Promise<DestinationCommission> {
+      return api<DestinationCommission>(`/api/world/destinations/${encodeURIComponent(destinationId)}/commission`)
+    },
+
+    startCommission(destinationId: string): Promise<DestinationCommission> {
+      return api<DestinationCommission>(
+        `/api/world/destinations/${encodeURIComponent(destinationId)}/commission/start`,
+        { method: 'POST' },
+      )
+    },
+
+    answerCommission(destinationId: string, commissionId: string, roundIndex: number, choiceId: string): Promise<DestinationCommissionAnswer> {
+      return api<DestinationCommissionAnswer>(
+        `/api/world/destinations/${encodeURIComponent(destinationId)}/commission/answer`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ commission_id: commissionId, round_index: roundIndex, choice_id: choiceId }),
+        },
+      )
     },
 
     loadWorldState(): Promise<WorldStateRestore> {

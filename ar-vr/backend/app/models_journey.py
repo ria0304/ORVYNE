@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     DateTime,
@@ -84,4 +85,43 @@ class WorldActivityCompletions(Base):
 
     __table_args__ = (
         Index("ux_world_activity_user_activity", "user_id", "activity_id", unique=True),
+    )
+
+
+class WorldDestinationCommissions(Base):
+    """One server-adjudicated daily commission per user and destination.
+
+    The world catalogue advertises destination activities, but a commission is
+    a short, replayable piece of gameplay inside the venue: three reasoning
+    rounds drawn deterministically from the mechanism's curated bank, with
+    limited focus. The server owns the answers, the attempt state and the
+    once-per-game-day reward, so reloads, devices and retries agree.
+
+    ``state`` stores the generated rounds (including the correct option) and
+    the player's history; API serializers strip the answers before responding.
+    """
+
+    __tablename__ = "world_destination_commissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    destination_id = Column(String(80), nullable=False, index=True)
+    day_index = Column(Integer, nullable=False, index=True)
+    commission_id = Column(String(120), nullable=False)
+    mechanic = Column(String(32), nullable=False)
+    status = Column(String(16), nullable=False, default="active")
+    focus = Column(Integer, nullable=False, default=4)
+    round_index = Column(Integer, nullable=False, default=0)
+    rounds_total = Column(Integer, nullable=False, default=3)
+    state = Column(JSON, nullable=False, default=dict)
+    xp_awarded = Column(Integer, nullable=False, default=0)
+    reward_credits = Column(Integer, nullable=False, default=0)
+    reward_paid = Column(Boolean, nullable=False, default=False)
+    started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_world_commission_user_commission", "user_id", "commission_id", unique=True),
+        Index("ix_world_commission_user_dest_day", "user_id", "destination_id", "day_index"),
     )

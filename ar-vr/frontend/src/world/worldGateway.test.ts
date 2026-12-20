@@ -59,6 +59,27 @@ describe('world gateway adapter', () => {
     expect(api.mock.calls.map(call => call[0])).toEqual(['/api/world/journey', '/api/world/sessions'])
   })
 
+  it('loads, starts and answers destination commissions through the gateway', async () => {
+    api.mockResolvedValueOnce({ commission_id: 'orvyne-museum:0', status: 'available' })
+      .mockResolvedValueOnce({ commission_id: 'orvyne-museum:0', status: 'active' })
+      .mockResolvedValueOnce({ commission: { commission_id: 'orvyne-museum:0', status: 'active' }, outcome: 'correct' })
+    const gateway = createWorldGateway()
+    await gateway.loadCommission('orvyne-museum')
+    await gateway.startCommission('orvyne-museum')
+    await gateway.answerCommission('orvyne-museum', 'orvyne-museum:0', 0, 'b')
+    expect(api.mock.calls.map(call => call[0])).toEqual([
+      '/api/world/destinations/orvyne-museum/commission',
+      '/api/world/destinations/orvyne-museum/commission/start',
+      '/api/world/destinations/orvyne-museum/commission/answer',
+    ])
+    expect(api.mock.calls[1][1]).toMatchObject({ method: 'POST' })
+    expect(JSON.parse((api.mock.calls[2][1] as { body: string }).body)).toEqual({
+      commission_id: 'orvyne-museum:0',
+      round_index: 0,
+      choice_id: 'b',
+    })
+  })
+
   it('propagates gateway failures instead of inventing a result', async () => {
     api.mockRejectedValueOnce(new Error('401 Unauthorized'))
     await expect(createWorldGateway().enterDestination('x', 'interior')).rejects.toThrow(/401/)

@@ -493,7 +493,9 @@ class GroupEvents(BaseModelMixin, Base):
     kind = Column(String(32), nullable=False)  # announcement|invitation|achievement|system
     title = Column(String(120), nullable=False)
     description = Column(String(500), nullable=True)
-    metadata = Column(JSON, nullable=False, default=dict)
+    # The SQL column stays "metadata"; the Python attribute must not shadow
+    # Declarative's reserved ``metadata`` attribute.
+    event_metadata = Column("metadata", JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -532,7 +534,7 @@ class PersonalProjects(BaseModelMixin, Base):
     started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(16), nullable=False, default="active")  # active|completed|abandoned
-    metadata = Column(JSON, nullable=False, default=dict)
+    project_metadata = Column("metadata", JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -552,7 +554,7 @@ class CommunityEvents(BaseModelMixin, Base):
     status = Column(String(16), nullable=False, default="scheduled")  # scheduled|active|completed|cancelled
     max_participants = Column(Integer, nullable=True)
     current_participants = Column(Integer, nullable=False, default=0)
-    metadata = Column(JSON, nullable=False, default=dict)
+    community_metadata = Column("metadata", JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

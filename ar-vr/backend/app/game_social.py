@@ -181,7 +181,7 @@ def create_group(body: GroupCreateBody, auth_user_id: str = Depends(get_current_
             kind="system",
             title=f"Group “{name}” created",
             description=f"The group {name} has been formed.",
-            metadata={},
+            event_metadata={},
         ))
         db.commit()
         return {"success": True, "group_id": group_id, "name": name, "role": "creator"}
@@ -212,7 +212,7 @@ def join_group(group_id: str, auth_user_id: str = Depends(get_current_user)) -> 
             kind="system",
             title="Resident joined group",
             description=f"Resident {auth_user_id[:6]}... joined the group.",
-            metadata={},
+            event_metadata={},
         ))
         db.commit()
         return {"success": True, "already_joined": False, "role": "member"}
@@ -258,7 +258,7 @@ def invite_to_group(group_id: str, invitee_id: str, auth_user_id: str = Depends(
             kind="invitation",
             title="Invitation sent",
             description=f"Resident {auth_user_id[:6]}... invited {invitee_id[:6]}... to the group.",
-            metadata={},
+            event_metadata={},
         ))
         db.commit()
         return {"success": True, "already_member": False, "already_pending": False}
@@ -296,7 +296,7 @@ def accept_group_invite(group_id: str, invitee_id: str, auth_user_id: str = Depe
             kind="system",
             title="Resident accepted invitation",
             description=f"Resident {auth_user_id[:6]}... accepted the group invitation.",
-            metadata={},
+            event_metadata={},
         ))
         db.commit()
         return {"success": True, "role": "member"}
@@ -326,7 +326,7 @@ def post_to_group(group_id: str, title: str, description: str, auth_user_id: str
             kind="announcement",
             title=title[:120] if title else "Group post",
             description=description[:500] if description else "",
-            metadata={},
+            event_metadata={},
         ))
         db.commit()
         return {"success": True}
@@ -449,7 +449,7 @@ def create_community_event(body: CommunityEventCreateBody, auth_user_id: str = D
             status="scheduled",
             max_participants=None,
             current_participants=0,
-            metadata={},
+            community_metadata={},
         ))
         db.commit()
         return {"success": True, "event_id": event_id}
@@ -472,11 +472,11 @@ def participate_community_event(event_id: str, auth_user_id: str = Depends(get_c
         if event.status != "active":
             raise HTTPException(status_code=400, detail="Event is not currently active")
         # Track participation via metadata
-        participants = event.metadata.get("participants", []) if isinstance(event.metadata, dict) else []
+        participants = event.community_metadata.get("participants", []) if isinstance(event.community_metadata, dict) else []
         if auth_user_id in participants:
             return {"success": True, "already_participated": True}
         participants.append(auth_user_id)
-        event.metadata = {"participants": participants}
+        event.community_metadata = {"participants": participants}
         event.current_participants = len(participants)
         db.commit()
         return {"success": True, "already_participated": False, "current_participants": event.current_participants}

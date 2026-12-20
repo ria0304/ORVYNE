@@ -119,6 +119,38 @@ class MagazineCovers(Base):
     __table_args__ = (UniqueConstraint("user_id", "cover_id", name="ux_magazine_cover_user_id"),)
 
 
+class WardrobeItemMeta(Base):
+    """Per-user wardrobe organisation for one item (gateway-side only).
+
+    WYA remains the garment source of truth; this row adds the player's own
+    organisation and customisation overlay without changing WYA's schema:
+
+    - ``favorite`` / ``archived`` organise the wardrobe view.
+    - ``tags``, ``occasions`` and ``seasons`` power filtering.
+    - ``customization`` stores the player's design overlay (colour, material,
+      pattern, print, fit notes …) keyed by field, bounded when written.
+    """
+
+    __tablename__ = "wardrobe_item_meta"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    item_id = Column(String(255), nullable=False, index=True)
+    favorite = Column(Boolean, nullable=False, default=False)
+    archived = Column(Boolean, nullable=False, default=False)
+    tags = Column(JSON, nullable=False, default=list)
+    occasions = Column(JSON, nullable=False, default=list)
+    seasons = Column(JSON, nullable=False, default=list)
+    notes = Column(String(500), nullable=False, default="")
+    customization = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "item_id", name="ux_wardrobe_meta_user_item"),
+    )
+
+
 class HomeBuildState(Base):
     """One row per user: floor plan, placed furniture, paint + lighting (Pack 6)."""
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FitReport, MallProduct, WardrobeItem } from '../net/fashionApi'
+import type { FashionBrand, FashionCollection, FitReport, MallProduct, RecommendedOutfit, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
@@ -92,18 +92,58 @@ export function WardrobePanel({
   const [editDraft, setEditDraft] = useState({ name: '', category: '', color: '', fabric: '' })
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [manageBusyId, setManageBusyId] = useState<string | null>(null)
-  const [savedLooks, setSavedLooks] = useState<Array<{ look_id: string; name: string; items: Array<Record<string, unknown>> }>>([])
+  const [savedLooks, setSavedLooks] = useState<Array<{ look_id: string; name: string; items: Array<Record<string, unknown>>; meta?: Record<string, unknown> }>>([])
   const [savedLookName, setSavedLookName] = useState('')
+  const [savedLookTags, setSavedLookTags] = useState('')
   const [savedLookNote, setSavedLookNote] = useState('')
   const [savingLook, setSavingLook] = useState(false)
+  const [search, setSearch] = useState('')
+  const [favouritesOnly, setFavouritesOnly] = useState(false)
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [brandFilter, setBrandFilter] = useState<string | null>(null)
+  const [occasionFilter, setOccasionFilter] = useState<string | null>(null)
+  const [seasonFilter, setSeasonFilter] = useState<string | null>(null)
+  const [compareIds, setCompareIds] = useState<string[]>([])
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [sharingId, setSharingId] = useState<string | null>(null)
+  const [shareTarget, setShareTarget] = useState('')
+  const [brands, setBrands] = useState<FashionBrand[]>([])
+  const [brandQuery, setBrandQuery] = useState('')
+  const [brandBusy, setBrandBusy] = useState(false)
+  const [brandNote, setBrandNote] = useState('')
+  const [brandName, setBrandName] = useState('')
+  const [brandAesthetic, setBrandAesthetic] = useState('')
+  const [openBrandId, setOpenBrandId] = useState<string | null>(null)
+  const [brandCollections, setBrandCollections] = useState<FashionCollection[]>([])
+  const [collectionTitle, setCollectionTitle] = useState('')
+  const [wearHistory, setWearHistory] = useState<WearHistoryEntry[]>([])
+  const [recommendations, setRecommendations] = useState<RecommendedOutfit[]>([])
+  const [recommendBusy, setRecommendBusy] = useState(false)
+  const [recommendNote, setRecommendNote] = useState('')
+  const [metaBusyId, setMetaBusyId] = useState<string | null>(null)
+  const [customizingId, setCustomizingId] = useState<string | null>(null)
+  const [customDraft, setCustomDraft] = useState({ color: '', material: '', pattern: '', print: '', notes: '', tags: '', occasions: '', seasons: '' })
 
   const loadSavedLooks = () => {
-    api<{ looks?: Array<{ look_id: string; name: string; items?: Array<Record<string, unknown>> }> }>('/api/integrate/looks')
-      .then(res => setSavedLooks((res.looks ?? []).map(entry => ({ look_id: entry.look_id, name: entry.name, items: entry.items ?? [] }))))
+    api<{ looks?: Array<{ look_id: string; name: string; items?: Array<Record<string, unknown>>; meta?: Record<string, unknown> }> }>('/api/integrate/looks')
+      .then(res => setSavedLooks((res.looks ?? []).map(entry => ({ look_id: entry.look_id, name: entry.name, items: entry.items ?? [], meta: entry.meta ?? {} }))))
       .catch(() => setSavedLooks([]))
   }
 
   useEffect(() => { loadSavedLooks() }, [reloadKey])
+
+  useEffect(() => {
+    runtime.services.wya.loadWearHistory()
+      .then(setWearHistory)
+      .catch(() => setWearHistory([]))
+  }, [reloadKey, runtime])
+
+  useEffect(() => {
+    runtime.gateway.fashion.listBrands('', false)
+      .then(setBrands)
+      .catch(() => setBrands([]))
+  }, [runtime])
 
   // Colour Season tint: Luna marks wardrobe pieces inside your palette.
   useEffect(() => {
@@ -124,12 +164,42 @@ export function WardrobePanel({
     void runtime.services.inventory.loadOwned(true)
   }, [reloadKey, runtime])
 
+  const allTags = useMemo(
+    () => [...new Set(items.flatMap(item => item.meta?.tags ?? []))].sort((a, b) => a.localeCompare(b)),
+    [items],
+  )
+  const allBrands = useMemo(
+    () => [...new Set(items.map(item => item.brand).filter((brand): brand is string => Boolean(brand)))].sort((a, b) => a.localeCompare(b)),
+    [items],
+  )
+  const allOccasions = useMemo(
+    () => [...new Set(items.flatMap(item => item.meta?.occasions ?? []))].sort((a, b) => a.localeCompare(b)),
+    [items],
+  )
+  const allSeasons = useMemo(
+    () => [...new Set(items.flatMap(item => item.meta?.seasons ?? []))].sort((a, b) => a.localeCompare(b)),
+    [items],
+  )
+
   const grouped = useMemo(() => {
+    const query = search.trim().toLowerCase()
     const rows = items
       .map((item, index) => ({ item, slot: slotFor(item.category), color: colorOf(item.color, index) }))
       .filter((row): row is { item: WardrobeItem; slot: Slot; color: string } => Boolean(row.slot))
       .filter(row => filter === 'all' || row.slot === filter)
       .filter(row => !paletteOnly || isInPalette(row.color, paletteTags))
+      .filter(row => !favouritesOnly || row.item.meta?.favorite)
+      .filter(row => !tagFilter || (row.item.meta?.tags ?? []).includes(tagFilter))
+      .filter(row => !brandFilter || row.item.brand === brandFilter)
+      .filter(row => !occasionFilter || (row.item.meta?.occasions ?? []).includes(occasionFilter))
+      .filter(row => !seasonFilter || (row.item.meta?.seasons ?? []).includes(seasonFilter))
+      .filter(row => {
+        if (!query) return true
+        return [
+          row.item.name, row.item.brand, row.item.category, row.item.color, row.item.fabric,
+          ...(row.item.meta?.tags ?? []),
+        ].join(' ').toLowerCase().includes(query)
+      })
     if (sortMode === 'colour') {
       rows.sort((a, b) => hueOf(a.color) - hueOf(b.color) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
     } else if (sortMode === 'name') {
@@ -138,7 +208,7 @@ export function WardrobePanel({
       rows.sort((a, b) => CATEGORY_ORDER.indexOf(a.slot) - CATEGORY_ORDER.indexOf(b.slot) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
     }
     return rows
-  }, [items, filter, sortMode, paletteOnly, paletteTags])
+  }, [items, filter, sortMode, paletteOnly, paletteTags, favouritesOnly, tagFilter, brandFilter, occasionFilter, seasonFilter, search])
 
   const groups = useMemo(() => {
     const map = new Map<Slot, typeof grouped>()
@@ -258,6 +328,233 @@ export function WardrobePanel({
     }
   }
 
+  const toggleFavourite = async (item: WardrobeItem) => {
+    setMetaBusyId(item.item_id)
+    try {
+      await runtime.services.wya.updateWardrobeMeta(item.item_id, { favorite: !(item.meta?.favorite) })
+      void runtime.services.wya.loadWardrobe(true)
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'That favourite could not be saved.')
+    } finally {
+      setMetaBusyId(null)
+    }
+  }
+
+  const startCustomise = (item: WardrobeItem) => {
+    const custom = (item.meta?.customization ?? {}) as Record<string, unknown>
+    const text = (value: unknown) => typeof value === 'string' ? value : ''
+    setCustomizingId(item.item_id)
+    setEditingId(null)
+    setCustomDraft({
+      color: text(custom.color),
+      material: text(custom.material),
+      pattern: text(custom.pattern),
+      print: text(custom.print),
+      notes: item.meta?.notes ?? '',
+      tags: (item.meta?.tags ?? []).join(', '),
+      occasions: (item.meta?.occasions ?? []).join(', '),
+      seasons: (item.meta?.seasons ?? []).join(', '),
+    })
+  }
+
+  const splitLabels = (value: string): string[] =>
+    value.split(',').map(part => part.trim()).filter(Boolean)
+
+  const saveCustomise = async (item: WardrobeItem) => {
+    setMetaBusyId(item.item_id)
+    try {
+      const customization = Object.fromEntries(
+        Object.entries({
+          color: customDraft.color.trim(),
+          material: customDraft.material.trim(),
+          pattern: customDraft.pattern.trim(),
+          print: customDraft.print.trim(),
+        }).filter(([, value]) => value),
+      )
+      await runtime.services.wya.updateWardrobeMeta(item.item_id, {
+        customization,
+        notes: customDraft.notes.trim(),
+        tags: splitLabels(customDraft.tags),
+        occasions: splitLabels(customDraft.occasions),
+        seasons: splitLabels(customDraft.seasons),
+      })
+      setCustomizingId(null)
+      setScanNote(`“${item.name || 'Piece'}” customised. Your design overlay is saved; the original garment is untouched.`)
+      void runtime.services.wya.loadWardrobe(true)
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'That customisation could not be saved.')
+    } finally {
+      setMetaBusyId(null)
+    }
+  }
+
+  const suggestOutfits = async () => {
+    setRecommendBusy(true)
+    setRecommendNote('')
+    try {
+      const next = await runtime.services.wya.recommendOutfits()
+      setRecommendations(next)
+      if (!next.length) setRecommendNote('No suggestions yet — add a few more pieces to your WYA wardrobe.')
+    } catch (err) {
+      setRecommendNote(err instanceof Error ? err.message : 'Outfit suggestions are unavailable right now.')
+    } finally {
+      setRecommendBusy(false)
+    }
+  }
+
+  const wearRecommendation = (outfit: RecommendedOutfit) => {
+    const pieces: LookItem[] = (outfit.items ?? []).flatMap((raw, index) => {
+      const slot = slotFor(String(raw.category ?? raw.slot ?? ''))
+      const itemId = String(raw.item_id ?? raw.id ?? '')
+      if (!slot || !itemId) return []
+      return [{
+        slot,
+        category: String(raw.category ?? slot),
+        item_id: itemId,
+        name: String(raw.name ?? itemId),
+        color: colorOf(typeof raw.color === 'string' ? raw.color : undefined, index),
+      }]
+    })
+    if (!pieces.length) {
+      setRecommendNote('That suggestion could not be mapped to wearable pieces.')
+      return
+    }
+    onWearLook({
+      id: `suggested-${Date.now()}`,
+      name: String(outfit.name ?? outfit.style ?? 'Suggested look'),
+      note: 'Suggested from your wardrobe.',
+      items: pieces,
+    })
+  }
+
+  const renameSavedLook = async (lookId: string) => {
+    const name = renameDraft.trim()
+    if (!name) return
+    try {
+      await runtime.services.wya.updateLookMeta(lookId, { name })
+      setRenamingId(null)
+      setSavedLookNote('Look renamed.')
+      loadSavedLooks()
+    } catch (err) {
+      setSavedLookNote(err instanceof Error ? err.message : 'That look could not be renamed.')
+    }
+  }
+
+  const loadBrands = async (query = brandQuery, mine = false) => {
+    setBrandBusy(true)
+    setBrandNote('')
+    try {
+      setBrands(await runtime.gateway.fashion.listBrands(query, mine))
+    } catch (err) {
+      setBrandNote(err instanceof Error ? err.message : 'Fashion labels are unavailable right now.')
+    } finally {
+      setBrandBusy(false)
+    }
+  }
+
+  const establishBrand = async () => {
+    if (!brandName.trim()) return
+    setBrandBusy(true)
+    setBrandNote('')
+    try {
+      const brand = await runtime.gateway.fashion.createBrand({
+        name: brandName.trim(),
+        aesthetic: brandAesthetic.trim(),
+        palette: [],
+      })
+      setBrandName('')
+      setBrandAesthetic('')
+      setBrands(prev => [brand, ...prev])
+      setBrandNote(`“${brand.name}” is founded. Open its collections to start your first season.`)
+    } catch (err) {
+      setBrandNote(err instanceof Error ? err.message : 'That label could not be established.')
+    } finally {
+      setBrandBusy(false)
+    }
+  }
+
+  const toggleBrandFollow = async (brand: FashionBrand) => {
+    try {
+      const next = await runtime.gateway.fashion.followBrand(brand.brand_id, !brand.following)
+      setBrands(prev => prev.map(entry => entry.brand_id === next.brand_id ? next : entry))
+    } catch (err) {
+      setBrandNote(err instanceof Error ? err.message : 'That follow could not be saved.')
+    }
+  }
+
+  const openBrand = async (brand: FashionBrand) => {
+    if (openBrandId === brand.brand_id) {
+      setOpenBrandId(null)
+      return
+    }
+    setOpenBrandId(brand.brand_id)
+    setBrandCollections([])
+    try {
+      setBrandCollections(await runtime.gateway.fashion.listCollections(brand.brand_id, Boolean(brand.my_role)))
+    } catch (err) {
+      setBrandNote(err instanceof Error ? err.message : 'That label\u2019s collections could not be opened.')
+    }
+  }
+
+  const publishCollection = async (collection: FashionCollection) => {
+    try {
+      const next = await runtime.gateway.fashion.setCollectionStatus(collection.collection_id, 'published')
+      setBrandCollections(prev => prev.map(entry => entry.collection_id === next.collection_id ? next : entry))
+      setBrandNote(`“${next.title}” is published.`)
+    } catch (err) {
+      setBrandNote(err instanceof Error ? err.message : 'That collection could not be published.')
+    }
+  }
+
+  const startCollection = async (brand: FashionBrand) => {
+    if (!collectionTitle.trim()) return
+    try {
+      const created = await runtime.gateway.fashion.createCollection(brand.brand_id, {
+        title: collectionTitle.trim(),
+        looks: [],
+      })
+      setCollectionTitle('')
+      setBrandCollections(prev => [created, ...prev])
+      setBrandNote(`“${created.title}” drafted. Add looks from the wardrobe and publish when ready.`)
+    } catch (err) {
+      setBrandNote(err instanceof Error ? err.message : 'That collection could not be started.')
+    }
+  }
+
+  const shareSavedLook = async (lookId: string) => {
+    const target = shareTarget.trim()
+    if (!target) return
+    try {
+      const result = await runtime.services.wya.shareLook(lookId, target)
+      setSharingId(null)
+      setShareTarget('')
+      setSavedLookNote(result.replayed
+        ? 'That look was already shared with this player.'
+        : 'Look shared as a copy — the original stays yours.')
+    } catch (err) {
+      setSavedLookNote(err instanceof Error ? err.message : 'That look could not be shared.')
+    }
+  }
+
+  const duplicateSavedLook = async (lookId: string) => {
+    try {
+      await runtime.services.wya.duplicateLook(lookId)
+      setSavedLookNote('Look duplicated.')
+      loadSavedLooks()
+    } catch (err) {
+      setSavedLookNote(err instanceof Error ? err.message : 'That look could not be duplicated.')
+    }
+  }
+
+  const toggleSavedLookFavourite = async (lookId: string, favorite: boolean) => {
+    try {
+      await runtime.services.wya.updateLookMeta(lookId, { favorite: !favorite })
+      loadSavedLooks()
+    } catch (err) {
+      setSavedLookNote(err instanceof Error ? err.message : 'That favourite could not be saved.')
+    }
+  }
+
   const lookFromSaved = (saved: { look_id: string; name: string; items: Array<Record<string, unknown>> }): Look => ({
     id: saved.look_id,
     name: saved.name,
@@ -292,6 +589,9 @@ export function WardrobePanel({
         body: JSON.stringify({
           name: savedLookName.trim(),
           garment_type: 'outfit',
+          meta: {
+            tags: savedLookTags.split(',').map(tag => tag.trim()).filter(Boolean),
+          },
           items: look.items.map(piece => ({
             kind: piece.source === 'velaris' ? 'velaris_design' : 'avatar_outfit',
             slot: piece.slot,
@@ -308,6 +608,7 @@ export function WardrobePanel({
         }),
       })
       setSavedLookName('')
+      setSavedLookTags('')
       setSavedLookNote(`Saved “${look.name}” as a look.`)
       loadSavedLooks()
     } catch (err) {
@@ -396,6 +697,9 @@ export function WardrobePanel({
           <label className="ory-settings-row"><span>Look name</span>
             <input value={savedLookName} onChange={event => setSavedLookName(event.target.value)} maxLength={60} disabled={!look?.items.length} />
           </label>
+          <label className="ory-settings-row"><span>Tags</span>
+            <input value={savedLookTags} onChange={event => setSavedLookTags(event.target.value)} placeholder="comma separated" maxLength={120} disabled={!look?.items.length} />
+          </label>
           <button
             type="button" className="ory-btn ory-btn--ghost"
             disabled={savingLook || !look?.items.length || !savedLookName.trim()}
@@ -417,7 +721,43 @@ export function WardrobePanel({
                   <span className="ory-look-copy">
                     <strong>{saved.name}</strong>
                     <small>{candidate.items.length} piece{candidate.items.length === 1 ? '' : 's'} · Garment: {candidate.items.map(piece => piece.name).slice(0, 3).join(', ')}</small>
+                    {Array.isArray(saved.meta?.tags) && saved.meta.tags.length > 0 && (
+                      <small>Tags: {(saved.meta.tags as string[]).join(', ')}</small>
+                    )}
                   </span>
+                  {renamingId === saved.look_id && (
+                    <span className="ory-row">
+                      <input
+                        value={renameDraft}
+                        onChange={event => setRenameDraft(event.target.value)}
+                        aria-label={`New name for ${saved.name}`}
+                        maxLength={60}
+                      />
+                      <button type="button" className="ory-btn ory-btn--primary" onClick={() => void renameSavedLook(saved.look_id)}>
+                        Save name
+                      </button>
+                      <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setRenamingId(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  )}
+                  {sharingId === saved.look_id && (
+                    <span className="ory-row">
+                      <input
+                        value={shareTarget}
+                        onChange={event => setShareTarget(event.target.value)}
+                        placeholder="Player user id"
+                        aria-label={`Share ${saved.name} with a player`}
+                        maxLength={64}
+                      />
+                      <button type="button" className="ory-btn ory-btn--primary" onClick={() => void shareSavedLook(saved.look_id)}>
+                        Send
+                      </button>
+                      <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setSharingId(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  )}
                   <span className="ory-row">
                     <button
                       type="button" className="ory-btn ory-btn--primary"
@@ -425,6 +765,47 @@ export function WardrobePanel({
                       onClick={() => onWearLook(candidate)}
                     >
                       {worn ? 'Worn ✓' : 'Wear look'}
+                    </button>
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      aria-label={`${saved.meta?.favorite ? 'Unfavourite' : 'Favourite'} look ${saved.name}`}
+                      aria-pressed={Boolean(saved.meta?.favorite)}
+                      onClick={() => void toggleSavedLookFavourite(saved.look_id, Boolean(saved.meta?.favorite))}
+                    >
+                      {saved.meta?.favorite ? '★ Favourite' : '☆ Favourite'}
+                    </button>
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      aria-label={`Rename look ${saved.name}`}
+                      onClick={() => { setRenamingId(saved.look_id); setRenameDraft(saved.name) }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      aria-label={`Share look ${saved.name}`}
+                      onClick={() => { setSharingId(saved.look_id); setShareTarget('') }}
+                    >
+                      Share
+                    </button>
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      aria-label={`${compareIds.includes(saved.look_id) ? 'Stop comparing' : 'Compare'} look ${saved.name}`}
+                      aria-pressed={compareIds.includes(saved.look_id)}
+                      onClick={() => setCompareIds(prev =>
+                        prev.includes(saved.look_id)
+                          ? prev.filter(id => id !== saved.look_id)
+                          : prev.length >= 2 ? prev : [...prev, saved.look_id],
+                      )}
+                    >
+                      {compareIds.includes(saved.look_id) ? 'Comparing' : 'Compare'}
+                    </button>
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      aria-label={`Duplicate look ${saved.name}`}
+                      onClick={() => void duplicateSavedLook(saved.look_id)}
+                    >
+                      Duplicate
                     </button>
                     <button
                       type="button" className="ory-btn ory-btn--ghost"
@@ -441,13 +822,160 @@ export function WardrobePanel({
         ) : (
           <p className="ory-note">No saved looks yet — wear something you love, name it above, and save it here.</p>
         )}
+        {compareIds.length === 2 && (
+          <div className="ory-look-grid" aria-label="Look comparison">
+            {savedLooks.filter(entry => compareIds.includes(entry.look_id)).map(entry => {
+              const candidate = lookFromSaved(entry)
+              return (
+                <div key={`compare-${entry.look_id}`} className="ory-look-card">
+                  <span className="ory-look-copy">
+                    <strong>{entry.name}</strong>
+                    <small>{candidate.items.length} piece{candidate.items.length === 1 ? '' : 's'}</small>
+                  </span>
+                  <ul>
+                    {candidate.items.map(piece => (
+                      <li key={`${piece.slot}-${piece.item_id}`}>
+                        <i style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: piece.color, marginRight: 6 }} />
+                        {piece.name} · {piece.category}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            })}
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setCompareIds([])}>
+              Clear comparison
+            </button>
+          </div>
+        )}
       </section>
+
+      <section className="ory-wardrobe-group" aria-label="Suggested outfits">
+        <div className="ory-starter-head">
+          <h3>Suggested outfits</h3>
+          <small>Built from pieces you already own</small>
+        </div>
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={recommendBusy} onClick={() => void suggestOutfits()}>
+            {recommendBusy ? 'Thinking…' : 'Suggest outfits'}
+          </button>
+        </div>
+        {recommendNote && <p className="ory-note" role="status">{recommendNote}</p>}
+        {recommendations.length > 0 && (
+          <div className="ory-look-grid">
+            {recommendations.map((outfit, index) => {
+              const pieces = (outfit.items ?? [])
+                .map(raw => String(raw.name ?? raw.item_id ?? raw.id ?? ''))
+                .filter(Boolean)
+              return (
+                <div key={`${String(outfit.style ?? outfit.name ?? 'look')}-${index}`} className="ory-look-card">
+                  <span className="ory-look-copy">
+                    <strong>{String(outfit.name ?? outfit.style ?? `Suggestion ${index + 1}`)}</strong>
+                    <small>{pieces.slice(0, 5).join(', ') || 'Pieces from your wardrobe'}</small>
+                  </span>
+                  <span className="ory-row">
+                    <button type="button" className="ory-btn ory-btn--primary" onClick={() => wearRecommendation(outfit)}>
+                      Wear suggestion
+                    </button>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <details className="ory-wardrobe-group" aria-label="Fashion labels">
+        <summary className="ory-starter-head">
+          <h3>Fashion labels</h3>
+          <small>Player-owned houses, teams and collections</small>
+        </summary>
+        <div className="ory-row">
+          <label className="ory-settings-row"><span>Find a label</span>
+            <input value={brandQuery} onChange={event => setBrandQuery(event.target.value)} placeholder="Name or aesthetic" maxLength={80} />
+          </label>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={brandBusy} onClick={() => void loadBrands()}>
+            {brandBusy ? 'Searching…' : 'Search'}
+          </button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={brandBusy} onClick={() => void loadBrands(brandQuery, true)}>
+            My labels
+          </button>
+        </div>
+        {brandNote && <p className="ory-note" role="status">{brandNote}</p>}
+        <div className="ory-look-grid">
+          {brands.map(brand => (
+            <div key={brand.brand_id} className="ory-look-card">
+              <span className="ory-look-copy">
+                <strong>{brand.name}</strong>
+                <small>{brand.tagline || brand.aesthetic || 'Independent label'} · {brand.followers} follower{brand.followers === 1 ? '' : 's'} · {brand.collection_count} collection{brand.collection_count === 1 ? '' : 's'}</small>
+                {brand.palette.length > 0 && (
+                  <span className="ory-style-swatches" aria-label={`${brand.name} palette`}>
+                    {brand.palette.map(colour => <i key={colour} style={{ background: colour, width: 16, height: 16 }} title={colour} />)}
+                  </span>
+                )}
+              </span>
+              <span className="ory-row">
+                {brand.my_role !== 'owner' && (
+                  <button type="button" className="ory-btn ory-btn--ghost" aria-pressed={brand.following} onClick={() => void toggleBrandFollow(brand)}>
+                    {brand.following ? 'Following' : 'Follow'}
+                  </button>
+                )}
+                <button type="button" className="ory-btn ory-btn--ghost" aria-expanded={openBrandId === brand.brand_id} onClick={() => void openBrand(brand)}>
+                  {openBrandId === brand.brand_id ? 'Close' : 'Collections'}
+                </button>
+              </span>
+              {openBrandId === brand.brand_id && (
+                <div>
+                  {brandCollections.length === 0 && <p className="ory-note">No collections yet.</p>}
+                  {brandCollections.map(collection => (
+                    <p key={collection.collection_id} className="ory-note">
+                      <strong>{collection.title}</strong> · {collection.season} {collection.year} · {collection.status}
+                      {collection.status === 'draft' && (
+                        <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void publishCollection(collection)}>
+                          Publish
+                        </button>
+                      )}
+                    </p>
+                  ))}
+                  {brand.my_role && (
+                    <span className="ory-row">
+                      <input value={collectionTitle} onChange={event => setCollectionTitle(event.target.value)} placeholder="New collection title" maxLength={120} aria-label={`New collection for ${brand.name}`} />
+                      <button type="button" className="ory-btn ory-btn--ghost" disabled={!collectionTitle.trim()} onClick={() => void startCollection(brand)}>
+                        Start collection
+                      </button>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <form className="ory-row" onSubmit={event => { event.preventDefault(); void establishBrand() }}>
+          <label className="ory-settings-row"><span>Label name</span>
+            <input value={brandName} onChange={event => setBrandName(event.target.value)} maxLength={80} />
+          </label>
+          <label className="ory-settings-row"><span>Aesthetic</span>
+            <input value={brandAesthetic} onChange={event => setBrandAesthetic(event.target.value)} maxLength={80} />
+          </label>
+          <button type="submit" className="ory-btn ory-btn--primary" disabled={brandBusy || !brandName.trim()}>
+            Establish a label
+          </button>
+        </form>
+      </details>
 
       <div className="ory-chip-row ory-filter-row">
         <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All</button>
         {availableSlots.map(slot => (
           <button key={slot} type="button" className={filter === slot ? 'active' : ''} onClick={() => setFilter(slot)}>{SLOT_LABEL[slot]}</button>
         ))}
+        <button
+          type="button"
+          className={favouritesOnly ? 'active' : ''}
+          onClick={() => setFavouritesOnly(value => !value)}
+          aria-pressed={favouritesOnly}
+        >
+          ★ Favourites
+        </button>
         {paletteTags.length > 0 && (
           <button
             type="button"
@@ -460,6 +988,76 @@ export function WardrobePanel({
           </button>
         )}
       </div>
+      {(allTags.length > 0 || allBrands.length > 0 || allOccasions.length > 0 || allSeasons.length > 0 || search) && (
+        <div className="ory-chip-row ory-filter-row" aria-label="Wardrobe search and tags">
+          <label className="ory-settings-row">
+            <span>Search</span>
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, brand, colour, tag" aria-label="Search wardrobe" />
+          </label>
+          {allTags.map(tag => (
+            <button
+              key={`tag-${tag}`}
+              type="button"
+              className={tagFilter === tag ? 'active' : ''}
+              onClick={() => setTagFilter(current => current === tag ? null : tag)}
+              aria-pressed={tagFilter === tag}
+            >
+              #{tag}
+            </button>
+          ))}
+          {allBrands.map(brand => (
+            <button
+              key={`brand-${brand}`}
+              type="button"
+              className={brandFilter === brand ? 'active' : ''}
+              onClick={() => setBrandFilter(current => current === brand ? null : brand)}
+              aria-pressed={brandFilter === brand}
+              title="Filter by brand"
+            >
+              {brand}
+            </button>
+          ))}
+          {allOccasions.map(occasion => (
+            <button
+              key={`occasion-${occasion}`}
+              type="button"
+              className={occasionFilter === occasion ? 'active' : ''}
+              onClick={() => setOccasionFilter(current => current === occasion ? null : occasion)}
+              aria-pressed={occasionFilter === occasion}
+              title="Filter by occasion"
+            >
+              {occasion}
+            </button>
+          ))}
+          {allSeasons.map(season => (
+            <button
+              key={`season-${season}`}
+              type="button"
+              className={seasonFilter === season ? 'active' : ''}
+              onClick={() => setSeasonFilter(current => current === season ? null : season)}
+              aria-pressed={seasonFilter === season}
+              title="Filter by season"
+            >
+              {season}
+            </button>
+          ))}
+        </div>
+      )}
+      {wearHistory.length > 0 && (
+        <section className="ory-wardrobe-group" aria-label="Recently worn">
+          <h3>Recently worn</h3>
+          <div className="ory-chip-row ory-filter-row">
+            {wearHistory.slice(0, 8).map(entry => {
+              const piece = items.find(item => item.item_id === entry.item_id)
+              return (
+                <span key={entry.item_id} className="ory-note">
+                  {piece?.name ?? entry.item_id} ×{entry.count}
+                </span>
+              )
+            })}
+          </div>
+        </section>
+      )}
       {paletteOnly && grouped.length === 0 && (
         <p className="ory-note" role="status">No pieces match your {paletteLabel ?? 'season'} palette yet — clear the filter to see everything.</p>
       )}
@@ -529,13 +1127,27 @@ export function WardrobePanel({
                     <span>
                       <strong>{item.name ?? SLOT_LABEL[rowSlot]}{isInPalette(color, paletteTags) && <i className="ory-garment-palette-dot" title="In your colour-season palette" aria-label="In your colour-season palette" />}</strong>
                       <small>{item.brand || (item.source === 'mall_purchase' ? 'ORVYNE Mall' : 'WYA wardrobe')}{item.fabric ? ` · ${item.fabric}` : ''}</small>
+                      {item.meta && item.meta.tags.length > 0 && <small>{item.meta.tags.map(tag => `#${tag}`).join(' ')}</small>}
                     </span>
                     <em>{worn ? 'Worn ✓' : notOwnedUnified ? 'Not owned' : 'Wear'}</em>
                   </button>
                   <span className="ory-row">
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={metaBusyId === item.item_id}
+                      aria-pressed={Boolean(item.meta?.favorite)}
+                      aria-label={`${item.meta?.favorite ? 'Unfavourite' : 'Favourite'} ${item.name ?? rowSlot}`}
+                      onClick={() => void toggleFavourite(item)}
+                    >
+                      {item.meta?.favorite ? '★' : '☆'}
+                    </button>
                     <button type="button" className="ory-btn ory-btn--ghost"
                       onClick={() => onTryPiece?.(pieceFor(item, rowSlot, color))}>
                       Fit it
+                    </button>
+                    <button type="button" className="ory-btn ory-btn--ghost"
+                      onClick={() => customizingId === item.item_id ? setCustomizingId(null) : startCustomise(item)}>
+                      {customizingId === item.item_id ? 'Close' : 'Customise'}
                     </button>
                     {editable && (
                       <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
@@ -571,6 +1183,38 @@ export function WardrobePanel({
                       </label>
                       <button type="submit" className="ory-btn ory-btn--primary" disabled={busy}>
                         {busy ? 'Saving…' : 'Save'}
+                      </button>
+                    </form>
+                  )}
+                  {customizingId === item.item_id && (
+                    <form className="ory-edit-form" onSubmit={event => { event.preventDefault(); void saveCustomise(item) }}>
+                      <label className="ory-settings-row"><span>Colour</span>
+                        <input value={customDraft.color} onChange={e => setCustomDraft(d => ({ ...d, color: e.target.value }))} aria-label="Custom colour" placeholder="e.g. #d8b98a or emerald" />
+                      </label>
+                      <label className="ory-settings-row"><span>Material</span>
+                        <input value={customDraft.material} onChange={e => setCustomDraft(d => ({ ...d, material: e.target.value }))} aria-label="Custom material" placeholder="silk, denim, knit…" />
+                      </label>
+                      <label className="ory-settings-row"><span>Pattern</span>
+                        <input value={customDraft.pattern} onChange={e => setCustomDraft(d => ({ ...d, pattern: e.target.value }))} aria-label="Custom pattern" placeholder="stripe, floral, houndstooth…" />
+                      </label>
+                      <label className="ory-settings-row"><span>Print</span>
+                        <input value={customDraft.print} onChange={e => setCustomDraft(d => ({ ...d, print: e.target.value }))} aria-label="Custom print" placeholder="graphic, monogram…" />
+                      </label>
+                      <label className="ory-settings-row"><span>Tags</span>
+                        <input value={customDraft.tags} onChange={e => setCustomDraft(d => ({ ...d, tags: e.target.value }))} aria-label="Wardrobe tags" placeholder="comma separated" />
+                      </label>
+                      <label className="ory-settings-row"><span>Occasions</span>
+                        <input value={customDraft.occasions} onChange={e => setCustomDraft(d => ({ ...d, occasions: e.target.value }))} aria-label="Wardrobe occasions" placeholder="work, evening, wedding" />
+                      </label>
+                      <label className="ory-settings-row"><span>Seasons</span>
+                        <input value={customDraft.seasons} onChange={e => setCustomDraft(d => ({ ...d, seasons: e.target.value }))} aria-label="Wardrobe seasons" placeholder="spring, summer, autumn, winter" />
+                      </label>
+                      <label className="ory-settings-row"><span>Notes</span>
+                        <input value={customDraft.notes} onChange={e => setCustomDraft(d => ({ ...d, notes: e.target.value }))} aria-label="Customisation notes" maxLength={500} />
+                      </label>
+                      <p className="ory-note">Your overlay is saved beside the garment. The original item and its owner record stay unchanged.</p>
+                      <button type="submit" className="ory-btn ory-btn--primary" disabled={metaBusyId === item.item_id}>
+                        {metaBusyId === item.item_id ? 'Saving…' : 'Save customisation'}
                       </button>
                     </form>
                   )}

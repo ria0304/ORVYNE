@@ -122,6 +122,16 @@ It stores integration/product state such as:
 
 It does **not** replace downstream project databases. Treat local SQLite files as runtime data.
 
+### Distributed presence
+
+When more than one gateway process serves the world, give each process a stable
+`ORVYNE_INSTANCE_ID` and, on multi-worker hosts, a unique `ORVYNE_DELIVERY_ID`
+per consumer. The delivery journal is keyed by that identity, so a restart
+resumes its cursor instead of skipping the backlog produced while it was down.
+The event outbox and its acknowledgements always live in the coordination
+database; Redis, when configured, is only the optional lower-latency session
+transport, so a broker outage cannot lose or renumber events.
+
 ## Frontend notes
 
 - Vite dev server runs on `5173` with `strictPort`.

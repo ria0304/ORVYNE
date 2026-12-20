@@ -1006,6 +1006,15 @@ class FallbackPresenceStore(PresenceStore):
     the primary again after ``retry_interval`` seconds so a recovered broker is
     used again. Methods the primary does not implement (instance health and
     takeover on the Redis adapter) also go to the fallback.
+
+    Sessions and activities may follow whichever transport is available, but
+    the event outbox never does: it is pinned to the fallback, which in the
+    gateway is always the durable database transport. Two independent event
+    histories would have two independent id sequences, so an acknowledgement
+    for one transport's event N could be mistaken for the other transport's
+    event N, and events published while the broker was down would be invisible
+    after recovery. One outbox keeps every event durable, ordered and uniquely
+    identified, and it lives beside the delivery journal that acknowledges it.
     """
 
     def __init__(self, primary: PresenceStore, fallback: PresenceStore, retry_interval: float = 5.0) -> None:
@@ -1014,6 +1023,8 @@ class FallbackPresenceStore(PresenceStore):
         self._retry_interval = retry_interval
         self._degraded_until = 0.0
         self._last_reconciled_to: str | None = None
+        # Single authoritative event stream (see the class docstring).
+        self._event_store = fallback
 
     @property
     def name(self) -> str:  # type: ignore[override]
@@ -1089,10 +1100,9 @@ class FallbackPresenceStore(PresenceStore):
                         )
                 except Exception:
                     logger.warning("presence session reconciliation failed (%s scope=%s)", direction, scope, exc_info=True)
-            # Event cursor reconciliation is best-effort: importing by republish would
-            # create duplicate event IDs/cursors across stores. We keep cursor
-            # continuity by preferring the database outbox as authoritative and only
-            # reconciling sessions on failover/recovery.
+            # Events need no reconciliation: the outbox is pinned to the
+            # database transport (``_event_store``), so there is only ever one
+            # event history and one id sequence to acknowledge against.
             # Stale cleanup
             for store in (self._primary, self._fallback):
                 try:
@@ -1142,16 +1152,16 @@ class FallbackPresenceStore(PresenceStore):
         return self._call("prune", now)
 
     def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
-        return self._call("publish", scope, origin, kind, payload)
+        return self._event_store.publish(scope, origin, kind, payload)
 
     def read_events(self, after_id: int, limit: int = 200) -> List[Dict[str, Any]]:
-        return self._call("read_events", after_id, limit)
+        return self._event_store.read_events(after_id, limit)
 
     def max_event_id(self) -> int:
-        return self._call("max_event_id")
+        return self._event_store.max_event_id()
 
     def prune_events(self, now: Optional[float] = None) -> int:
-        return self._call("prune_events", now)
+        return self._event_store.prune_events(now)
 
     # The delivery journal is a durability feature of the database transport;
     # always route it there even when Redis serves the outbox itself.
@@ -1228,14 +1238,15 @@ def presence_store_status() -> Dict[str, Any]:
     redis_ready = redis_store.available() and redis_store.verified()
     return {
         "selected": "redis" if redis_ready else database_store.name,
-        "database": {"available": database_store.available(), "verified": True, "required": True, "role": "default transport and outbox"},
+        "event_outbox": "database",
+        "database": {"available": database_store.available(), "verified": True, "required": True, "role": "authoritative event outbox, delivery journal and default transport"},
         "redis": {
             "available": redis_store.available(),
             "verified": redis_store.verified(),
             "required": False,
             "configured": bool(redis_store.url),
-            "role": "optional lower-latency transport",
-            "note": "Optional; the database outbox is the verified default. Redis is reported verified only while its broker answers pings.",
+            "role": "optional lower-latency session transport",
+            "note": "Optional; events and their acknowledgements stay on the database outbox so a broker outage cannot lose or renumber them. Redis is reported verified only while its broker answers pings.",
         },
         "session_ttl_seconds": SESSION_TTL_SECONDS,
         "event_retention_seconds": EVENT_RETENTION_SECONDS,

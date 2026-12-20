@@ -15,12 +15,76 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import config, database, inventory_service, mall
 from .auth import clear_wya_token, get_current_user, get_wya_token
 from .gateway_helpers import _activity_dedupe, _record_activity, downstream_error
+from .schemas import WardrobeMetaUpdateBody
 from .services import garment_geometry
 from .services.wya_service import get_wya_service
 
 router = APIRouter()
 
 logger = logging.getLogger(__name__)
+
+_MAX_META_LIST = 20
+_MAX_META_TOKEN = 60
+_MAX_CUSTOMIZATION_KEYS = 40
+_MAX_CUSTOMIZATION_VALUE = 200
+
+
+def _clean_tokens(values: list[str] | None, limit: int = _MAX_META_LIST) -> list[str]:
+    """Trim, de-duplicate and bound free-text labels (tags, occasions, seasons)."""
+    if not values:
+        return []
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        token = " ".join(str(raw).split())[:_MAX_META_TOKEN]
+        key = token.lower()
+        if not token or key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(token)
+        if len(cleaned) >= limit:
+            break
+    return cleaned
+
+
+def _clean_customization(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Keep a bounded, JSON-safe design overlay; reject oversized values."""
+    if raw is None:
+        return None
+    cleaned: dict[str, Any] = {}
+    for index, (key, value) in enumerate(raw.items()):
+        if index >= _MAX_CUSTOMIZATION_KEYS:
+            break
+        field = " ".join(str(key).split())[:_MAX_META_TOKEN]
+        if not field:
+            continue
+        if isinstance(value, bool) or isinstance(value, (int, float)):
+            cleaned[field] = value
+        elif isinstance(value, str):
+            cleaned[field] = value[:_MAX_CUSTOMIZATION_VALUE]
+        elif isinstance(value, list):
+            cleaned[field] = [
+                str(entry)[:_MAX_META_TOKEN]
+                for entry in value[:_MAX_META_LIST]
+                if isinstance(entry, (str, int, float)) and not isinstance(entry, bool)
+            ]
+        else:
+            continue
+    return cleaned
+
+
+def _meta_payload(row: Any) -> Dict[str, Any]:
+    return {
+        "item_id": row.item_id,
+        "favorite": bool(row.favorite),
+        "archived": bool(row.archived),
+        "tags": list(row.tags or []),
+        "occasions": list(row.occasions or []),
+        "seasons": list(row.seasons or []),
+        "notes": row.notes or "",
+        "customization": dict(row.customization or {}),
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
 
 # ── WYA — Wardrobe integration ────────────────────────────────────────────────
 
@@ -255,10 +319,118 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
         seen_ids.add(cid)
         seen_pairs.add(pair)
         merged.append(candidate)
+    meta_db = database.get_db_session()
+    try:
+        meta_by_id = {
+            row.item_id: _meta_payload(row)
+            for row in meta_db.query(database.WardrobeItemMeta).filter_by(user_id=auth_user_id).all()
+        }
+    finally:
+        meta_db.close()
+    empty_meta = {"favorite": False, "archived": False, "tags": [], "occasions": [], "seasons": [], "notes": "", "customization": {}}
+    for item in merged:
+        item["meta"] = meta_by_id.get(str(item.get("item_id")), empty_meta)
     return {"source": "wya+mall+thrift" if wya_available else "mall+thrift",
             "wya_available": wya_available,
             "count": len(merged), "items": merged,
             "owned_mall_count": len(owned_items), "owned_thrift_count": len(thrift_items)}
+
+
+@router.get("/api/wardrobe/meta", tags=["wardrobe"], summary="The signed-in user's wardrobe organisation metadata")
+def wardrobe_meta_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = (
+            db.query(database.WardrobeItemMeta)
+            .filter_by(user_id=auth_user_id)
+            .order_by(database.WardrobeItemMeta.updated_at.desc())
+            .all()
+        )
+        return {"success": True, "items": [_meta_payload(row) for row in rows], "count": len(rows)}
+    finally:
+        db.close()
+
+
+@router.put("/api/wardrobe/items/{item_id}/meta", tags=["wardrobe"], summary="Organise or customise one wardrobe item (favourite, tags, design overlay)")
+def wardrobe_meta_put(
+    item_id: str,
+    body: WardrobeMetaUpdateBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    target = str(item_id or "").strip()[:255]
+    if not target:
+        raise HTTPException(status_code=422, detail="item_id must not be blank")
+    db = database.get_db_session()
+    try:
+        row = (
+            db.query(database.WardrobeItemMeta)
+            .filter_by(user_id=auth_user_id, item_id=target)
+            .first()
+        )
+        if row is None:
+            row = database.WardrobeItemMeta(user_id=auth_user_id, item_id=target)
+            db.add(row)
+        if body.favorite is not None:
+            row.favorite = body.favorite
+        if body.archived is not None:
+            row.archived = body.archived
+        if body.tags is not None:
+            row.tags = _clean_tokens(body.tags)
+        if body.occasions is not None:
+            row.occasions = _clean_tokens(body.occasions)
+        if body.seasons is not None:
+            row.seasons = _clean_tokens(body.seasons, limit=8)
+        if body.notes is not None:
+            row.notes = " ".join(body.notes.split())[:500]
+        if body.customization is not None:
+            row.customization = _clean_customization(body.customization) or {}
+        db.commit()
+        return {"success": True, "meta": _meta_payload(row)}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save wardrobe metadata: {str(exc)[:100]}") from exc
+    finally:
+        db.close()
+
+
+@router.delete("/api/wardrobe/items/{item_id}/meta", tags=["wardrobe"], summary="Reset one wardrobe item's organisation metadata")
+def wardrobe_meta_delete(item_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    target = str(item_id or "").strip()[:255]
+    db = database.get_db_session()
+    try:
+        removed = (
+            db.query(database.WardrobeItemMeta)
+            .filter_by(user_id=auth_user_id, item_id=target)
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+        return {"success": True, "item_id": target, "removed": bool(removed)}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to reset wardrobe metadata: {str(exc)[:100]}") from exc
+    finally:
+        db.close()
+
+
+@router.get("/api/wardrobe/wear-history", tags=["wardrobe"], summary="Most recently worn wardrobe pieces")
+def wardrobe_wear_history(limit: int = 40, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    limit = max(1, min(int(limit), 200))
+    db = database.get_db_session()
+    try:
+        rows = (
+            db.query(database.GarmentWears)
+            .filter_by(user_id=auth_user_id)
+            .order_by(database.GarmentWears.updated_at.desc())
+            .limit(limit)
+            .all()
+        )
+        items = [
+            {"item_id": row.item_id, "count": int(row.count or 0), "last_worn_at": row.last_worn_at or ""}
+            for row in rows
+        ]
+        return {"success": True, "items": items, "count": len(items)}
+    finally:
+        db.close()
 
 
 class OutfitRecommendBody(BaseModel):

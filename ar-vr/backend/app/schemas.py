@@ -807,6 +807,7 @@ class CompleteLookSaveBody(BaseModel):
     jewellery_item: Optional[Any] = None
     outfit: Optional[list[EquippedItem]] = Field(default=None, max_length=20)
     rating: Optional[int] = Field(default=None, ge=1, le=5)
+    meta: Optional[dict[str, Any]] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -819,6 +820,7 @@ class CompleteLookEnvelope(BaseModel):
     version: int = Field(default=COMPLETE_LOOK_VERSION, ge=1)
     look_id: str = Field(max_length=255)
     items: list[Any] = Field(default_factory=list)
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class SavedCompleteLook(BaseModel):
@@ -829,6 +831,44 @@ class SavedCompleteLook(BaseModel):
     rating: Optional[int] = None
     created_at: str
     version: int = COMPLETE_LOOK_VERSION
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class WardrobeMetaUpdateBody(BaseModel):
+    """Player-owned organisation/customisation overlay for one wardrobe item."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    favorite: Optional[bool] = None
+    archived: Optional[bool] = None
+    tags: Optional[list[str]] = Field(default=None, max_length=20)
+    occasions: Optional[list[str]] = Field(default=None, max_length=20)
+    seasons: Optional[list[str]] = Field(default=None, max_length=8)
+    notes: Optional[str] = Field(default=None, max_length=500)
+    customization: Optional[dict[str, Any]] = None
+
+
+class LookMetaUpdateBody(BaseModel):
+    """Rename a saved look or change its player-facing metadata."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: Optional[str] = Field(default=None, max_length=255)
+    rating: Optional[int] = Field(default=None, ge=1, le=5)
+    tags: Optional[list[str]] = Field(default=None, max_length=20)
+    occasions: Optional[list[str]] = Field(default=None, max_length=20)
+    seasons: Optional[list[str]] = Field(default=None, max_length=8)
+    favorite: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class ShareLookBody(BaseModel):
+    """Share one saved look as a copy to another player."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    target_user_id: str = Field(min_length=1, max_length=64)
+    note: Optional[str] = Field(default=None, max_length=240)
 
 
 class CompleteLookListResponse(BaseModel):

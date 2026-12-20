@@ -71,16 +71,38 @@ export interface GameGateway {
     loadOwned: typeof inventoryApi.loadOwnedItems
   }
   /** WYA wardrobe (the one wardrobe; TryOn/VELARIS purchases land here). */
-  wardrobe: {    load: typeof fashionApi.loadWardrobe
+  wardrobe: {
+    load: typeof fashionApi.loadWardrobe
     updateItem: typeof fashionApi.updateWardrobeItem
     deleteItem: typeof fashionApi.deleteWardrobeItem
     recordWear: typeof fashionApi.recordWardrobeWear
     scanAdd: typeof fashionApi.scanAddGarment
+    updateMeta: typeof fashionApi.updateWardrobeMeta
+    resetMeta: typeof fashionApi.resetWardrobeMeta
+    wearHistory: typeof fashionApi.loadWearHistory
+    recommendOutfits: typeof fashionApi.loadOutfitRecommendations
+    updateLookMeta: typeof fashionApi.updateLookMeta
+    duplicateLook: typeof fashionApi.duplicateLook
+    shareLook: typeof fashionApi.shareLook
   }
   mall: {
     loadCatalog: typeof fashionApi.loadMallCatalog
     loadOwned: typeof fashionApi.loadOwnedMall
     buyClothing: typeof fashionApi.buyClothing
+  }
+  /** Player-owned fashion houses, teams and seasonal collections. */
+  fashion: {
+    listBrands: typeof fashionApi.listFashionBrands
+    createBrand: typeof fashionApi.createFashionBrand
+    followBrand: typeof fashionApi.followFashionBrand
+    listCollections: typeof fashionApi.listBrandCollections
+    createCollection: typeof fashionApi.createFashionCollection
+    setCollectionStatus: typeof fashionApi.setFashionCollectionStatus
+    listShows: typeof fashionApi.listRunwayShows
+    createShow: typeof fashionApi.createRunwayShow
+    submitShowLook: typeof fashionApi.submitRunwayLook
+    voteShow: typeof fashionApi.voteRunwayShow
+    closeShow: typeof fashionApi.closeRunwayShow
   }
   /** VELARIS jewellery catalogue + workshop generation. */
   velaris: {
@@ -328,15 +350,36 @@ export function createGameGateway(): GameGateway {
       loadOwned: inventoryApi.loadOwnedItems,
     },
     wardrobe: {
-      load: fashionApi.loadWardrobe,      updateItem: fashionApi.updateWardrobeItem,
+      load: fashionApi.loadWardrobe,
+      updateItem: fashionApi.updateWardrobeItem,
       deleteItem: fashionApi.deleteWardrobeItem,
       recordWear: fashionApi.recordWardrobeWear,
       scanAdd: fashionApi.scanAddGarment,
+      updateMeta: fashionApi.updateWardrobeMeta,
+      resetMeta: fashionApi.resetWardrobeMeta,
+      wearHistory: fashionApi.loadWearHistory,
+      recommendOutfits: fashionApi.loadOutfitRecommendations,
+      updateLookMeta: fashionApi.updateLookMeta,
+      duplicateLook: fashionApi.duplicateLook,
+      shareLook: fashionApi.shareLook,
     },
     mall: {
       loadCatalog: fashionApi.loadMallCatalog,
       loadOwned: fashionApi.loadOwnedMall,
       buyClothing: fashionApi.buyClothing,
+    },
+    fashion: {
+      listBrands: fashionApi.listFashionBrands,
+      createBrand: fashionApi.createFashionBrand,
+      followBrand: fashionApi.followFashionBrand,
+      listCollections: fashionApi.listBrandCollections,
+      createCollection: fashionApi.createFashionCollection,
+      setCollectionStatus: fashionApi.setFashionCollectionStatus,
+      listShows: fashionApi.listRunwayShows,
+      createShow: fashionApi.createRunwayShow,
+      submitShowLook: fashionApi.submitRunwayLook,
+      voteShow: fashionApi.voteRunwayShow,
+      closeShow: fashionApi.closeRunwayShow,
     },
     velaris: {
       loadCatalogue: fashionApi.loadVelarisCatalogue,

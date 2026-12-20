@@ -172,3 +172,35 @@ def test_destination_visits_increment_and_list(isolated_client):
     listing = isolated_client.get("/api/world/destinations/visits", headers=headers)
     assert listing.status_code == 200
     assert listing.json()["visits"][0]["destination_id"] == "waterfront-residences"
+
+
+def test_concurrent_shared_object_interactions_serialise_without_lost_updates(isolated_client):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app import world_objects
+
+    key = "museum:race-light"
+    barrier = threading.Barrier(2)
+
+    def toggle(user_id: str) -> int:
+        db = database.SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            result = world_objects.interact(
+                db, user_id, key, "streetlight", "toggle",
+                location_id="orvyne-museum", shared=True,
+            )
+            return int(result["version"])
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        versions = sorted(executor.map(toggle, ("race-ada", "race-bo")))
+
+    assert versions == [1, 2], "each concurrent toggle must claim its own version"
+    listing = isolated_client.get(
+        "/api/world/objects?location_id=orvyne-museum", headers=auth_headers("race-ada")
+    ).json()["objects"]
+    row = next(item for item in listing if item["object_key"] == key)
+    assert row["version"] == 2

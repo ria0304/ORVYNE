@@ -562,6 +562,30 @@ def test_presence_auth_via_subprotocol_without_query_token(client):
     assert rejected
 
 
+def test_revoking_a_session_closes_an_idle_presence_socket(client):
+    """Revocation must be detected without waiting for another client message."""
+    from app import auth, database, session_manager
+    from websockets.exceptions import ConnectionClosed
+
+    token = _register(client, "Idle Revocation")
+    session_id = auth.session_id_from_token(token)
+    user_id = auth.user_id_from_token(token)
+    ws = _connect(client, token)
+    try:
+        assert ws.receive_json()["type"] == "welcome"
+        db = database.get_db_session()
+        try:
+            assert session_manager.revoke_session(db, user_id, session_id) is True
+        finally:
+            db.close()
+        # The client sends nothing from here on: only the independent watcher
+        # can notice the revocation and close the socket.
+        with pytest.raises(ConnectionClosed):
+            ws.receive_json(timeout=5)
+    finally:
+        _close(ws)
+
+
 def test_presence_auth_via_http_only_cookie(client):
     import json as _json
 
@@ -579,3 +603,58 @@ def test_presence_auth_via_http_only_cookie(client):
         assert welcome["type"] == "welcome"
     finally:
         ws.close()
+
+
+def test_revoking_one_device_session_does_not_close_the_other(client):
+    """Each socket watches its own session: one device's revocation is local."""
+    from app import auth, database, session_manager
+    from websockets.exceptions import ConnectionClosed
+
+    email = f"multi-device-{uuid.uuid4().hex[:10]}@example.com"
+    with patch("app.auth.link_wya", new=AsyncMock(return_value="unavailable")), \
+         patch("app.auth.link_tryon", new=AsyncMock(return_value="unavailable")):
+        registered = client.post(
+            "/api/auth/register",
+            json={"email": email, "password": "correct-horse-1", "full_name": "Multi Device"},
+        )
+    assert registered.status_code == 201, registered.text
+    token_one = registered.json()["access_token"]
+    logged_in = client.post("/api/auth/login", json={"email": email, "password": "correct-horse-1"})
+    assert logged_in.status_code == 200, logged_in.text
+    token_two = logged_in.json()["access_token"]
+    session_one = auth.session_id_from_token(token_one)
+    session_two = auth.session_id_from_token(token_two)
+    user_id = auth.user_id_from_token(token_two)
+
+    ws_one = _connect(client, token_one)
+    ws_two = None
+    try:
+        assert ws_one.receive_json()["type"] == "welcome"
+        # The newer device replaces the older socket, but not its session.
+        # A quick rejoin first receives the reconnect frame, then the welcome.
+        ws_two = _connect(client, token_two)
+        first_frame = ws_two.receive_json()["type"]
+        assert first_frame in ("welcome", "reconnect")
+        if first_frame == "reconnect":
+            assert ws_two.receive_json()["type"] == "welcome"
+
+        db = database.get_db_session()
+        try:
+            assert session_manager.revoke_session(db, user_id, session_one) is True
+        finally:
+            db.close()
+        # The surviving socket belongs to the other session and keeps working.
+        ws_two.send_json({"type": "ping"})
+        assert ws_two.receive_json(timeout=5)["type"] == "pong"
+
+        db = database.get_db_session()
+        try:
+            assert session_manager.revoke_session(db, user_id, session_two) is True
+        finally:
+            db.close()
+        with pytest.raises(ConnectionClosed):
+            ws_two.receive_json(timeout=5)
+    finally:
+        _close(ws_one)
+        if ws_two is not None:
+            _close(ws_two)

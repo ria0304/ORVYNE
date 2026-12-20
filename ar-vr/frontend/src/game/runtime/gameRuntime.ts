@@ -2040,6 +2040,23 @@ export class GameRuntime {
     },
     recordWardrobeWear: (itemId: string) =>
       this.gateway.wardrobe.recordWear(itemId).catch(() => undefined),
+    updateWardrobeMeta: async (itemId: string, patch: Parameters<GameGateway['wardrobe']['updateMeta']>[1]) => {
+      const meta = await this.gateway.wardrobe.updateMeta(itemId, patch)
+      this.dispatch({ type: 'wardrobe.invalidated' })
+      return meta
+    },
+    resetWardrobeMeta: async (itemId: string) => {
+      const result = await this.gateway.wardrobe.resetMeta(itemId)
+      this.dispatch({ type: 'wardrobe.invalidated' })
+      return result
+    },
+    loadWearHistory: (limit = 40) => this.gateway.wardrobe.wearHistory(limit),
+    recommendOutfits: () => this.gateway.wardrobe.recommendOutfits(),
+    updateLookMeta: (lookId: string, patch: Parameters<GameGateway['wardrobe']['updateLookMeta']>[1]) =>
+      this.gateway.wardrobe.updateLookMeta(lookId, patch),
+    duplicateLook: (lookId: string) => this.gateway.wardrobe.duplicateLook(lookId),
+    shareLook: (lookId: string, targetUserId: string, note = '') =>
+      this.gateway.wardrobe.shareLook(lookId, targetUserId, note),
   }
 
   readonly tryonService = {

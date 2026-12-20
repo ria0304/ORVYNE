@@ -609,3 +609,85 @@ def test_arrival_rejects_a_travel_plan_cancelled_mid_flight(isolated_client, mon
         assert session.query(database.WorldDestinationSessions).filter_by(user_id="bob").count() == 0
     finally:
         session.close()
+
+
+def test_concurrent_arrival_claims_a_member_exactly_once(isolated_client):
+    """Racing arrival requests for one member record one destination entry."""
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    invite_and_accept(isolated_client, party_id, "alice", "bob")
+    proposed = isolated_client.post(
+        f"/api/parties/{party_id}/travel",
+        headers=headers("alice"),
+        json={"destination_id": "orvyne-museum", "destination_kind": "interior"},
+    )
+    assert proposed.status_code == 200, proposed.text
+    travel_id = proposed.json()["party"]["travel_id"]
+    assert isolated_client.post(
+        f"/api/parties/{party_id}/travel/ready",
+        headers=headers("bob"),
+        json={"ready": True, "travel_id": travel_id},
+    ).status_code == 200
+
+    barrier = threading.Barrier(2)
+
+    def arrive() -> tuple:
+        db = database.SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            result, _ = world_parties.arrive_travel(db, "bob", party_id, travel_id)
+            return ("ok", bool(result["already"]))
+        except world_parties.PartyError as error:
+            return ("error", error.status_code, error.reason)
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: arrive(), range(2)))
+
+    assert all(outcome[0] == "ok" for outcome in outcomes), outcomes
+    assert sorted(outcome[1] for outcome in outcomes) == [False, True], "exactly one request performs the arrival"
+    sessions = isolated_client.get("/api/world/sessions", headers=headers("bob")).json()
+    match = [item for item in sessions["sessions"] if item["destination_id"] == "orvyne-museum"]
+    assert len(match) == 1 and match[0]["entered_count"] == 1
+
+
+def test_simultaneous_arrival_of_all_members_records_one_session_each(isolated_client):
+    party_id = create_party(isolated_client, "alice")["party_id"]
+    invite_and_accept(isolated_client, party_id, "alice", "bob")
+    proposed = isolated_client.post(
+        f"/api/parties/{party_id}/travel",
+        headers=headers("alice"),
+        json={"destination_id": "orvyne-museum", "destination_kind": "interior"},
+    )
+    assert proposed.status_code == 200, proposed.text
+    travel_id = proposed.json()["party"]["travel_id"]
+    assert isolated_client.post(
+        f"/api/parties/{party_id}/travel/ready",
+        headers=headers("bob"),
+        json={"ready": True, "travel_id": travel_id},
+    ).status_code == 200
+
+    barrier = threading.Barrier(2)
+
+    def arrive(user_id: str) -> tuple:
+        db = database.SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            result, _ = world_parties.arrive_travel(db, user_id, party_id, travel_id)
+            return ("ok", user_id, bool(result["already"]), result["world_session"] is not None)
+        except world_parties.PartyError as error:
+            return ("error", user_id, error.status_code, error.reason)
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(arrive, ("alice", "bob")))
+
+    assert all(outcome[0] == "ok" for outcome in outcomes), outcomes
+    assert all(outcome[2] is False and outcome[3] is True for outcome in outcomes)
+    party = isolated_client.get("/api/parties/me", headers=headers("alice")).json()["party"]
+    assert party["travel_state"] == "arrived"
+    for user_id in ("alice", "bob"):
+        sessions = isolated_client.get("/api/world/sessions", headers=headers(user_id)).json()
+        match = [item for item in sessions["sessions"] if item["destination_id"] == "orvyne-museum"]
+        assert len(match) == 1 and match[0]["entered_count"] == 1

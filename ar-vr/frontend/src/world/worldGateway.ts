@@ -55,6 +55,11 @@ export interface WorldGateway extends WorldServicePort {
   setPartyTravelReady(partyId: string, ready: boolean, travelId?: string | null): Promise<PartyState>
   arrivePartyTravel(partyId: string, travelId: string): Promise<PartyTravelArrival>
   cancelPartyTravel(partyId: string): Promise<PartyState>
+  setPartyPrivacy(partyId: string, privacy: string): Promise<PartyState>
+  listPartyMessages(partyId: string): Promise<{party_id:string; messages:Array<{message_id:string;user_id:string;display_name:string;kind:string;body:string;created_at:string|null}>}>
+  postPartyMessage(partyId: string, body: string): Promise<{message:any}>
+  loadCommissionHistory(destinationId: string): Promise<{destination_id:string; history:any[]}>
+  loadCommissionLeaderboard(destinationId: string): Promise<{destination_id:string; leaderboard:any[]}>
   loadWorldState(): Promise<WorldStateRestore>
   saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void>
 }
@@ -368,6 +373,39 @@ export function createWorldGateway(): WorldGateway {
         { method: 'POST' },
       )
       return result.party
+    },
+
+    async setPartyPrivacy(partyId: string, privacy: string): Promise<PartyState> {
+      const result = await api<{ party: PartyState }>(
+        `/api/parties/${encodeURIComponent(partyId)}/privacy`,
+        { method: 'POST', body: JSON.stringify({ privacy }) },
+      )
+      return result.party
+    },
+
+    listPartyMessages(partyId: string) {
+      return api<{ party_id: string; messages: Array<{ message_id: string; user_id: string; display_name: string; kind: string; body: string; created_at: string | null }> }>(
+        `/api/parties/${encodeURIComponent(partyId)}/messages`,
+      )
+    },
+
+    postPartyMessage(partyId: string, body: string) {
+      return api<{ message: Record<string, unknown> }>(
+        `/api/parties/${encodeURIComponent(partyId)}/messages`,
+        { method: 'POST', body: JSON.stringify({ body }) },
+      )
+    },
+
+    loadCommissionHistory(destinationId: string) {
+      return api<{ destination_id: string; history: Record<string, unknown>[] }>(
+        `/api/world/destinations/${encodeURIComponent(destinationId)}/commission/history`,
+      )
+    },
+
+    loadCommissionLeaderboard(destinationId: string) {
+      return api<{ destination_id: string; leaderboard: Record<string, unknown>[] }>(
+        `/api/world/destinations/${encodeURIComponent(destinationId)}/commission/leaderboard`,
+      )
     },
 
     loadWorldState(): Promise<WorldStateRestore> {

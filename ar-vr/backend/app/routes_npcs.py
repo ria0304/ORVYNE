@@ -9,7 +9,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from . import database, npc_dialogue
+from . import database, fashion_culture, npc_dialogue
 from .auth import get_current_user
 from .gateway_helpers import _advance_story_for_activity, _record_activity
 from .npc_depth import autonomous_tick
@@ -247,6 +247,11 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
         db.close()
 
 
+@router.get("/api/npcs/fashion", tags=["npcs"], summary="The Lane's fashion mood: NPC style identities and this week's trend")
+def npc_fashion(day_index: int = 0, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return {"success": True, **fashion_culture.culture_snapshot(day_index)}
+
+
 @router.put("/api/npcs/{npc_id}", tags=["npcs"], summary="Enable or disable one world inhabitant")
 def npc_set_enabled(npc_id: str, body: NpcEnabledBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     visit_host = _require_visit_context(request, auth_user_id)
@@ -287,6 +292,12 @@ def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = Fa
             "primary": getattr(avatar_row, "primary_color", None),
             "secondary": getattr(avatar_row, "secondary_color", None),
         } if avatar_row else None
+        # Light autonomy/depth update: keep needs/activity in sync with world time.
+        depth = None
+        try:
+            depth = autonomous_tick(db, auth_user_id, npc_id=npc_id, hour=current_hour, weather=str(weather or "clear"))
+        except Exception:
+            depth = None
         history = _npc_history(row)
         interaction_count = max(0, int(row.interaction_count or 0))
         result = npc_dialogue.build_npc_reply(
@@ -304,6 +315,14 @@ def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = Fa
             dialogue=str(entry.get("dialogue") or ""),
         )
         reply = result["reply"]
+        # Add a small state-aware line from autonomous NPC state when available.
+        if isinstance(depth, dict):
+            mood = depth.get("mood")
+            need = depth.get("urgent_need")
+            if need == "energy" and isinstance(mood, (int, float)) and mood < 0.45:
+                reply = f"{reply} I might take a short rest soon."
+            elif need == "social" and result.get("tier") in {"familiar", "close"}:
+                reply = f"{reply} It's good seeing a familiar face."
         history.append({
             "reply": reply,
             "topic": result["topic"],
@@ -333,6 +352,7 @@ def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = Fa
             "interaction_count": row.interaction_count, "history": row.dialogue_history,
             "tier": result["tier"], "familiarity": row.familiarity, "affinity": row.affinity,
             "topic": result["topic"],
+            "npc_state": depth,
         }
     finally:
         db.close()

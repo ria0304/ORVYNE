@@ -33,9 +33,11 @@ from . import (
     config,
     creation_studio,
     database,
+    fashion_house,
     feature_flags,
     presence,
     presence_store,
+    runway_shows,
     story_service,
     world_objects,
     world_sessions,
@@ -285,9 +287,11 @@ from . import routes_economy
 
 app.include_router(routes_economy.router)
 
-from . import routes_wardrobe
+from . import routes_fashion, routes_runway, routes_wardrobe
 
 app.include_router(routes_wardrobe.router)
+app.include_router(routes_fashion.router)
+app.include_router(routes_runway.router)
 
 from . import routes_tryon, routes_velaris
 
@@ -341,6 +345,9 @@ app.include_router(routes_identity.router)
 app.include_router(routes_commissions.router)
 app.include_router(routes_vehicles.router)
 app.include_router(routes_npcs.router)
+from . import routes_npc_life
+
+app.include_router(routes_npc_life.router)
 app.include_router(routes_experiences.router)
 app.include_router(routes_meta.router)
 app.include_router(routes_presence.router)
@@ -391,6 +398,16 @@ async def world_object_error_handler(_: Request, exc: world_objects.WorldObjectE
 
 @app.exception_handler(creation_studio.StudioError)
 async def studio_error_handler(_: Request, exc: creation_studio.StudioError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(fashion_house.FashionError)
+async def fashion_error_handler(_: Request, exc: fashion_house.FashionError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(runway_shows.RunwayError)
+async def runway_error_handler(_: Request, exc: runway_shows.RunwayError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 

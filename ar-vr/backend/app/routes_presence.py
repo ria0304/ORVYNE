@@ -1,6 +1,8 @@
 """Real-time world presence WebSocket extracted from main.py."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -31,6 +33,34 @@ def presence_status(request: Request, auth_user_id: str = Depends(get_current_us
         "store": presence_store.presence_store_status(),
         "bridge_running": bridge is not None,
     }
+
+
+SESSION_REVOCATION_CHECK_SECONDS = 0.5
+
+
+async def _watch_session_revocation(websocket: WebSocket, session_id: str) -> None:
+    """Close an idle socket as soon as its persistent session is revoked.
+
+    The check runs on its own timer rather than inside the receive loop: a
+    revoked session must not stay connected just because the client stops
+    sending messages. The task is cancelled by the connection's finally block.
+    """
+    from .session_manager import get_active_session
+
+    while True:
+        await asyncio.sleep(SESSION_REVOCATION_CHECK_SECONDS)
+        sess_db = database.get_db_session()
+        try:
+            active = get_active_session(sess_db, session_id) is not None
+        except Exception:
+            logger.warning("Session revocation check failed", exc_info=True)
+            continue
+        finally:
+            sess_db.close()
+        if not active:
+            with contextlib.suppress(Exception):
+                await websocket.close(code=1008)
+            return
 
 
 def _server_presence_avatar(user_id: str) -> Dict[str, Any] | None:
@@ -224,24 +254,15 @@ async def world_presence(
     # Message validation, replay protection and rate limiting.
     rate_limiter = SlidingWindowRateLimiter(max_per_second=10)
     replay_guard = ReplayGuard()
-    last_session_check = 0.0
+    # Revocation propagation runs independently of client traffic, so an idle
+    # socket is closed too (not only when its next message arrives).
+    session_watch: asyncio.Task | None = None
+    if ws_session_id:
+        session_watch = asyncio.create_task(_watch_session_revocation(websocket, ws_session_id))
 
     try:
         while True:
             text = await websocket.receive_text()
-            # Session revocation propagation: a persistent session revoked from
-            # another device invalidates this socket promptly (throttled check).
-            if ws_session_id and time.time() - last_session_check >= 0.5:
-                last_session_check = time.time()
-                sess_db = database.get_db_session()
-                try:
-                    from .session_manager import get_active_session
-
-                    if get_active_session(sess_db, ws_session_id) is None:
-                        await websocket.close(code=1008)
-                        return
-                finally:
-                    sess_db.close()
             # Message size limit
             if len(text) > 8192:
                 logger.warning("Oversized WS message from %s", user_id)
@@ -476,6 +497,10 @@ async def world_presence(
     except Exception:
         logger.debug("world presence socket closed unexpectedly", exc_info=True)
     finally:
+        if session_watch is not None:
+            session_watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await session_watch
         # Clean up per-connection rate/replay tracking state.
         rate_limiter.drop(safe_scope, user_id)
         replay_guard.drop_scope(safe_scope, user_id)

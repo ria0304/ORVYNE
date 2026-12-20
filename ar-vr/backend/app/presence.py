@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import math
 import os
+import socket
 import threading
 import time
 import uuid
@@ -146,11 +148,12 @@ class PresenceHub(ActivityMixin):
     """
 
     def __init__(self, instance_id: Optional[str] = None, store: Any = None) -> None:
-        self.instance_id = (
-            instance_id
-            or os.environ.get("ORVYNE_INSTANCE_ID", "").strip()
-            or uuid.uuid4().hex
-        )
+        configured_instance = instance_id or os.environ.get("ORVYNE_INSTANCE_ID", "").strip()
+        # An ephemeral id is fine for routing sockets, but it must never become
+        # a durable consumer identity: after a restart it would look like a new
+        # worker and the events produced during the downtime would be skipped.
+        self.instance_id_is_stable = bool(configured_instance)
+        self.instance_id = configured_instance or uuid.uuid4().hex
         self._store = store
         self._players: Dict[str, PresencePlayer] = {}
         self._sockets: Dict[str, Any] = {}
@@ -569,11 +572,11 @@ class PresenceHub(ActivityMixin):
             return
         async with self._lock:
             local = [(uid, self._sockets.get(uid)) for uid in targets]
-            local = [(uid, socket) for uid, socket in local if socket is not None]
+            local = [(uid, ws) for uid, ws in local if ws is not None]
         dead: List[str] = []
-        for uid, socket in local:
+        for uid, ws in local:
             try:
-                await socket.send_json(message)
+                await ws.send_json(message)
             except Exception:  # noqa: BLE001 - drop dead targeted sockets best-effort
                 dead.append(uid)
         for uid in dead:
@@ -862,6 +865,12 @@ class PresenceBridge:
     is exhausted, at which point it is dead-lettered and skipped. When the store
     keeps a delivery journal, a restarted bridge with the same ``delivery_id``
     resumes from its last acknowledged event instead of skipping the backlog.
+
+    The delivery identity must survive restarts. It is resolved from, in order:
+    the ``delivery_id`` argument, ``ORVYNE_DELIVERY_ID``, a configured (stable)
+    hub instance id, or a host/port-derived name. A random per-process hub id is
+    never used, because the journal would then be orphaned on every restart.
+    Multi-worker deployments should set ``ORVYNE_DELIVERY_ID`` per worker.
     """
 
     MAX_DELIVERY_ATTEMPTS = 5
@@ -884,10 +893,38 @@ class PresenceBridge:
         self._task: Optional[asyncio.Task] = None
         # Track last heartbeat per instance for health detection
         self._instance_heartbeats: Dict[str, float] = {}
-        self._delivery_id = delivery_id or hub.instance_id
+        self._delivery_id = self._resolve_delivery_id(hub, delivery_id)
         self._max_delivery_attempts = max(1, int(max_delivery_attempts or self.MAX_DELIVERY_ATTEMPTS))
         self._attempts: Dict[int, int] = {}
+        # Event delivered but its acknowledgement not yet durable: the cursor
+        # must stay before it and only the acknowledgement is retried.
+        self._pending_ack: Optional[int] = None
         self._dead_lettered: List[Dict[str, Any]] = []
+
+    @staticmethod
+    def _resolve_delivery_id(hub: PresenceHub, delivery_id: Optional[str]) -> str:
+        """Stable consumer identity for the durable delivery journal."""
+        explicit = delivery_id or os.environ.get("ORVYNE_DELIVERY_ID", "").strip()
+        if explicit:
+            return explicit
+        if getattr(hub, "instance_id_is_stable", False):
+            return hub.instance_id
+        host = socket.gethostname() or "gateway"
+        port = (
+            os.environ.get("ORVYNE_PORT", "").strip()
+            or os.environ.get("PORT", "").strip()
+            or "0"
+        )
+        derived = f"{host}:{port}"
+        if len(derived) > 64:
+            digest = hashlib.sha256(derived.encode("utf-8")).hexdigest()[:12]
+            derived = f"{host[:40]}:{port}:{digest}"
+        logger.info(
+            "Presence delivery identity derived from the host (%s); "
+            "set ORVYNE_DELIVERY_ID in multi-worker deployments",
+            derived,
+        )
+        return derived
 
     async def start(self) -> None:
         resumed = 0
@@ -927,8 +964,15 @@ class PresenceBridge:
 
         Returns ``"delivered"``, ``"dead"`` (attempt budget exhausted) or
         ``"retry"`` (the cursor must stay put so the event is retried).
+
+        Delivery and acknowledgement are separate steps: once the event reached
+        the sockets it is never delivered again in this process. If the
+        acknowledgement cannot be recorded, the cursor is held and only the
+        acknowledgement is retried on later pumps.
         """
         event_id = int(event.get("id") or 0)
+        if self._pending_ack == event_id:
+            return self._ack_event(event_id, current)
         try:
             await self._hub.deliver_remote(event)
         except Exception as exc:
@@ -936,6 +980,7 @@ class PresenceBridge:
             self._attempts[event_id] = attempts
             logger.warning("Presence event %s delivery failed (attempt %s)", event_id, attempts, exc_info=True)
             fail = getattr(self._store, "fail_event", None)
+            recorded = 0
             if fail is not None:
                 try:
                     recorded = int(fail(self._delivery_id, event_id, str(exc), self._max_delivery_attempts, current) or 0)
@@ -944,6 +989,10 @@ class PresenceBridge:
                     logger.warning("Could not record presence delivery failure", exc_info=True)
             if attempts < self._max_delivery_attempts:
                 return "retry"
+            if fail is not None and recorded < self._max_delivery_attempts:
+                # Without a durable dead letter the cursor would advance past an
+                # event that was never delivered and never recorded: keep retrying.
+                return "retry"
             # Poison event: dead-letter it so the queue can make progress.
             self._attempts.pop(event_id, None)
             self._dead_lettered.append(
@@ -951,12 +1000,25 @@ class PresenceBridge:
             )
             return "dead"
         self._attempts.pop(event_id, None)
+        return self._ack_event(event_id, current)
+
+    def _ack_event(self, event_id: int, current: float) -> str:
+        """Record the delivery acknowledgement; ``"retry"`` keeps the cursor back."""
         ack = getattr(self._store, "ack_event", None)
-        if ack is not None:
-            try:
-                ack(self._delivery_id, event_id, current)
-            except Exception:
-                logger.warning("Could not acknowledge presence event %s", event_id, exc_info=True)
+        if ack is None:
+            return "delivered"
+        try:
+            ack(self._delivery_id, event_id, current)
+        except Exception:
+            self._pending_ack = event_id
+            logger.warning(
+                "Could not acknowledge presence event %s; holding the cursor and retrying the acknowledgement",
+                event_id,
+                exc_info=True,
+            )
+            return "retry"
+        if self._pending_ack == event_id:
+            self._pending_ack = None
         return "delivered"
 
     def dead_letters(self) -> List[Dict[str, Any]]:

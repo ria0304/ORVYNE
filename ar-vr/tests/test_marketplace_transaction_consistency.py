@@ -10,9 +10,12 @@ Covers:
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 import sqlalchemy
-from app import auth, database, inventory_service, mall
+from app import auth, creation_studio, database, inventory_service, mall
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -205,7 +208,7 @@ def test_replay_purchase_does_not_double_charge(isolated_client, monkeypatch):
     buyer_before = credits(isolated_client, buyer_headers)
     seller_before = credits(isolated_client, seller_headers)
 
-    purchase = _purchase(isolated_client, buyer_headers, listing_id)
+    _purchase(isolated_client, buyer_headers, listing_id)
     assert credits(isolated_client, buyer_headers) == buyer_before - 25
     assert credits(isolated_client, seller_headers) == seller_before + 25
 
@@ -565,5 +568,59 @@ def test_concurrent_refund_resolution_settles_exactly_once(isolated_client, monk
         row = session.query(database.MarketplaceRefunds).filter_by(refund_id=refund_id).one()
         assert row.status == winner, "the losing resolver must not overwrite the winner"
         assert row.resolved_by == "other-admin"
+    finally:
+        session.close()
+
+
+def test_concurrent_purchases_of_the_same_listing_charge_and_own_once(isolated_client, monkeypatch):
+    """Two purchases racing for the same buyer must settle as one purchase.
+
+    The write transaction serializes the buyers, the idempotency key makes a
+    replayed transfer resolve to the same ledger entry, and the ownership
+    re-check after the transfer means exactly one debit, one purchase row and
+    one ownership record survive the race.
+    """
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "txn-admin")
+    seller_headers = auth_headers("txn-seller")
+    buyer = "txn-buyer"
+    buyer_headers = auth_headers(buyer)
+    _, listing_id, _ = _listed_creation(isolated_client, seller_headers, price=25)
+    buyer_before = credits(isolated_client, buyer_headers)
+    seller_before = credits(isolated_client, seller_headers)
+
+    barrier = threading.Barrier(2)
+
+    def buy() -> tuple:
+        db = database.SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            result = creation_studio.purchase_listing(db, buyer, listing_id)
+            return ("ok", result["purchase_id"])
+        except creation_studio.StudioError as error:
+            return ("error", error.status_code)
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(lambda _: buy(), range(2)))
+
+    successes = [outcome for outcome in outcomes if outcome[0] == "ok"]
+    errors = [outcome for outcome in outcomes if outcome[0] == "error"]
+    assert successes, outcomes
+    assert len({outcome[1] for outcome in successes}) == 1, "a replay resolves to the same purchase"
+    assert all(outcome[1] == 409 for outcome in errors), errors
+
+    assert credits(isolated_client, buyer_headers) == buyer_before - 25
+    assert credits(isolated_client, seller_headers) == seller_before + 25
+    session = _fresh_session()
+    try:
+        purchases = (
+            session.query(database.MarketplacePurchases)
+            .filter_by(listing_id=listing_id, buyer_id=buyer)
+            .all()
+        )
+        assert len(purchases) == 1
+        listing = session.query(database.MarketplaceListings).filter_by(listing_id=listing_id).one()
+        assert int(listing.purchase_count or 0) == 1
     finally:
         session.close()

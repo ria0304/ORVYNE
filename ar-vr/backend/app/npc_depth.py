@@ -51,6 +51,27 @@ _ROSTER = [
     ("market-lena", "Lena", "shopkeeper", "Market stall keeper", "market"),
 ]
 
+# Minimal persistent identity/life profile (deterministic, non-LLM).
+def _identity(npc_id: str, archetype: str, home: str) -> Dict[str, Any]:
+    s = _seed("npc-identity", npc_id)
+    occupations = {
+        "shopkeeper": ["shopkeeper", "vendor", "barista", "gallery host"],
+        "shopper": ["student", "designer", "collector", "visitor"],
+        "socialiser": ["artist", "gardener", "musician", "host"],
+    }[archetype]
+    hobbies = ["walking", "music", "photography", "reading", "gardening", "cooking", "fashion", "chatting"]
+    values = ["kindness", "craft", "community", "ambition", "calm", "honesty"]
+    fears = ["being ignored", "running out of money", "losing friends", "missing opportunities"]
+    return {
+        "home": home,
+        "occupation": occupations[s % len(occupations)],
+        "weekly_day_off": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][s % 7],
+        "hobbies": [hobbies[s % len(hobbies)], hobbies[(s // 3) % len(hobbies)]],
+        "values": [values[s % len(values)], values[(s // 5) % len(values)]],
+        "fears": [fears[(s // 7) % len(fears)]],
+        "budget_style": ["careful", "balanced", "spontaneous"][s % 3],
+    }
+
 
 def _schedule_variance(archetype: str, hour: float, event: Optional[str] = None) -> Optional[float]:
     """Return an optional hour-shift for the given archetype at the given hour,
@@ -190,10 +211,15 @@ def _traits(npc_id: str) -> Dict[str, float]:
 def personas() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for npc_id, name, archetype, role, home in _ROSTER:
+        ident = _identity(npc_id, archetype, home)
         out.append({
             "id": npc_id, "name": name, "archetype": archetype, "role": role,
             "home_place": home, "traits": _traits(npc_id),
             "goal": _goal_for(archetype),
+            "identity": ident,
+            "interests": ident["hobbies"],
+            "values": ident["values"],
+            "fears": ident["fears"],
         })
     return out
 
@@ -221,16 +247,29 @@ _SCHEDULES: Dict[str, List[tuple]] = {
 }
 
 
-def schedule_at(archetype: str, hour: float, event: Optional[str] = None) -> Dict[str, Any]:
+def schedule_at(archetype: str, hour: float, event: Optional[str] = None, *, weather: str = "clear", day_index: int = 0) -> Dict[str, Any]:
     h = max(0.0, min(23.99, float(hour)))
     variance = _schedule_variance(archetype, hour, event)
     shift = (variance or 0.0)
+
+    # Weather/day influence (simple but persistent-feeling): rain pushes social/outdoor
+    # plans indoors; every 7th day is a lighter "day off" shift.
+    weather_shift = 0.0
+    if weather == "rain":
+        weather_shift = 0.5
+    elif weather == "storm":
+        weather_shift = 1.0
+    day_off_shift = -0.5 if (int(day_index) % 7 == 6) else 0.0
 
     base = _SCHEDULES[archetype]
     # Apply variance to each schedule entry's start hour
     shifted: List[tuple] = []
     for start, activity, place in base:
-        shifted_start = start + shift
+        local_shift = shift + day_off_shift
+        if weather in ("rain", "storm") and place in ("park", "garden", "plaza", "market"):
+            place = "cafe" if archetype != "shopkeeper" else place
+            local_shift += weather_shift
+        shifted_start = start + local_shift
         shifted.append((shifted_start, activity, place))
 
     # Pick the entry whose (shifted) start hour is closest to but not past h
@@ -244,7 +283,7 @@ def schedule_at(archetype: str, hour: float, event: Optional[str] = None) -> Dic
     next_hours = [s for s, _, _ in shifted if s > start] + [24]
     nxt = min(next_hours)
 
-    return {"activity": activity, "place": place, "segment_start": start, "next_change_hour": nxt}
+    return {"activity": activity, "place": place, "segment_start": start, "next_change_hour": nxt, "weather": weather}
 
 
 def default_relationships(npc_id: str) -> Dict[str, str]:
@@ -507,13 +546,15 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
     signals = get_world_signals(db, user_id, district)
     hour_of_day = max(0.0, min(23.99, float(hour)))
 
-    sched = schedule_at(p["archetype"], hour_of_day)
+    day_index = int(getattr(row, "last_seen_day", 0) or 0)
+    sched = schedule_at(p["archetype"], hour_of_day, weather=weather, day_index=day_index)
     mn = mood_need(p, row, hour_of_day, weather, signals)
     shop_open = 1 if (p["archetype"] == "shopkeeper" and sched["activity"] in ("open_shop", "serve_customers")) else 0
     neighbor_info = _neighbor_positions(db, user_id, npc_id)
     return {
         "npc_id": npc_id, "name": p["name"], "archetype": p["archetype"], "role": p["role"],
-        "traits": p["traits"], "goal": {**p["goal"], "progress": float(row.goal_progress)},
+        "traits": p["traits"], "identity": p.get("identity", {}),
+        "goal": {**p["goal"], "progress": float(row.goal_progress)},
         "mood": round(mn["mood"] + (float(row.mood) - 0.5) * 0.5, 3), "energy": mn["energy"],
         "schedule": sched, "weather": weather, "world_signals": signals,
         "relationship": row.relationship, "affinity": float(row.affinity),
@@ -804,30 +845,36 @@ def _check_social_connections(db: Any, row: Any, npc_rows: list[Any]) -> None:
     row.social_connections = connections
 
 
-def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict[str, Any]:
-    """Advance NPC goals and relationships one game-day worth, without player interaction.
+def autonomous_tick(
+    db: Any,
+    user_id: str,
+    day_index: int | None = None,
+    *,
+    npc_id: str | None = None,
+    hour: float | None = None,
+    weather: str | None = None,
+) -> Dict[str, Any]:
+    """Advance NPC goals/needs/relationships one simulation step.
 
-    For each NPC the user can see:
-    - Evaluates the schedule at the given day/hour to determine the current activity
-    - If the activity matches the NPC's goal kind, increments ``goal_progress`` toward the target
-    - Relationships between NPCs evolve deterministically based on archetype hash and interaction count
-    - Mood/energy shift based on goal progress
-    - ``last_seen_day`` is set to the supplied ``day_index`` (or derived from the server clock)
-    Returns a summary of what was advanced.
+    When ``npc_id`` is provided, advances only that NPC and returns its current
+    state payload (used by interaction routes for lightweight sync). Otherwise
+    advances the roster for the user and returns a summary.
     """
     # Derive day_index from world state if not provided (using authoritative game clock)
+    world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
     if day_index is None:
-        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-        if row and getattr(row, "game_clock_anchor_at", None):
-            day_index = derived_day(row.game_clock_anchor_at)
+        if world_row and getattr(world_row, "game_clock_anchor_at", None):
+            day_index = derived_day(world_row.game_clock_anchor_at)
         else:
             day_index = 0
 
     # Time of day for schedule evaluation. The world state carries the
     # fraction of day (0..1); fall back to the Lane clock's start hour (08:24).
-    world_row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-    time_fraction = float(world_row.time_of_day) if world_row is not None and world_row.time_of_day is not None else 0.35
-    hour = (time_fraction * 24.0) % 24.0
+    if hour is None:
+        time_fraction = float(world_row.time_of_day) if world_row is not None and world_row.time_of_day is not None else 0.35
+        hour = (time_fraction * 24.0) % 24.0
+    hour = max(0.0, min(23.99, float(hour)))
+    weather = str(weather or (getattr(world_row, "weather", "clear") if world_row is not None else "clear") or "clear")
 
     # The neighbourhood is populated even before the player interacts with it:
     # materialize the roster so goals and relationships advance on every tick.
@@ -835,41 +882,25 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
         _row(db, user_id, p["id"])
     db.flush()
 
-    # Collect all NPC rows for this user.
-    npc_rows = (
-        db.query(database.NpcDepthState)
-        .filter_by(user_id=user_id)
-        .order_by(database.NpcDepthState.npc_id.asc())
-        .all()
-    )
+    query = db.query(database.NpcDepthState).filter_by(user_id=user_id)
+    if npc_id:
+        query = query.filter_by(npc_id=npc_id)
+    npc_rows = query.order_by(database.NpcDepthState.npc_id.asc()).all()
 
-    # Handle empty NPC population gracefully
     if not npc_rows:
-        return {
-            "day_index": day_index,
-            "hour": hour,
-            "advanced_count": 0,
-            "advanced": [],
-            "outcome_verification": [],
-        }
+        if npc_id:
+            raise ValueError(f"unknown npc: {npc_id}")
+        return {"day_index": day_index, "hour": hour, "advanced_count": 0, "advanced": [], "outcome_verification": []}
 
     advanced: list[Dict[str, Any]] = []
     outcome_verification: list[Dict[str, Any]] = []
     for row in npc_rows:
         p = persona(row.npc_id)
         if p is None:
-            advanced.append({
-                "npc_id": row.npc_id,
-                "name": "unknown",
-                "last_seen_day": day_index,
-            })
             continue
         goal = p["goal"]
-        # Read any event-driven schedule variance from the NPC's active events,
-        # so that emit_world_event's ripple effect is honoured on the next tick.
         variance_event: Optional[str] = None
         if row.active_events:
-            # Look for the most recent schedule variance event
             for ev in reversed(row.active_events):
                 if isinstance(ev, dict) and ev.get("kind") == "schedule_variance":
                     variance_event = ev.get("event_id", None) or ev.get("name", None)
@@ -879,35 +910,26 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             active_event = getattr(world_row, "active_event", None)
             if isinstance(active_event, dict) and active_event.get("active"):
                 world_event = active_event.get("type")
-        scheduled = schedule_at(p["archetype"], hour, event=variance_event or world_event)
+        scheduled = schedule_at(p["archetype"], hour, event=variance_event or world_event, weather=weather, day_index=day_index)
         activity = scheduled["activity"]
-        # Every tick is one game day of life: the NPC pursues its goal a step
-        # further (diminishing increments as progress approaches the target).
-        increment = 0.1 * (1.0 - float(row.goal_progress))
-        new_progress = min(1.0, float(row.goal_progress) + increment)
-        advanced_flag = new_progress > float(row.goal_progress)
+        prev_progress = float(row.goal_progress)
+        increment = 0.1 * (1.0 - prev_progress)
+        new_progress = min(1.0, prev_progress + increment)
+        advanced_flag = new_progress > prev_progress
         row.goal_progress = new_progress
 
-        # Update relationships with other NPCs deterministically.
-        other_npcs = [
-            r for r in npc_rows if r.npc_id != row.npc_id
-        ]
-        for other in other_npcs:
-            other_row = db.query(database.NpcDepthState).filter_by(
-                user_id=user_id, npc_id=other.npc_id
-            ).first()
-            if other_row is None:
-                continue
+        # Evolve NPC-NPC relationships deterministically from stable hash + interactions.
+        other_rows = db.query(database.NpcDepthState).filter(
+            database.NpcDepthState.user_id == user_id, database.NpcDepthState.npc_id != row.npc_id
+        ).all() if not npc_id else []
+        for other in other_rows:
             roll = _seed("npc-rel", row.npc_id, other.npc_id) % 10
             base_rel = "friend" if roll < 2 else ("rival" if roll == 9 else "neutral")
-            if int(row.interactions) > 0 or int(other_row.interactions) > 0:
-                total = int(row.interactions) + int(other_row.interactions)
-                if total >= 3 and base_rel != "rival":
-                    base_rel = "friend"
+            total = int(row.interactions) + int(other.interactions)
+            if total >= 3 and base_rel != "rival":
+                base_rel = "friend"
             row.npc_relationships[other.npc_id] = base_rel
-            other_row.npc_relationships[row.npc_id] = base_rel
 
-        # Shift mood/energy based on goal progress.
         if activity == goal["kind"] and float(row.goal_progress) > 0.7:
             row.mood = min(1.0, float(row.mood) + 0.05)
             row.energy = min(1.0, float(row.energy) + 0.03)
@@ -916,67 +938,49 @@ def autonomous_tick(db: Any, user_id: str, day_index: int | None = None) -> Dict
             row.energy = max(0.0, float(row.energy) - 0.04)
 
         row.last_seen_day = day_index
-        db.add(row)
+        row.current_activity = activity
 
-        # Independent life model: needs decay over the day, the most urgent
-        # need (or preferences) picks what the NPC does, and the day's activity
-        # satisfies it. All state lands on the same authoritative row/session.
+        # Keep needs/skills in sync with the same row (no separate commit path).
         from .npc_autonomy import get_autonomy
 
         autonomy = get_autonomy(db, user_id, row.npc_id)
         day_changes = autonomy.advance_day(day_index=day_index)
         autonomy_activity = autonomy.select_activity()
-        row.current_activity = autonomy_activity
+        row.current_activity = autonomy_activity or activity
         need_for_activity = {
             "eat": "hunger", "drink": "thirst", "bathe": "hygiene", "rest": "energy",
-        }.get(autonomy_activity)
+        }.get(str(row.current_activity))
         if need_for_activity and row.needs:
-            row.needs[need_for_activity] = min(
-                1.0, float(row.needs.get(need_for_activity, 1.0)) + 0.15
-            )
+            row.needs[need_for_activity] = min(1.0, float(row.needs.get(need_for_activity, 1.0)) + 0.15)
             autonomy.improve_skill(need_for_activity, 0.01)
 
+        db.add(row)
         advanced.append({
-            "npc_id": row.npc_id,
-            "name": p["name"],
-            "archetype": p["archetype"],
-            "goal_kind": goal["kind"],
-            "goal_progress": float(row.goal_progress),
-            "advanced": advanced_flag,
-            "current_activity": activity,
-            "autonomy_activity": autonomy_activity,
-            "needs": dict(row.needs or {}),
-            "life_changes": day_changes,
+            "npc_id": row.npc_id, "name": p["name"], "archetype": p["archetype"],
+            "goal_kind": goal["kind"], "goal_progress": float(row.goal_progress), "advanced": advanced_flag,
+            "current_activity": row.current_activity, "autonomy_activity": autonomy_activity,
+            "needs": dict(row.needs or {}), "life_changes": day_changes,
         })
-
-        # Record outcome verification for P5.27
         outcome_verification.append({
             "npc_id": row.npc_id,
             "verified_goal": {
-                "goal_kind": goal["kind"],
-                "activity": activity,
-                "previous_progress": float(row.goal_progress),
-                "advanced": advanced_flag,
-                "new_progress": min(1.0, float(row.goal_progress) + (0.1 * (1.0 - float(row.goal_progress))) if advanced_flag else float(row.goal_progress)),
+                "goal_kind": goal["kind"], "activity": activity, "previous_progress": prev_progress,
+                "advanced": advanced_flag, "new_progress": float(row.goal_progress),
             },
         })
 
-
-    # Persist all changed rows in one commit.
     try:
         db.commit()
     except Exception:
         db.rollback()
         raise
 
+    if npc_id:
+        payload = state_payload(db, user_id, npc_id, hour=hour, weather=weather)
+        payload["autonomous_tick"] = {"day_index": day_index, "hour": hour}
+        return payload
 
-    return {
-        "day_index": day_index,
-        "hour": hour,
-        "advanced_count": len(advanced),
-        "advanced": [a for a in advanced if a.get("advanced")],
-        "outcome_verification": outcome_verification,
-    }
+    return {"day_index": day_index, "hour": hour, "advanced_count": len(advanced), "advanced": [a for a in advanced if a.get("advanced")], "outcome_verification": outcome_verification}
 
 
 def dialogue(state: Dict[str, Any], *, kind: str = "chat", outfit: str = "", seen_before: bool = False) -> str:

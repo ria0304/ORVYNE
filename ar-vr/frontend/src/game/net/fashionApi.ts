@@ -1,6 +1,18 @@
 import type { LookItem } from '../state/types'
 import { api } from '../../lib/api'
 
+export interface WardrobeItemMeta {
+  item_id?: string
+  favorite: boolean
+  archived: boolean
+  tags: string[]
+  occasions: string[]
+  seasons: string[]
+  notes: string
+  customization: Record<string, unknown>
+  updated_at?: string | null
+}
+
 export interface WardrobeItem {
   item_id: string
   name?: string
@@ -9,6 +21,8 @@ export interface WardrobeItem {
   fabric?: string
   brand?: string
   image_url?: string | null
+  /** Gateway-side organisation overlay (WYA stays the garment source of truth). */
+  meta?: WardrobeItemMeta
   /** Priority 2: optional 3D garment asset, fitted onto the avatar. */
   asset_url?: string | null
   representation?: { model_url?: string | null; fidelity?: string | null }
@@ -85,6 +99,235 @@ export async function buyVelarisPiece(pieceId: string, idempotencyKey?: string):
 export async function loadWardrobe(): Promise<WardrobeItem[]> {
   const response = await api<{ items?: WardrobeItem[] }>('/api/wardrobe')
   return Array.isArray(response.items) ? response.items : []
+}
+
+export interface WardrobeMetaPatch {
+  favorite?: boolean
+  archived?: boolean
+  tags?: string[]
+  occasions?: string[]
+  seasons?: string[]
+  notes?: string
+  customization?: Record<string, unknown>
+}
+
+/** Organise/customise one wardrobe item (favourite, tags, design overlay). */
+export async function updateWardrobeMeta(itemId: string, patch: WardrobeMetaPatch): Promise<WardrobeItemMeta> {
+  const response = await api<{ meta: WardrobeItemMeta }>(`/api/wardrobe/items/${encodeURIComponent(itemId)}/meta`, {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+  return response.meta
+}
+
+export async function resetWardrobeMeta(itemId: string): Promise<{ removed: boolean }> {
+  return api<{ removed: boolean }>(`/api/wardrobe/items/${encodeURIComponent(itemId)}/meta`, { method: 'DELETE' })
+}
+
+export interface WearHistoryEntry {
+  item_id: string
+  count: number
+  last_worn_at: string
+}
+
+export async function loadWearHistory(limit = 40): Promise<WearHistoryEntry[]> {
+  const response = await api<{ items?: WearHistoryEntry[] }>(`/api/wardrobe/wear-history?limit=${limit}`)
+  return Array.isArray(response.items) ? response.items : []
+}
+
+export interface FashionBrand {
+  brand_id: string
+  owner_id: string
+  name: string
+  slug: string
+  tagline: string
+  description: string
+  aesthetic: string
+  price_tier: string
+  palette: string[]
+  logo: Record<string, unknown>
+  visibility: string
+  reputation: number
+  followers: number
+  following: boolean
+  status: string
+  my_role: string | null
+  members: Array<{ user_id: string; role: string }>
+  collection_count: number
+}
+
+export interface FashionCollection {
+  collection_id: string
+  brand_id: string
+  title: string
+  season: string
+  year: number
+  theme: string
+  description: string
+  status: string
+  looks: Array<Record<string, unknown>>
+  tags: string[]
+  published_at: string | null
+}
+
+export async function listFashionBrands(query = '', mine = false): Promise<FashionBrand[]> {
+  const params = new URLSearchParams({ q: query, mine: String(mine) })
+  const response = await api<{ brands?: FashionBrand[] }>(`/api/fashion/brands?${params.toString()}`)
+  return Array.isArray(response.brands) ? response.brands : []
+}
+
+export async function createFashionBrand(input: {
+  name: string
+  tagline?: string
+  description?: string
+  aesthetic?: string
+  price_tier?: string
+  palette?: string[]
+  visibility?: string
+}): Promise<FashionBrand> {
+  const response = await api<{ brand: FashionBrand }>('/api/fashion/brands', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return response.brand
+}
+
+export async function followFashionBrand(brandId: string, follow: boolean): Promise<FashionBrand> {
+  const response = await api<{ brand: FashionBrand }>(`/api/fashion/brands/${encodeURIComponent(brandId)}/follow`, {
+    method: follow ? 'POST' : 'DELETE',
+  })
+  return response.brand
+}
+
+export async function listBrandCollections(brandId: string, includeDrafts = false): Promise<FashionCollection[]> {
+  const response = await api<{ collections?: FashionCollection[] }>(
+    `/api/fashion/brands/${encodeURIComponent(brandId)}/collections?include_drafts=${includeDrafts}`,
+  )
+  return Array.isArray(response.collections) ? response.collections : []
+}
+
+export async function createFashionCollection(brandId: string, input: {
+  title: string
+  season?: string
+  year?: number
+  theme?: string
+  description?: string
+  looks?: Array<Record<string, unknown>>
+  tags?: string[]
+}): Promise<FashionCollection> {
+  const response = await api<{ collection: FashionCollection }>(
+    `/api/fashion/brands/${encodeURIComponent(brandId)}/collections`,
+    { method: 'POST', body: JSON.stringify(input) },
+  )
+  return response.collection
+}
+
+export async function setFashionCollectionStatus(collectionId: string, status: string): Promise<FashionCollection> {
+  const response = await api<{ collection: FashionCollection }>(
+    `/api/fashion/collections/${encodeURIComponent(collectionId)}/status`,
+    { method: 'POST', body: JSON.stringify({ status }) },
+  )
+  return response.collection
+}
+
+export interface RunwayEntry {
+  user_id: string
+  look: Record<string, unknown>
+  score: Record<string, unknown>
+  votes: number
+}
+
+export interface RunwayShow {
+  show_id: string
+  host_user_id: string
+  brand_id: string | null
+  title: string
+  theme: string
+  venue_id: string
+  status: 'open' | 'judging' | 'closed'
+  max_entries: number
+  can_manage: boolean
+  my_entry: string | null
+  my_vote: string | null
+  votes: number
+  judging: Record<string, unknown>
+  closed_at: string | null
+  entries: RunwayEntry[]
+}
+
+export async function listRunwayShows(mine = false): Promise<RunwayShow[]> {
+  const response = await api<{ shows?: RunwayShow[] }>(`/api/runway/shows?mine=${mine}`)
+  return Array.isArray(response.shows) ? response.shows : []
+}
+
+export async function createRunwayShow(input: { title: string; theme?: string; venue_id?: string; brand_id?: string; max_entries?: number }): Promise<RunwayShow> {
+  const response = await api<{ show: RunwayShow }>('/api/runway/shows', { method: 'POST', body: JSON.stringify(input) })
+  return response.show
+}
+
+export async function submitRunwayLook(showId: string, items: LookItem[], note = ''): Promise<RunwayShow> {
+  const response = await api<{ show: RunwayShow }>(`/api/runway/shows/${encodeURIComponent(showId)}/entries`, {
+    method: 'POST',
+    body: JSON.stringify({ items, note }),
+  })
+  return response.show
+}
+
+export async function voteRunwayShow(showId: string, entryUserId: string): Promise<RunwayShow> {
+  const response = await api<{ show: RunwayShow }>(`/api/runway/shows/${encodeURIComponent(showId)}/votes`, {
+    method: 'POST',
+    body: JSON.stringify({ entry_user_id: entryUserId }),
+  })
+  return response.show
+}
+
+export async function closeRunwayShow(showId: string): Promise<RunwayShow> {
+  const response = await api<{ show: RunwayShow }>(`/api/runway/shows/${encodeURIComponent(showId)}/close`, { method: 'POST' })
+  return response.show
+}
+
+export interface RecommendedOutfit {
+  style?: string
+  name?: string
+  items?: Array<Record<string, unknown>>
+  [key: string]: unknown
+}
+
+/** WYA outfit suggestions from the pieces the player already owns. */
+export async function loadOutfitRecommendations(): Promise<RecommendedOutfit[]> {
+  const response = await api<{ recommendations?: RecommendedOutfit[] }>('/api/wardrobe/outfit-recommendations', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+  return Array.isArray(response.recommendations) ? response.recommendations : []
+}
+
+export interface LookMetaPatch {
+  name?: string
+  rating?: number
+  tags?: string[]
+  occasions?: string[]
+  seasons?: string[]
+  favorite?: boolean
+  notes?: string
+}
+
+export async function updateLookMeta(lookId: string, patch: LookMetaPatch): Promise<{ look_id: string; meta: Record<string, unknown> }> {
+  return api(`/api/integrate/looks/${encodeURIComponent(lookId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+export async function duplicateLook(lookId: string): Promise<{ look_id: string; source_look_id: string }> {
+  return api(`/api/integrate/looks/${encodeURIComponent(lookId)}/duplicate`, { method: 'POST' })
+}
+
+export async function shareLook(lookId: string, targetUserId: string, note = ''): Promise<{ look_id: string; shared_with: string; replayed: boolean }> {
+  return api(`/api/integrate/looks/${encodeURIComponent(lookId)}/share`, {
+    method: 'POST',
+    body: JSON.stringify({ target_user_id: targetUserId, note }),
+  })
 }
 
 export async function loadMallCatalog(): Promise<MallProduct[]> {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BattleState, CaptureSummary, InvitationState } from '../net/eventsApi'
+import type { RunwayShow } from '../net/fashionApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import { danceJudgement } from '../../lib/styleFeatures'
 import { seasonForDay, trendForDay, trendMatchPercent } from '../world/trend'
@@ -41,6 +42,7 @@ export function EventsPanel({ look, dayIndex, rankIndex, onSay, onEmote, onOpenP
       </section>
       <InvitationsSection look={look} dayIndex={dayIndex} onSay={onSay} />
       <RunwaySection look={look} dayIndex={dayIndex} onSay={onSay} onEmote={onEmote} />
+      <RunwayShowsSection look={look} />
       <BattlesSection look={look} dayIndex={dayIndex} onSay={onSay} />
       <PhotoshootSection dayIndex={dayIndex} onSay={onSay} onEmote={onEmote} onOpenPhoto={onOpenPhoto} />
     </div>
@@ -227,6 +229,116 @@ function RunwaySection({ look, dayIndex, onSay, onEmote }: {
         </div>
       )}
       {result && <p className="ory-note" role="status">{result}</p>}
+    </section>
+  )
+}
+
+function RunwayShowsSection({ look }: { look: Look | null }) {
+  const gw = useGameRuntime().gateway
+  const [shows, setShows] = useState<RunwayShow[]>([])
+  const [title, setTitle] = useState('')
+  const [theme, setTheme] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+
+  const load = () => gw.fashion.listShows(false)
+    .then(setShows)
+    .catch(err => setError(err instanceof Error ? err.message : 'Runway shows are unavailable right now.'))
+
+  useEffect(() => { void load() }, [])
+
+  const replace = (next: RunwayShow) =>
+    setShows(prev => prev.map(show => show.show_id === next.show_id ? next : show))
+
+  const create = async () => {
+    if (!title.trim()) return
+    setBusy('create')
+    setError('')
+    try {
+      const show = await gw.fashion.createShow({ title: title.trim(), theme: theme.trim() })
+      setShows(prev => [show, ...prev])
+      setTitle('')
+      setTheme('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That show could not be opened.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const walk = async (show: RunwayShow) => {
+    if (!look) { setError('Pick a look at the mirror first, then walk it.'); return }
+    setBusy(show.show_id)
+    setError('')
+    try { replace(await gw.fashion.submitShowLook(show.show_id, look.items)) }
+    catch (err) { setError(err instanceof Error ? err.message : 'That look could not be submitted.') }
+    finally { setBusy('') }
+  }
+
+  const vote = async (show: RunwayShow, entryUserId: string) => {
+    setBusy(show.show_id)
+    setError('')
+    try { replace(await gw.fashion.voteShow(show.show_id, entryUserId)) }
+    catch (err) { setError(err instanceof Error ? err.message : 'That vote could not be cast.') }
+    finally { setBusy('') }
+  }
+
+  const close = async (show: RunwayShow) => {
+    setBusy(show.show_id)
+    setError('')
+    try { replace(await gw.fashion.closeShow(show.show_id)) }
+    catch (err) { setError(err instanceof Error ? err.message : 'That show could not be judged.') }
+    finally { setBusy('') }
+  }
+
+  return (
+    <section>
+      <h3 className="ory-mission-season">Hosted runway shows</h3>
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      <div className="ory-row">
+        <input value={title} onChange={event => setTitle(event.target.value)} placeholder="Show title" maxLength={120} aria-label="Runway show title" />
+        <input value={theme} onChange={event => setTheme(event.target.value)} placeholder="Theme" maxLength={120} aria-label="Runway show theme" />
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={busy === 'create' || !title.trim()} onClick={() => void create()}>
+          Open a show
+        </button>
+      </div>
+      {shows.length === 0 && <p className="ory-note">No runway shows yet. Open one and let the Lane walk it.</p>}
+      {shows.map(show => (
+        <div key={show.show_id} className="ory-event-card">
+          <p className="ory-eyebrow">
+            {show.status} · hosted by {show.host_user_id} · {show.entries.length}/{show.max_entries} looks · {show.votes} vote{show.votes === 1 ? '' : 's'}
+          </p>
+          <strong>{show.title}</strong>
+          {show.theme && <p className="ory-note">Theme: {show.theme}</p>}
+          <div className="ory-row">
+            {show.status !== 'closed' && (
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={busy === show.show_id} onClick={() => void walk(show)}>
+                {show.my_entry ? 'Replace my look' : 'Walk this look'}
+              </button>
+            )}
+            {show.can_manage && show.status !== 'closed' && (
+              <button type="button" className="ory-btn ory-btn--primary" disabled={busy === show.show_id} onClick={() => void close(show)}>
+                Judge &amp; close
+              </button>
+            )}
+          </div>
+          {show.entries.map(entry => (
+            <p key={entry.user_id} className="ory-note">
+              {entry.user_id}{show.my_entry === entry.user_id ? ' (you)' : ''} · {entry.votes} vote{entry.votes === 1 ? '' : 's'}
+              {typeof entry.score.rank === 'number' ? ` · rank #${entry.score.rank} · ${entry.score.total}/100` : ''}
+              {show.status !== 'closed' && show.my_entry !== entry.user_id && (
+                <button type="button" className="ory-btn ory-btn--ghost" aria-pressed={show.my_vote === entry.user_id}
+                  disabled={busy === show.show_id} onClick={() => void vote(show, entry.user_id)}>
+                  {show.my_vote === entry.user_id ? 'Voted' : 'Vote'}
+                </button>
+              )}
+            </p>
+          ))}
+          {show.status === 'closed' && typeof show.judging.winner_user_id === 'string' && (
+            <p className="ory-note" role="status">Winner: {show.judging.winner_user_id}</p>
+          )}
+        </div>
+      ))}
     </section>
   )
 }

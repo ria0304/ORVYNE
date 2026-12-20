@@ -375,25 +375,27 @@ def test_fallback_store_degrades_to_database_and_recovers(db_session):
             FlakyStore.pings += 1
             return not FlakyStore.broken
 
-        def publish(self, scope, origin, kind, payload):  # type: ignore[override]
+        def list_sessions(self, scope, now=None):  # type: ignore[override]
             if FlakyStore.broken:
                 raise ConnectionError("broker down")
-            return super().publish(scope, origin, kind, payload)
+            return super().list_sessions(scope, now)
 
     primary = FlakyStore()
     fallback = DatabasePresenceStore()
     store = FallbackPresenceStore(primary, fallback, retry_interval=0.0)
     assert store.name == "flaky"
-    assert isinstance(store.publish("mall", "i1", "update", {"message": {}}), int)
+    first = store.publish("mall", "i1", "update", {"message": {}})
+    assert isinstance(first, int)
 
     FlakyStore.broken = True
-    event_id = store.publish("mall", "i1", "update", {"message": {"second": True}})
-    assert isinstance(event_id, int), "a dead broker must fall back to the database"
+    assert store.list_sessions("mall") == [], "a dead broker degrades session reads to the database"
     assert store.name == "database"
+    event_id = store.publish("mall", "i1", "update", {"message": {"second": True}})
+    assert isinstance(event_id, int)
 
     FlakyStore.broken = False
     assert store.name == "flaky", "the primary is used again after it recovers"
-    assert any(e["id"] == event_id for e in store.read_events(0))
+    assert any(e["id"] == event_id for e in store.read_events(first - 1))
 
     # A request error is not a broker failure and must not silently move stores.
     with pytest.raises(ValueError):
@@ -501,3 +503,166 @@ def test_delivery_journal_rows_expire_with_the_events(db_session):
     assert store.prune_event_deliveries(now=120.0) == 0
     assert store.prune_event_deliveries(now=100.0 + 3600.0 + 1) == 1
     assert store.resume_event_id("journal-instance") == 0
+
+
+def test_acknowledgement_failure_holds_the_cursor_without_redelivery(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub = presence.PresenceHub(instance_id="ack-instance", store=store)
+        bridge = presence.PresenceBridge(hub, store, heartbeat_interval=10 ** 9)
+        bridge._cursor = store.max_event_id()
+        event_id = store.publish(
+            "mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "u"}}}
+        )
+
+        deliveries = []
+
+        async def deliver(event):
+            deliveries.append(int(event["id"]))
+
+        hub.deliver_remote = deliver  # type: ignore[method-assign]
+
+        original_ack = store.ack_event
+        remaining_failures = {"n": 1}
+
+        def flaky_ack(instance_id, acked_event_id, now=None):
+            if remaining_failures["n"]:
+                remaining_failures["n"] -= 1
+                raise RuntimeError("journal unavailable")
+            return original_ack(instance_id, acked_event_id, now)
+
+        store.ack_event = flaky_ack  # type: ignore[method-assign]
+
+        first = await bridge.pump(now=1)
+        assert first["delivered"] == 0
+        assert bridge._cursor < event_id, "the cursor must never advance past an unacknowledged event"
+        assert store.resume_event_id("ack-instance") == 0
+
+        second = await bridge.pump(now=2)
+        assert second["delivered"] == 1
+        assert bridge._cursor == event_id
+        assert store.resume_event_id("ack-instance") == event_id
+        assert deliveries == [event_id], "a held acknowledgement retries only the ack, not the delivery"
+
+    asyncio.run(scenario())
+
+
+def test_delivery_identity_survives_a_process_restart_with_an_ephemeral_hub_id(db_session, monkeypatch):
+    import socket
+
+    async def scenario():
+        monkeypatch.delenv("ORVYNE_INSTANCE_ID", raising=False)
+        monkeypatch.delenv("ORVYNE_DELIVERY_ID", raising=False)
+        monkeypatch.delenv("ORVYNE_PORT", raising=False)
+        monkeypatch.delenv("PORT", raising=False)
+        store = DatabasePresenceStore()
+
+        first_hub = presence.PresenceHub()
+        first = presence.PresenceBridge(first_hub, store, heartbeat_interval=10 ** 9)
+        first._cursor = store.max_event_id()
+        event_id = store.publish(
+            "mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "u"}}}
+        )
+        await first.pump(now=1)
+        assert store.resume_event_id(first._delivery_id) == event_id
+
+        # The process restarts: the hub id is new, the logical consumer is not.
+        second_hub = presence.PresenceHub()
+        assert second_hub.instance_id != first_hub.instance_id
+        restarted = presence.PresenceBridge(second_hub, store, heartbeat_interval=10 ** 9)
+        assert restarted._delivery_id == first._delivery_id
+        assert first._delivery_id.startswith(socket.gethostname())
+        await restarted.start()
+        await restarted.stop()
+        assert restarted._cursor == event_id, "a restart must resume its journal, not start at the head"
+
+        explicit = presence.PresenceBridge(second_hub, store, delivery_id="gateway-7")
+        assert explicit._delivery_id == "gateway-7"
+
+    asyncio.run(scenario())
+
+
+def test_gateway_delivery_journals_do_not_interfere(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        bridge_a = presence.PresenceBridge(hub_a, store, heartbeat_interval=10 ** 9)
+        bridge_b = presence.PresenceBridge(hub_b, store, heartbeat_interval=10 ** 9)
+        bridge_a._cursor = bridge_b._cursor = store.max_event_id()
+        event_id = store.publish(
+            "mall", "origin-x", "update", {"message": {"type": "update", "player": {"user_id": "u"}}}
+        )
+
+        await bridge_a.pump(now=1)
+        assert store.resume_event_id("instance-a") == event_id
+        assert store.resume_event_id("instance-b") == 0, "one gateway's ack must not move another's cursor"
+
+        await bridge_b.pump(now=2)
+        assert store.resume_event_id("instance-b") == event_id
+
+    asyncio.run(scenario())
+
+
+def test_fallback_store_keeps_one_event_stream_across_outage_and_recovery(db_session):
+    from app.presence_store import FallbackPresenceStore
+
+    class IndependentEventStore(DatabasePresenceStore):
+        """A second transport with its own, independent event-id sequence."""
+
+        name = "independent"
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.events: list[dict] = []
+            self.broken = False
+
+        def verified(self) -> bool:
+            return not self.broken
+
+        def _check(self) -> None:
+            if self.broken:
+                raise ConnectionError("broker down")
+
+        def publish(self, scope, origin, kind, payload):  # type: ignore[override]
+            self._check()
+            event_id = len(self.events) + 1
+            self.events.append({
+                "id": event_id, "scope": scope, "origin": origin, "kind": kind,
+                "payload": payload, "created_epoch": time.time(),
+            })
+            return event_id
+
+        def read_events(self, after_id, limit=200):  # type: ignore[override]
+            self._check()
+            return [event for event in self.events if event["id"] > after_id][:limit]
+
+        def max_event_id(self):  # type: ignore[override]
+            self._check()
+            return len(self.events)
+
+        def prune_events(self, now=None):  # type: ignore[override]
+            return 0
+
+    primary = IndependentEventStore()
+    fallback = DatabasePresenceStore()
+    store = FallbackPresenceStore(primary, fallback, retry_interval=0.0)
+
+    first = store.publish("mall", "i1", "update", {"message": {"n": 1}})
+    primary.broken = True
+    during_outage = store.publish("mall", "i1", "update", {"message": {"n": 2}})
+    primary.broken = False
+    after_recovery = store.publish("mall", "i1", "update", {"message": {"n": 3}})
+
+    events = store.read_events(first - 1)
+    assert [event["payload"]["message"]["n"] for event in events] == [1, 2, 3]
+    assert [event["id"] for event in events] == [first, during_outage, after_recovery]
+    assert during_outage == first + 1 and after_recovery == during_outage + 1
+    assert store.max_event_id() == after_recovery
+    assert primary.events == [], "events must have exactly one authoritative history"
+
+    # Acknowledgements are keyed by the one event identity, so a resume can
+    # never point at a different event that happens to share an id.
+    store.ack_event("bridge-1", during_outage)
+    assert store.resume_event_id("bridge-1") == during_outage
+    assert [event["id"] for event in store.read_events(during_outage)] == [after_recovery]

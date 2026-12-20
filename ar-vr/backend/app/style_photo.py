@@ -169,13 +169,26 @@ def _match_from_extracted(colours, bands, contrast, dark_share, pale_share, mean
     def _distance(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
         return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
+    def _palette_fit(item_rgb: tuple[int, int, int]) -> float:
+        if not colours:
+            return 0.0
+        total = sum(float(c.get("share") or 0) for c in colours) or 1.0
+        score = 0.0
+        for c in colours:
+            c_rgb = _rgb_of(str(c.get("hex") or ""))
+            if c_rgb is None:
+                continue
+            weight = float(c.get("share") or 0) / total
+            score += weight * max(0.0, 1.0 - (_distance(item_rgb, c_rgb) / 441.7))
+        return score
+
     targets: Dict[str, Optional[tuple[int, int, int]]] = {
-        "top": _rgb_of(bands["upper"] or ""),
+        "top": _rgb_of(bands.get("upper") or ""),
         "dress": _rgb_of(colours[0]["hex"]) if colours else None,
-        "outer": _rgb_of(bands["upper"] or ""),
-        "bottom": _rgb_of(bands["lower"] or ""),
-        "shoes": _rgb_of(bands["lower"] or ""),
-        "bag": _rgb_of(colours[0]["hex"]) if colours else None,
+        "outer": _rgb_of(bands.get("upper") or ""),
+        "bottom": _rgb_of(bands.get("lower") or bands.get("middle") or ""),
+        "shoes": _rgb_of(bands.get("lower") or ""),
+        "bag": _rgb_of(colours[1]["hex"]) if len(colours) > 1 else (_rgb_of(colours[0]["hex"]) if colours else None),
         "necklace": _rgb_of(colours[0]["hex"]) if colours else None,
         "earrings": _rgb_of(colours[0]["hex"]) if colours else None,
         "ring": _rgb_of(colours[0]["hex"]) if colours else None,
@@ -188,18 +201,19 @@ def _match_from_extracted(colours, bands, contrast, dark_share, pale_share, mean
         if target is None:
             continue
         candidates = [p for p in pool if p["slot"] == slot and str(p.get("item_id")) not in used_ids]
-        if slot == "dress":
-            # A dress replaces top+bottom in a recreation.
-            has_dress_already = any(p["slot"] == "dress" for p in picked)
-            if has_dress_already or any(p["slot"] == "top" for p in picked):
-                # Prefer a complete top+bottom pairing over forcing a dress.
-                if any(p["slot"] == "top" for p in picked):
-                    continue
+        if slot == "dress" and any(p["slot"] in {"top", "bottom"} for p in picked):
+            continue
+        if slot in {"top", "bottom"} and any(p["slot"] == "dress" for p in picked):
+            continue
         if not candidates:
             continue
-        best = min(candidates, key=lambda p: _distance(p["_rgb"], target))
-        score = max(0, round(100 * (1 - _distance(best["_rgb"], target) / 441.7)))
-        if score < 15:
+        def _candidate_score(item: Dict[str, Any]) -> float:
+            dist = 1.0 - (_distance(item["_rgb"], target) / 441.7)
+            palette = _palette_fit(item["_rgb"])
+            return (0.7 * dist) + (0.3 * palette)
+        best = max(candidates, key=_candidate_score)
+        score = max(0, round(100 * _candidate_score(best)))
+        if score < 18:
             continue
         used_ids.add(str(best.get("item_id")))
         picked.append({
@@ -215,8 +229,14 @@ def _match_from_extracted(colours, bands, contrast, dark_share, pale_share, mean
         mood = "light and airy"
     else:
         mood = "balanced and wearable"
-    silhouette = "colour-blocked" if _rgb_of(bands["upper"] or "#000000") and _rgb_of(bands["lower"] or "#ffffff") \
-        and _distance(_rgb_of(bands["upper"] or "#000000"), _rgb_of(bands["lower"] or "#ffffff")) > 160 else "tonal"
+    upper = _rgb_of(bands.get("upper") or "")
+    lower = _rgb_of(bands.get("lower") or "")
+    silhouette = "colour-blocked" if upper and lower and _distance(upper, lower) > 160 else "tonal"
+    style_notes = [f"{mood} mood", f"{silhouette} silhouette", f"{contrast} contrast"]
+    if mean_lum > 170:
+        style_notes.append("bright overall palette")
+    elif mean_lum < 70:
+        style_notes.append("low-light dramatic palette")
     return {
         "success": True,
         "privacy": privacy_text,
@@ -234,6 +254,8 @@ def _match_from_extracted(colours, bands, contrast, dark_share, pale_share, mean
             "items": [{k: v for k, v in p.items() if k != "match"} for p in picked],
         },
         "match_score": match_score,
+        "items": picked,
+        "style_notes": style_notes,
         "luna_line": (
             f"I read {mood} energy and a {silhouette} silhouette, {contrast} contrast. "
             f"Closest wardrobe recreation scores {match_score}/100 — want to wear it?"

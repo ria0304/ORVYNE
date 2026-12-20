@@ -642,34 +642,41 @@ def apply_credit_delta(
     description: str,
     idempotency_key: str | None = None,
     details: dict[str, Any] | None = None,
+    commit: bool = True,
 ) -> dict[str, Any]:
     key = _normalise_key(idempotency_key)
     with _PURCHASE_LOCK:
         get_wallet(db, user_id)
-        _begin_write_transaction(db)
+        if commit:
+            _begin_write_transaction(db)
         try:
             result = _apply_credit_delta_once(
                 db, user_id, amount=amount, kind=kind, description=description,
                 idempotency_key=key, details=details,
             )
             if result.get("replayed"):
-                db.rollback()
+                if commit:
+                    db.rollback()
                 return result
-            db.commit()
+            if commit:
+                db.commit()
             return result
         except MallError:
-            db.rollback()
+            if commit:
+                db.rollback()
             raise
         except IntegrityError:
-            db.rollback()
+            if commit:
+                db.rollback()
             if key is not None:
                 existing = _find_existing_transaction(db, user_id, key)
-                fresh = db.query(database.MallWallets).filter_by(user_id=user_id).one()
                 if existing is not None:
+                    fresh = db.query(database.MallWallets).filter_by(user_id=user_id).one()
                     return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": _row_payload(fresh)}
             raise
         except Exception:
-            db.rollback()
+            if commit:
+                db.rollback()
             raise
 
 

@@ -1360,13 +1360,30 @@ def resolve_refund(db: Session, admin_id: str, refund_id: str, decision: str, re
     if row.status != "pending":
         raise StudioError(409, "This refund request was already resolved")
     if decision == "reject":
-        row.status = "rejected"
-        row.resolution_reason = _clean_text(reason, 500)
-        row.resolved_by = admin_id
-        row.resolved_at = datetime.now(timezone.utc)
-        db.commit()
-        db.refresh(row)
-        return _refund_payload(row)
+        # Re-check under the write lock: a concurrent approve must not be
+        # overwritten by a stale reject decision.
+        try:
+            mall._begin_write_transaction(db)
+            row = db.query(database.MarketplaceRefunds).filter_by(refund_id=refund_id).with_for_update().one_or_none()
+            if row is None:
+                db.rollback()
+                raise StudioError(404, "Refund request not found")
+            if row.status != "pending":
+                db.rollback()
+                raise StudioError(409, "This refund request was already resolved")
+            row.status = "rejected"
+            row.resolution_reason = _clean_text(reason, 500)
+            row.resolved_by = admin_id
+            row.resolved_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(row)
+            return _refund_payload(row)
+        except StudioError:
+            db.rollback()
+            raise
+        except Exception:
+            db.rollback()
+            raise
 
     key = f"marketplace-refund:{row.purchase_id}"
     try:
@@ -1381,6 +1398,15 @@ def resolve_refund(db: Session, admin_id: str, refund_id: str, decision: str, re
             db.rollback()
             raise StudioError(409, "This refund request was already resolved")
         purchase = db.query(database.MarketplacePurchases).filter_by(purchase_id=row.purchase_id).first()
+        if purchase is not None and (
+            purchase.buyer_id != row.buyer_id
+            or purchase.seller_id != row.seller_id
+            or purchase.creation_id != row.creation_id
+            or purchase.listing_id != row.listing_id
+            or int(purchase.price_credits) != int(row.amount)
+        ):
+            db.rollback()
+            raise StudioError(409, "Refund does not match the purchase")
         transfer = mall.transfer_credits(
             db,
             sender_id=row.seller_id,

@@ -134,11 +134,22 @@ def _clean(value: Any, limit: int) -> str:
 
 # ── Destination sessions ─────────────────────────────────────────────────────
 
-def record_entry(db: Session, user_id: str, destination_id: str) -> Dict[str, Any]:
+def record_entry(
+    db: Session,
+    user_id: str,
+    destination_id: str,
+    *,
+    commit: bool = True,
+    idempotency_key: str | None = None,
+) -> Dict[str, Any]:
     destination = _clean(destination_id, MAX_ID)
     if not destination:
         raise ValueError("destination_id is required")
     row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).first()
+    if idempotency_key is not None and row is not None:
+        # Idempotent replay for this entry key: the entry already exists, so
+        # retries do not duplicate (or double count) it.
+        return _session_payload(row)
     if row is None:
         row = database.WorldDestinationSessions(
             user_id=user_id, destination_id=destination, phase="active",
@@ -149,8 +160,8 @@ def record_entry(db: Session, user_id: str, destination_id: str) -> Dict[str, An
             with db.begin_nested():
                 db.flush()
         except IntegrityError:
-            # A concurrent request created the row first; update it instead.
-            db.rollback()
+            # A concurrent request created the row first; converge on it.
+            # The savepoint rollback above already discarded our duplicate.
             row = db.query(database.WorldDestinationSessions).filter_by(
                 user_id=user_id, destination_id=destination,
             ).one()
@@ -166,7 +177,8 @@ def record_entry(db: Session, user_id: str, destination_id: str) -> Dict[str, An
         database.WorldDestinationSessions.destination_id != destination,
         database.WorldDestinationSessions.phase == "active",
     ).update({database.WorldDestinationSessions.phase: "idle"}, synchronize_session=False)
-    db.commit()
+    if commit:
+        db.commit()
     db.refresh(row)
     return _session_payload(row)
 

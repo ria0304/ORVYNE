@@ -109,7 +109,7 @@ def local_generate(kind: str, prompt: str, context: Dict[str, Any] | None = None
     if kind not in EXPERIENCE_KINDS:
         raise ExperienceAIError(422, f"Unsupported experience kind: {kind or '(missing)'}")
     request = _sanitise_prompt(prompt, 160)
-    if not request or request == "[redacted-personal]":
+    if not request or _is_blank_request(request):
         raise ExperienceAIError(422, "prompt must contain at least one visible character")
     parts = [
         f"Let me sketch a {EXPERIENCE_KINDS[kind].lower()} around: {request}."
@@ -136,6 +136,24 @@ def _clean(value: str, limit: int) -> str:
     return " ".join((value or "").split())[:limit]
 
 
+_REDACTION_TOKENS = (
+    "[redacted-email]",
+    "[redacted-phone]",
+    "[redacted-address]",
+    "[redacted-postcode]",
+    "[redacted-id]",
+    "[redacted-personal]",
+)
+
+
+def _is_blank_request(request: str) -> bool:
+    """True when no visible text remains once personal data is redacted."""
+    text = " ".join((request or "").split())
+    for token in _REDACTION_TOKENS:
+        text = text.replace(token, " ")
+    return not text.strip()
+
+
 def _redact_personal_data(value: str) -> str:
     redacted = str(value or "")
     redacted = _EMAIL_RE.sub("[redacted-email]", redacted)
@@ -155,7 +173,7 @@ def build_prompt(kind: str, prompt: str, context: Dict[str, Any] | None = None) 
     if kind not in EXPERIENCE_KINDS:
         raise ExperienceAIError(422, f"Unsupported experience kind: {kind or '(missing)'}")
     request = _sanitise_prompt(prompt, MAX_PROMPT)
-    if not request or request == "[redacted-personal]":
+    if not request or _is_blank_request(request):
         raise ExperienceAIError(422, "prompt must contain at least one visible character")
     safe_context = {
         key: _sanitise_prompt(str(value), 120)

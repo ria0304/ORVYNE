@@ -485,6 +485,112 @@ class DatabasePresenceStore(PresenceStore):
         finally:
             db.close()
 
+    # ── Event delivery journal (ack / retry / dead letter) ──
+
+    def _delivery_row(self, db: Any, instance_id: str, event_id: int, now: float) -> Any:
+        row = (
+            db.query(database.PresenceEventDeliveries)
+            .filter_by(instance_id=instance_id, event_id=int(event_id))
+            .first()
+        )
+        if row is None:
+            row = database.PresenceEventDeliveries(
+                instance_id=instance_id,
+                event_id=int(event_id),
+                status="pending",
+                attempts=0,
+                first_attempt_epoch=now,
+            )
+            db.add(row)
+        return row
+
+    def ack_event(self, instance_id: str, event_id: int, now: Optional[float] = None) -> None:
+        """Record an explicit delivery acknowledgement for one event."""
+        stamp = time.time() if now is None else now
+        db = self._session()
+        try:
+            row = self._delivery_row(db, instance_id, event_id, stamp)
+            row.status = "delivered"
+            row.acked_epoch = stamp
+            row.last_attempt_epoch = stamp
+            db.commit()
+        finally:
+            db.close()
+
+    def fail_event(
+        self, instance_id: str, event_id: int, error: str = "", max_attempts: int = 5, now: Optional[float] = None
+    ) -> int:
+        """Record a failed delivery attempt; returns the attempt count.
+
+        Once ``max_attempts`` is reached the row is dead-lettered so the bridge
+        can move the cursor past it while keeping the failure inspectable.
+        """
+        stamp = time.time() if now is None else now
+        db = self._session()
+        try:
+            row = self._delivery_row(db, instance_id, event_id, stamp)
+            row.attempts = int(row.attempts or 0) + 1
+            row.last_error = str(error or "")[:256]
+            row.last_attempt_epoch = stamp
+            if row.attempts >= max(1, int(max_attempts)):
+                row.status = "dead_letter"
+            db.commit()
+            return int(row.attempts)
+        finally:
+            db.close()
+
+    def resume_event_id(self, instance_id: str) -> int:
+        """Last event this instance acknowledged or dead-lettered (0 if none)."""
+        db = self._session()
+        try:
+            return int(
+                db.query(func.max(database.PresenceEventDeliveries.event_id))
+                .filter(
+                    database.PresenceEventDeliveries.instance_id == instance_id,
+                    database.PresenceEventDeliveries.status.in_(("delivered", "dead_letter")),
+                )
+                .scalar()
+                or 0
+            )
+        finally:
+            db.close()
+
+    def dead_letter_events(self, instance_id: str) -> List[Dict[str, Any]]:
+        db = self._session()
+        try:
+            rows = (
+                db.query(database.PresenceEventDeliveries)
+                .filter_by(instance_id=instance_id, status="dead_letter")
+                .order_by(database.PresenceEventDeliveries.event_id.asc())
+                .all()
+            )
+            return [
+                {
+                    "event_id": int(row.event_id),
+                    "attempts": int(row.attempts or 0),
+                    "last_error": str(row.last_error or ""),
+                    "last_attempt_epoch": float(row.last_attempt_epoch or 0),
+                }
+                for row in rows
+            ]
+        finally:
+            db.close()
+
+    def prune_event_deliveries(self, now: Optional[float] = None) -> int:
+        """Expire journal rows alongside the events they describe."""
+        cutoff = (now if now is not None else time.time()) - EVENT_RETENTION_SECONDS
+        db = self._session()
+        try:
+            deleted = (
+                db.query(database.PresenceEventDeliveries)
+                .filter(database.PresenceEventDeliveries.last_attempt_epoch < cutoff)
+                .delete()
+            )
+            db.commit()
+            return int(deleted or 0)
+        finally:
+            db.close()
+
     # ── Shared activities ──
 
     @staticmethod
@@ -907,6 +1013,7 @@ class FallbackPresenceStore(PresenceStore):
         self._fallback = fallback
         self._retry_interval = retry_interval
         self._degraded_until = 0.0
+        self._last_reconciled_to: str | None = None
 
     @property
     def name(self) -> str:  # type: ignore[override]
@@ -990,6 +1097,25 @@ class FallbackPresenceStore(PresenceStore):
 
     def prune_events(self, now: Optional[float] = None) -> int:
         return self._call("prune_events", now)
+
+    # The delivery journal is a durability feature of the database transport;
+    # always route it there even when Redis serves the outbox itself.
+    def ack_event(self, instance_id: str, event_id: int, now: Optional[float] = None) -> None:
+        return getattr(self._fallback, "ack_event")(instance_id, event_id, now)
+
+    def fail_event(
+        self, instance_id: str, event_id: int, error: str = "", max_attempts: int = 5, now: Optional[float] = None
+    ) -> int:
+        return getattr(self._fallback, "fail_event")(instance_id, event_id, error, max_attempts, now)
+
+    def resume_event_id(self, instance_id: str) -> int:
+        return getattr(self._fallback, "resume_event_id")(instance_id)
+
+    def dead_letter_events(self, instance_id: str) -> List[Dict[str, Any]]:
+        return getattr(self._fallback, "dead_letter_events")(instance_id)
+
+    def prune_event_deliveries(self, now: Optional[float] = None) -> int:
+        return getattr(self._fallback, "prune_event_deliveries")(now)
 
     def upsert_activity(self, record: Dict[str, Any], expected_version: Optional[int] = None) -> Optional[int]:
         return self._call("upsert_activity", record, expected_version)

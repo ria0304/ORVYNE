@@ -245,7 +245,7 @@ def _journey_dedupe_key(user_id: str, event_kind: str, source_event: str, contex
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
-def advance_journey(db: Session, user_id: str, event_kind: str, source_event: str = "", context: Optional[Dict[str, Any]] = None, _retry: bool = True) -> list[str]:
+def advance_journey(db: Session, user_id: str, event_kind: str, source_event: str = "", context: Optional[Dict[str, Any]] = None, _retry: bool = True, *, commit: bool = True) -> list[str]:
     """Record newly completed journey stages. Returns the stage ids completed now.
 
     Idempotent under concurrency: a unique (user_id, stage) index means at most
@@ -280,12 +280,18 @@ def advance_journey(db: Session, user_id: str, event_kind: str, source_event: st
     if not completed:
         return []
     try:
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
     except IntegrityError:
-        db.rollback()
-        if _retry:
-            return advance_journey(db, user_id, event_kind, source_event, context, _retry=False)
-        return []
+        if commit:
+            db.rollback()
+            if _retry:
+                return advance_journey(db, user_id, event_kind, source_event, context, _retry=False, commit=commit)
+            return []
+        # In a caller-managed transaction, let the caller decide (rollback).
+        raise
     return completed
 
 

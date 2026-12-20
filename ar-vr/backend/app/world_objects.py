@@ -361,7 +361,9 @@ def list_objects(db: Session, user_id: str, location_id: Optional[str] = None) -
     return [_row_payload(row) for row in rows]
 
 
-def record_destination_visit(db: Session, user_id: str, destination_id: str, category: str = "recreational") -> Dict[str, Any]:
+def record_destination_visit(
+    db: Session, user_id: str, destination_id: str, category: str = "recreational", *, commit: bool = True,
+) -> Dict[str, Any]:
     dest = (destination_id or "").strip()[:80]
     if not dest:
         raise WorldObjectError(422, "destination_id is required")
@@ -377,18 +379,30 @@ def record_destination_visit(db: Session, user_id: str, destination_id: str, cat
         try:
             with db.begin_nested():
                 db.flush()
-            db.commit()
-            db.refresh(row)
         except IntegrityError:
             # Another process recorded the first visit; converge and increment.
-            db.rollback()
             row = db.query(database.WorldDestinationVisits).filter_by(
                 user_id=user_id, destination_id=dest,
             ).one()
-            row.visit_count = int(row.visit_count or 0) + 1
-            row.last_visited_at = _now()
-            db.commit()
-            db.refresh(row)
+            db.execute(
+                update(database.WorldDestinationVisits)
+                .where(database.WorldDestinationVisits.id == row.id)
+                .values(
+                    visit_count=database.WorldDestinationVisits.visit_count + 1,
+                    last_visited_at=_now(),
+                )
+            )
+        else:
+            if commit:
+                db.commit()
+                db.refresh(row)
+            return {
+                "destination_id": row.destination_id,
+                "category": row.category,
+                "visit_count": row.visit_count,
+                "first_visited_at": row.first_visited_at.isoformat() if row.first_visited_at else None,
+                "last_visited_at": row.last_visited_at.isoformat() if row.last_visited_at else None,
+            }
     else:
         # Atomic increment so concurrent visits from two devices are not lost.
         db.execute(
@@ -399,8 +413,11 @@ def record_destination_visit(db: Session, user_id: str, destination_id: str, cat
                 last_visited_at=_now(),
             )
         )
+    if commit:
         db.commit()
         db.refresh(row)
+    else:
+        db.flush()
     return {
         "destination_id": row.destination_id,
         "category": row.category,

@@ -8,6 +8,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
 )
 
 from .db_base import Base
@@ -81,4 +82,37 @@ class PresenceEvents(Base):
     __table_args__ = (
         Index("ix_presence_events_created", "created_epoch"),
         Index("ix_presence_events_scope_id", "scope", "id"),
+    )
+
+
+class PresenceEventDeliveries(Base):
+    """Per-instance acknowledgement journal for the presence outbox.
+
+    The bridge advances its cursor only after a successful delivery, and records
+    that acknowledgement here. A failed delivery keeps the cursor behind the
+    event so the next pump retries it; after the attempt budget is exhausted the
+    row becomes a dead letter (kept for inspection, skipped by the cursor) so
+    one poison event cannot block the pipeline forever.
+
+    Rows are keyed by ``(instance_id, event_id)`` so several gateways sharing one
+    outbox each track their own delivery. A bridge that restarts with the same
+    instance identity resumes from its last acknowledged event instead of
+    skipping everything produced while it was down.
+    """
+
+    __tablename__ = "presence_event_deliveries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    instance_id = Column(String(64), nullable=False, index=True)
+    event_id = Column(Integer, nullable=False, index=True)
+    status = Column(String(16), nullable=False, default="pending")  # pending | delivered | dead_letter
+    attempts = Column(Integer, nullable=False, default=0)
+    last_error = Column(String(256), nullable=False, default="")
+    first_attempt_epoch = Column(Float, nullable=False, default=0.0)
+    last_attempt_epoch = Column(Float, nullable=False, default=0.0)
+    acked_epoch = Column(Float, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("instance_id", "event_id", name="uq_presence_delivery_instance_event"),
+        Index("ix_presence_deliveries_instance_status", "instance_id", "status"),
     )

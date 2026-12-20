@@ -22,7 +22,7 @@ def _vehicle_session_payload(row: Any | None, *, vehicle_id: str = "personal-cru
         "driver_user_id": None if row.parked else row.user_id,
         "parked": bool(row.parked),
         "position": row.position or None,
-        "yaw": float(row.yaw or 0.0),
+        "yaw": vehicle_sessions.stored_yaw(row.yaw),
         "updated_at": row.updated_at.isoformat() if getattr(row, "updated_at", None) else None,
     }
 
@@ -53,11 +53,24 @@ def _personal_position(position: Any) -> list[float] | None:
     return numbers
 
 
-def _apply_personal_vehicle_motion(row: Any, *, position: Any, yaw: float | None, allow_parked: bool) -> None:
+def _personal_yaw(yaw: Any) -> float | None:
+    if yaw is None:
+        return None
+    try:
+        value = float(yaw)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="yaw must be a finite number") from exc
+    if not math.isfinite(value):
+        raise HTTPException(status_code=422, detail="yaw must be a finite number")
+    return value
+
+
+def _apply_personal_vehicle_motion(row: Any, *, position: Any, yaw: float | None, allow_parked: bool, check_teleport: bool = True) -> None:
     if row.parked and not allow_parked:
         raise HTTPException(status_code=403, detail="Not the active driver")
     safe_position = _personal_position(position)
-    if safe_position is not None and row.position and not row.parked:
+    safe_yaw = _personal_yaw(yaw)
+    if check_teleport and safe_position is not None and row.position and not row.parked:
         updated = getattr(row, "updated_at", None)
         elapsed = 0.0
         if updated is not None:
@@ -70,8 +83,8 @@ def _apply_personal_vehicle_motion(row: Any, *, position: Any, yaw: float | None
             raise HTTPException(status_code=422, detail="position jump implies impossible speed; vehicle movement rejected")
     if safe_position is not None:
         row.position = safe_position
-    if yaw is not None:
-        row.yaw = float(yaw)
+    if safe_yaw is not None:
+        row.yaw = safe_yaw
 
 
 @router.get("/api/vehicles/{vehicle_id}/session", tags=["world"], summary="Get vehicle ownership/driver session")
@@ -103,13 +116,17 @@ def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id
         row = _vehicle_session_for(db, auth_user_id, vid)
         action = body.action
         if action == "enter":
+            # Entering from parked allows initial placement (no teleport check).
+            parked_before = bool(row.parked)
+            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=True, check_teleport=not parked_before)
             row.parked = False
-            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=True)
         elif action in ("exit", "release"):
-            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=True)
+            # Exit records the final stop/parking position; do not apply the
+            # in-motion teleport guard (same intent as shared-vehicle exit).
+            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=True, check_teleport=False)
             row.parked = True
         elif action == "heartbeat":
-            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=False)
+            _apply_personal_vehicle_motion(row, position=body.position, yaw=body.yaw, allow_parked=False, check_teleport=True)
         else:
             raise HTTPException(status_code=422, detail="Unsupported vehicle action")
         db.commit(); db.refresh(row)

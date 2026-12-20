@@ -35,13 +35,41 @@ _PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d\s().-]{7,}\d)(?!\d)")
 _SCRIPT_RE = re.compile(r"<\s*/?\s*(script|iframe|object|embed)\b", re.IGNORECASE)
 _ADDRESS_RE = re.compile(
     r"\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,4}\s+"
-    r"(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|court|ct|way|place|pl|terrace|ter)\b",
+    r"(?:street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|court|ct|way|place|pl|terrace|ter"
+    r"|calle|avenida|rue|chemin|straße|strasse|platz|weg|via|viale|piazza|passeig|rua|ulica|ulitsa)\b",
     re.IGNORECASE,
 )
-_POSTCODE_RE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b|\b\d{5}(?:-\d{4})?\b", re.IGNORECASE)
+# Self-identifying postcodes (letters or a distinctive separator) that can be
+# flagged in generated output without matching ordinary numbers.
+_INTERNATIONAL_POSTCODE_RE = re.compile(
+    r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b"  # United Kingdom
+    r"|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b"  # Canada
+    r"|\b\d{5}-\d{3}\b"  # Brazil
+    r"|\b\d{2}-\d{3}\b"  # Poland
+    r"|\b\d{4}-\d{3}\b",  # Portugal
+    re.IGNORECASE,
+)
+# Loose numeric postcode: fine for redacting user input, but too broad to
+# reject generated prose on its own (any five-digit number matches).
+_US_ZIP_RE = re.compile(r"\b\d{5}(?:-\d{4})?\b")
+_POSTCODE_RE = re.compile(
+    _INTERNATIONAL_POSTCODE_RE.pattern + r"|\b\d{5}(?:-\d{4})?\b", re.IGNORECASE
+)
+_US_ZIP_CONTEXT_RE = re.compile(
+    r"\b\d{5}(?:-\d{4})?\b\s*,?\s*(?:[A-Z]{2}\b|USA\b|United States\b)"
+    r"|(?:USA|United States)\s*,?\s*\b\d{5}(?:-\d{4})?\b",
+    re.IGNORECASE,
+)
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _IDENTITY_HINT_RE = re.compile(
     r"\b(?:my name is|i am|i'm|full name|date of birth|dob|passport|national id|ssn|social security)\s*[:,-]?\s*[^,.\n]{1,80}",
+    re.IGNORECASE,
+)
+# Explicit self-identification only: "I am ..." is ordinary prose in generated
+# text, so output validation requires a labelled identity disclosure.
+_OUTPUT_IDENTITY_RE = re.compile(
+    r"\b(?:my name is|full name|date of birth|dob|passport(?:\s+(?:no|number))?|national id"
+    r"|social security(?: number)?|ssn)\b\s*[:#-]?\s*\S+",
     re.IGNORECASE,
 )
 
@@ -191,6 +219,28 @@ def build_prompt(kind: str, prompt: str, context: Dict[str, Any] | None = None) 
     )
 
 
+def _output_personal_data(text: str) -> str | None:
+    """Name the kind of personal data found in generated output, if any.
+
+    The prompt-side redaction can rewrite user input; provider output cannot be
+    trusted to have done the same, so the same detector families are applied
+    here before the text is returned to a client.
+    """
+    if _EMAIL_RE.search(text):
+        return "email address"
+    if _SSN_RE.search(text):
+        return "government identifier"
+    if _ADDRESS_RE.search(text):
+        return "postal address"
+    if _INTERNATIONAL_POSTCODE_RE.search(text) or _US_ZIP_CONTEXT_RE.search(text):
+        return "postcode"
+    if _OUTPUT_IDENTITY_RE.search(text):
+        return "identity details"
+    if _PHONE_RE.search(text):
+        return "phone number"
+    return None
+
+
 def validate_output(text: Any) -> str:
     if not isinstance(text, str):
         raise ExperienceAIError(502, "The AI provider returned an invalid payload")
@@ -203,6 +253,10 @@ def validate_output(text: Any) -> str:
     lowered = cleaned.lower()
     if any(term in lowered for term in _BLOCKED_TERMS):
         raise ExperienceAIError(422, "Generated content did not pass ORVYNE moderation")
-    if _EMAIL_RE.search(cleaned) or _PHONE_RE.search(cleaned):
-        raise ExperienceAIError(422, "Generated content appeared to contain personal contact details and was rejected")
+    personal = _output_personal_data(cleaned)
+    if personal is not None:
+        raise ExperienceAIError(
+            422,
+            f"Generated content appeared to contain a personal {personal} and was rejected",
+        )
     return cleaned

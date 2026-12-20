@@ -58,6 +58,7 @@ export interface WorldEventPayloadMap {
   'presence.activity_completed': { activityId?: string }
   'story.advanced': { missionId?: string; giver?: string }
   'luna.chatted': Record<string, never>
+  'destination.sync_failed': { destinationId?: string; action?: 'enter' | 'exit'; error?: string }
 }
 
 export type TypedWorldEvent<K extends KnownWorldEventKind> = WorldEvent<WorldEventPayloadMap[K]> & { kind: K }

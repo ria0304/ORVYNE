@@ -19,6 +19,7 @@ Rules enforced here
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -106,9 +107,43 @@ def _position(value: Any) -> Optional[List[float]]:
         numbers = [float(value[0]), float(value[1]), float(value[2])]
     except (TypeError, ValueError):
         return None
+    # NaN compares False against every bound, so it must be rejected explicitly
+    # (inf is caught by the distance bound, NaN is not).
+    if any(not math.isfinite(n) for n in numbers):
+        return None
     if any(abs(n) > MAX_SANITY_DISTANCE for n in numbers):
         return None
     return numbers
+
+
+def normalize_yaw(value: Any) -> Optional[float]:
+    """Validate a yaw angle (finite number). ``None`` means unchanged.
+
+    Non-finite values are rejected because a persisted NaN/inf would corrupt
+    every client transform that reads it back.
+    """
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as error:
+        raise VehicleError(422, "yaw must be a finite number") from error
+    if not math.isfinite(number):
+        raise VehicleError(422, "yaw must be a finite number")
+    # Preserve in-range values exactly; normalise only out-of-range angles.
+    if -math.pi <= number < math.pi:
+        return number
+    wrapped = (number + math.pi) % (2.0 * math.pi) - math.pi
+    return wrapped
+
+
+def stored_yaw(value: Any) -> float:
+    """Read a persisted yaw defensively: non-finite legacy values read as 0."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
 
 
 def payload(row: Optional[database.VehicleSessions], vehicle_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -144,7 +179,7 @@ def payload(row: Optional[database.VehicleSessions], vehicle_id: str, user_id: O
         "park_valid": vehicle_rules.is_valid_parking(row.position) if row.position else True,
         "role": role,
         "position": row.position or None,
-        "yaw": float(row.yaw or 0.0),
+        "yaw": stored_yaw(row.yaw),
         "updated_at": row.updated_at.isoformat() if getattr(row, "updated_at", None) else None,
     }
 
@@ -173,10 +208,11 @@ def enter(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, y
     # Entering implies sitting in the vehicle; only the driver's reported
     # position is trusted as the vehicle's authoritative transform.
     if row.driver_user_id == user_id:
+        safe_yaw = normalize_yaw(yaw)
         if _position(position) is not None:
             row.position = _position(position)
-        if yaw is not None:
-            row.yaw = float(yaw)
+        if safe_yaw is not None:
+            row.yaw = safe_yaw
     row.occupants = occupants
     _repair(row)
     db.commit()
@@ -213,8 +249,9 @@ def heartbeat(db: Session, vehicle_id: str, user_id: str, *, position: Any = Non
                 raise VehicleError(422, "position jump implies impossible speed; vehicle movement rejected")
         if safe_position is not None:
             row.position = safe_position
-        if yaw is not None:
-            row.yaw = float(yaw)
+        safe_yaw = normalize_yaw(yaw)
+        if safe_yaw is not None:
+            row.yaw = safe_yaw
     _repair(row)
     db.commit()
     db.refresh(row)
@@ -245,8 +282,9 @@ def exit_vehicle(
         safe_position = _position(position)
         if safe_position is not None:
             row.position = safe_position
-        if yaw is not None:
-            row.yaw = float(yaw)
+        safe_yaw = normalize_yaw(yaw)
+        if safe_yaw is not None:
+            row.yaw = safe_yaw
         row.driver_user_id = occupants[0] if occupants else None
         row.parked = not occupants
         if not occupants and row.position:

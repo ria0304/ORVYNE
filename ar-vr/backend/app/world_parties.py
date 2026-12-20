@@ -49,21 +49,20 @@ def _db_transaction(db: Session) -> Iterator[Session]:
     """Run inside an explicit DB transaction on the session.
 
     The process-local party lock cannot coordinate multiple gateway workers,
-    so the database is the coordination point: an explicit session
-    transaction (with row locks / conditional updates where the dialect
-    supports them). If the caller already opened a transaction on this
-    session, join it instead of starting a nested one.
+    so the database is the coordination point. SQLAlchemy 2.0 sessions
+    autobegin on first query; in that case we join the active transaction
+    and commit on success so writes are durable (callers do not commit).
     """
     if db.in_transaction():
-        yield db
+        try:
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
         return
-    tx = db.begin()
-    try:
+    with db.begin():
         yield db
-    except BaseException:
-        tx.rollback()
-        raise
-    tx.commit()
 
 
 def _now_iso(value: Any) -> str | None:
@@ -238,7 +237,7 @@ def me(db: Session, user_id: str) -> dict[str, Any]:
         invite_payloads.append(
             {
                 "invite_id": str(invite.invite_id),
-                "party_id": str(row.party_id),
+                "party_id": str(invite.party_id),
                 "party_name": str(party.name or ""),
                 "inviter_id": str(invite.inviter_id),
                 "inviter_name": names.get(str(invite.inviter_id), "Player"),
@@ -631,7 +630,7 @@ def arrive_travel(
             db,
             user_id,
             destination,
-            idempotency_key=f"world_entry:{user_id}:{destination}",
+            idempotency_key=f"world_entry:{used_travel_id}:{user_id}",
             commit=False,
         )
         world_objects.record_destination_visit(db, user_id, destination, category=kind, commit=False)

@@ -1,7 +1,8 @@
 import asyncio
 
-from app import database, presence
-from app.presence_store import DatabasePresenceStore, FallbackPresenceStore
+from app import database
+from app.presence.core import core as presence
+from app.presence.core.store import DatabasePresenceStore, FallbackPresenceStore
 
 
 class FakeRedisLikeStore(DatabasePresenceStore):

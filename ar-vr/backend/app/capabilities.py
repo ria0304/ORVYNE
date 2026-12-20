@@ -23,7 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from . import config, feature_flags, model_readiness, presence_store
+from ..app import config, feature_flags, model_readiness
+from .presence import store as presence_store
 
 logger = logging.getLogger(__name__)
 

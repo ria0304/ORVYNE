@@ -21,7 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from . import database
+from ..app import database
 
 CATEGORIES = (
     "fashion", "architecture", "art", "photography", "jewellery",

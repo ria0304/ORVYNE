@@ -6,9 +6,9 @@ import asyncio
 
 import sqlalchemy
 from app import auth, config, database, mall
-from app.luna_chat_actions import detect_chat_tool, resolve_chat_tool_plan
+from app.luna.chat_actions import detect_chat_tool, resolve_chat_tool_plan
 from app.main import app
-from app.routes_luna import _run_luna_chat_tool
+from app.routes.luna import _run_luna_chat_tool
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker

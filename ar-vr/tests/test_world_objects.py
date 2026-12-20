@@ -178,7 +178,7 @@ def test_concurrent_shared_object_interactions_serialise_without_lost_updates(is
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
-    from app import world_objects
+    from app.world import objects as world_objects
 
     key = "museum:race-light"
     barrier = threading.Barrier(2)

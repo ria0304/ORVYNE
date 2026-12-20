@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import database
+from ..app import database
 
 logger = logging.getLogger(__name__)
 

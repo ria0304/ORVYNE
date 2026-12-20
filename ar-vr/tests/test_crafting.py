@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from app import auth, config, crafting_service, database
+from app import auth, config, database
+from app.services import crafting_service
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import sqlalchemy
-from app import auth, database, luna_tools
+from app import auth, database
+from app.luna import tools as luna_tools
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

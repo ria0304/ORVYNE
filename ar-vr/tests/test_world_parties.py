@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import sqlalchemy
-from app import auth, database, world_parties
+from app import auth, database
+from app.world import parties as world_parties
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -553,7 +554,7 @@ def _travelling_party(client, party_id: str, alice: dict, bob: dict) -> str:
 
 
 def test_arrival_rolls_back_when_destination_entry_fails(isolated_client, monkeypatch):
-    from app import world_sessions
+    from app.world import sessions as world_sessions
 
     alice, bob = headers("alice"), headers("bob")
     party_id = create_party(isolated_client, "alice")["party_id"]

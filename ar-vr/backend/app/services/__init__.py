@@ -10,7 +10,7 @@ respective independent project backend. Adapters:
 
 from __future__ import annotations
 
-from . import batisse_service, tryon_service, velaris_service, wya_service
+from ..services import batisse_service, tryon_service, velaris_service, wya_service
 
 __all__ = [
     "batisse_service",

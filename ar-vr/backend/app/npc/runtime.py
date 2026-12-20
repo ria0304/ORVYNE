@@ -1,0 +1,372 @@
+"""NPC runtime: gateway leases, idempotent actions, scheduler and dev tools.
+
+ORVYNE is a persistent multi-gateway world, so two gateways must never
+simulate the same NPC at the same time or apply the same action twice.
+
+  - simulation ownership uses a DB-level compare-and-set lease with expiry,
+    so a crashed gateway's NPC is picked up by another after the TTL [23]
+  - actions can be wrapped in idempotency keys: retries replay the stored
+    result instead of executing twice [23]
+  - the scheduler ranks NPCs by importance and staleness and enforces a
+    per-tick budget instead of ticking everyone every frame [30]
+  - developer tools expose stuck detection, duplicate detection, decision
+    replay and a combined inspection payload [30]
+
+No wall-clock dependency leaks into the simulation: leases take an explicit
+``now`` in tests and default to ``time.time()`` in production.
+"""
+from __future__ import annotations
+
+import hashlib
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from sqlalchemy import or_
+
+from ...app import database
+from ..npc import life as npc_life
+
+DEFAULT_LEASE_SECONDS = 30.0
+MAX_IDEMPOTENT_KEYS = 50
+
+
+# ── Ownership leases ───────────────────────────────────────────────────
+
+def _epoch(now: Optional[float]) -> float:
+    return float(now) if now is not None else time.time()
+
+
+def acquire_lease(
+    db: Any,
+    npc_id: str,
+    owner: str,
+    *,
+    now: Optional[float] = None,
+    ttl: float = DEFAULT_LEASE_SECONDS,
+) -> Dict[str, Any]:
+    """Atomically claim simulation ownership of one NPC.
+
+    Succeeds when the lease is free, already ours, or expired. The update is
+    conditional in SQL, so two gateways racing for the same NPC cannot both
+    win, even on separate processes.
+    """
+    moment = _epoch(now)
+    until = round(moment + max(1.0, float(ttl)), 3)
+    table = database.NpcLifeState
+    updated = (
+        db.query(table)
+        .filter(table.npc_id == npc_id)
+        .filter(or_(table.sim_owner.is_(None), table.sim_owner == owner, table.sim_lease_until <= moment))
+        .update({"sim_owner": owner, "sim_lease_until": until}, synchronize_session=False)
+    )
+    db.flush()
+    # Read the columns straight from the database: the bulk update deliberately
+    # skips the ORM identity map, so the cached object may still be stale.
+    row = db.query(table.sim_owner, table.sim_lease_until).filter(table.npc_id == npc_id).first()
+    acquired = int(updated or 0) == 1
+    return {
+        "acquired": acquired,
+        "gateway": owner,
+        "owner": row[0] if row else None,
+        "lease_until": row[1] if row else None,
+        "reason": None if acquired else "held-by-another-gateway",
+    }
+
+
+def renew_lease(
+    db: Any,
+    npc_id: str,
+    owner: str,
+    *,
+    now: Optional[float] = None,
+    ttl: float = DEFAULT_LEASE_SECONDS,
+) -> Dict[str, Any]:
+    moment = _epoch(now)
+    until = round(moment + max(1.0, float(ttl)), 3)
+    table = database.NpcLifeState
+    updated = (
+        db.query(table)
+        .filter(table.npc_id == npc_id, table.sim_owner == owner, table.sim_lease_until > moment)
+        .update({"sim_lease_until": until}, synchronize_session=False)
+    )
+    db.flush()
+    return {"renewed": int(updated or 0) == 1, "owner": owner, "lease_until": until}
+
+
+def release_lease(db: Any, npc_id: str, owner: str) -> Dict[str, Any]:
+    table = database.NpcLifeState
+    updated = (
+        db.query(table)
+        .filter(table.npc_id == npc_id, table.sim_owner == owner)
+        .update({"sim_owner": None, "sim_lease_until": None}, synchronize_session=False)
+    )
+    db.flush()
+    return {"released": int(updated or 0) == 1, "owner": owner}
+
+
+def lease_status(db: Any, npc_id: str, *, now: Optional[float] = None) -> Dict[str, Any]:
+    moment = _epoch(now)
+    table = database.NpcLifeState
+    row = db.query(table.sim_owner, table.sim_lease_until).filter(table.npc_id == npc_id).first()
+    if row is None:
+        return {"npc_id": npc_id, "owner": None, "active": False, "expires_in": None}
+    owner, until = row[0], row[1]
+    active = bool(owner) and until is not None and float(until) > moment
+    return {
+        "npc_id": npc_id,
+        "owner": owner,
+        "active": active,
+        "expires_in": round(float(until) - moment, 3) if until is not None else None,
+    }
+
+
+# ── Idempotent actions ────────────────────────────────────────────────
+
+def run_idempotent(
+    state: Any,
+    key: str,
+    action: Callable[[], Any],
+) -> Dict[str, Any]:
+    """Execute ``action`` at most once per key; retries replay its result.
+
+    The result is persisted on the NPC's runtime record, so a retry after a
+    network failure or a gateway restart returns the original outcome instead
+    of duplicating a purchase, wage or transfer.
+    """
+    runtime = dict(state.runtime or {})
+    actions = dict(runtime.get("actions") or {})
+    if key in actions:
+        return {"replayed": True, "key": key, "result": actions[key]}
+    result = action()
+    actions[key] = result
+    runtime["actions"] = dict(list(actions.items())[-MAX_IDEMPOTENT_KEYS:])
+    state.runtime = runtime
+    return {"replayed": False, "key": key, "result": result}
+
+
+def action_log(state: Any) -> Dict[str, Any]:
+    return dict((state.runtime or {}).get("actions") or {})
+
+
+# ── Scheduler ─────────────────────────────────────────────────────────
+
+def importance_score(state: Any) -> float:
+    """How much attention an NPC deserves this tick (0..1)."""
+    relationships = len(state.relationships or {})
+    standing = float(((state.reputation or {}).get("self") or {}).get("standing", 0.5))
+    arcs = len((state.story or {}).get("arcs") or [])
+    memories = len(state.memories or [])
+    business = 1.0 if (state.career or {}).get("business") else 0.0
+    activity = 0.0 if str(state.current_activity) in ("idle", "sleep") else 1.0
+    return round(
+        npc_life.clamp(
+            0.25 * min(1.0, relationships / 10.0)
+            + 0.25 * standing
+            + 0.20 * min(1.0, arcs / 2.0)
+            + 0.15 * min(1.0, memories / 50.0)
+            + 0.10 * business
+            + 0.05 * activity
+        ),
+        4,
+    )
+
+
+def adaptive_interval(importance: float, *, base_hours: float = 1.0) -> float:
+    """Important NPCs are simulated more often; background ones less."""
+    return round(base_hours * (2.0 - npc_life.clamp(importance)), 3)
+
+
+def plan_tick(states: Sequence[Any], *, now: float, budget: int = 8) -> List[str]:
+    """Rank NPCs by importance and staleness, then take the budget."""
+    ranked: List[tuple] = []
+    for state in states:
+        importance = importance_score(state)
+        stale = max(0.0, float(now) - float(state.simulated_until or 0.0))
+        interval = max(0.25, adaptive_interval(importance))
+        score = importance + min(1.0, stale / interval)
+        ranked.append((round(score, 6), str(state.npc_id)))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    return [npc_id for _, npc_id in ranked[: max(0, int(budget))]]
+
+
+def simulate_batch(
+    states: Sequence[Any],
+    *,
+    now: float,
+    budget: int = 8,
+    weather: str = "clear",
+    daily_hook: Optional[Callable[[Any, float], None]] = None,
+) -> Dict[str, Any]:
+    """Simulate a bounded selection of NPCs for one tick."""
+    selected = plan_tick(states, now=now, budget=budget)
+    by_id = {str(state.npc_id): state for state in states}
+    steps_per_npc = max(1, int(24 / max(1, len(selected)))) if selected else 1
+    results: List[Dict[str, Any]] = []
+    total_steps = 0
+    for npc_id in selected:
+        state = by_id[npc_id]
+        outcome = npc_life.simulate(
+            state, now=now, weather=weather, max_steps=steps_per_npc, daily_hook=daily_hook,
+        )
+        total_steps += int(outcome["steps"])
+        results.append({
+            "npc_id": npc_id, "hours": outcome["hours"], "steps": outcome["steps"],
+            "fast_forwarded": outcome["fast_forwarded"], "importance": importance_score(state),
+        })
+    return {"now": now, "budget": budget, "selected": selected, "results": results, "total_steps": total_steps}
+
+
+def simulate_with_lease(
+    db: Any,
+    npc_id: str,
+    gateway_id: str,
+    *,
+    game_time: float,
+    now: Optional[float] = None,
+    weather: str = "clear",
+    daily_hook: Optional[Callable[[Any, float], None]] = None,
+    ttl: float = DEFAULT_LEASE_SECONDS,
+) -> Dict[str, Any]:
+    """Lease-guarded simulation: exactly one gateway advances an NPC at a time.
+
+    The lease is acquired with a DB compare-and-set, the simulation runs and is
+    persisted, and the lease is released in ``finally`` so a crash inside the
+    step cannot strand the NPC (the TTL expires it otherwise).
+    """
+    lease = acquire_lease(db, npc_id, gateway_id, now=now, ttl=ttl)
+    if not lease["acquired"]:
+        return {"simulated": False, "reason": lease["reason"], "owner": lease["owner"]}
+    try:
+        state = npc_life.load_or_create(db, npc_id)
+        outcome = npc_life.simulate(state, now=game_time, weather=weather, daily_hook=daily_hook)
+        version = npc_life.save(db, state)
+        db.commit()
+        return {
+            "simulated": True, "gateway": gateway_id, "version": version,
+            "hours": outcome["hours"], "steps": outcome["steps"],
+        }
+    finally:
+        release_lease(db, npc_id, gateway_id)
+        db.commit()
+
+
+# ── Metrics and developer tools ────────────────────────────────────────
+
+def record_metric(state: Any, name: str, value: Any) -> None:
+    runtime = dict(state.runtime or {})
+    metrics = dict(runtime.get("metrics") or {})
+    metrics[name] = value
+    runtime["metrics"] = metrics
+    state.runtime = runtime
+
+
+def metrics_summary(state: Any) -> Dict[str, Any]:
+    return dict((state.runtime or {}).get("metrics") or {})
+
+
+def detect_stuck(state: Any, *, now: float) -> Dict[str, Any]:
+    """Cheap invariants that catch broken NPCs before they become visible."""
+    issues: List[str] = []
+    movement = state.movement or {}
+    journey = movement.get("journey") or {}
+    if journey:
+        started = float(journey.get("started_at", now))
+        if float(journey.get("elapsed", 0.0)) <= 0.0 and now - started > 0.5:
+            issues.append("journey-not-progressing")
+        if not journey.get("path"):
+            issues.append("journey-without-path")
+    if float(now) - float(state.activity_started_at or 0.0) > 12.0 and str(state.current_activity) == "idle":
+        issues.append("idle-too-long")
+    if state.current_activity not in npc_life.ACTIVITIES:
+        issues.append("invalid-activity")
+    if not -1.0 <= float(state.mood or 0.0) <= 1.0:
+        issues.append("invalid-mood")
+    needs = state.needs or {}
+    if any(not 0.0 <= float(value) <= 1.0 for value in needs.values()):
+        issues.append("invalid-need")
+    return {"npc_id": str(state.npc_id), "stuck": bool(issues), "issues": issues}
+
+
+def detect_duplicates(db: Any) -> List[Dict[str, Any]]:
+    """Find rows that share a personality signature (duplicate identities)."""
+    groups: Dict[str, List[str]] = {}
+    for row in db.query(database.NpcLifeState).all():
+        signature = hashlib.sha256(
+            str(sorted((row.personality or {}).items())).encode("utf-8")
+        ).hexdigest()[:16]
+        groups.setdefault(signature, []).append(str(row.npc_id))
+    return [
+        {"signature": signature, "npc_ids": ids}
+        for signature, ids in sorted(groups.items()) if len(ids) > 1
+    ]
+
+
+def _decision_snapshot(state: Any) -> Dict[str, Any]:
+    return {
+        "current_activity": state.current_activity,
+        "current_place": state.current_place,
+        "activity_started_at": state.activity_started_at,
+        "activity_until": state.activity_until,
+        "last_decision": dict(state.last_decision or {}),
+        "decision_cooldowns": dict(state.decision_cooldowns or {}),
+    }
+
+
+def _devtools() -> Any:
+    from ..npc import devtools as npc_devtools
+    return npc_devtools
+
+
+def _presence() -> Any:
+    from ..npc import presence as npc_presence
+    return npc_presence
+
+
+def replay_decision(state: Any, *, now: float, weather: str = "clear") -> Dict[str, Any]:
+    """Recompute a decision without mutating state, then compare with the record."""
+    recorded = dict(state.last_decision or {})
+    snapshot = _decision_snapshot(state)
+    try:
+        replayed = npc_life.decide(state, now=now, weather=weather)
+    finally:
+        for key, value in snapshot.items():
+            setattr(state, key, value)
+    matches = (
+        recorded.get("activity") == replayed.get("activity")
+        and recorded.get("at") == replayed.get("at")
+    )
+    return {"matches_recorded": matches, "recorded": recorded, "replayed": replayed}
+
+
+def inspect_npc(state: Any, *, now: float = 0.0) -> Dict[str, Any]:
+    """One payload that pulls every subsystem's view of an NPC together."""
+    from ..npc import society as npc_society, story as npc_story, world as npc_world
+
+    return {
+        "life": npc_life.state_payload(state, now=now),
+        "society": npc_society.society_payload(state, now=now),
+        "story": npc_story.story_payload(state, now=now),
+        "world": npc_world.movement_payload(state),
+        "stuck": detect_stuck(state, now=now),
+        "schedule": _devtools().inspect_schedule(state, now=now),
+        "importance": importance_score(state),
+        "metrics": metrics_summary(state),
+        "actions": action_log(state),
+        "events": _devtools().event_history(state),
+        "ai_budget": _devtools().ai_budget(state, now=now),
+        "presence": _presence().presence_list(state, now=now),
+    }
+
+
+__all__ = [
+    "DEFAULT_LEASE_SECONDS", "acquire_lease", "action_log", "adaptive_interval",
+    "ai_budget", "apply_pending_events", "cache_get", "cache_set", "consume_ai_budget",
+    "consume_events", "consistency_check", "detect_duplicates", "detect_stuck",
+    "event_history", "handoff_npc", "handoff_region", "health_report", "importance_score",
+    "inspect_npc", "inspect_schedule", "lease_status", "load_test", "measure", "merge_states",
+    "metrics_summary", "plan_tick", "presence_list", "presence_update", "publish_event",
+    "rate_limit", "record_metric", "recover_simulation", "region_of", "release_lease",
+    "renew_lease", "replay_decision", "replay_from_snapshot", "resolve_state_conflict",
+    "restore_snapshot", "run_idempotent", "simulate_batch", "simulate_with_lease",
+    "snapshot_state", "sync_movement",
+]

@@ -10,7 +10,8 @@ import time
 
 import pytest
 import sqlalchemy
-from app import auth, database, echoes, inventory_service
+from app import auth, database, echoes
+from app.services import inventory_service
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

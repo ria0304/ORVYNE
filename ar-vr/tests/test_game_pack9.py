@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from app import auth, config, database
-from app.game_social import filter_text
+from app.game.engine.social import filter_text
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

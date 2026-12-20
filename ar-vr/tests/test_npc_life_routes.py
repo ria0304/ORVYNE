@@ -62,6 +62,11 @@ def test_simulate_advances_and_persists(isolated_client):
     assert body["version"] >= 1
     reloaded = isolated_client.get("/api/npc-life/mara", headers=headers).json()["npc"]
     assert reloaded["simulated_until"] == pytest.approx(2.375)
+    # The integrated daily hook advanced society and story alongside life.
+    society = isolated_client.get("/api/npc-life/mara/society", headers=headers).json()["society"]
+    assert society["finances"]["last_settled_day"] >= 1
+    story = isolated_client.get("/api/npc-life/mara/story", headers=headers).json()["story"]
+    assert story["arcs"]
 
 
 def test_decide_returns_an_explained_choice(isolated_client):

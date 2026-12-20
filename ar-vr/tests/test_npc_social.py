@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app import npc_life, npc_social, npc_society
+from app.npc import life as npc_life, social as npc_social, society as npc_society
 
 
 def _npc(db, npc_id="lumi"):
@@ -145,3 +145,103 @@ def test_investigation_collects_second_hand_accounts(db_session):
     assert outcome["verified_first_hand"] is False
     heard = [memory for memory in investigator.memories if memory.get("source") == "rumour"]
     assert heard
+
+
+# ── Romance, neighbours, jealousy ─────────────────────────────────────
+
+def test_romance_starts_maintains_and_ends(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    second.personality = dict(first.personality)
+    for _ in range(15):
+        npc_life.apply_social_event(second, "lumi", "help", now=0.0)
+    courtship = npc_social.court(first, second, day=1.0)
+    assert courtship["started"] is True
+    assert first.family["partner"] == "orin"
+    assert second.family["partner"] == "lumi"
+    assert first.relationships["orin"]["category"] == "romantic"
+    daily = npc_social.romance_day(first, second, day=2.0)
+    assert daily["together"] is True
+    ended = npc_social.break_up(first, second, day=3.0)
+    assert ended["broke_up"] is True
+    assert first.family["partner"] is None
+
+
+def test_taken_npc_cannot_be_courted(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    first.family = {**first.family, "partner": "someone-else"}
+    outcome = npc_social.court(first, second, day=1.0)
+    assert outcome == {"courted": False, "reason": "taken"}
+
+
+def test_neighbour_relationship_is_categorised(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    outcome = npc_social.neighbour_day(first, second, day=1.0)
+    assert outcome["neighbour"] == "orin"
+    assert first.relationships["orin"]["category"] == "neighbour"
+
+
+def test_jealousy_rises_when_a_rival_is_closer(db_session):
+    npc = _npc(db_session, "lumi")
+    rival = _npc(db_session, "orin")
+    for _ in range(10):
+        npc_life.apply_social_event(rival, "mia", "help", now=0.0)
+    baseline = npc_life.baseline_emotions(npc.personality)["jealousy"]
+    outcome = npc_social.jealousy_between(npc, rival, focus_id="mia", day=1.0)
+    assert outcome["jealous"] is True
+    assert float(npc.emotions["jealousy"]) > baseline
+
+
+# ── Groups, circles, reconcile, compete ──────────────────────────────
+
+def test_social_groups_are_shared_between_members(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    third = _npc(db_session, "mia")
+    formed = npc_social.form_social_group([first, second], name="Book club", day=1.0)
+    assert formed["formed"] is True
+    group = formed["group"]
+    assert any(entry["name"] == "Book club" for entry in first.routine["social_groups"])
+    joined = npc_social.join_group(third, group, day=2.0)
+    assert "mia" in joined["group"]["members"]
+    day = npc_social.group_day(first, [first, second], day=3.0, name="Book club")
+    assert day["active"] is True
+    assert day["action"] in ("gathering", "coordinated", "conversed")
+
+
+def test_friend_circle_follows_the_friendship_graph(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    third = _npc(db_session, "mia")
+    for _ in range(15):
+        npc_life.apply_social_event(first, "orin", "help", now=0.0)
+        npc_life.apply_social_event(second, "lumi", "help", now=0.0)
+        npc_life.apply_social_event(second, "mia", "help", now=0.0)
+        npc_life.apply_social_event(third, "orin", "help", now=0.0)
+    circle = npc_social.friend_circle(first, [second, third])
+    assert circle["circle"] == ["lumi", "mia", "orin"]
+    assert circle["size"] == 3
+
+
+def test_reconcile_requires_willingness(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    cold = npc_social.reconcile(first, second, day=1.0)
+    assert cold["reconciled"] is False
+    for _ in range(10):
+        npc_life.apply_social_event(first, "orin", "help", now=0.0)
+    warm = npc_social.reconcile(first, second, day=2.0)
+    assert warm["reconciled"] is True
+
+
+def test_compete_picks_a_deterministic_winner(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    npc_society.learn_skill(first, "retail", 1.0)
+    npc_society.learn_skill(second, "retail", 0.1)
+    outcome = npc_social.compete(first, second, contest="skill", day=1.0)
+    assert outcome["winner"] == "lumi"
+    repeat = npc_social.compete(first, second, contest="skill", day=1.0)
+    assert repeat["scores"] == outcome["scores"]

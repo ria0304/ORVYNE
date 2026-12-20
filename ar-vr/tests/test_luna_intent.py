@@ -2,13 +2,7 @@
 
 from __future__ import annotations
 
-from app.luna_intent import (
-    CLARIFICATION_CONFIDENCE,
-    LUNA_INTENTS,
-    IntentContext,
-    clarification_for,
-    detect_intent,
-)
+from app.luna.intent import CLARIFICATION_CONFIDENCE, LUNA_INTENTS, IntentContext, clarification_for, detect_intent
 
 
 def _ctx(message: str, **domains) -> IntentContext:

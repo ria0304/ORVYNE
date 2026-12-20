@@ -8,7 +8,7 @@ import asyncio
 import time
 from unittest.mock import AsyncMock
 
-from app.presence import PresenceHub
+from app.presence.core.core import PresenceHub
 
 
 def _run(coro):

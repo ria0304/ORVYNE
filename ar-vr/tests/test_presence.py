@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from app import presence
+from app.presence.core import core as presence
 from app.main import app
 from ws_support import SocketRefused, live_server, open_socket
 

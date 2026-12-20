@@ -35,7 +35,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .db_base import Base, BaseModelMixin, SessionLocal, engine, logger  # noqa: F401
-from .models_accounts import MigrationHistory
+from .models.accounts import MigrationHistory
 
 # ─── Sync job tracking ──────────────────────────────────────────────
 # Tracks failed synchronization attempts across services (WYA, BATISSE, TryOn, VELARIS).
@@ -589,7 +589,7 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
 
     Returns a dict with recovery information.
     """
-    from .models_accounts import MigrationHistory
+    from .models.accounts import MigrationHistory
 
     result: dict[str, Any] = {
         "recovered": False,
@@ -671,24 +671,25 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
 
 
 # ─── Engine helpers ──────────────────────────────────────────────────────────
-from .models_accounts import *  # noqa: F403
-from .models_companion import *  # noqa: F403
-from .models_core import *  # noqa: F403
-from .models_creation import *  # noqa: F403
-from .models_echoes import *  # noqa: F403
-from .models_fashion import *  # noqa: F403
-from .models_game import *  # noqa: F403
-from .models_inventory import *  # noqa: F403
-from .models_journey import *  # noqa: F403
-from .models_luna_state import *  # noqa: F403
-from .models_npc_depth import *  # noqa: F403
-from .models_npc_life import *  # noqa: F403
-from .models_parties import *  # noqa: F403
-from .models_presence import *  # noqa: F403
-from .models_social import *  # noqa: F403
-from .models_style import *  # noqa: F403
-from .models_world import *  # noqa: F403
-from .models_world_objects import *  # noqa: F403
+from .models.accounts import *  # noqa: F403
+from .models.companion import *  # noqa: F403
+from .models.core import *  # noqa: F403
+from .models.creation import *  # noqa: F403
+from .models.echoes import *  # noqa: F403
+from .models.fashion import *  # noqa: F403
+from .models.fashion_system import *  # noqa: F403
+from .models.game import *  # noqa: F403
+from .models.inventory import *  # noqa: F403
+from .models.journey import *  # noqa: F403
+from .models.luna_state import *  # noqa: F403
+from .models.npc_depth import *  # noqa: F403
+from .models.npc_life import *  # noqa: F403
+from .models.parties import *  # noqa: F403
+from .models.presence import *  # noqa: F403
+from .models.social import *  # noqa: F403
+from .models.style import *  # noqa: F403
+from .models.world import *  # noqa: F403
+from .models.world_objects import *  # noqa: F403
 
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
@@ -994,7 +995,7 @@ def init_db() -> None:
     with _schema_lock:
         if _schema_ready:
             return
-        from . import config
+        from ..app import config
 
         production = config.ORVYNE_ENV == "production"
         if production:
@@ -1115,7 +1116,7 @@ def init_db() -> None:
         # Record initialization as a migration-like event
         db = SessionLocal()
         try:
-            from .models_accounts import MigrationHistory
+            from .models.accounts import MigrationHistory
             existing = (
                 db.query(MigrationHistory)
                 .filter_by(migration_name="init_db")
@@ -1145,7 +1146,7 @@ def init_db() -> None:
 
 def _backfill_unified_inventory() -> None:
     """Copy legacy mall ownership into the unified inventory (idempotent)."""
-    from . import inventory_service
+    from .services import inventory_service
 
     try:
         inventory_service.backfill_unified_inventory()

@@ -24,7 +24,8 @@ from typing import Any, Dict, Iterable, List, Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from . import database, inventory_service, mall
+from ..app import database, mall
+from .services import inventory_service
 
 CREATION_KINDS = (
     "environment",
@@ -1480,7 +1481,7 @@ def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = N
 
 def record_creation_like(db: Session, user_id: str, creation_id: str) -> bool:
     """Record that a user liked a creation, incrementing the creator's total_likes."""
-    from . import database as db_module
+    from ..app import database as db_module
     row = db_module.database.Creations.filter_by(creation_id=creation_id).first()
     if row is None:
         return False
@@ -1496,7 +1497,7 @@ def record_creation_like(db: Session, user_id: str, creation_id: str) -> bool:
 
 def record_creation_sale(db: Session, seller_id: str, buyer_id: str, creation_id: str, price_credits: int) -> bool:
     """Record that a creation was sold, incrementing the seller's total_sales."""
-    from . import database as db_module
+    from ..app import database as db_module
     # Update seller's profile sales count
     profile = db_module.CreatorProfiles.filter_by(user_id=seller_id).first()
     if profile is None:

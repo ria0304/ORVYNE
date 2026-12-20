@@ -188,7 +188,7 @@ class WYAService:
         response.raise_for_status()
         # Award stylist XP for fabric scanning
         try:
-            from ..progression_service import emit_world_event as _emit
+            from .progression_service import emit_world_event as _emit
             _emit(
                 db=None,
                 user_id=token,
@@ -211,7 +211,7 @@ class WYAService:
         response.raise_for_status()
         # Award stylist XP for outfit scoring
         try:
-            from ..progression_service import emit_world_event as _emit
+            from .progression_service import emit_world_event as _emit
             _emit(
                 db=None,
                 user_id=token,

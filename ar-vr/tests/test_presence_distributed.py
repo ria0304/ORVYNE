@@ -12,8 +12,8 @@ import asyncio
 import time
 
 import pytest
-from app import presence
-from app.presence_store import SESSION_TTL_SECONDS, DatabasePresenceStore, PresenceStoreUnavailable, RedisPresenceStore
+from app.presence.core import core as presence
+from app.presence.core.store import SESSION_TTL_SECONDS, DatabasePresenceStore, PresenceStoreUnavailable, RedisPresenceStore
 
 
 class FakeSocket:
@@ -276,7 +276,7 @@ def test_redis_store_contract():
 
 def test_store_selection_skips_unreachable_redis_broker(monkeypatch):
     """A configured URL + installed package is not enough: the broker must answer."""
-    from app.presence_store import DatabasePresenceStore, create_presence_store
+    from app.presence.core.store import DatabasePresenceStore, create_presence_store
 
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
     monkeypatch.setenv("REDIS_CONNECT_TIMEOUT_SECONDS", "0.05")
@@ -317,7 +317,7 @@ def test_presence_status_is_admin_only_and_aggregate(db_session, monkeypatch):
 
 
 def test_a_reconnecting_user_resumes_their_session(db_session):
-    from app.presence_store import RECONNECT_GRACE_SECONDS
+    from app.presence.core.store import RECONNECT_GRACE_SECONDS
 
     async def scenario():
         store = DatabasePresenceStore()
@@ -364,7 +364,7 @@ def test_force_rebalance_moves_sessions_from_dead_instance_to_healthy_target(db_
 
 
 def test_fallback_store_degrades_to_database_and_recovers(db_session):
-    from app.presence_store import FallbackPresenceStore
+    from app.presence.core.store import FallbackPresenceStore
 
     class FlakyStore(DatabasePresenceStore):
         name = "flaky"
@@ -605,7 +605,7 @@ def test_gateway_delivery_journals_do_not_interfere(db_session):
 
 
 def test_fallback_store_keeps_one_event_stream_across_outage_and_recovery(db_session):
-    from app.presence_store import FallbackPresenceStore
+    from app.presence.core.store import FallbackPresenceStore
 
     class IndependentEventStore(DatabasePresenceStore):
         """A second transport with its own, independent event-id sequence."""

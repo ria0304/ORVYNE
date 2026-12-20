@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from app import auth, config, database, routes_mall, routes_wardrobe
+from app import auth, config, database
+from app.routes import mall as routes_mall, wardrobe as routes_wardrobe
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

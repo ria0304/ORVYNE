@@ -16,7 +16,9 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 import sqlalchemy
-from app import auth, config, database, job_worker, mall, presence, world_simulation
+from app import auth, config, database, job_worker, mall
+from app.presence.core import core as presence
+from app.world import simulation as world_simulation
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -196,8 +198,8 @@ def test_scenario_2_complete_fashion_experience(isolated_client, monkeypatch):
         async def get_wardrobe(self, token):
             raise RuntimeError("wya offline")
 
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_service", lambda: DownWya())
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_service", lambda: DownWya())
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_token", lambda uid: "tok", raising=True)
     wardrobe = client.get("/api/wardrobe", headers=h)
     assert wardrobe.status_code == 200, wardrobe.text
     assert wardrobe.json()["wya_available"] is False

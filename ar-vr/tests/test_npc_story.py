@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app import npc_life, npc_society, npc_story
+from app.npc import life as npc_life, society as npc_society, story as npc_story
 
 
 def _npc(db, npc_id="lumi"):
@@ -206,3 +206,144 @@ def test_world_history_merges_public_events(db_session):
     assert {"lumi", "orin"} <= ids
     days = [float(entry["day"]) for entry in history]
     assert days == sorted(days)
+
+
+def test_rumour_changes_target_reputation_and_can_recover(db_session):
+    speaker = _npc(db_session, "lumi")
+    listener = _npc(db_session, "orin")
+    about = _npc(db_session, "mia")
+    for _ in range(5):
+        npc_life.apply_social_event(speaker, "mia", "help", now=1.0)
+    before = float(about.reputation["self"]["standing"])
+    outcome = npc_story.spread_reputation(speaker, listener, "mia", now=2.0, about=about)
+    assert outcome["target_standing"] > before
+    recovered = npc_story.recover_reputation(about, now=3.0, amount=0.1, reason="apologised")
+    assert recovered["standing"] > outcome["target_standing"]
+    assert recovered["notoriety"] <= float(about.reputation["self"]["notoriety"])
+
+
+# ── Celebrations, festivals and community events ──────────────────────
+
+def test_festival_calendar_is_deterministic():
+    first = npc_story.local_festival(3.4)
+    second = npc_story.local_festival(3.9)
+    assert first == second
+    assert first["name"] == "Lantern Day"
+    assert npc_story.local_festival(4.0) is None
+    later = npc_story.local_festival(31.0)
+    assert later["key"] != first["key"]
+
+
+def test_celebration_is_a_milestone_and_memory(db_session):
+    npc = _npc(db_session)
+    outcome = npc_story.celebrate(npc, "a new home", now=2.0)
+    assert outcome["celebrated"] is True
+    assert any(milestone["kind"] == "celebration" for milestone in npc.story["milestones"])
+    assert any("new home" in memory["content"] for memory in npc.memories)
+    assert float(npc.emotions["happiness"]) > npc_life.baseline_emotions(npc.personality)["happiness"]
+
+
+def test_relationship_milestone_touches_the_relationship(db_session):
+    npc = _npc(db_session)
+    outcome = npc_story.relationship_milestone(npc, "orin", years=1, now=3.0)
+    assert outcome["other_id"] == "orin"
+    assert npc.relationships["orin"]["interactions"] == 1
+
+
+def test_disappointment_is_recorded_persistently(db_session):
+    npc = _npc(db_session)
+    outcome = npc_story.record_disappointment(npc, "missed the audition", now=4.0, severity=0.8)
+    assert outcome["recorded"] is True
+    assert any(milestone["kind"] == "setback" for milestone in npc.story["milestones"])
+    assert float(npc.emotions["disappointment"]) > npc_life.baseline_emotions(npc.personality)["disappointment"]
+
+
+def test_community_event_includes_attendees(db_session):
+    npc = _npc(db_session, "lumi")
+    friend = _npc(db_session, "orin")
+    outcome = npc_story.community_event(npc, title="Street cleanup", place="lane", attendees=[friend], now=5.0)
+    assert outcome["attendees"] == ["orin"]
+    assert npc.relationships["orin"]["interactions"] == 1
+    assert any(milestone["key"].startswith("community:") for milestone in npc.story["milestones"])
+
+
+def test_public_celebration_raises_popularity(db_session):
+    npc = _npc(db_session)
+    before = float(npc.reputation["self"]["popularity"])
+    outcome = npc_story.public_celebration(npc, reason="opening a stall", now=6.0, crowd=3)
+    assert outcome["crowd"] == 3
+    assert float(npc.reputation["self"]["popularity"]) > before
+
+
+def test_event_participation_and_missed_consequences(db_session):
+    npc = _npc(db_session)
+    npc.personality = {**npc.personality, "introversion": 0.0, "curiosity": 1.0}
+    npc.needs = {**npc.needs, "social": 0.0}
+    decision = npc_story.consider_event(npc, {"title": "Plaza concert", "place": "plaza", "hour": 19.0}, now=6.5)
+    assert decision["attend"] is True
+    assert npc_life.current_intention(npc)["place"] == "plaza"
+    assert len(npc.story["event_rsvps"]) == 1
+    before_trust = float(npc.reputation["self"]["public_trust"])
+    missed = npc_story.missed_event(npc, {"title": "Town meeting", "public": True}, now=7.0)
+    assert missed["public"] is True
+    assert float(npc.reputation["self"]["public_trust"]) < before_trust
+
+
+# ── Player reactions to broader context ──────────────────────────────
+
+def test_reaction_respects_player_reputation(db_session):
+    npc = _npc(db_session)
+    respected = npc_story.react_to_player_reputation(npc, player_id="player-1", reputation={"standing": 0.9}, now=1.0)
+    distrusted = npc_story.react_to_player_reputation(npc, player_id="player-2", reputation={"standing": 0.1}, now=1.0)
+    assert respected["perceived_standing"] > distrusted["perceived_standing"]
+    assert respected["admiration"] > distrusted["admiration"]
+    assert respected["stimulus"] == "help"
+    assert distrusted["stimulus"] == "insult"
+
+
+def test_reaction_to_player_business_and_home(db_session):
+    npc = _npc(db_session)
+    business = npc_story.react_to_player_business(
+        npc, player_id="player-1", business={"name": "Corner Tea", "reputation": 0.8}, now=2.0,
+    )
+    assert "Corner Tea" in business["text"]
+    assert business["business_reputation"] == 0.8
+    npc_life.apply_social_event(npc, "player-1", "help", now=0.0)
+    home = npc_story.react_to_player_home(
+        npc, player_id="player-1", home={"place": "plaza", "condition": 0.9}, now=3.0,
+    )
+    assert home["home"] == "plaza"
+    assert home["comfort"] > 0.5
+
+
+# ── Player influence over NPC stories ───────────────────────────────
+
+def test_player_can_influence_an_npc_story(db_session):
+    npc = _npc(db_session)
+    npc_story.advance_stories(npc, now=1.0)
+    arc = next(arc for arc in npc.story["arcs"] if arc["status"] == "active")
+    before = float(arc["progress"])
+    outcome = npc_story.player_influence_story(npc, player_id="player-1", choice="encourage", now=2.0, arc_id=arc["id"])
+    assert outcome["influenced"] is True
+    assert outcome["progress"] == before + 0.15
+    assert npc.relationships["player-1"]["interactions"] == 1
+
+
+def test_introduction_links_player_and_friend(db_session):
+    npc = _npc(db_session)
+    outcome = npc_story.introduce_player_to(npc, player_id="player-1", friend_id="orin", now=1.0)
+    assert outcome["introduced"] is True
+    assert any("Introduced the player to orin" in memory["content"] for memory in npc.memories)
+
+
+def test_opportunities_include_social_and_business_offers(db_session):
+    npc = _npc(db_session)
+    for _ in range(6):
+        npc_life.apply_social_event(npc, "orin", "help", now=0.0)
+    npc.finances = {**npc.finances, "wallet": 500.0}
+    npc_society.open_business(npc, name="Lumi's", day=1.0, capital=50.0)
+    npc.career = {**npc.career, "business": {**npc.career["business"], "reputation": 0.9}}
+    created = npc_story.offer_opportunities(npc, now=2.0)
+    kinds = {item["kind"] for item in created}
+    assert "introduction" in kinds
+    assert "partnership" in kinds

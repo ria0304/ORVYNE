@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import sqlalchemy
 from app import database
-from app.models_game import CommunityEvents, GroupEvents, PersonalProjects
+from app.models.game import CommunityEvents, GroupEvents, PersonalProjects
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 

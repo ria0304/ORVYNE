@@ -147,8 +147,8 @@ def test_purchased_piece_appears_in_wardrobe_projection(client: TestClient, monk
         async def get_wardrobe(self, token):
             return []
 
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_service", lambda: FakeWya())
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_service", lambda: FakeWya())
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_token", lambda uid: "tok", raising=True)
     res = client.get("/api/wardrobe", headers=hdrs(user))
     assert res.status_code == 200, res.text
     items = {i["item_id"]: i for i in res.json()["items"]}
@@ -180,8 +180,8 @@ class FakeWardrobeWya:
 
 
 def _patch_wya(monkeypatch, fake):
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_service", lambda: fake)
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_service", lambda: fake)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_token", lambda uid: "tok", raising=True)
 
 
 def test_wardrobe_item_update_delete_wear_passthrough(client: TestClient, monkeypatch):
@@ -226,7 +226,7 @@ class FakeScanWya:
 
 def _patch_scan(monkeypatch, fake):
     monkeypatch.setattr("app.services.wya_service.get_wya_service", lambda: fake)
-    monkeypatch.setattr("app.game.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.game.engine.get_wya_token", lambda uid: "tok", raising=True)
 
 
 def test_scan_add_normalises_category_and_passes_photo(client: TestClient, monkeypatch):
@@ -396,8 +396,8 @@ def test_wardrobe_serves_durable_ownership_when_wya_is_down(client: TestClient, 
         async def get_wardrobe(self, token):
             raise RuntimeError("wya offline")
 
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_service", lambda: DownWya())
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_service", lambda: DownWya())
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_token", lambda uid: "tok", raising=True)
     res = client.get("/api/wardrobe", headers=hdrs(user))
     assert res.status_code == 200, res.text
     body = res.json()
@@ -413,7 +413,7 @@ def test_wardrobe_still_requires_linking_when_wya_is_not_connected(client: TestC
     async def unlinked(user_id, fn):
         raise HTTPException(status_code=424, detail="WYA account is not linked")
 
-    monkeypatch.setattr("app.routes_wardrobe._wya_call", unlinked)
+    monkeypatch.setattr("app.routes.wardrobe._wya_call", unlinked)
     res = client.get("/api/wardrobe", headers=hdrs(user))
     assert res.status_code == 424, res.text
 
@@ -426,8 +426,8 @@ def test_wardrobe_browse_syncs_wya_items_into_unified_inventory(client: TestClie
         async def get_wardrobe(self, token):
             return list(wardrobe)
 
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_service", lambda: FakeWya())
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_service", lambda: FakeWya())
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_token", lambda uid: "tok", raising=True)
 
     res = client.get("/api/wardrobe", headers=hdrs(user))
     assert res.status_code == 200, res.text
@@ -449,8 +449,8 @@ def test_wya_wear_mirrors_into_gateway_wear_log(client: TestClient, monkeypatch)
         async def record_wear(self, token, item_id, payload=None):
             return {"item_id": item_id, "wear_count": 7}
 
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_service", lambda: FakeWya())
-    monkeypatch.setattr("app.routes_wardrobe.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_service", lambda: FakeWya())
+    monkeypatch.setattr("app.routes.wardrobe.get_wya_token", lambda uid: "tok", raising=True)
 
     first = client.post("/api/wardrobe/items/wya-tee-1/wear", headers=hdrs(user), json={})
     assert first.status_code == 200, first.text

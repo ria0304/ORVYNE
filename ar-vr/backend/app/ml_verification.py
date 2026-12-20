@@ -23,16 +23,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .image_inputs import (
-    ALLOWED_IMAGE_MIME,
-    MAX_IMAGE_DIMENSION,
-    MIN_IMAGE_DIMENSION,
-)
-from .ml_adapters import (
-    REGISTRY,
-    AdapterResult,
-    ModelAdapter,
-)
+from .image_inputs import ALLOWED_IMAGE_MIME, MAX_IMAGE_DIMENSION, MIN_IMAGE_DIMENSION
+from .ml_adapters import REGISTRY, AdapterResult, ModelAdapter
 
 
 def make_test_image_data_url(

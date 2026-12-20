@@ -1,6 +1,7 @@
 """Unified inventory: canonical ownership + legacy compatibility adapter."""
 
-from app import appearance_service, database, inventory_service, mall
+from app.services import appearance_service, inventory_service
+from app import database, mall
 
 
 def _product():
@@ -96,7 +97,7 @@ def test_assert_gateway_ownership_blocks_unowned_and_allows_owned(db_session):
 
 
 def test_wardrobe_projection_uses_unified_record_then_legacy_fallback(db_session):
-    from app.routes_wardrobe import _mall_owned_wardrobe_items
+    from app.routes.wardrobe import _mall_owned_wardrobe_items
 
     product = _product()
     db_session.add(database.MallWallets(
@@ -339,7 +340,7 @@ def test_reward_unlock_mirror_is_idempotent(db_session):
 
 
 def test_progression_rewards_mirror_cosmetics_and_blueprints(db_session):
-    from app import progression_service
+    from app.services import progression_service
 
     progression_service.grant_rewards(
         db_session, "progression-user",
@@ -448,7 +449,7 @@ def test_assert_gateway_ownership_gates_prefixed_and_catalogue_refs(db_session):
 
 
 def test_award_xp_mirrors_threshold_cosmetics(db_session):
-    from app import progression_service
+    from app.services import progression_service
 
     result = progression_service.award_xp(
         db_session, "xp-user", "architect", 25, "test-event",
@@ -755,7 +756,7 @@ def test_record_sync_job_honours_status_and_resolve_clears_failures(db_session):
 def test_tryon_item_identity_is_canonical_for_long_data_urls(db_session):
     import base64
 
-    from app import routes_tryon
+    from app.routes import tryon as routes_tryon
 
     data_a = "data:image/png;base64," + base64.b64encode(b"a" * 400).decode()
     data_b = "data:image/png;base64," + base64.b64encode(b"b" * 400).decode()

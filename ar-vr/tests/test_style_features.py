@@ -9,7 +9,7 @@ import io
 import pytest
 from app import auth, config, database, mall
 from app.main import app
-from app.style_features import grade_dance_hits, weather_for_day
+from app.style.features import grade_dance_hits, weather_for_day
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -521,7 +521,7 @@ def test_style_activity_unlocks_codex_achievements(client):
 
 
 def test_thrift_purchase_appears_in_wardrobe(client, monkeypatch):
-    from app import routes_wardrobe as wardrobe_module
+    from app.routes import wardrobe as wardrobe_module
 
     class FakeWya:
         async def get_wardrobe(self, token):

@@ -135,7 +135,7 @@ def test_live_chat_response_has_explicit_source_when_provider_succeeds(isolated_
         return {"text": "Try the linen shirt", "outfits": [{"name": "Linen shirt"}]}
 
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
-    monkeypatch.setattr("app.routes_luna._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.routes.luna._wya_call", fake_wya_call, raising=True)
     r = isolated_client.post(
         "/api/luna/chat",
         headers=auth_headers(),
@@ -190,10 +190,10 @@ def test_live_chat_forwards_world_context_and_labels_llm_source(isolated_client,
         }
 
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
-    monkeypatch.setattr("app.routes_luna._wya_call", fake_wya_call, raising=True)
-    monkeypatch.setattr("app.routes_luna._post_wya_luna_chat", fake_post, raising=True)
+    monkeypatch.setattr("app.routes.luna._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.routes.luna._post_wya_luna_chat", fake_post, raising=True)
     monkeypatch.setattr(
-        "app.routes_luna._luna_world_context",
+        "app.routes.luna._luna_world_context",
         lambda user_id: {"room": "atelier", "weather": "rain"},
         raising=True,
     )
@@ -228,8 +228,8 @@ def test_live_history_proxies_wya_conversation(isolated_client, monkeypatch):
         }
 
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
-    monkeypatch.setattr("app.routes_luna._wya_call", fake_wya_call, raising=True)
-    monkeypatch.setattr("app.routes_luna._get_wya_luna_history", fake_get_history, raising=True)
+    monkeypatch.setattr("app.routes.luna._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.routes.luna._get_wya_luna_history", fake_get_history, raising=True)
 
     r = isolated_client.get("/api/luna/history", headers=auth_headers())
     assert r.status_code == 200, r.text
@@ -273,9 +273,9 @@ def test_live_chat_forwards_client_reported_zone_and_rejects_unknown_zone(isolat
         return {"text": "Level 1 has the TryOn Fitting Rooms", "source": "wya-openrouter-luna-stylist"}
 
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
-    monkeypatch.setattr("app.routes_luna._wya_call", fake_wya_call, raising=True)
-    monkeypatch.setattr("app.routes_luna._post_wya_luna_chat", fake_post, raising=True)
-    monkeypatch.setattr("app.routes_luna._luna_world_context", lambda user_id: {"room": None, "zone": "orvyne-lane"}, raising=True)
+    monkeypatch.setattr("app.routes.luna._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.routes.luna._post_wya_luna_chat", fake_post, raising=True)
+    monkeypatch.setattr("app.routes.luna._luna_world_context", lambda user_id: {"room": None, "zone": "orvyne-lane"}, raising=True)
 
     ok = isolated_client.post(
         "/api/luna/chat", headers=auth_headers(),
@@ -305,7 +305,8 @@ def test_live_chat_forwards_client_reported_zone_and_rejects_unknown_zone(isolat
 
 def test_live_chat_with_existing_memory_does_not_crash_and_sends_real_history(isolated_client, monkeypatch):
     """Memories must not be forwarded as chat history (regression: KeyError 'role')."""
-    from app import database, luna_memory
+    from app import database
+from app.luna import memory as luna_memory
 
     db = database.get_db_session()
     try:
@@ -330,8 +331,8 @@ def test_live_chat_with_existing_memory_does_not_crash_and_sends_real_history(is
         return {"text": "ok"}
 
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
-    monkeypatch.setattr("app.routes_luna._wya_call", fake_wya_call, raising=True)
-    monkeypatch.setattr("app.routes_luna._post_wya_luna_chat", fake_post, raising=True)
+    monkeypatch.setattr("app.routes.luna._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.routes.luna._post_wya_luna_chat", fake_post, raising=True)
     r = isolated_client.post(
         "/api/luna/chat",
         headers=auth_headers(),

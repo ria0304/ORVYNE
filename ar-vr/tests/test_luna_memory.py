@@ -9,17 +9,7 @@ from __future__ import annotations
 import pytest
 import sqlalchemy
 from app import auth, database
-from app.luna_memory import (
-    MemoryCreateRequest,
-    MemoryUpdateRequest,
-    create_memory,
-    delete_memory,
-    get_memory,
-    is_memory_enabled,
-    list_memory,
-    set_memory_opt_out,
-    update_memory,
-)
+from app.luna.memory import MemoryCreateRequest, MemoryUpdateRequest, create_memory, delete_memory, get_memory, is_memory_enabled, list_memory, set_memory_opt_out, update_memory
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

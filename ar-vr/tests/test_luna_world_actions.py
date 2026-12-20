@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 
 import sqlalchemy
-from app import database, mall, npc_friendship
-from app.luna_tools import execute_tool
+from app import database, mall
+from app.npc import friendship as npc_friendship
+from app.luna.tools import execute_tool
 from sqlalchemy.orm import sessionmaker
 
 
@@ -67,7 +68,7 @@ def test_place_furniture_and_style_home_persist(monkeypatch, tmp_path):
 
 
 def test_place_furniture_requires_crafted_workbench_ownership(monkeypatch, tmp_path):
-    from app import inventory_service
+    from app.services import inventory_service
 
     db = _db(monkeypatch, tmp_path)
     try:

@@ -6,13 +6,10 @@ import json
 
 import pytest
 import sqlalchemy
-from app import auth, database, luna_memory
-from app.luna_memory import MemoryCreateRequest, list_memory
-from app.luna_tools import (
-    ToolPermission,
-    execute_tool,
-    list_tools,
-)
+from app import auth, database
+from app.luna import memory as luna_memory
+from app.luna.memory import MemoryCreateRequest, list_memory
+from app.luna.tools import ToolPermission, execute_tool, list_tools
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -232,7 +229,7 @@ def test_set_memory_requires_confirmation_when_not_approved(monkeypatch, tmp_pat
         assert res.ok is True
         assert res.confirmation_required is True
         assert res.confirmation_token is not None
-        from app.luna_memory import get_memory
+        from app.luna.memory import get_memory
         assert get_memory(db, "tools-user", res.confirmation_token) is None
     finally:
         db.close()
@@ -354,7 +351,8 @@ def test_get_pets_and_reminders_are_user_scoped(monkeypatch, tmp_path):
     import asyncio
     from datetime import datetime, timedelta, timezone
 
-    from app import luna_reminders, pet_service
+    from app.luna import reminders as luna_reminders
+from app.services import pet_service
 
     db = _db_session(monkeypatch, tmp_path)
     try:

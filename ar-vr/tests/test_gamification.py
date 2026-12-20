@@ -6,7 +6,9 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from app import auth, config, crafting_service, database, routes_commissions
+from app import auth, config, database
+from app.services import crafting_service
+from app.routes import commissions as routes_commissions
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -113,7 +115,7 @@ def test_room_harmony_scoring_and_tier_unlocks(isolated_client):
     assert assign.status_code == 200
 
     # The outfit mannequin is a crafted-only piece: seed its ownership.
-    from app import inventory_service
+    from app.services import inventory_service
 
     _db = database.get_db_session()
     try:
@@ -324,7 +326,7 @@ def test_commissions_offline_fallback_and_idempotent_claim(isolated_client, monk
 
 
 def test_harmony_atrium_planter_no_double_counting():
-    from app import harmony_service
+    from app.services import harmony_service
 
     res = harmony_service.evaluate_room_harmony("living", ["atrium planter"])
     # function_fit=15, stations=10 (fallback non-empty), lighting=5 (has_atrium), decor=5 (1 distinct decor type)

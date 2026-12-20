@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from app import npc_life, npc_society, npc_world
+import pytest
+from app.npc import life as npc_life, society as npc_society, world as npc_world
 
 
 def _npc(db, npc_id="lumi"):
@@ -241,3 +242,309 @@ def test_first_aid_reduces_victim_fear(db_session):
     assert outcome["success"] is True
     assert float(victim.emotions["fear"]) < 0.8
     assert float(victim.emotions["gratitude"]) > npc_life.baseline_emotions(victim.personality)["gratitude"]
+
+
+def test_movement_speed_follows_emotion(db_session):
+    npc = _npc(db_session)
+    npc.emotions = {**npc.emotions, "excitement": 1.0, "exhaustion": 0.0}
+    fast = npc_world.movement_speed(npc)
+    npc.emotions = {**npc.emotions, "excitement": 0.0, "exhaustion": 1.0}
+    slow = npc_world.movement_speed(npc)
+    assert slow < fast
+    assert 0.6 <= slow <= 1.4
+    assert 0.6 <= fast <= 1.4
+
+
+def test_movement_speed_reflects_personality(db_session):
+    npc = _npc(db_session)
+    npc.personality = {**npc.personality, "discipline": 1.0, "introversion": 0.0}
+    swift = npc_world.movement_speed(npc)
+    npc.personality = {**npc.personality, "discipline": 0.0, "introversion": 1.0}
+    slow = npc_world.movement_speed(npc)
+    assert slow < swift
+
+
+# ── Physicality, elevators, crowds and obstacles ───────────────────────
+
+def test_elevator_registration_changes_the_edge():
+    try:
+        before = npc_world.edge_feature("studio", "school")
+        registered = npc_world.register_elevator("studio", "school")
+        assert registered["registered"] is True
+        assert npc_world.edge_feature("studio", "school") == "elevator"
+        route = npc_world.plan_route("studio", "school")
+        assert route["reachable"] is True
+        assert any(leg["feature"] == "elevator" for leg in route["legs"])
+    finally:
+        npc_world.ELEVATORS.discard(frozenset({"studio", "school"}))
+    assert npc_world.edge_feature("studio", "school") == before
+
+
+def test_physical_condition_and_movement_style(db_session):
+    npc = _npc(db_session)
+    npc.needs = {**npc.needs, "energy": 1.0}
+    npc.emotions = {**npc.emotions, "exhaustion": 0.0, "excitement": 0.0}
+    healthy = npc_world.physical_condition(npc)
+    fast = npc_world.movement_speed(npc)
+    npc.needs = {**npc.needs, "energy": 0.0}
+    npc.emotions = {**npc.emotions, "exhaustion": 1.0}
+    tired = npc_world.physical_condition(npc)
+    slow = npc_world.movement_speed(npc)
+    assert healthy["score"] > tired["score"]
+    assert fast > slow
+    npc.emotions = {**npc.emotions, "excitement": 1.0}
+    assert npc_world.physical_condition(npc)["style"] == "hurried"
+
+
+def test_personal_space_and_interaction_position(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    first.personality = {**first.personality, "introversion": 1.0, "friendliness": 0.0}
+    reserved = npc_world.personal_space(first)
+    first.personality = {**first.personality, "introversion": 0.0, "friendliness": 1.0}
+    open_person = npc_world.personal_space(first)
+    assert reserved > open_person
+    stranger = npc_world.interaction_position(first, second)
+    for _ in range(10):
+        npc_life.apply_social_event(first, "orin", "help", now=0.0)
+    friend = npc_world.interaction_position(first, second)
+    assert friend["distance_metres"] < stranger["distance_metres"]
+
+
+def test_collision_yielding_blocks_progress_until_it_clears(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    first.current_place = "home"
+    second.current_place = "cafe"
+    first.personality = {**first.personality, "confidence": 0.0, "aggression": 0.0}
+    second.personality = {**second.personality, "confidence": 1.0, "aggression": 1.0}
+    npc_world.begin_journey(first, "cafe", now=1.0, mode="walk")
+    npc_world.begin_journey(second, "home", now=1.0, mode="walk")
+    outcome = npc_world.avoid_collision(first, second, now=1.0)
+    assert outcome["avoided"] is True
+    assert outcome["yielder"] == "lumi"
+    waiting = npc_world.advance_movement(first, hours=0.001, now=1.0)
+    assert waiting["waiting"] is True
+    later = npc_world.advance_movement(first, hours=0.5, now=2.0)
+    assert later.get("waiting") is not True
+
+
+def test_obstacle_avoidance_reroutes_a_journey(db_session):
+    npc = _npc(db_session)
+    npc.current_place = "home"
+    npc_world.begin_journey(npc, "cafe", now=1.0)
+    outcome = npc_world.avoid_obstacle(npc, place="lane", now=1.1)
+    assert "rerouted" in outcome
+
+
+def test_crowd_navigation_returns_a_real_route(db_session):
+    npc = _npc(db_session, "lumi")
+    others = [_npc(db_session, npc_id) for npc_id in ("orin", "mia", "theo")]
+    for other in others:
+        other.current_place = "lane"
+    outcome = npc_world.crowd_navigation(npc, others, destination="cafe", now=1.0)
+    assert outcome["routed"] is True
+    assert outcome["route"][-1] == "cafe"
+    assert outcome["crowd_along_route"] >= 0
+
+
+def test_navigation_priorities_prefer_urgent_goals(db_session):
+    npc = _npc(db_session)
+    npc_life.set_objective(npc, "Repair the cafe awning", target="cafe", priority=1.0, now=0.0)
+    ranked = npc_world.prioritise_destination(npc, [
+        {"place": "park", "urgency": 0.1, "kind": "rest"},
+        {"place": "cafe", "urgency": 0.2, "kind": "eat"},
+    ])
+    assert ranked[0]["place"] == "cafe"
+    assert ranked[0]["score"] > ranked[1]["score"]
+
+
+def test_contextual_idle_animations_and_transitions(db_session):
+    npc = _npc(db_session)
+    night = npc_world.idle_animation(npc, place="home", hour=23.0)
+    cafe = npc_world.idle_animation(npc, place="cafe", hour=12.0)
+    assert night["clip"] != cafe["clip"]
+    transition = npc_world.animation_transition("walk", "talk")
+    assert transition["blend_seconds"] > 0
+    assert npc_world.animation_transition("sit", "stand")["easing"] == "ease-in-out"
+
+
+def test_interrupted_movement_remembers_the_destination(db_session):
+    npc = _npc(db_session)
+    npc.current_place = "home"
+    npc_world.begin_journey(npc, "park", now=1.0)
+    outcome = npc_world.interrupt_movement(npc, now=1.2, reason="a shout")
+    assert outcome["interrupted"] is True
+    assert outcome["destination"] == "park"
+    assert npc_life.current_intention(npc)["place"] == "park"
+    assert npc.movement["journey"] is None
+
+
+def test_occupancy_prevents_walls_and_overcrowding(db_session):
+    npc = _npc(db_session, "lumi")
+    npc.current_place = "home"
+    wall = npc_world.can_occupy(npc, "market")
+    assert wall == {"allowed": False, "reason": "no-direct-path"}
+    assert npc_world.can_occupy(npc, "lane")["allowed"] is True
+    npc.current_place = "lane"
+    crowd = [_npc(db_session, npc_id) for npc_id in ("a", "b", "c")]
+    for person in crowd:
+        person.current_place = "cafe"
+    blocked = npc_world.can_occupy(npc, "cafe", others=crowd)
+    assert blocked["allowed"] is False
+    assert blocked["reason"] == "crowded"
+
+
+# ── Awareness ─────────────────────────────────────────────────────────
+
+def test_environment_awareness_reports_light_objects_and_safety(db_session):
+    npc = _npc(db_session)
+    npc.current_place = "home"
+    day = npc_world.perceive_environment(npc, weather="clear", hour=12.0)
+    night = npc_world.perceive_environment(npc, weather="clear", hour=2.0)
+    assert day["visibility"] > night["visibility"]
+    assert {entry["object_id"] for entry in day["objects"]} >= {"bed", "computer"}
+    assert day["safe_place"] is True
+
+
+def test_crowd_awareness_counts_familiar_people(db_session):
+    npc = _npc(db_session, "lumi")
+    npc.current_place = "plaza"
+    friend = _npc(db_session, "orin")
+    friend.current_place = "plaza"
+    stranger = _npc(db_session, "stranger-1")
+    stranger.current_place = "plaza"
+    for _ in range(6):
+        npc_life.apply_social_event(npc, "orin", "help", now=0.0)
+    awareness = npc_world.crowd_awareness(npc, [friend, stranger])
+    assert awareness["density"] == 2
+    assert awareness["familiar"] == ["orin"]
+    assert awareness["strangers"] == 1
+
+
+def test_event_awareness_filters_by_place_and_time(db_session):
+    npc = _npc(db_session)
+    npc.current_place = "home"
+    events = [
+        {"id": "near", "place": "lane", "day": 1.0, "importance": 0.5},
+        {"id": "far", "place": "market", "day": 1.0, "importance": 0.9},
+        {"id": "old", "place": "lane", "day": -20.0, "importance": 1.0},
+        {"id": "news", "day": 1.2, "importance": 0.4},
+    ]
+    noticed = npc_world.perceive_events(npc, events, now=1.2)
+    ids = [event["id"] for event in noticed]
+    assert "near" in ids and "news" in ids
+    assert "far" not in ids and "old" not in ids
+
+
+def test_suspicious_behaviour_is_flagged_from_real_history(db_session):
+    npc = _npc(db_session, "lumi")
+    npc.current_place = "plaza"
+    for _ in range(12):
+        npc_life.apply_social_event(npc, "shady", "betrayal", now=0.0)
+    flagged = npc_world.detect_suspicious(npc, [
+        {"npc_id": "shady", "place": "plaza", "reputation": 0.1, "behaviour": "loitering"},
+        {"npc_id": "helper", "place": "plaza", "reputation": 0.8, "behaviour": "helping"},
+    ])
+    assert [entry["npc_id"] for entry in flagged] == ["shady"]
+
+
+# ── World interaction ─────────────────────────────────────────────────
+
+def test_service_use_moves_money_to_the_provider(db_session):
+    customer = _npc(db_session, "lumi")
+    provider = _npc(db_session, "orin")
+    customer.finances = {**customer.finances, "wallet": 100.0}
+    before = npc_society.wallet_balance(provider)
+    outcome = npc_world.use_service(customer, provider=provider, service="a haircut", price=15.0, day=1.0)
+    assert outcome["used"] is True
+    assert npc_society.wallet_balance(provider) == pytest.approx(before + 15.0)
+
+
+def test_event_objects_and_persistent_changes(db_session):
+    npc = _npc(db_session)
+    npc.current_activity = "attend_event"
+    outcome = npc_world.interact_with_event_object(npc, object_kind="stage", now=1.0)
+    assert outcome["interacted"] is True
+    allowed = npc_world.make_persistent_change(npc, place=str(npc.home_place), kind="paint", detail="painted the door", now=2.0)
+    assert allowed["changed"] is True
+    denied = npc_world.make_persistent_change(npc, place="hill_home", kind="paint", detail="painted the door", now=2.5)
+    assert denied == {"changed": False, "reason": "not-authorised", "place": "hill_home"}
+
+
+# ── Transportation ────────────────────────────────────────────────────
+
+def test_vehicle_preferences_are_deterministic(db_session):
+    npc = _npc(db_session)
+    first = npc_world.vehicle_preference(npc)
+    second = npc_world.vehicle_preference(npc)
+    assert first == second
+    assert first["preferred"] in ("bicycle", "car", "transit")
+
+
+def test_parking_driver_behaviour_and_vehicle_sharing(db_session):
+    owner = _npc(db_session, "lumi")
+    user = _npc(db_session, "orin")
+    owner.finances = {**owner.finances, "wallet": 200.0}
+    acquired = npc_world.buy_vehicle(owner, kind="bicycle", price=40.0, now=1.0)
+    vehicle_id = acquired["vehicle"]["id"]
+    assert npc_world.park_vehicle(owner, vehicle_id, place="cafe")["parked"] is True
+    assert npc_world._vehicles(owner)[0]["parked_at"] == "cafe"
+    assert npc_world.driver_behaviour(owner)["style"] in ("cautious", "steady", "assertive", "reckless")
+    shared = npc_world.share_vehicle(owner, user, vehicle_id=vehicle_id, day=2.0)
+    assert shared["shared"] is True
+    assert "orin" in npc_world._vehicles(owner)[0]["shared_with"]
+
+
+def test_carpool_boards_passengers(db_session):
+    driver = _npc(db_session, "lumi")
+    passenger = _npc(db_session, "orin")
+    driver.finances = {**driver.finances, "wallet": 200.0}
+    npc_world.buy_vehicle(driver, kind="bicycle", price=40.0, now=1.0)
+    driver.current_place = "home"
+    outcome = npc_world.carpool(driver, [passenger], destination="cafe", now=2.0)
+    assert outcome["started"] is True
+    assert outcome["passengers"] == ["orin"]
+    assert driver.movement["journey"]["passengers"] == ["orin"]
+
+
+def test_traffic_delays_and_costs_are_explicit():
+    rush = npc_world.traffic_delay(minutes=20.0, hour=8.5)
+    quiet = npc_world.traffic_delay(minutes=20.0, hour=13.0)
+    assert rush["adjusted_minutes"] > quiet["adjusted_minutes"]
+    route = npc_world.traffic_aware_route("home", "cafe", hour=8.5)
+    assert route["routed"] is True
+    assert route["best"]["adjusted_minutes"] >= route["best"]["base_minutes"]
+    assert npc_world.transport_cost(mode="walk", minutes=10.0)["cost"] == 0.0
+    assert npc_world.transport_cost(mode="transit", minutes=10.0)["cost"] > 0.0
+
+
+def test_transport_fares_can_be_paid(db_session):
+    npc = _npc(db_session)
+    npc.finances = {**npc.finances, "wallet": 50.0}
+    before = npc_society.wallet_balance(npc)
+    outcome = npc_world.pay_transport(npc, mode="transit", minutes=20.0, day=1.0)
+    assert outcome["paid"] is True
+    assert npc_society.wallet_balance(npc) < before
+
+
+# ── Safety ───────────────────────────────────────────────────────────
+
+def test_unsafe_places_are_refused():
+    npc_place = "lane"
+    outcome = npc_world.can_enter_place(
+        type("S", (), {"current_place": npc_place, "npc_id": "x", "home_place": "home", "career": {}, "personality": {}, "relationships": {}})(),
+        "market", hazard="fire",
+    )
+    assert outcome["allowed"] is False
+    assert outcome["reason"] in ("unsafe", "no-direct-path")
+
+
+def test_emergency_services_find_real_responders(db_session):
+    victim = _npc(db_session, "lumi")
+    doctor = _npc(db_session, "dr-1")
+    doctor.career = {**doctor.career, "occupation": "doctor", "status": "employed"}
+    outcome = npc_world.call_emergency_services(victim, "medical", now=1.0, responders=[doctor])
+    assert outcome["called"] is True
+    assert [entry["npc_id"] for entry in outcome["responders"]] == ["dr-1"]
+    assert outcome["eta_minutes"] is not None

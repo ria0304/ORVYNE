@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from app import auth, database, presence
+from app import auth, database
+from app.presence.core import core as presence
 from app.main import app
 from auth_support import ensure_account
 from ws_support import SocketRefused, live_server, open_socket
@@ -280,7 +281,7 @@ def test_collaborator_home_build_put_writes_host_build(client):
 
 
 def test_crafted_only_furniture_requires_ownership(client):
-    from app import inventory_service
+    from app.services import inventory_service
 
     user = "crafted-gate-user"
     assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
@@ -304,7 +305,7 @@ def test_crafted_only_furniture_requires_ownership(client):
 
 
 def test_home_build_put_gates_new_crafted_only_furniture(client):
-    from app import inventory_service
+    from app.services import inventory_service
 
     user = "crafted-build-gate-user"
     assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
@@ -425,7 +426,7 @@ def test_home_build_reusing_id_cannot_bypass_ownership(client):
 
 
 def test_collections_gate_crafted_only_furniture(client):
-    from app import inventory_service
+    from app.services import inventory_service
 
     user = "crafted-collection-gate-user"
     assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200

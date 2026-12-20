@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app import npc_conversation, npc_life
+from app.npc import conversation as npc_conversation, information as npc_information, knowledge as npc_knowledge, life as npc_life
 
 
 def _npc(db, npc_id="lumi"):
@@ -169,3 +169,135 @@ def test_group_conversation_excludes_hostile_member(db_session):
     assert outsider.npc_id in outcome["excluded"]
     assert any(turn["kind"] == "exclusion" for turn in outcome["turns"])
     assert float(outsider.emotions["disappointment"]) > npc_life.baseline_emotions(outsider.personality)["disappointment"]
+
+
+# ── History, events, storytelling, humour ─────────────────────────────
+
+def test_conversation_history_is_recorded(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    outcome = npc_conversation.converse(first, second, now=2.0)
+    assert outcome["started"] is True
+    history = npc_knowledge.conversation_history(first, other_id="orin")
+    assert history
+    assert history[0]["topic"] == outcome["topic"]
+    assert history[0]["kind"] == outcome["kind"]
+
+
+def test_recent_events_are_available_for_conversation(db_session):
+    npc = _npc(db_session)
+    npc_life.remember_event(npc, kind="event", content="The fountain was repaired", day=1.0)
+    npc_life.remember_event(npc, kind="event", content="An old festival", day=-10.0)
+    events = npc_knowledge.recent_events(npc, now=1.5, window_days=2.0)
+    assert [entry["content"] for entry in events] == ["The fountain was repaired"]
+
+
+def test_story_comes_from_a_real_memory(db_session):
+    speaker = _npc(db_session, "lumi")
+    listener = _npc(db_session, "orin")
+    recorded = npc_life.remember_event(speaker, kind="event", content="The lantern parade was magical", day=1.0, valence=0.8)
+    story = npc_knowledge.tell_story(speaker, listener, now=2.0)
+    assert story["told"] is True
+    assert story["memory_id"] == recorded["memory_id"]
+    assert "lantern parade" in story["text"]
+    assert any("told me a story" in memory["content"] for memory in listener.memories)
+
+
+def test_story_is_not_invented_without_memories(db_session):
+    speaker = _npc(db_session, "lumi")
+    listener = _npc(db_session, "orin")
+    assert npc_knowledge.tell_story(speaker, listener, now=2.0) == {"told": False}
+
+
+def test_joke_lands_better_with_humour_and_warmth(db_session):
+    speaker = _npc(db_session, "lumi")
+    listener = _npc(db_session, "orin")
+    speaker.personality = {**speaker.personality, "humour": 1.0}
+    listener.personality = {**listener.personality, "humour": 1.0}
+    for _ in range(8):
+        npc_life.apply_social_event(listener, "lumi", "help", now=0.0)
+    warm = npc_knowledge.tell_joke(speaker, listener, now=2.0)
+    listener.personality = {**listener.personality, "humour": 0.0}
+    listener.relationships = {}
+    speaker.personality = {**speaker.personality, "humour": 0.0}
+    cold = npc_knowledge.tell_joke(speaker, listener, now=2.0)
+    assert warm["laughed"] is True
+    assert cold["laughed"] is False
+
+
+def test_converse_turns_are_well_formed(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    outcome = npc_conversation.converse(first, second, now=2.0, max_turns=10)
+    kinds = {turn["kind"] for turn in outcome["turns"]}
+    assert kinds <= {
+        "greeting", "greeting_reply", "topic", "reply", "gossip", "gossip_reply",
+        "event", "event_reply", "story", "story_reply", "joke", "joke_reply",
+        "question", "answer", "farewell",
+    }
+    assert len(outcome["turns"]) <= 10
+
+
+# ── Verification, misinformation, information requests ───────────────
+
+def test_knowledge_verification_corroborates(db_session):
+    npc = _npc(db_session)
+    rumour = npc_life.remember_event(npc, kind="event", content="The bridge was repaired", day=1.0, source="rumour")
+    npc_life.remember_event(npc, kind="event", content="The bridge was repaired yesterday", day=1.2, source="witnessed")
+    result = npc_information.verify_knowledge(npc, rumour["memory_id"], now=2.0)
+    assert result["status"] == "corroborated"
+    assert result["verified"] is True
+
+
+def test_knowledge_verification_disputes_contradictions(db_session):
+    npc = _npc(db_session)
+    rumour = npc_life.remember_event(npc, kind="event", content="The old bridge collapsed", day=1.0, source="rumour", valence=-0.8)
+    npc_life.remember_event(npc, kind="event", content="The old bridge stood firm", day=1.1, source="witnessed", valence=0.8)
+    result = npc_information.verify_knowledge(npc, rumour["memory_id"], now=2.0)
+    assert result["status"] == "disputed"
+    assert result["verified"] is False
+
+
+def test_misinformation_can_be_planted_and_corrected(db_session):
+    npc = _npc(db_session)
+    planted = npc_information.plant_misinformation(
+        npc, subject="the well", claim="The well has run dry", source="a stranger", now=1.0,
+    )
+    assert npc_information.is_misinformation(planted) is True
+    assert npc_conversation.knows_about(npc, "well", now=1.0)
+    corrected = npc_information.correct_misinformation(npc, planted["id"], truth="The well is fine", now=2.0)
+    assert corrected["corrected"] is True
+    memory = next(m for m in npc.memories if m["id"] == planted["id"])
+    assert npc_information.is_misinformation(memory) is False
+    assert memory["misinformation"]["truth"] == "The well is fine"
+
+
+def test_information_request_moves_knowledge_as_hearsay(db_session):
+    asker = _npc(db_session, "lumi")
+    responder = _npc(db_session, "orin")
+    npc_life.remember_event(responder, kind="event", content="The cafe changed owners", day=1.0, shareable=True)
+    outcome = npc_information.request_information(asker, responder, "cafe", now=2.0)
+    assert outcome["answered"] is True
+    received = npc_conversation.knows_about(asker, "cafe", now=2.0)
+    assert received and received[0]["source"] == "rumour"
+
+
+def test_information_request_respects_privacy(db_session):
+    asker = _npc(db_session, "lumi")
+    responder = _npc(db_session, "orin")
+    npc_life.remember_event(responder, kind="interaction", content="The player told me a secret about the cafe", day=1.0, shareable=False)
+    outcome = npc_information.request_information(asker, responder, "cafe", now=2.0)
+    assert outcome["answered"] is False
+    assert not npc_conversation.knows_about(asker, "cafe", now=2.0)
+
+
+def test_community_knowledge_counts_distinct_knowers(db_session):
+    first = _npc(db_session, "lumi")
+    second = _npc(db_session, "orin")
+    third = _npc(db_session, "mia")
+    for npc in (first, second):
+        npc_life.remember_event(npc, kind="event", content="The market roof was fixed", day=1.0, subject="market")
+    npc_life.remember_event(third, kind="event", content="A cat lives at the market", day=1.0, subject="market")
+    summary = npc_information.community_knowledge([first, second, third], now=1.0)
+    market = next(entry for entry in summary if entry["subject"] == "market")
+    assert market["knowers"] == 3

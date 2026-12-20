@@ -1,4 +1,4 @@
-from app import luna_local_replies
+from app.luna import local_replies as luna_local_replies
 
 
 def _ctx(world=None, user=None, activity=None, core=None):

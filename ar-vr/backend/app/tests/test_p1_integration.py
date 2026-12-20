@@ -53,7 +53,7 @@ def db_session(tmp_path):
 @pytest.fixture()
 def account(db_session):
     from app.auth import hash_password
-    from app.models_accounts import Account
+    from app.models.accounts import Account
 
     uid = "u_" + uuid.uuid4().hex[:10]
     acct = Account(
@@ -124,7 +124,7 @@ class TestAuthorization:
         assert "administrator" in ROLE_CAN_ADMIN
 
     def test_revoked_permission_stops_granting_access(self, db_session, account):
-        from app.models_accounts import Permission
+        from app.models.accounts import Permission
         from app.permissions import check_resource_permission
 
         p = Permission(

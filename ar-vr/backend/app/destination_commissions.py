@@ -25,7 +25,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database, game_clock, mall, progression_service, world_sessions
+from ..app import database, mall
+from .game import clock as game_clock
+from .services import progression_service
+from .world import sessions as world_sessions
 from .auth import get_current_user
 from .rate_limiter import limiter
 

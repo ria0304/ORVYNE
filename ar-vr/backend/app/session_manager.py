@@ -22,7 +22,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from .models_accounts import UserSession
+from .models.accounts import UserSession
 
 logger = logging.getLogger(__name__)
 

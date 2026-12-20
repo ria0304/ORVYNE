@@ -9,10 +9,11 @@ for a second outfit on the same day, and idempotent achievement unlocks.
 from __future__ import annotations
 
 import pytest
-from app import auth, config, database, progression_service
-from app.game_achievements import ACHIEVEMENTS
-from app.game_missions import MISSIONS
-from app.game_scoring import score_outfit
+from app import auth, config, database
+from app.services import progression_service
+from app.game.engine.achievements import ACHIEVEMENTS
+from app.game.engine.missions import MISSIONS
+from app.game.engine.scoring import score_outfit
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

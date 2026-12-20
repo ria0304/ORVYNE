@@ -111,7 +111,7 @@ def test_personal_cruiser_heartbeat_while_parked_is_rejected():
 
 def test_personal_vehicle_motion_rejects_invalid_position_and_yaw():
     import pytest
-    from app.routes_vehicles import _apply_personal_vehicle_motion
+    from app.routes.vehicles import _apply_personal_vehicle_motion
     from fastapi import HTTPException
 
     class _Row:

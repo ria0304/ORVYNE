@@ -74,7 +74,7 @@ class FakeWya:
 def test_scan_add_uses_wya_and_reports_fields(client: TestClient, monkeypatch):
     fake = FakeWya()
     monkeypatch.setattr("app.services.wya_service.get_wya_service", lambda: fake)
-    monkeypatch.setattr("app.game.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.game.engine.get_wya_token", lambda uid: "tok", raising=True)
     user = "pack5-scan"
     ensure_account(user)
     res = client.post("/api/game/wardrobe/scan-add",
@@ -91,7 +91,7 @@ def test_scan_add_uses_wya_and_reports_fields(client: TestClient, monkeypatch):
 def test_scan_add_service_down_is_honest_and_adds_nothing(client: TestClient, monkeypatch):
     fake = FakeWya(fail_scan=True)
     monkeypatch.setattr("app.services.wya_service.get_wya_service", lambda: fake)
-    monkeypatch.setattr("app.game.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.game.engine.get_wya_token", lambda uid: "tok", raising=True)
     user = "pack5-scan-down"
     ensure_account(user)
     res = client.post("/api/game/wardrobe/scan-add",
@@ -115,12 +115,12 @@ def test_scan_add_mirror_failure_removes_garment_and_fails(client: TestClient, m
 
     fake.delete_wardrobe_item = delete_wardrobe_item
     monkeypatch.setattr("app.services.wya_service.get_wya_service", lambda: fake)
-    monkeypatch.setattr("app.game.get_wya_token", lambda uid: "tok", raising=True)
+    monkeypatch.setattr("app.game.engine.get_wya_token", lambda uid: "tok", raising=True)
 
     def boom(*args, **kwargs):
         raise RuntimeError("inventory db down")
 
-    monkeypatch.setattr("app.game.inventory_service.record_wya_garment", boom)
+    monkeypatch.setattr("app.game.engine.inventory_service.record_wya_garment", boom)
     user = "pack5-scan-mirror-fail"
     ensure_account(user)
     res = client.post("/api/game/wardrobe/scan-add",

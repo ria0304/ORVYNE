@@ -4,16 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.luna_context import ContextSlice, ContextSource, RetrievalStatus
-from app.luna_proactive import (
-    COOLDOWN_SECONDS,
-    RELEVANCE_THRESHOLD,
-    SUGGESTION_CATEGORIES,
-    ProactiveConfig,
-    ProactiveEngine,
-    Suggestion,
-    build_proactive_config,
-)
+from app.luna.context import ContextSlice, ContextSource, RetrievalStatus
+from app.luna.proactive import COOLDOWN_SECONDS, RELEVANCE_THRESHOLD, SUGGESTION_CATEGORIES, ProactiveConfig, ProactiveEngine, Suggestion, build_proactive_config
 
 
 def _ctx(jewellery_designs=None, crafting=None, wardrobe_outfits=None):
@@ -131,7 +123,7 @@ def test_relevance_threshold_filters(db_session):
 
 def test_reenabling_a_category_clears_dismissal(db_session):
     from app import database
-    from app.luna_proactive import set_proactive_config
+    from app.luna.proactive import set_proactive_config
     db_session.add(database.DesignSaves(user_id="u1", design_id="d1", jewelry_type="ring"))
     db_session.commit()
     engine = ProactiveEngine("u1", db_session)

@@ -129,7 +129,7 @@ def test_gap_analysis_style_words_do_not_leak_into_story_targets(isolated_client
 
 
 def test_advance_for_activity_only_matches_the_current_objective(db_session):
-    from app import story_service
+    from app.services import story_service
 
     story_service.start(db_session, "story-actor", "gallery-voices", replay=False)
 
@@ -160,7 +160,7 @@ def test_advance_for_activity_only_matches_the_current_objective(db_session):
 
 
 def test_target_matches_text_is_token_based():
-    from app import story_service
+    from app.services import story_service
 
     assert story_service.target_matches_text("gallery-opening", "art-galleries") is True
     assert story_service.target_matches_text("market:festival", "food-market festival") is True
@@ -169,7 +169,7 @@ def test_target_matches_text_is_token_based():
 
 
 def test_target_matches_text_strict_interaction_mode():
-    from app import story_service
+    from app.services import story_service
 
     def strict(target, *texts):
         return story_service.target_matches_text(target, *texts, strict=True)
@@ -188,7 +188,7 @@ def test_target_matches_text_strict_interaction_mode():
 
 
 def test_talking_with_a_neighbour_advances_an_npc_story(db_session):
-    from app import story_service
+    from app.services import story_service
 
     story_service.start(db_session, "story-talker", "neighbourhood-confidante", replay=False)
     advanced = story_service.advance_for_activity(

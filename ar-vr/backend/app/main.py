@@ -26,37 +26,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from slowapi.middleware import SlowAPIMiddleware
 
-from . import (
-    album_service,
-    careers,
-    communities,
-    config,
-    creation_studio,
-    database,
-    fashion_house,
-    feature_flags,
-    presence,
-    presence_store,
-    runway_shows,
-    story_service,
-    world_objects,
-    world_sessions,
-)
-from . import capsule as capsule_router
-from . import game as game_router
-from . import metrics as metrics_mod
-from . import style_features as style_router
+from .services import album_service, story_service
+from ..app import careers, communities, config, creation_studio, database, feature_flags, runway_shows
+from .fashion import common as fashion_common, house as fashion_house
+from .presence import core as presence, store as presence_store
+from .world import objects as world_objects, sessions as world_sessions
+from ..app import capsule as capsule_router
+from .game import engine as game_router
+from ..app import metrics as metrics_mod
+from .style import features as style_router
 from .auth import router as auth_router
 from .rate_limiter import client_key, init_rate_limiter
-from .request_context import (
-    REQUEST_ID_HEADER,
-    client_ip_var,
-    configure_logging,
-    new_request_id,
-    reset_request_id,
-    sanitize_request_id,
-    set_request_id,
-)
+from .request_context import REQUEST_ID_HEADER, client_ip_var, configure_logging, new_request_id, reset_request_id, sanitize_request_id, set_request_id
 from .services import batisse_service, garment_geometry, tryon_service, velaris_service, wya_service  # noqa: F401
 
 logger = logging.getLogger(__name__)
@@ -249,17 +230,17 @@ app.include_router(world_sessions.router)
 app.include_router(game_router.router)
 app.include_router(style_router.router)
 app.include_router(capsule_router.router)
-from . import destination_commissions as destination_commissions_router
-from . import routes_communities as communities_router
-from . import routes_creations as creations_router
-from . import routes_echoes as echoes_router
-from . import routes_marketplace as marketplace_router
-from . import routes_memories as memories_router
-from . import routes_pets as pets_router
-from . import routes_photo_albums as albums_router
-from . import routes_stories as stories_router
-from . import routes_world_objects as world_objects_router
-from . import routes_world_parties as parties_router
+from ..app import destination_commissions as destination_commissions_router
+from .routes import communities as communities_router
+from .routes import creations as creations_router
+from .routes import echoes as echoes_router
+from .routes import marketplace as marketplace_router
+from .routes import memories as memories_router
+from .routes import pets as pets_router
+from .routes import photo_albums as albums_router
+from .routes import stories as stories_router
+from .routes import world_objects as world_objects_router
+from .routes import world_parties as parties_router
 
 app.include_router(communities_router.router)
 app.include_router(creations_router.router)
@@ -272,66 +253,52 @@ app.include_router(world_objects_router.router)
 app.include_router(destination_commissions_router.router)
 app.include_router(parties_router.router)
 app.include_router(echoes_router.router)
-from . import routes_npc_luna as npc_luna_router  # NPC depth + Luna autonomy
+from .routes import npc_luna as npc_luna_router  # NPC depth + Luna autonomy
 
 app.include_router(npc_luna_router.router)
-from . import routes_social
+from .routes import social as routes_social
 
 app.include_router(routes_social.router)
 
-from . import routes_room
+from .routes import room as routes_room
 
 app.include_router(routes_room.router)
 
-from . import routes_economy
+from .routes import economy as routes_economy
 
 app.include_router(routes_economy.router)
 
-from . import routes_fashion, routes_runway, routes_wardrobe
+from .routes import fashion as routes_fashion, runway as routes_runway, wardrobe as routes_wardrobe
+from .routes import fashion_system as routes_fashion_system
 
 app.include_router(routes_wardrobe.router)
 app.include_router(routes_fashion.router)
 app.include_router(routes_runway.router)
+app.include_router(routes_fashion_system.router)
 
-from . import routes_tryon, routes_velaris
+from .routes import tryon as routes_tryon, velaris as routes_velaris
 
 app.include_router(routes_tryon.router)
 app.include_router(routes_velaris.router)
 
-from . import routes_luna
+from .routes import luna as routes_luna
 
 app.include_router(routes_luna.router)
 
-from . import routes_furniture, routes_integration, routes_luna_state
+from .routes import furniture as routes_furniture, integration as routes_integration, luna_state as routes_luna_state
 
 app.include_router(routes_luna_state.router)
 app.include_router(routes_furniture.router)
 app.include_router(routes_integration.router)
 
-from . import routes_crafting, routes_inventory_state, routes_mall, routes_reconciliation
+from .routes import crafting as routes_crafting, inventory_state as routes_inventory_state, mall as routes_mall, reconciliation as routes_reconciliation
 
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)
 app.include_router(routes_crafting.router)
 app.include_router(routes_reconciliation.router)
 
-from . import (
-    routes_avatar,
-    routes_batisse,
-    routes_captures,
-    routes_collections,
-    routes_commissions,
-    routes_experiences,
-    routes_home,
-    routes_identity,
-    routes_luna_memory,
-    routes_meta,
-    routes_navigation,
-    routes_npcs,
-    routes_presence,
-    routes_vehicles,
-    routes_world,
-)
+from .routes import avatar as routes_avatar, batisse as routes_batisse, captures as routes_captures, collections as routes_collections, commissions as routes_commissions, experiences as routes_experiences, home as routes_home, identity as routes_identity, luna_memory as routes_luna_memory, meta as routes_meta, navigation as routes_navigation, npcs as routes_npcs, presence as routes_presence, vehicles as routes_vehicles, world as routes_world
 
 app.include_router(routes_luna_memory.router)
 app.include_router(routes_world.router)
@@ -345,16 +312,13 @@ app.include_router(routes_identity.router)
 app.include_router(routes_commissions.router)
 app.include_router(routes_vehicles.router)
 app.include_router(routes_npcs.router)
-from . import routes_npc_life
+from .routes import npc_life as routes_npc_life
 
 app.include_router(routes_npc_life.router)
 app.include_router(routes_experiences.router)
 app.include_router(routes_meta.router)
 app.include_router(routes_presence.router)
-from .routes_social import (  # helpers owned by the social router, used by presence/collections
-    _is_blocked,
-    _is_muted,
-)
+from .routes.social import _is_blocked, _is_muted
 
 
 def _json_safe(value: Any) -> Any:
@@ -403,6 +367,11 @@ async def studio_error_handler(_: Request, exc: creation_studio.StudioError) -> 
 
 @app.exception_handler(fashion_house.FashionError)
 async def fashion_error_handler(_: Request, exc: fashion_house.FashionError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(fashion_common.FashionSystemError)
+async def fashion_system_error_handler(_: Request, exc: fashion_common.FashionSystemError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 

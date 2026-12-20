@@ -18,7 +18,7 @@ import uuid
 
 import jwt
 
-from . import config
+from ..app import config
 
 TOKEN_TTL_SECONDS = 60
 TOKEN_ISSUER = "orvyne-gateway"  # noqa: S105  (JWT issuer, not a password)

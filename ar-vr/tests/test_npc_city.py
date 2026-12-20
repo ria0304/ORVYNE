@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 from app import auth, config, database
 from app.main import app
-from app.npc_friendship import PERSONAS, friendships_payload, process_talk
+from app.npc.friendship import PERSONAS, friendships_payload, process_talk
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app import npc_life, npc_runtime, npc_story
+from app.npc import devtools as npc_devtools, life as npc_life, presence as npc_presence, runtime as npc_runtime, story as npc_story
 
 
 def _npc(db, npc_id="lumi"):
@@ -147,3 +147,192 @@ def test_metrics_round_trip(db_session):
     npc_runtime.record_metric(npc, "tick_ms", 12.5)
     npc_runtime.record_metric(npc, "decisions", 3)
     assert npc_runtime.metrics_summary(npc) == {"tick_ms": 12.5, "decisions": 3}
+
+
+def test_lease_guarded_simulation_runs_on_one_gateway(db_session):
+    _npc(db_session)
+    npc_runtime.acquire_lease(db_session, "lumi", "gateway-a", now=100.0)
+    blocked = npc_runtime.simulate_with_lease(db_session, "lumi", "gateway-b", now=101.0, game_time=1.0)
+    assert blocked["simulated"] is False
+    assert blocked["owner"] == "gateway-a"
+    allowed = npc_runtime.simulate_with_lease(db_session, "lumi", "gateway-a", now=102.0, game_time=1.0)
+    assert allowed["simulated"] is True
+    assert allowed["version"] >= 1
+    assert npc_runtime.lease_status(db_session, "lumi", now=102.0)["active"] is False
+
+
+# ── Multi-gateway consistency ────────────────────────────────────────
+
+def test_presence_is_distributed_and_expires(db_session):
+    npc = _npc(db_session)
+    npc_presence.presence_update(npc, "gateway-a", now=100.0, region="centre", ttl=30)
+    npc_presence.presence_update(npc, "gateway-b", now=105.0, region="outer", ttl=30)
+    present = npc_presence.presence_list(npc, now=110.0)
+    assert [entry["gateway"] for entry in present] == ["gateway-a", "gateway-b"]
+    later = npc_presence.presence_list(npc, now=132.0)
+    assert [entry["gateway"] for entry in later] == ["gateway-b"]
+
+
+def test_gateway_handoff_requires_ownership(db_session):
+    npc = _npc(db_session)
+    npc_runtime.acquire_lease(db_session, npc.npc_id, "gateway-a", now=100.0, ttl=60)
+    refused = npc_presence.handoff_npc(db_session, npc.npc_id, from_gateway="gateway-b", to_gateway="gateway-c", now=110.0)
+    assert refused["handed_off"] is False
+    moved = npc_presence.handoff_npc(db_session, npc.npc_id, from_gateway="gateway-a", to_gateway="gateway-b", now=110.0)
+    assert moved["handed_off"] is True
+    assert npc_runtime.lease_status(db_session, npc.npc_id, now=110.0)["owner"] == "gateway-b"
+
+
+def test_region_handoff_is_recorded(db_session):
+    npc = _npc(db_session)
+    npc.current_place = "lane"
+    assert npc_presence.region_of("lane") == "centre"
+    outcome = npc_presence.handoff_region(npc, "riverside", now=1.0)
+    assert outcome["crossing"] is True
+    assert outcome["to"] == "outer"
+    assert npc.runtime["region_history"][-1]["destination"] == "riverside"
+    same = npc_presence.handoff_region(npc, "plaza", now=2.0)
+    assert same["crossing"] is False
+
+
+def test_state_conflict_resolution_and_merge():
+    local = {
+        "version": 2, "simulated_until": 5.0,
+        "memories": [{"id": "a"}, {"id": "b"}],
+        "relationships": {"x": {"trust": 0.9, "affection": 0.1, "interactions": 2, "kind": "friend"}},
+        "history": [{"day": 1}],
+    }
+    remote = {
+        "version": 1, "simulated_until": 9.0,
+        "memories": [{"id": "b"}, {"id": "c"}],
+        "relationships": {"x": {"trust": 0.2, "affection": 0.8, "interactions": 1, "kind": "stranger"}, "y": {"trust": 0.4}},
+        "history": [{"day": 2}],
+    }
+    assert npc_presence.resolve_state_conflict(local, remote)["winner"] == "local"
+    tied = {**local, "version": 7}
+    newer_remote = {**remote, "version": 7, "simulated_until": 12.0}
+    assert npc_presence.resolve_state_conflict(tied, newer_remote) == {
+        "winner": "remote", "reason": "simulated_until", "version": 7,
+    }
+    merged = npc_presence.merge_states(local, remote)
+    assert {memory["id"] for memory in merged["memories"]} == {"a", "b", "c"}
+    assert merged["relationships"]["x"] == {
+        "trust": 0.9, "affection": 0.8, "interactions": 2, "kind": "friend",
+    }
+    assert "y" in merged["relationships"]
+    assert len(merged["history"]) == 2
+
+
+def test_shared_movement_state_is_synchronised(db_session):
+    primary = _npc(db_session, "lumi")
+    replica = _npc(db_session, "lumi-copy")
+    primary.current_place = "cafe"
+    primary.current_activity = "eat"
+    primary.movement = {"journey": {"destination": "cafe"}, "arrivals": []}
+    outcome = npc_presence.sync_movement(primary, replica)
+    assert outcome["synced"] is True
+    assert replica.current_place == "cafe"
+    assert replica.current_activity == "eat"
+    assert replica.movement["journey"]["destination"] == "cafe"
+
+
+def test_reconnect_recovery_takes_over_a_stale_lease(db_session):
+    npc = _npc(db_session)
+    npc_runtime.acquire_lease(db_session, npc.npc_id, "crashed-gateway", now=100.0, ttl=10)
+    outcome = npc_presence.recover_simulation(
+        db_session, npc.npc_id, "gateway-b", game_time=2.0, now=200.0,
+    )
+    assert outcome["recovered"] is True
+    assert outcome["stale_owner"] == "crashed-gateway"
+    assert outcome["simulated"] is True
+    fresh = npc_life.load_or_create(db_session, npc.npc_id)
+    assert fresh.simulated_until == 2.0
+
+
+# ── Event sourcing and developer tools ──────────────────────────────
+
+def test_event_stream_can_be_published_and_applied(db_session):
+    npc = _npc(db_session)
+    first = npc_devtools.publish_event(npc, {"type": "activity", "payload": {"activity": "work", "place": "studio"}}, now=1.0)
+    second = npc_devtools.publish_event(npc, {"type": "mood", "payload": {"mood": 0.4}}, now=1.1)
+    assert (first["seq"], second["seq"]) == (1, 2)
+    pending = npc_devtools.consume_events(npc, since=1)
+    assert [event["seq"] for event in pending] == [2]
+    applied = npc_devtools.apply_pending_events(npc, handlers={
+        "activity": lambda state, payload: payload["activity"],
+        "mood": lambda state, payload: payload["mood"],
+    })
+    assert [entry["result"] for entry in applied["applied"]] == ["work", 0.4]
+
+
+def test_snapshot_and_replay_reconstruct_the_past(db_session):
+    npc = _npc(db_session)
+    npc.current_activity = "idle"
+    snapshot = npc_devtools.snapshot_state(npc)
+    npc_devtools.publish_event(npc, {"type": "activity", "payload": {"activity": "work", "place": "studio"}}, now=1.0)
+    npc_devtools.publish_event(npc, {"type": "version", "payload": {"version": 9}}, now=1.1)
+    replay = npc_devtools.replay_from_snapshot(snapshot, npc_devtools.event_history(npc))
+    assert replay["applied"] == 2
+    assert replay["view"]["current_activity"] == "work"
+    assert replay["view"]["version"] == 9
+    npc.version = 5
+    assert npc_devtools.restore_snapshot(npc, {**snapshot, "version": 4})["restored"] is False
+    assert npc_devtools.restore_snapshot(npc, {**snapshot, "version": 5})["restored"] is True
+
+
+def test_ai_budget_is_daily_and_consumed(db_session):
+    npc = _npc(db_session)
+    assert npc_devtools.consume_ai_budget(npc, now=1.1, limit=2)["allowed"] is True
+    assert npc_devtools.consume_ai_budget(npc, now=1.2, limit=2)["allowed"] is True
+    exhausted = npc_devtools.consume_ai_budget(npc, now=1.3, limit=2)
+    assert exhausted["allowed"] is False
+    assert exhausted["reason"] == "budget-exhausted"
+    tomorrow = npc_devtools.ai_budget(npc, now=2.1, limit=2)
+    assert tomorrow["remaining"] == 2
+
+
+def test_cache_and_rate_limits(db_session):
+    npc = _npc(db_session)
+    npc_devtools.cache_set(npc, "reply:hello", {"text": "hi"}, now=1.0, ttl_days=1.0)
+    assert npc_devtools.cache_get(npc, "reply:hello", now=1.5)["value"] == {"text": "hi"}
+    assert npc_devtools.cache_get(npc, "reply:hello", now=2.5)["hit"] is False
+    assert npc_devtools.rate_limit(npc, "dialogue", now=100.0, limit=2)["allowed"] is True
+    assert npc_devtools.rate_limit(npc, "dialogue", now=101.0, limit=2)["allowed"] is True
+    blocked = npc_devtools.rate_limit(npc, "dialogue", now=102.0, limit=2)
+    assert blocked["allowed"] is False
+    assert npc_devtools.rate_limit(npc, "dialogue", now=161.0, limit=2)["allowed"] is True
+
+
+def test_schedule_inspection_and_health_report(db_session):
+    npc = _npc(db_session)
+    schedule = npc_devtools.inspect_schedule(npc, now=0.5, hours=24.0)
+    assert schedule["segments"]
+    assert all("activity" in segment for segment in schedule["segments"])
+    health = npc_devtools.health_report(db_session, now=1.0)
+    assert health["npcs"] >= 1
+    assert health["healthy"] is True
+    npc.current_activity = "not-an-activity"
+    assert npc_runtime.detect_stuck(npc, now=1.0)["stuck"] is True
+
+
+def test_consistency_check_finds_divergent_copies(db_session):
+    from types import SimpleNamespace
+
+    first = SimpleNamespace(npc_id="lumi", version=3, current_activity="work", current_place="cafe", mood=0.4)
+    second = SimpleNamespace(npc_id="lumi", version=4, current_activity="sleep", current_place="home", mood=0.1)
+    report = npc_devtools.consistency_check([first, second])
+    assert report["consistent"] is False
+    assert report["divergent"][0]["npc_id"] == "lumi"
+    same = npc_devtools.consistency_check([first, first])
+    assert same["consistent"] is True
+
+
+def test_metrics_and_load_test(db_session):
+    npc = _npc(db_session)
+    measured = npc_devtools.measure(npc, "decide", lambda: npc_life.decide(npc, now=0.5))
+    assert measured["elapsed_ms"] >= 0.0
+    assert npc_runtime.metrics_summary(npc)["timings"]["decide"]
+    load = npc_devtools.load_test([npc], now=2.0, budget=2, rounds=2)
+    assert load["steps"] > 0
+    assert load["npcs"] == 1
+    assert len(load["rounds"]) == 2

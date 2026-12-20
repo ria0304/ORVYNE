@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, List
 
 import httpx
 
-from .. import config, metrics
+from ...app import config, metrics
 from ..request_context import downstream_headers
 
 # Well-known local ports -> stable service label for metrics.

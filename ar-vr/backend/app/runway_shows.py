@@ -14,8 +14,9 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from . import database, fashion_house
-from .game_scoring import score_outfit
+from ..app import database
+from .fashion import house as fashion_house
+from .game.scoring import score_outfit
 
 MAX_SHOWS_PER_HOST = 3
 MAX_ENTRIES = 24

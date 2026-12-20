@@ -7,12 +7,7 @@ from unittest.mock import patch
 import pytest
 import sqlalchemy
 from app import auth, config, database
-from app.luna_context import (
-    LUNA_CONTEXT_SCHEMA_VERSION,
-    ContextSource,
-    RetrievalStatus,
-    build_luna_context,
-)
+from app.luna.context import LUNA_CONTEXT_SCHEMA_VERSION, ContextSource, RetrievalStatus, build_luna_context
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -158,7 +153,7 @@ def test_legacy_world_context_includes_saved_looks_and_equipped_colours(monkeypa
     """The live (WYA-facing) Luna payload carries saved looks + equipped colours."""
     import json
 
-    from app.routes_luna import _luna_world_context
+    from app.routes.luna import _luna_world_context
 
     db = _db_session(monkeypatch, tmp_path)
     try:

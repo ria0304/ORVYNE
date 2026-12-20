@@ -16,21 +16,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import sqlalchemy
-from app import database, luna_memory
-from app import luna_proactive as lp
-from app.luna_proactive import (
-    COOLDOWN_SECONDS,
-    ProactiveEngine,
-    Suggestion,
-    get_proactive_config,
-    set_proactive_config,
-)
-from app.luna_tools import (
-    CONFIRMATION_TTL_SECONDS,
-    _hash_token,
-    consume_confirmation,
-    execute_tool,
-)
+from app import database
+from app.luna import memory as luna_memory
+from app.luna import proactive as lp
+from app.luna.proactive import COOLDOWN_SECONDS, ProactiveEngine, Suggestion, get_proactive_config, set_proactive_config
+from app.luna.tools import CONFIRMATION_TTL_SECONDS, _hash_token, consume_confirmation, execute_tool
 from sqlalchemy.orm import sessionmaker
 
 

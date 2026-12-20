@@ -22,7 +22,8 @@ from typing import Any
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 
-from . import database, inventory_service
+from ..app import database
+from .services import inventory_service
 
 INITIAL_CREDITS = 300
 MAX_CREDITS = 1_000_000

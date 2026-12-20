@@ -16,7 +16,8 @@ from typing import Any, Dict
 import httpx
 from fastapi import HTTPException
 
-from . import config, database, mall, progression_service, story_service
+from ..app import config, database, mall
+from .services import progression_service, story_service
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@ import io
 
 import pytest
 import trimesh
-from app import home_generation, home_glb_export
+from app.home import generation as home_generation, glb_export as home_glb_export
 
 
 def _starter() -> dict:

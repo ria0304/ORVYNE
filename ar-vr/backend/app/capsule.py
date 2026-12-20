@@ -18,10 +18,10 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import database
+from ..app import database
 from .auth import get_current_user
-from .game_scoring import classify_colour
-from .style_features import _award_xp, _profile, _rgb_of, _slot_of
+from .game.scoring import classify_colour
+from .style.features import _award_xp, _profile, _rgb_of, _slot_of
 
 router = APIRouter(prefix="/api/style", tags=["capsule-challenge"])
 

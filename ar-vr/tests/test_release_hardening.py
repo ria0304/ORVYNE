@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from app import auth, config, database, rate_limiter, routes_tryon
+from app import auth, config, database, rate_limiter
+from app.routes import tryon as routes_tryon
 from app.main import app
 from auth_support import ensure_account
 from fastapi import Request

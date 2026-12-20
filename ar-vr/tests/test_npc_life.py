@@ -6,8 +6,10 @@ nothing here mocks the simulation itself.
 
 from __future__ import annotations
 
+import copy
+
 import pytest
-from app import npc_life
+from app.npc import life as npc_life
 
 
 def _npc(db, npc_id="lumi", **kwargs):
@@ -26,6 +28,8 @@ def _snapshot(state) -> dict:
         "activity_until": state.activity_until,
         "last_decision": dict(state.last_decision),
         "decision_cooldowns": dict(state.decision_cooldowns),
+        "routine": copy.deepcopy(dict(state.routine)),
+        "objectives": copy.deepcopy([dict(entry) for entry in state.objectives]),
         "simulated_until": state.simulated_until,
         "history": list(state.history),
         "mood": state.mood,
@@ -404,3 +408,296 @@ def test_state_payload_is_inspectable(db_session):
     assert payload["last_decision"]["activity"] == npc.current_activity
     assert "personality" in payload and len(payload["personality"]) == len(npc_life.TRAITS)
     assert payload["memory_count"] == len(npc.memories)
+
+
+def test_crowds_shift_social_choices_by_personality(db_session):
+    npc = _npc(db_session)
+    crowd = [f"person-{index}" for index in range(10)]
+
+    def socialize_score() -> float:
+        decision = npc_life.decide(npc, now=0.5, nearby=crowd)
+        return next(candidate["score"] for candidate in decision["candidates"] if candidate["activity"] == "socialize")
+
+    snapshot = _snapshot(npc)
+    npc.personality = {**npc.personality, "introversion": 0.0}
+    extrovert = socialize_score()
+    _restore(npc, snapshot)
+    npc.personality = {**npc.personality, "introversion": 1.0}
+    introvert = socialize_score()
+    assert extrovert > introvert
+
+
+# ── Objectives, habits, intentions and event reactions ─────────────────
+
+def test_objective_lifecycle_is_persisted_and_remembered(db_session):
+    npc = _npc(db_session)
+    created = npc_life.set_objective(npc, "Save enough for a new bicycle", priority=0.6, now=1.0, steps=3)
+    objective_id = created["objective"]["id"]
+    assert npc_life.set_objective(npc, "Save enough for a new bicycle", now=1.1)["created"] is False
+    npc_life.progress_objective(npc, objective_id, 2, now=2.0)
+    assert npc_life.active_objectives(npc)[0]["progress"] == pytest.approx(2 / 3, abs=1e-3)
+    done = npc_life.progress_objective(npc, objective_id, 1, now=3.0)
+    assert done["completed"] is True
+    assert not npc_life.active_objectives(npc)
+    assert any("bicycle" in memory["content"] for memory in npc.memories)
+
+
+def test_abandoned_goal_is_kept_out_of_the_active_list(db_session):
+    npc = _npc(db_session)
+    objective_id = npc_life.set_objective(npc, "Learn the trumpet", now=1.0)["objective"]["id"]
+    result = npc_life.abandon_objective(npc, objective_id, reason="no time", now=2.0)
+    assert result["status"] == "abandoned"
+    assert npc_life.active_objectives(npc) == []
+    abandoned = [entry for entry in npc.objectives if entry["id"] == objective_id]
+    assert abandoned and abandoned[0]["abandoned_reason"] == "no time"
+
+
+def test_conflicting_goals_resolve_by_priority(db_session):
+    npc = _npc(db_session)
+    low = npc_life.set_objective(npc, "Open a second stall", target="market", priority=0.2, now=1.0)["objective"]["id"]
+    high = npc_life.set_objective(npc, "Renovate the market stall", target="market", priority=0.9, now=1.0)["objective"]["id"]
+    conflicts = npc_life.conflicting_objectives(npc)
+    assert conflicts and conflicts[0]["target"] == "market"
+    resolved = npc_life.resolve_objective_conflicts(npc, now=2.0)
+    assert resolved["resolved"]
+    entries = {entry["id"]: entry for entry in npc.objectives}
+    assert entries[low]["blocked_by"] == high
+    assert entries[high].get("blocked_by") is None
+
+
+def test_stale_goals_are_reviewed_and_abandoned(db_session):
+    npc = _npc(db_session)
+    npc_life.set_objective(npc, "Write a novel", now=0.0)
+    dropped = npc_life.review_objectives(npc, now=40.0, stale_days=30.0)
+    assert dropped
+    assert npc_life.active_objectives(npc) == []
+
+
+def test_habits_strengthen_with_repetition_and_decay(db_session):
+    npc = _npc(db_session)
+    for day in range(5):
+        npc_life.record_habit(npc, "hobby", hour=18, place="studio", now=float(day))
+    strong = npc_life.habit_strength(npc, "hobby", 18)
+    assert strong > 0.1
+    assert npc_life.habit_strength(npc, "hobby", 12) == 0.0
+    npc_life.decay_habits(npc, days=200.0, now=300.0)
+    assert npc_life.habit_strength(npc, "hobby", 18) == 0.0
+
+
+def test_habits_influence_decisions(db_session):
+    npc = _npc(db_session)
+    for day in range(12):
+        npc_life.record_habit(npc, "hobby", hour=12, place="studio", now=float(day))
+    decision = npc_life.decide(npc, now=0.5)
+    candidate = next((item for item in decision["candidates"] if item["activity"] == "hobby"), None)
+    assert candidate is not None
+    assert any("habit" in reason for reason in candidate["reasons"])
+
+
+def test_routine_evolves_and_old_routine_is_abandoned(db_session):
+    npc = _npc(db_session)
+    result = npc_life.evolve_routine(
+        npc, activity="work", place="studio", from_hour=9.0, to_hour=11.0,
+        days=("weekday",), reason="a promotion", now=27.0,
+    )
+    assert result["changed"] == ["weekday"]
+    window = [segment for segment in npc.routine["weekday"] if segment["from"] >= 9.0 and segment["to"] <= 11.0]
+    assert window and all(segment["activity"] == "work" and segment["place"] == "studio" for segment in window)
+    assert npc.routine["changes"][-1]["reason"] == "a promotion"
+    for day in range(4):
+        npc_life.record_habit(npc, "work", hour=9, place="studio", now=float(day))
+    abandoned = npc_life.abandon_routine(npc, "work", now=30.0, reason="retired")
+    assert abandoned["abandoned"] is True
+    assert not any(segment["activity"] == "work" for segment in npc.routine["weekday"])
+    assert npc_life.habit_strength(npc, "work", 9) == 0.0
+
+
+def test_interruption_saves_and_resumes_where_the_npc_was_going(db_session):
+    npc = _npc(db_session)
+    npc.current_activity = "shop"
+    npc.current_place = "market"
+    interrupted = npc_life.interrupt_activity(npc, now=2.0, reason="a crash", reaction="help")
+    assert interrupted["interrupted"]["activity"] == "shop"
+    assert npc.current_activity == "help"
+    intention = npc_life.current_intention(npc)
+    assert intention["activity"] == "shop" and intention["place"] == "market"
+    resumed = npc_life.resume_intention(npc, now=0.4)
+    assert resumed == {"resumed": True, "activity": "shop", "place": "market"}
+    assert npc.current_activity == "shop"
+    assert npc_life.current_intention(npc) is None
+
+
+def test_unexpected_event_interrupts_and_is_remembered(db_session):
+    npc = _npc(db_session)
+    npc.current_activity = "leisure"
+    npc.current_place = "park"
+    result = npc_life.react_to_event(npc, event="A fire broke out near the market", severity=0.9, now=4.0)
+    assert result["interrupted"] is True
+    assert result["response"] in ("help", "shelter")
+    assert npc.current_activity == result["response"]
+    assert any("fire" in memory["content"] for memory in npc.memories)
+    assert npc_life.current_intention(npc)["activity"] == "leisure"
+
+
+def test_brave_empathic_npc_helps_in_danger(db_session):
+    npc = _npc(db_session)
+    npc.personality = {**npc.personality, "confidence": 1.0, "emotional_stability": 1.0, "empathy": 1.0}
+    result = npc_life.react_to_event(npc, event="An accident in the lane", severity=0.8, now=4.0)
+    assert result["response"] == "help"
+
+
+def test_local_event_attendance_depends_on_personality(db_session):
+    npc = _npc(db_session)
+    event = {"title": "A festival in the plaza", "place": "plaza"}
+    npc.personality = {**npc.personality, "introversion": 0.0, "curiosity": 1.0}
+    npc.needs = {**npc.needs, "social": 0.0}
+    extrovert = npc_life.consider_local_event(npc, event, now=5.0)
+    npc_life.clear_intention(npc)
+    npc.personality = {**npc.personality, "introversion": 1.0, "curiosity": 0.0}
+    npc.needs = {**npc.needs, "social": 1.0}
+    introvert = npc_life.consider_local_event(npc, event, now=5.0)
+    assert extrovert["attend"] is True
+    assert extrovert["pull"] > introvert["pull"]
+
+
+def test_promises_are_tracked_and_settled(db_session):
+    npc = _npc(db_session)
+    promise = npc_life.make_promise(npc, to_id="orin", what="water the plants", due=5.0, now=1.0)
+    promise_id = promise["objective"]["id"]
+    assert promise["objective"]["due"] == 5.0
+    assert [entry["id"] for entry in npc_life.open_promises(npc, other_id="orin")] == [promise_id]
+    npc_life.ensure_relationship(npc, "orin")
+    warm = float(npc.relationships["orin"]["trust"])
+    settled = npc_life.settle_promise(npc, promise_id, kept=True, now=3.0)
+    assert settled["settled"] is True and settled["kept"] is True
+    assert float(npc.relationships["orin"]["trust"]) > warm
+    assert npc_life.open_promises(npc) == []
+
+
+def test_broken_promise_hurts_the_relationship(db_session):
+    npc = _npc(db_session)
+    promise_id = npc_life.make_promise(npc, to_id="mia", what="bring the fabric", now=1.0)["objective"]["id"]
+    npc_life.ensure_relationship(npc, "mia")
+    before = float(npc.relationships["mia"]["trust"])
+    npc_life.settle_promise(npc, promise_id, kept=False, now=4.0)
+    assert float(npc.relationships["mia"]["trust"]) < before
+
+
+def test_player_decisions_are_recalled_later(db_session):
+    npc = _npc(db_session)
+    npc_life.remember_player_decision(npc, player_id="player-1", decision="hired me at the cafe", outcome="good", now=2.0)
+    npc_life.remember_player_decision(npc, player_id="player-1", decision="left without paying", outcome="bad", now=3.0)
+    npc_life.remember_player_decision(npc, player_id="player-2", decision="offered a gift", now=4.0)
+    mine = npc_life.recall_player_decisions(npc, player_id="player-1", limit=5)
+    assert [entry["decision"] for entry in mine] == ["left without paying", "hired me at the cafe"]
+    assert len(npc_life.recall_player_decisions(npc)) == 3
+
+
+def test_friend_events_matter_more_when_closer(db_session):
+    npc = _npc(db_session)
+    npc_life.apply_social_event(npc, "close", "help", magnitude=5.0, now=0.0)
+    close = npc_life.remember_friend_event(npc, friend_id="close", what="Their shop opened", now=1.0)
+    distant = npc_life.remember_friend_event(npc, friend_id="stranger-9", what="Their shop opened", now=1.0)
+    by_id = {memory["id"]: memory for memory in npc.memories}
+    assert by_id[close["memory_id"]]["importance"] > by_id[distant["memory_id"]]["importance"]
+
+
+def test_location_visits_become_location_memories(db_session):
+    npc = _npc(db_session)
+    result = npc_life.remember_location_visit(npc, "studio", now=2.0, note="The studio smelled of paint.")
+    memory = next(m for m in npc.memories if m["id"] == result["memory_id"])
+    assert memory["kind"] == "location"
+    assert memory["subject"] == "studio"
+
+
+def test_risk_assessment_uses_memories_and_personality(db_session):
+    npc = _npc(db_session)
+    npc.personality = {**npc.personality, "risk_tolerance": 0.05, "confidence": 0.1, "ambition": 0.1}
+    npc.emotions = {**npc.emotions, "anxiety": 0.9, "fear": 0.9}
+    for index in range(3):
+        npc_life.remember_event(npc, kind="event", content=f"The river crossing went wrong {index}", day=1.0, valence=-0.8, importance=0.6)
+    cautious = npc_life.assess_risk(npc, "cross the river", stakes=0.8, now=2.0)
+    npc.personality = {**npc.personality, "risk_tolerance": 0.95, "confidence": 0.95, "ambition": 0.95}
+    npc.emotions = {**npc.emotions, "anxiety": 0.0, "fear": 0.0}
+    bold = npc_life.assess_risk(npc, "cross the river", stakes=0.8, now=2.0)
+    assert cautious["past_failures"] == 3
+    assert bold["appetite"] > cautious["appetite"]
+    assert bold["proceed"] is True
+
+
+def test_opportunity_assessment_rewards_goal_match(db_session):
+    npc = _npc(db_session)
+    npc_life.set_objective(npc, "Become a better baker", priority=1.0, now=0.0)
+    matched = npc_life.assess_opportunity(npc, {"title": "A baker needs an apprentice", "value": 0.8}, now=1.0)
+    unrelated = npc_life.assess_opportunity(npc, {"title": "A ferry ticket raffle", "value": 0.8}, now=1.0)
+    assert matched["goal_match"] > unrelated["goal_match"]
+    assert matched["score"] > unrelated["score"]
+
+
+def test_simulate_maintains_habits_and_objectives(db_session):
+    npc = _npc(db_session)
+    npc_life.set_objective(npc, "Finish the mural", now=0.0)
+    npc_life.simulate(npc, now=3.0)
+    assert npc.simulated_until == 3.0
+    assert npc_life.active_objectives(npc)
+
+
+# ── Hobbies ──────────────────────────────────────────────────────────
+
+def test_hobby_catalogue_covers_the_roadmap():
+    expected = {
+        "exercise", "running", "cooking", "reading", "gaming", "music", "dancing",
+        "painting", "photography", "swimming", "sports", "sightseeing",
+        "watching_performances", "attending_events", "visiting_friends",
+    }
+    assert expected <= set(npc_life.HOBBIES)
+    assert npc_life.available_hobbies() == sorted(npc_life.HOBBIES)
+
+
+def test_hobby_choice_is_deterministic_and_interest_aware(db_session):
+    npc = _npc(db_session)
+    npc.identity = {**npc.identity, "interests": ["painting", "music"]}
+    first = npc_life.choose_hobby(npc, now=2.0)
+    second = npc_life.choose_hobby(npc, now=2.0)
+    assert first == second
+    assert first in ("painting", "music")
+
+
+def test_weather_and_energy_steer_hobby_choice(db_session):
+    npc = _npc(db_session)
+    npc.personality = {**npc.personality, "discipline": 1.0, "risk_tolerance": 1.0}
+    clear = npc_life.choose_hobby(npc, now=2.0, weather="clear")
+    storm = npc_life.choose_hobby(npc, now=2.0, weather="storm")
+    assert storm not in npc_life.OUTDOOR_HOBBIES or clear == storm
+    npc.needs = {**npc.needs, "energy": 0.05}
+    tired = npc_life.choose_hobby(npc, now=2.0)
+    assert tired not in ("running", "sports", "swimming")
+
+
+def test_pursuing_a_hobby_records_practice_and_memory(db_session):
+    npc = _npc(db_session)
+    outcome = npc_life.pursue_hobby(npc, "reading", hours=2.0, now=3.0)
+    assert outcome["pursued"] is True
+    assert outcome["sessions"] == 1
+    assert npc_life.hobby_practice(npc)[0]["hours"] == 2.0
+    assert any("reading" in memory["content"] for memory in npc.memories)
+    unknown = npc_life.pursue_hobby(npc, "competitive napping", hours=1.0, now=4.0)
+    assert unknown == {"pursued": False, "reason": "unknown-hobby"}
+
+
+def test_social_hobby_involves_a_companion(db_session):
+    npc = _npc(db_session, "lumi")
+    friend = _npc(db_session, "orin")
+    outcome = npc_life.pursue_hobby(npc, "visiting_friends", hours=1.0, now=2.0, companions=[friend])
+    assert outcome["social"]["event"] == "chat"
+    assert npc.relationships["orin"]["interactions"] == 1
+
+
+def test_hobby_choice_is_exposed_in_decisions(db_session):
+    npc = _npc(db_session)
+    npc.needs = {**npc.needs, "fun": 0.0}
+    decision = npc_life.decide(npc, now=0.5)
+    if decision["activity"] == "hobby":
+        assert decision["hobby"] in npc_life.HOBBIES
+    else:
+        assert decision["hobby"] is None

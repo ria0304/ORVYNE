@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from app import database, npc_autonomy
+from app import database
+from app.npc import autonomy as npc_autonomy
 
 
 def _autonomy(db, user_id="autonomy-user", npc_id="lumi"):

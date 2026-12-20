@@ -1,5 +1,5 @@
-from app import fashion_culture
-from app.npc_friendship import PERSONAS
+from app.fashion import culture as fashion_culture
+from app.npc.friendship import PERSONAS
 
 
 def test_every_npc_has_a_stable_style_identity():

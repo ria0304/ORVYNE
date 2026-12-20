@@ -23,7 +23,7 @@ from typing import Any, Dict, Set
 
 from sqlalchemy.orm import Session
 
-from .models_accounts import Permission
+from .models.accounts import Permission
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ def _user_is_owner(db: Session, user_id: str, resource_type: str, resource_id: s
     """Check if the user is the owner of a resource (bypasses permission grid for efficiency)."""
     # Special cases: if the resource is an owned item, check ownership directly
     if resource_type == "inventory":
-        from .inventory_service import owns
+        from .services.inventory_service import owns
         return owns(db, user_id, resource_id)
     # A player's home, avatar and wardrobe are keyed by their own user id:
     # the owner needs no explicit permission grant to enter them.
@@ -161,7 +161,7 @@ def _user_is_owner(db: Session, user_id: str, resource_type: str, resource_id: s
 def _resource_belongs_to_user(db: Session, resource_type: str, resource_id: str, user_id: str) -> bool:
     """Check if a resource belongs to a user (for implicit permission)."""
     if resource_type == "inventory":
-        from .inventory_service import owns
+        from .services.inventory_service import owns
         return owns(db, user_id, resource_id)
     return False
 
@@ -198,7 +198,7 @@ def user_is_admin(db: Session, user_id: str) -> bool:
 
 def user_can_access_inventory(db: Session, user_id: str, item_id: str) -> bool:
     """Check if user can access a specific inventory item."""
-    from .inventory_service import owns
+    from .services.inventory_service import owns
     if owns(db, user_id, item_id):
         return True
     return check_resource_permission(db, user_id, "inventory", item_id, allowed_roles={"visitor", "collaborator", "owner"})
@@ -226,7 +226,7 @@ def user_can_view_marketplace_listing(db: Session, user_id: str, listing_id: str
 
 def user_can_purchase_marketplace(listing_id: str, buyer_id: str) -> bool:
     """Check if buyer can purchase a marketplace listing (public viewer + wallet check)."""
-    from . import database as db_mod
+    from ..app import database as db_mod
     db = db_mod.get_db_session()
     try:
         result = check_resource_permission(db, buyer_id, "marketplace_listing", listing_id, allowed_roles={"public_viewer"})
@@ -249,7 +249,7 @@ def user_can_social_action(db: Session, user_id: str, target_user_id: str, actio
     """Check if user can perform a social action on another user."""
     # Social actions include friend requests, gifting, trading, etc.
     # Check for friendship, blocking, muting first
-    from .models_accounts import Friendship, UserBlock, UserMute
+    from .models.accounts import Friendship, UserBlock, UserMute
     
     # If blocked, no social actions allowed
     block = db.query(UserBlock).filter(
@@ -410,7 +410,7 @@ def log_audit_event(event: AuditEvent, *, db: Session | None = None) -> None:
     transaction cannot roll it back. Failures are logged but never surface to
     break an otherwise successful operation.
     """
-    from . import metrics
+    from ..app import metrics
 
     log_level = logging.INFO if event.outcome == "success" else logging.WARNING
     logger.log(
@@ -431,7 +431,7 @@ def log_audit_event(event: AuditEvent, *, db: Session | None = None) -> None:
 
 
 def _audit_row(event: AuditEvent) -> Any:
-    from . import database
+    from ..app import database
 
     return database.AuditLog(
         event_type=event.event_type,
@@ -449,7 +449,7 @@ def _audit_row(event: AuditEvent) -> Any:
 def _persist_audit_event(event: AuditEvent, *, db: Session | None = None) -> bool:
     """Persist an audit event to the durable append-only store."""
     try:
-        from . import database
+        from ..app import database
 
         if db is not None:
             # Join the caller's transaction (see log_audit_event docstring).

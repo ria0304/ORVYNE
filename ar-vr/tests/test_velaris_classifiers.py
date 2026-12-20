@@ -170,7 +170,7 @@ class TrainedVelaris:
 
 
 def test_gateway_falls_back_to_cv_not_keywords(client: TestClient, monkeypatch):
-    monkeypatch.setattr("app.routes_velaris.get_velaris_service", lambda: UnavailableVelaris())
+    monkeypatch.setattr("app.routes.velaris.get_velaris_service", lambda: UnavailableVelaris())
     user = hdrs("velaris-cv-1")
     # Misleading text on purpose: the pixels say necklace.
     res = client.post("/api/velaris/classify-type", headers=user,
@@ -182,7 +182,7 @@ def test_gateway_falls_back_to_cv_not_keywords(client: TestClient, monkeypatch):
 
 
 def test_gateway_prefers_trained_cnn_when_available(client: TestClient, monkeypatch):
-    monkeypatch.setattr("app.routes_velaris.get_velaris_service", lambda: TrainedVelaris())
+    monkeypatch.setattr("app.routes.velaris.get_velaris_service", lambda: TrainedVelaris())
     user = hdrs("velaris-cv-2")
     res = client.post("/api/velaris/classify-type", headers=user, json={"image": necklace_image()})
     assert res.status_code == 200
@@ -190,7 +190,7 @@ def test_gateway_prefers_trained_cnn_when_available(client: TestClient, monkeypa
 
 
 def test_gateway_style_and_gemstone_endpoints_use_cv_when_cnn_unavailable(client: TestClient, monkeypatch):
-    monkeypatch.setattr("app.routes_velaris.get_velaris_service", lambda: UnavailableVelaris())
+    monkeypatch.setattr("app.routes.velaris.get_velaris_service", lambda: UnavailableVelaris())
     user = hdrs("velaris-cv-3")
     style = client.post("/api/velaris/classify-style", headers=user, json={"image": ornate_gold_image()})
     assert style.status_code == 200, style.text
@@ -205,7 +205,7 @@ def test_gateway_style_and_gemstone_endpoints_use_cv_when_cnn_unavailable(client
 
 
 def test_gateway_keyword_fallback_only_without_image(client: TestClient, monkeypatch):
-    monkeypatch.setattr("app.routes_velaris.get_velaris_service", lambda: UnavailableVelaris())
+    monkeypatch.setattr("app.routes.velaris.get_velaris_service", lambda: UnavailableVelaris())
     user = hdrs("velaris-cv-4")
     res = client.post("/api/velaris/classify-type", headers=user,
                       json={"image_description": "silver bracelet bangle"})

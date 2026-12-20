@@ -15,7 +15,8 @@ import time
 import uuid
 from typing import Any, Iterable
 
-from . import appearance_service, database, inventory_service, mall
+from .services import appearance_service, inventory_service
+from ..app import database, mall
 
 logger = logging.getLogger(__name__)
 

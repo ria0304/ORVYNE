@@ -289,7 +289,7 @@ class TestDownstreamFailures:
 
     def test_wardrobe_browse_service_down(self):
         """A WYA failure is a real HTTP error, never a 200 with an error string."""
-        with patch('app.routes_wardrobe.get_wya_token', return_value="tok"), \
+        with patch('app.routes.wardrobe.get_wya_token', return_value="tok"), \
              patch('app.services.wya_service.WYAService.get_wardrobe', new_callable=AsyncMock) as mock:
             mock.side_effect = Exception("Service unavailable")
             response = client_a.post("/api/wardrobe/browse")

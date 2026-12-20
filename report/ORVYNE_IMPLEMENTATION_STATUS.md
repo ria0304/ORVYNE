@@ -2,17 +2,17 @@
 
 **Environment**: local workspace, Python 3.12+, Node 22+, gateway `:8001`, frontend `:5173` (dev) / `:4173` (preview), BATISSE `:9001`, WYA `:9002`, TryOn `:9003`, VELARIS `:9004`.
 **Repository**: local monorepo. No remote services, deployments or GitHub operations are verified from this workspace.
-**Last recorded verification**: 2026-12-19 at HEAD `31960de` + uncommitted edits. Counts are a dated snapshot, not a live guarantee; re-run after the tree settles.
+**Last recorded verification**: 2026-12-19 (late) at HEAD `e7bcefd` + uncommitted edits. Counts are a dated snapshot, not a live guarantee; re-run after the tree settles.
 
 ## Current status
 
 | Area | State | Evidence |
 |---|---|---|
-| Gateway API | Green | Gateway pytest: **907 passed, 9 skipped** |
+| Gateway API | Green | Gateway pytest: **946 passed, 9 skipped** (plus 24 legacy P1 tests in `backend/app/tests`) |
 | Frontend unit tests | Green | Vitest: **1168 passed in 147 files** |
 | Frontend types + build | Green | `tsc --noEmit` and production build passed |
 | Python lint + types | Green | `ruff check .` clean repo-wide; `mypy` clean (159 modules) |
-| Targeted E2E | Green | Playwright smoke suite (destinations, multiplayer, presence, home-visit): **10 passed** |
+| Targeted E2E | Green | Playwright smoke suite (destinations, multiplayer, presence, home-visit): **10 passed**; this pass: `sso-home` **9 passed**, `account-recovery` **2 passed**, `creator-lifecycle` **1 passed**, `complete-player-journey` **1 passed**, `careers` **1 passed**, `home-visit` **1 passed** |
 | Full E2E suite | Not verified | Only targeted/smoke runs recorded; the full suite is not run on every change |
 | Redis presence transport | Unverified locally | Database outbox is the verified transport; the Redis adapter runs only where a broker exists (CI provisions one) |
 | Subproject suites | Green | WYA 76, VELARIS 53, TryOn 130, Luna Stylist 12, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, shared 7 |
@@ -38,8 +38,10 @@ Feature work is secondary to those gates until they are green.
 - UI register → title can still be slow while services are cold (the smoke suite passes on a warm harness; the full suite remains the arbiter).
 - Redis presence is exercised only where a broker is available (CI); local runs use the database outbox.
 - Downstream WYA/TryOn/VELARIS flows require those services to be running; unavailable services are reported honestly rather than faked.
+- Account recovery is implemented end to end (single-use expiring tokens, session revocation, audit events) and tested with a fake mail transport. Real email delivery needs `SMTP_HOST`/`SMTP_FROM` (and credentials) configured; without them the endpoint honestly answers 503. Real SMTP delivery was not verified here.
 - Multiplayer is partial: presence, social state and shared editing work; full movement sync between every scene is incomplete.
 - Avatar generation is parametric/photo-derived, not photogrammetry; VELARIS trained classifiers and live model providers are optional upgrades.
+- The eight cross-phase scenarios are automated against the gateway HTTP/DB layer (`ar-vr/tests/test_eight_scenarios.py`); full-browser equivalents are covered piecewise by targeted Playwright specs, not as one eight-scenario browser run.
 
 ## Related reports
 

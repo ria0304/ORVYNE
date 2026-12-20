@@ -4,6 +4,23 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-19 (late) — Cross-phase acceptance, marketplace refunds and account recovery
+
+Re-verification: gateway pytest **946 passed, 9 skipped**; legacy P1 suite **24 passed**; frontend Vitest **1168 passed in 147 files**; `tsc --noEmit` + production build **passed**; `ruff check` clean; `mypy` clean (159 modules). Playwright this pass: `sso-home` **9 passed**, new `account-recovery` **2 passed**, `creator-lifecycle` **1 passed**, `complete-player-journey` **1 passed**, `careers` **1 passed**, `home-visit` **1 passed**.
+
+### What changed
+- **Eight cross-phase scenarios automated** — `ar-vr/tests/test_eight_scenarios.py` drives the real gateway over HTTP and the real WebSocket server: living world + offline progression, full fashion purchase-to-appearance flow, NPC relationship/memory persistence and privacy, multiplayer home visit with disconnect/reconnect, creator lifecycle, Luna confirmation + execution, durable job failure/retry/crash recovery + ledger reconciliation, and returning-player state reload.
+- **Marketplace refunds and disputes (Phase 6.6 / Scenario 5)** — new `marketplace_refunds` table, `POST /api/marketplace/purchases/{id}/refund`, `GET /api/marketplace/refunds`, admin `POST /api/marketplace/refunds/{id}/resolve`. Approval returns credits through the ledger (idempotent transfer), revokes the buyer's inventory record and creation access, decrements the listing count, and keeps dispute history. Fixed a real bug found by the tests: repurchasing after a refund reused the old ledger idempotency key and granted the creation for free; purchase keys now include the refund cycle. Creator Panel exposes refund request + request status.
+- **Account recovery (Phase 1.1)** — `POST /api/auth/recover/request` and `/recover/confirm` with hashed single-use expiring tokens, generic non-enumerating responses, atomic consume, full session revocation + token-version bump, audit events, and honest 503 when SMTP is not configured. Login screen has the forgot-password and reset-code forms.
+- **Presence interest radius** — raised from 120 m to 200 m so a full destination stays visible while distant updates are still dropped; fixes `test_shared_activity_requires_proximity`.
+- **E2E helper repaired** — `openSignedIn` still wrote the retired localStorage token, so specs using it stalled at the login gate. It now seeds the gateway's httpOnly session cookie; this made `creator-lifecycle`, `complete-player-journey` and `careers` pass again.
+- **Type/lint cleanup** — fixed mypy errors in `world_simulation.set_luna_state`, unused import/noqa in `npc_autonomy`, and import ordering in `test_world_simulation`.
+
+### Remaining gaps after this entry (honest)
+- Real SMTP delivery for account recovery requires provider credentials; only the fake-transport path was verified.
+- Live WYA/TryOn/VELARIS services were not running here; those flows were verified through durable fallbacks and local deterministic endpoints, not live services.
+- Performance on mid-range hardware, mobile devices, Redis presence and the full Playwright suite remain open as listed in the status report.
+
 ## 2026-12-19 (evening) — Repo-wide repair sweep: gateway, frontend and subprojects green
 
 Re-verification this pass: gateway pytest **907 passed, 9 skipped**; frontend Vitest **1168 passed in 147 files**; `tsc --noEmit` + production build **passed**; targeted Playwright smoke (destinations, multiplayer, presence, home-visit) **10 passed**; repo-wide `ruff check .` and gateway `mypy` clean; subproject suites: WYA 76, VELARIS 53, TryOn 130, Luna Stylist 12, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, shared 7.

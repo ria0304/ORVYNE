@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
-
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from app import database, npc_depth, world_signals, world_simulation
 
 
@@ -153,12 +152,11 @@ def test_world_events_shift_npc_schedules():
 @pytest.fixture
 def event_client(tmp_path, monkeypatch):
     import sqlalchemy
-    from fastapi.testclient import TestClient
-    from sqlalchemy.orm import sessionmaker
-
     from app import auth, config
     from app.main import app
     from auth_support import ensure_account
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
 
     engine = sqlalchemy.create_engine(
         f"sqlite:///{tmp_path / 'world-event.db'}",

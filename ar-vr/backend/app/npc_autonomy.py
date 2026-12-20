@@ -25,7 +25,6 @@ import random
 from datetime import datetime, timezone
 from typing import Any, List, Optional, Tuple
 
-from . import database
 from .models_npc_depth import NpcDepthState
 
 logger = logging.getLogger(__name__)
@@ -392,7 +391,7 @@ class NpcAutonomy:
 
         try:
             self.db.commit()
-        except Exception:  # noqa: BLE001 - best-effort fallback must not abort the request
+        except Exception:  # best-effort fallback must not abort the request
             self.db.rollback()
             logger.warning("Failed to persist NPC autonomy day for %s/%s", self.user_id, self.npc_id, exc_info=True)
 

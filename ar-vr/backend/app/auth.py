@@ -1017,7 +1017,7 @@ def request_recovery(
             raise HTTPException(
                 status_code=503,
                 detail="The recovery email could not be sent; try again later",
-            )
+            ) from None
         log_audit_event(
             AuditEvent(
                 event_type="account_recovery_requested",

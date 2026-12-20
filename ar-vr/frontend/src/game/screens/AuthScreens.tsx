@@ -160,7 +160,7 @@ export function LoginPanel() {
           </button>
         )}
         {mode === 'recover' && (
-          <button type="button" className="ory-btn ory-btn--link" onClick={() => { setMode('reset'); setError(''); setNote('') }}>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode('reset'); setError(''); setNote('') }}>
             I already have a recovery code
           </button>
         )}

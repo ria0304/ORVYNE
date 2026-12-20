@@ -341,14 +341,16 @@ def set_luna_state(user_id: str, state: Dict[str, Any]) -> Dict[str, Any]:
         if row is None:
             row = database.WorldStates(user_id=user_id)
             db.add(row)
+        target: Any = row
         if isinstance(state, dict):
             if "weather" in state and state["weather"] in WEATHER_TYPES:
-                row.weather = str(state["weather"])
+                target.weather = str(state["weather"])
             if "season" in state and state["season"] in SEASONS:
-                row.season = str(state["season"])
+                target.season = str(state["season"])
             if "time_of_day" in state:
                 try:
-                    row.time_of_day = max(0.0, min(1.0, float(state["time_of_day"])))
+                    time_value = float(state["time_of_day"])
+                    target.time_of_day = max(0.0, min(1.0, time_value))
                 except (TypeError, ValueError):
                     pass
         db.commit()
@@ -367,27 +369,27 @@ def share_world_with_session(session_id: str) -> Dict[str, Any]:
 
 
 __all__ = [
-    "WorldSimulation",
-    "get_world_simulation",
-    "SECONDS_PER_REAL_MINUTE",
-    "MINUTES_PER_SIM_HOUR",
-    "SIM_HOURS_PER_SIM_DAY",
-    "SIM_DAYS_PER_SEASON",
-    "SEASONS",
-    "WEATHER_TYPES",
     "EVENT_TYPES",
-    "SHOP_RESTOCK_CYCLE",
-    "season_for_day",
-    "weather_for",
-    "event_for",
-    "world_event_status",
-    "join_world_event",
     "LUNA_CONTINUITY_ENABLED",
+    "MINUTES_PER_SIM_HOUR",
+    "SEASONS",
+    "SECONDS_PER_REAL_MINUTE",
+    "SHOP_RESTOCK_CYCLE",
+    "SIM_DAYS_PER_SEASON",
+    "SIM_HOURS_PER_SIM_DAY",
+    "WEATHER_TYPES",
+    "WorldSimulation",
+    "event_for",
     "get_luna_state",
-    "set_luna_state",
-    "save_world_state",
+    "get_world_simulation",
+    "join_world_event",
     "load_world_state",
+    "save_world_state",
+    "season_for_day",
+    "set_luna_state",
     "share_world_with_session",
+    "weather_for",
+    "world_event_status",
 ]
 
 

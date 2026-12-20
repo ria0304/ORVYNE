@@ -10,7 +10,18 @@ import { expect, type Page } from '@playwright/test'
  * ('Walk inside'), which no longer exists.
  */
 export async function openSignedIn(page: Page, token: string): Promise<void> {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
+  // Browser sessions live in the gateway's httpOnly cookie (the legacy
+  // localStorage token is no longer sent by api.ts). The cookie value is the
+  // access JWT, so seed the cookie for the gateway host in this context.
+  const gateway = new URL(process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001')
+  await page.context().addCookies([{
+    name: process.env.ORVYNE_AUTH_COOKIE_NAME || 'orvyne_session',
+    value: token,
+    domain: gateway.hostname,
+    path: '/',
+    httpOnly: true,
+    sameSite: 'Lax',
+  }])
   await page.goto('/')
 }
 

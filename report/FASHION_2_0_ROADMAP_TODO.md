@@ -6,9 +6,12 @@ This tracker follows the original Fashion System 2.0 roadmap section by section.
 Completed backend work lives in `ar-vr/backend/app/fashion/` (`wardrobe.py`,
 `industry.py`, `society.py`, `common.py`), persistence in
 `ar-vr/backend/app/models/fashion_system.py`, and the HTTP surface in
-`ar-vr/backend/app/routes/fashion_system.py`. Tests: `ar-vr/tests/test_fashion_system.py`
-(service level) and `ar-vr/tests/test_fashion_system_api.py` (routes and
-cross-system flows), plus the existing fashion/style suites (161 tests green).
+`ar-vr/backend/app/routes/fashion_system.py` and
+`ar-vr/backend/app/routes/fashion_professional.py`. Tests: `ar-vr/tests/test_fashion_system.py`
+(service level), `ar-vr/tests/test_fashion_system_api.py` (routes and
+cross-system flows) and `ar-vr/tests/test_fashion_professional.py` (licences,
+awards, agencies, styling, media, auctions, purchase holds), plus the existing
+fashion/style suites (94 tests green in the fashion subset).
 
 Honest scope note: this repository is a FastAPI gateway and a React/Three.js
 client. The items below marked backend-only are fully implemented as rules,
@@ -41,11 +44,11 @@ claimed.
 
 ## 5. Fashion brands and designer ecosystem
 - [x] Brand registry with identity, logos, aesthetics, price tiers, collections, reputation, followers, exclusivity, loyalty, campaigns, ownership acquisition and team roles.
-- [~] Full IP/licensing workflow is covered by reports, listing permissions and ownership records, not a legal licensing engine.
+- [x] IP/design ownership rules: ownership records, creator attribution, design licences (personal/commercial/exclusive with royalties), listing permissions and IP/counterfeit reports.
 
 ## 6. Player fashion designer career
 - [x] Designer profession, profiles, skill XP, ranks, specialisations, portfolio, beginner/professional/elite/icon progression, commissions with briefs, deadlines, revisions, feedback, approval, pricing, contracts, collaborations through sessions, reputation, income and milestones.
-- [~] Award ceremonies and showcases are covered by competitions and social editorials; the 3D fashion house is represented by brand records.
+- [x] Awards and showcases: honours are granted by event/competition hosts or admins, recorded per player and shown on profiles; brand records represent the fashion house.
 
 ## 7. Fashion studio and clothing creation
 - [x] Studio with levels, equipment, materials, employees, upgrades; production orders with material requirements, cost, capacity, progress, quality control, failure/delay handling; produced pieces enter ownership and the catalogue.
@@ -57,11 +60,11 @@ claimed.
 
 ## 9. Modelling career
 - [x] Model career track, portfolio page, runway awards, contracts and brand model roles.
-- [~] A standalone modelling-agency entity is not modelled; casting happens through show casting.
+- [x] Modelling agencies: player-owned agencies, applications with portfolios, owner review, rosters, bookings and agency reputation.
 
 ## 10. Styling career
 - [x] Stylist career track, contracts, styling sessions, portfolio, competition participation, brand stylist role.
-- [~] Dedicated celebrity/editorial styling request types beyond contracts.
+- [x] Dedicated styling requests for personal, event, celebrity, editorial, runway and wardrobe work, with briefs, preferences, budgets, submissions, feedback and approval.
 
 ## 11. Fashion photography and editorial
 - [x] Photo sessions with model consent, studio, setup (pose, expression, lighting, angle, background, lens, composition), frame capture, editorial publication, session history; AI composition advice.
@@ -92,11 +95,11 @@ claimed.
 
 ## 19. Fashion influencer and celebrity careers
 - [x] Influencer career track and specialisations, brand partnerships through campaigns, sponsored campaign records, contracts, engagement through posts/followers, reputation/progression and analytics through posts.
-- [~] Audience demographics and live-streaming are frontend/media integrations.
+- [x] Audience estimates (regions, age bands, engagement) and fashion livestreams with product showcases and mandatory sponsorship disclosure.
 
 ## 20. Fashion NPC ecosystem
 - [x] NPC fashion identities for designers, models, stylists, photographers, boutique owners, journalists, critics, influencers, students, buyers and customers; personal styles, wardrobes, budgets, shopping, occasion dressing, trend following, relationships, reactions to player outfits, recommendations, community snapshot and trend influence.
-- [~] NPC-owned boutiques/shows/collections as playable objects are not yet modelled.
+- [x] NPC-owned boutiques, runway shows and collections run on the shared world tables, advanced by a deterministic daily step.
 
 ## 21. Fashion destinations and locations
 - [x] Fashion location catalogue (shopping districts, boutiques, department stores, studios, schools, runway halls, exhibition halls, photo studios, agencies, HQ, tailors, manufacturing, vintage, museum, event space, VIP club, café) linked to existing world destinations where they exist.
@@ -104,7 +107,7 @@ claimed.
 
 ## 22. Fashion events and calendar
 - [x] Fashion week, launches, exhibitions, award ceremonies, showcases, competitions, auctions, sales, charity, parties, networking, workshops and education event kinds; player/NPC hosts, invitations, registration, attendance, results, history and calendar.
-- [~] Auction/sale settlement inside events is handled by the marketplace, not a separate auction house.
+- [x] Event auctions: hosts attach their listings as auction lots, bids are recorded against the reserve, and closing settles through the marketplace purchase path.
 
 ## 23. Advanced fashion physics and rendering
 - [~] The gateway provides fabric presets (weight/stiffness/damping), fit ease, cloth hints and LOD-friendly parameters; the actual cloth simulation, shaders and rendering are in the 3D client.
@@ -118,11 +121,11 @@ claimed.
 ## 25. Fashion ownership, permissions and creator protection
 - [x] Permanent clothing ownership, item and design ownership records, creator attribution, designer royalties (royalty split), resale/gift/trade permissions, limited collection records, design version tracking.
 - [x] Marketplace fraud protection and idempotent settlement, counterfeit/IP reporting, secure transactions, transaction history, dispute resolution with validated refunds, creator moderation tools and asset-review workflow.
-- [~] Stolen-account protection relies on the existing auth/session revocation and wallet audit trail; design licensing is expressed through listing permissions rather than a licensing contract engine.
+- [x] Stolen-account protection: moderator purchase holds/releases on completed sales plus the existing auth/session revocation and wallet audit trail; design licensing is a first-class contract record.
 
 ## 26. Fashion progression and achievements
 - [x] Fashion XP per role, designer/stylist/model/photographer/makeup-artist ranks, reputation, achievement catalogue and evaluator (fashion, collection, show, competition, boutique, creator, portfolio, historical), milestones and unlockable opportunities.
-- [~] Exclusive career reward items are represented by achievements/titles, not a separate cosmetic grant pipeline.
+- [x] Exclusive career reward items for professional/elite/icon ranks, granted once per role and rank into the unified inventory.
 
 ## 27. Fashion AI features
 - [x] Outfit suggestions, wardrobe organisation, colour coordination, style analysis, design inspiration, fashion assistant/stylist, trend analysis, collection planning, design feedback, customer support, NPC recommendations, judging assistance, outfit descriptions, lookbooks, photo composition, campaign copy, accessibility descriptions, content safety, consent/privacy controls and an explicit local fallback.

@@ -254,6 +254,7 @@ from .routes import creations as creations_router
 from .routes import echoes as echoes_router
 from .routes import marketplace as marketplace_router
 from .routes import memories as memories_router
+from .routes import multiplayer as multiplayer_router
 from .routes import pets as pets_router
 from .routes import photo_albums as albums_router
 from .routes import stories as stories_router
@@ -268,6 +269,7 @@ app.include_router(pets_router.router)
 app.include_router(albums_router.router)
 app.include_router(stories_router.router)
 app.include_router(world_objects_router.router)
+app.include_router(multiplayer_router.router)
 app.include_router(destination_commissions_router.router)
 app.include_router(parties_router.router)
 app.include_router(echoes_router.router)
@@ -288,6 +290,7 @@ app.include_router(routes_economy.router)
 
 from .routes import fashion as routes_fashion
 from .routes import fashion_photography as routes_fashion_photography
+from .routes import fashion_professional as routes_fashion_professional
 from .routes import fashion_system as routes_fashion_system
 from .routes import runway as routes_runway
 from .routes import wardrobe as routes_wardrobe
@@ -297,6 +300,7 @@ app.include_router(routes_fashion.router)
 app.include_router(routes_runway.router)
 app.include_router(routes_fashion_photography.router)
 app.include_router(routes_fashion_system.router)
+app.include_router(routes_fashion_professional.router)
 
 from .routes import tryon as routes_tryon
 from .routes import velaris as routes_velaris

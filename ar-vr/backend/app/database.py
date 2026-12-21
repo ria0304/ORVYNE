@@ -677,11 +677,13 @@ from .models.core import *  # noqa: F403
 from .models.creation import *  # noqa: F403
 from .models.echoes import *  # noqa: F403
 from .models.fashion import *  # noqa: F403
+from .models.fashion_professional import *  # noqa: F403
 from .models.fashion_system import *  # noqa: F403
 from .models.game import *  # noqa: F403
 from .models.inventory import *  # noqa: F403
 from .models.journey import *  # noqa: F403
 from .models.luna_state import *  # noqa: F403
+from .models.multiplayer import *  # noqa: F403
 from .models.npc_depth import *  # noqa: F403
 from .models.npc_life import *  # noqa: F403
 from .models.parties import *  # noqa: F403

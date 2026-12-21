@@ -596,3 +596,59 @@ def set_listing_permissions(
     row.permissions = document
     db.commit()
     return _listing_payload(row)
+
+
+def hold_market_purchase(
+    db: Session,
+    moderator_id: str,
+    listing_id: str,
+    *,
+    reason: Any = "",
+) -> Dict[str, Any]:
+    """Freeze a completed purchase while a stolen-account claim is reviewed."""
+    from ... import permissions
+
+    row = _listing_row(db, listing_id)
+    if not permissions.user_is_admin(db, moderator_id):
+        raise FashionSystemError(403, "Only a moderator can hold a purchase.")
+    if row.status == "held":
+        raise FashionSystemError(409, "That purchase is already on hold.")
+    if row.status not in ("sold", "refunded"):
+        raise FashionSystemError(409, "Only a completed purchase can be held.")
+    provenance = list(row.provenance or [])
+    provenance.append({
+        "event": "held", "by": moderator_id, "reason": clean_text(reason, 300),
+        "at": _iso(utcnow()),
+    })
+    row.provenance = provenance
+    row.status = "held"
+    db.commit()
+    db.refresh(row)
+    return _listing_payload(row)
+
+
+def release_market_purchase(
+    db: Session,
+    moderator_id: str,
+    listing_id: str,
+    *,
+    release: bool = True,
+) -> Dict[str, Any]:
+    """Release a held purchase back to sold, or mark it refunded after review."""
+    from ... import permissions
+
+    row = _listing_row(db, listing_id)
+    if not permissions.user_is_admin(db, moderator_id):
+        raise FashionSystemError(403, "Only a moderator can release a purchase.")
+    if row.status != "held":
+        raise FashionSystemError(409, "That purchase is not on hold.")
+    row.status = "sold" if release else "refunded"
+    provenance = list(row.provenance or [])
+    provenance.append({
+        "event": "released" if release else "refunded_marked",
+        "by": moderator_id, "at": _iso(utcnow()),
+    })
+    row.provenance = provenance
+    db.commit()
+    db.refresh(row)
+    return _listing_payload(row)

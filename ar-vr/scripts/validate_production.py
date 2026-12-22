@@ -27,7 +27,7 @@ import tempfile
 import time
 from pathlib import Path
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = Path(__file__).resolve().parent.parent / "backend"
 PY = sys.executable
 
 
@@ -153,7 +153,10 @@ finally:
             one, two = spawn("mp-a", "gw-a", f"mp-race-{run_id}", 32), spawn("mp-b", "gw-b", f"mp-race-{run_id}", 32)
             out_one, out_two = one.communicate()[0].split(), two.communicate()[0].split()
             assert out_one[0] == out_two[0], f"concurrent joins split instances: {out_one} vs {out_two}"
-            assert int(out_two[1]) == 2, f"lost population update: {out_two}"
+            # The process that reserves second observes population 2; the first
+            # legitimately observed 1 before the other joined. A lost update
+            # would leave both at 1.
+            assert max(int(out_one[1]), int(out_two[1])) == 2, f"lost population update: {out_one} {out_two}"
             solo_a, solo_b = spawn("mp-c", "gw-a", f"mp-solo-{run_id}", 1), spawn("mp-d", "gw-b", f"mp-solo-{run_id}", 1)
             solo_a_out, solo_b_out = solo_a.communicate()[0].split(), solo_b.communicate()[0].split()
             assert solo_a_out[0] != solo_b_out[0], "capacity-1 destination must isolate instances"

@@ -45,6 +45,7 @@ build/
 .coverage
 htmlcov/
 .ruff_cache/
+.pytest-tmp/pytest-of-user/
 
 # Frontend tooling
 .vite/

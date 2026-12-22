@@ -1,9 +1,5 @@
 <div align="center">
 
-# ORVYNE
-
-**A personal virtual world built around your own home.**
-
 [![GitHub](https://img.shields.io/badge/GitHub-ORVYNE-black?style=flat-square&logo=github)](https://github.com/ria0304/ORVYNE)
 <img src="https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript-blue?style=flat-square&logo=react" />
 <img src="https://img.shields.io/badge/Backend-FastAPI-green?style=flat-square&logo=fastapi" />
@@ -12,23 +8,33 @@
 <a href="https://github.com/ria0304/ORVYNE/actions/workflows/ci.yml"><img src="https://github.com/ria0304/ORVYNE/actions/workflows/ci.yml/badge.svg" alt="ORVYNE CI" /></a>
 <img src="https://img.shields.io/badge/Status-Active%20Development-orange?style=flat-square" />
 
-</div>
+# ORVYNE
+
+**A personal virtual world built around your own home.**
+
+**Upload your floor plan. Walk your home. Wear your wardrobe. Design your jewellery. Live your story.**
 
 ORVYNE turns a real floor plan into a walkable 3D home and connects that home to your wardrobe, virtual try-on, jewellery design, and Luna — an AI companion who lives in the world with you. One ORVYNE account carries you from "my floor plan" to "my wardrobe on my avatar in my home, on my street, in my city".
 
+</div>
+
+---
+
 > **Status: Active development.** Implementation status and test results live in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
-## What is ORVYNE?
+## The Problem
+
+Home planners, wardrobe apps, virtual fitting rooms, jewellery designers and AI companions were each built to solve one slice of a person's life — and none of them talk to each other. You still plan a room in one tool, pick an outfit in another, preview it in a third, and share the result in a fourth, with your identity, your purchases and your taste scattered across all of them.
+
+Nothing in that stack starts from the place you actually live, and nothing remembers you between tools: the room you planned, the clothes you own and the companion who knows you are three disconnected accounts.
+
+## The Solution
+
+ORVYNE stitches those slices together around the two things they all ultimately refer to: **your home** and **your avatar**. Your own floor plan becomes the stage. Your wardrobe hangs in that home. Your outfit is worn by that avatar — at home, on your street, in a fitting room, and in front of other players. Every purchase, scan, gift and creation lands in one ownership record, so "what you own" means the same thing in every room of the world. And Luna — who knows your morning briefing, your colour season and your neighbours' birthdays — lives alongside you in all of it, not in a chat window off to the side.
 
 **ORVYNE is a personal virtual world that starts from your real home.** You upload a floor plan, and ORVYNE converts it into a walkable 3D version of your space. Around that home it builds a fashion-and-lifestyle universe: your wardrobe, a fitting room, a jewellery studio, a living street and city to explore, and **Luna**, an AI assistant who accompanies you everywhere in the world.
 
 It is **one continuous world**, served by six independently maintained projects coordinated by one gateway (`ar-vr/`), so a single account spans planning, dressing, designing, socialising and creating. You experience one product, not a menu of services.
-
-### Why ORVYNE exists
-
-Home planners, wardrobe apps, virtual fitting rooms, jewellery designers and AI companions were each built to solve one slice of a person's life — and none of them talk to each other. You still plan a room in one tool, pick an outfit in another, preview it in a third, and share the result in a fourth, with your identity, your purchases and your taste scattered across all of them.
-
-ORVYNE stitches those slices together around the two things they all ultimately refer to: **your home** and **your avatar**. Your own floor plan becomes the stage. Your wardrobe hangs in that home. Your outfit is worn by that avatar — at home, on your street, in a fitting room, and in front of other players. Every purchase, scan, gift and creation lands in one ownership record, so "what you own" means the same thing in every room of the world. And Luna — who knows your morning briefing, your colour season and your neighbours' birthdays — lives alongside you in all of it, not in a chat window off to the side.
 
 The six projects stay deliberately independent underneath: each keeps its own API, database and logic, and the gateway coordinates them behind your single ORVYNE identity. If a downstream service is unavailable, ORVYNE says so plainly instead of faking a preview or a mesh.
 
@@ -36,7 +42,9 @@ The six projects stay deliberately independent underneath: each keeps its own AP
 
 You arrive to find the Lane at dusk, your avatar as you left her — outfit, parked cruiser and all. Luna's morning card already knows today's weather and suggests a palette; your neighbours are out on their schedules, one of them commenting on the coat you wore yesterday. A boutique mission asks for a look with a particular brief: you pull pieces from your wardrobe rail, step into the fitting room to see them move, and present the look at the boutique stage for its rating. Your cruiser takes you across town to the Jewellery District, where you design a necklace in the workshop, buy the piece, and wear it — the same necklace your friend sees when she visits your home later, where (as a trusted collaborator) she rearranges the sofa you keep meaning to move. Evening brings a dance-floor night with the neighbourhood, and as you log off the Book of Fate turns another page — not because a timer fired, but because you actually lived that chapter.
 
-### The idea in one journey
+---
+
+## The idea in one journey
 
 | Step | You do | ORVYNE uses |
 |---|---|---|
@@ -64,7 +72,9 @@ flowchart LR
 
 Every step feeds the next: the home you furnish is dressed from the wardrobe you filled, worn by the avatar you shaped, seen by the friends you invite home.
 
-### The world you live in
+---
+
+## The world you live in
 
 - **Your home** — generated from your floor plan, furnished by you, with paint, floors and lighting you control. It persists, down to where you parked and what time of day it is.
 - **Your street and city** — one continuous walkable world: the Lane outside your door connects to avenues of shops, studios and venues you step into through their doors without loading screens. Neighbours keep schedules, remember your outfits, and talk back.
@@ -86,7 +96,7 @@ flowchart TB
     IN --> PRES
 ```
 
-**How the world fits together.** There is no lobby-and-loading-screen structure: your home opens onto the Lane, the Lane runs into avenues, and every venue stands physically behind its own street facade — you walk through its door and the interior is already there, rendered in the same scene, with your exact position, heading, outfit, Luna and parked car preserved across the threshold (and across reloads). Presence is scoped to where you actually are — the city, someone's home, a specific venue, or a studio being co-edited — so you only ever see, hear and chat with the people who share your space. Everyone in that space moves through one shared propulsion system: a server clock for the day, a shared navigation grid for neighbours, venue staff, Luna and pets alike, and persistent venue inhabitants who remember you between visits. Your creations, once published, take their place on the same streets as permanent facades other residents can walk into.
+**How the world fits together.** There is no lobby-and-loading-screen structure: your home opens onto the Lane, the Lane runs into avenues, and every venue stands physically behind its own street facade — you walk through its door and the interior is already there, rendered in the same scene, with your exact position, heading, outfit, Luna and parked car preserved across the threshold (and across reloads). Presence is scoped to where you actually are — the city, someone's home, a specific venue, or a studio being co-edited — so you only ever see, hear and chat with the people who share your space. Presence is coordinated across gateway processes through a shared event outbox, so the same world stays connected when more than one gateway serves it, and sessions held by an unresponsive gateway are adopted by a healthy one. Everyone in that space moves through one shared propulsion system: a server clock for the day, a shared navigation grid for neighbours, venue staff, Luna and pets alike, and persistent venue inhabitants who remember you between visits. Your creations, once published, take their place on the same streets as permanent facades other residents can walk into.
 
 ### Who it is for
 
@@ -343,11 +353,15 @@ INTEGRATION_JWT_SECRET=replace-with-a-long-random-local-development-secret
 DATABASE_URL=sqlite:///./arvr_integration.db
 CORS_ORIGINS=http://localhost:2000,http://127.0.0.1:2000,http://localhost:5173,http://127.0.0.1:5173
 LUNA_CHAT_MODE=live   # or mock
+ORVYNE_INSTANCE_ID=                # stable identity per gateway process (multi-gateway)
+ORVYNE_DELIVERY_ID=                # unique durable consumer identity per worker
+REDIS_URL=                         # optional low-latency presence transport
 ```
 
 Notes:
 - Outside development, `INTEGRATION_JWT_SECRET` must be a real high-entropy secret.
 - `DATABASE_URL` is relative to the gateway launch directory unless absolute.
+- When more than one gateway serves the same database, set a stable `ORVYNE_INSTANCE_ID` per process and a unique `ORVYNE_DELIVERY_ID` per worker: the presence delivery journal is keyed by that identity, so a restart resumes where it left off instead of skipping the events produced while it was down. `REDIS_URL` only adds a lower-latency session transport — the database outbox stays authoritative, so a broker outage cannot lose or renumber events.
 - Frontend uses `VITE_API_URL` when the gateway is not at `http://127.0.0.1:8001`.
 
 ---
@@ -427,6 +441,8 @@ There is no automated deployment for ORVYNE as a whole yet; image publishing and
 - Improve photo-derived avatar reconstruction and garment fit.
 - Finish CD: image publishing, E2E in CI, staging/production deploys.
 - Re-run and record a clean full regression with live downstream services where available.
+
+The prioritized remaining work is tracked in [`report/ORVYNE_ROADMAP.md`](report/ORVYNE_ROADMAP.md).
 
 ---
 

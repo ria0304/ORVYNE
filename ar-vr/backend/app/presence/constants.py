@@ -5,6 +5,10 @@ import math
 import re
 
 MAX_CHAT_CHARS = 280
+# A socket that cannot accept one message within this budget is treated as a
+# dead consumer: it is dropped instead of stalling fan-out for every other
+# player in the scope.
+SEND_TIMEOUT_SECONDS = 10.0
 MAX_COMPANION_NAME = 24
 WORLD_LIMIT = 1000.0
 MIN_POSITION_Y = -5.0

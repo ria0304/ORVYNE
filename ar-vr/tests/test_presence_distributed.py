@@ -749,3 +749,141 @@ def test_concurrent_players_across_gateways_converge(db_session):
             assert sorted(received) == sorted(set(everyone) - {user_id}), "each player sees every other player's update exactly once"
 
     asyncio.run(scenario())
+
+
+def test_cross_worker_chat_respects_the_delivery_filter(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        blocked_ws, open_ws = FakeSocket(), FakeSocket()
+        await hub_a.join("blocked", blocked_ws, scope="mall")
+        await hub_a.join("open", open_ws, scope="mall")
+        await hub_b.join("sender", FakeSocket(), scope="mall")
+        hub_a.delivery_filter = lambda sender, recipient, kind: (sender, recipient) != ("sender", "blocked")
+        bridge_a = make_bridge(hub_a, store)
+
+        await hub_b.publish(
+            {"type": "chat", "user_id": "sender", "message": "hi"},
+            exclude="sender", scope="mall", kind="chat",
+        )
+        await bridge_a.pump(now=0)
+
+        assert blocked_ws.drain() == [], "a muted/blocked sender must not reach the recipient"
+        assert [message["type"] for message in open_ws.drain()] == ["chat"]
+
+    asyncio.run(scenario())
+
+
+def test_cross_worker_updates_respect_interest_radius(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        near_ws = FakeSocket()
+        await hub_a.join("near", near_ws, scope="mall")
+        await hub_a.update("near", player_payload("near", x=0))
+        await hub_b.join("mover", FakeSocket(), scope="mall")
+        bridge_a = make_bridge(hub_a, store)
+
+        far = await hub_b.update("mover", player_payload("mover", x=500))
+        await hub_b.publish({"type": "update", "player": far}, exclude="mover", scope="mall", kind="update")
+        await bridge_a.pump(now=0)
+        assert near_ws.drain() == [], "updates beyond the interest radius are not delivered"
+
+        hub_b._players["mover"].updated_at = time.time() - 30
+        close = await hub_b.update("mover", player_payload("mover", x=10))
+        await hub_b.publish({"type": "update", "player": close}, exclude="mover", scope="mall", kind="update")
+        await bridge_a.pump(now=0)
+        updates = [message for message in near_ws.drain() if message.get("type") == "update"]
+        assert [message["player"]["position"]["x"] for message in updates] == [10]
+
+    asyncio.run(scenario())
+
+
+def test_activity_join_converges_after_cross_worker_cas_conflict(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        for hub, user_id in ((hub_a, "host"), (hub_b, "guest-a"), (hub_a, "guest-b")):
+            await hub.join(user_id, FakeSocket(), scope="mall")
+            await hub.update(user_id, player_payload(user_id, x=0))
+
+        started, error = await hub_a.start_activity("host", "dance_circle", "mall")
+        assert error is None
+        activity_id = started["activity_id"]
+
+        joined_b, error = await hub_b.join_activity("guest-a", activity_id)
+        assert error is None
+        assert {p["user_id"] for p in joined_b["participants"]} == {"host", "guest-a"}
+
+        # hub_a still holds the pre-join copy; its join must hit the CAS
+        # conflict, reload the stored truth and retry instead of dropping guest-a.
+        joined_a, error = await hub_a.join_activity("guest-b", activity_id)
+        assert error is None
+        assert {p["user_id"] for p in joined_a["participants"]} == {"host", "guest-a", "guest-b"}
+
+        stored = store.get_activity(activity_id)
+        assert stored["version"] == 3
+        assert set(stored["participants"]) == {"host", "guest-a", "guest-b"}
+
+    asyncio.run(scenario())
+
+
+def test_same_user_insert_race_converges_on_the_winner(db_session, monkeypatch):
+    from app import database
+
+    store = DatabasePresenceStore()
+    first = store.upsert_session(
+        user_id="shared", scope="mall", instance_id="winner", display_name="Winner", state={},
+    )
+
+    reads = {"count": 0}
+
+    class StaleReadQuery:
+        def __init__(self, query):
+            self._query = query
+
+        def filter_by(self, **kwargs):
+            return StaleReadQuery(self._query.filter_by(**kwargs))
+
+        def first(self):
+            if reads["count"] == 0:
+                reads["count"] += 1
+                return None  # this gateway read before the winner committed
+            return self._query.first()
+
+        def __getattr__(self, name):
+            attr = getattr(self._query, name)
+            if not callable(attr):
+                return attr
+
+            def delegated(*args, **kwargs):
+                result = attr(*args, **kwargs)
+                return StaleReadQuery(result) if hasattr(result, "filter_by") else result
+
+            return delegated
+
+    class StaleReadSession:
+        def __init__(self, session):
+            self._session = session
+
+        def query(self, *args, **kwargs):
+            return StaleReadQuery(self._session.query(*args, **kwargs))
+
+        def __getattr__(self, name):
+            return getattr(self._session, name)
+
+    real_factory = database.get_db_session
+    monkeypatch.setattr(database, "get_db_session", lambda: StaleReadSession(real_factory()))
+
+    info = store.upsert_session(
+        user_id="shared", scope="city", instance_id="challenger", display_name="Challenger", state={"x": 1},
+    )
+
+    assert info == {"session_id": first["session_id"], "previous_instance": "winner"}
+    row = store.recent_session("shared")
+    assert row["instance_id"] == "challenger"
+    assert row["scope"] == "city"
+    assert row["state"] == {"x": 1}

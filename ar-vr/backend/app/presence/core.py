@@ -53,6 +53,7 @@ from .constants import MAX_YAW as MAX_YAW
 from .constants import MIN_POSITION_Y as MIN_POSITION_Y
 from .constants import PET_ACCESSORIES as PET_ACCESSORIES
 from .constants import PET_SPECIES as PET_SPECIES
+from .constants import SEND_TIMEOUT_SECONDS as SEND_TIMEOUT_SECONDS
 from .constants import SPEED_GUARD_WINDOW_S as SPEED_GUARD_WINDOW_S
 from .constants import SPEED_SLACK_M as SPEED_SLACK_M
 from .constants import WORLD_LIMIT as WORLD_LIMIT
@@ -143,7 +144,8 @@ class PresenceHub(ActivityMixin):
     instances so users on different processes see each other.
     """
 
-    def __init__(self, instance_id: Optional[str] = None, store: Any = None) -> None:
+    def __init__(self, instance_id: Optional[str] = None, store: Any = None, send_timeout: Optional[float] = None) -> None:
+        self._send_timeout = float(send_timeout) if send_timeout else SEND_TIMEOUT_SECONDS
         configured_instance = instance_id or os.environ.get("ORVYNE_INSTANCE_ID", "").strip()
         # An ephemeral id is fine for routing sockets, but it must never become
         # a durable consumer identity: after a restart it would look like a new
@@ -558,7 +560,14 @@ class PresenceHub(ActivityMixin):
             player = self._players.get(user_id)
             if player is None: continue
             try:
-                await websocket.send_json(message)
+                await asyncio.wait_for(websocket.send_json(message), timeout=self._send_timeout)
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "Dropping slow websocket for user %s after %.1fs send timeout",
+                    user_id,
+                    self._send_timeout,
+                )
+                dead.append((user_id, player.scope if player is not None else None))
             except Exception as e:
                 logger.warning("Failed to send websocket message to user %s: %s", user_id, e, exc_info=True)
                 dead.append((user_id, player.scope if player is not None else None))
@@ -592,7 +601,14 @@ class PresenceHub(ActivityMixin):
         dead: List[str] = []
         for uid, ws in local:
             try:
-                await ws.send_json(message)
+                await asyncio.wait_for(ws.send_json(message), timeout=self._send_timeout)
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "Dropping slow websocket for user %s after %.1fs send timeout",
+                    uid,
+                    self._send_timeout,
+                )
+                dead.append(uid)
             except Exception:  # noqa: BLE001 - drop dead targeted sockets best-effort
                 dead.append(uid)
         for uid in dead:

@@ -33,6 +33,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, text, update
+from sqlalchemy.exc import IntegrityError
 
 from .. import database
 
@@ -185,7 +186,26 @@ class DatabasePresenceStore(PresenceStore):
                 row.state = state
                 row.heartbeat_epoch = now
                 row.closed_epoch = None
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                # Another gateway inserted this user's row between our read and
+                # our insert. Converge on the winner's row instead of dropping
+                # the session (user_id is unique).
+                db.rollback()
+                row = db.query(database.PresenceSessions).filter_by(user_id=user_id).first()
+                if row is None:
+                    raise
+                previous_instance = (
+                    row.instance_id if row.closed_epoch is None and row.instance_id != instance_id else None
+                )
+                row.scope = scope
+                row.instance_id = instance_id
+                row.display_name = display_name
+                row.state = state
+                row.heartbeat_epoch = now
+                row.closed_epoch = None
+                db.commit()
             return {"session_id": row.session_id, "previous_instance": previous_instance}
         finally:
             db.close()

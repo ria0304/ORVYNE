@@ -55,6 +55,7 @@ from .services import (  # noqa: F401
     wya_service,
 )
 from .style import features as style_router
+from .world import history as world_history  # noqa: F401 - registers history/snapshot job handlers
 from .world import objects as world_objects
 from .world import sessions as world_sessions
 
@@ -77,6 +78,17 @@ async def lifespan(_: FastAPI):
     config.ensure_dirs()
     database.init_db()
     logger.info("ar-vr integration service starting up (v%s)", config.APP_VERSION)
+
+    # Recovery: prune expired world history and close version rows left behind
+    # by a crashed gateway before any worker starts processing new outbox jobs.
+    try:
+        recovery_db = database.get_db_session()
+        try:
+            world_history.reconcile_on_startup(recovery_db)
+        finally:
+            recovery_db.close()
+    except Exception:
+        logger.warning("World history reconciliation skipped", exc_info=True)
 
     # Initialize service singletons
     from app.services.batisse_service import get_batisse_service

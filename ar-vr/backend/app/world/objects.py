@@ -21,6 +21,7 @@ Object keys are stable identifiers chosen by the scene (for example
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from datetime import datetime, timezone
@@ -31,6 +32,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import database
+
+logger = logging.getLogger(__name__)
 
 MAX_OBJECT_KEY = 120
 MAX_LOCATION = 80
@@ -330,6 +333,22 @@ def interact(
             if int(result.rowcount or 0) == 1:
                 db.commit()
                 db.refresh(row)
+                try:
+                    from . import history
+
+                    history.enqueue_world_change(
+                        db, owner, "object",
+                        {
+                            "object_key": row.object_key,
+                            "kind": row.kind,
+                            "state": dict(row.state or {}),
+                            "version": int(row.interaction_count or 0),
+                        },
+                        changed_by=user_id,
+                        reason=f"action:{action}",
+                    )
+                except Exception:  # history is best-effort, never blocks interaction
+                    logger.warning("object history enqueue skipped", exc_info=True)
                 return {**_row_payload(row), "action": action, "available_actions": list(definition["actions"]), **extra}
             db.rollback()
         raise WorldObjectError(409, "The object changed concurrently; please retry")

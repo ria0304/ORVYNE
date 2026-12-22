@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -187,6 +188,24 @@ class WorldStates(Base):
     # Living-world simulation: last refresh and the current scheduled event.
     sim_last_at = Column(DateTime(timezone=True), nullable=True)
     active_event = Column(JSON, nullable=False, default=dict)
+    # World persistence (optimistic concurrency + snapshot metadata).
+    world_state_version = Column(Integer, nullable=False, default=0, server_default="0")
+    world_state_snapshot = Column(String(128), nullable=False, default="incremental", server_default="incremental")
+    world_state_last_snapshot_at = Column(DateTime(timezone=True), nullable=True)
+    # World events / player impact / memory / environment / economy bookkeeping.
+    last_event_claimed_at = Column(DateTime(timezone=True), nullable=True)
+    total_events_participated = Column(Integer, nullable=False, default=0, server_default="0")
+    event_attendance_quality = Column(String(16), nullable=True)
+    total_player_contributions = Column(Integer, nullable=False, default=0, server_default="0")
+    last_contribution_at = Column(DateTime(timezone=True), nullable=True)
+    world_timeline_offset = Column(Integer, nullable=False, default=0, server_default="0")
+    historical_snapshot_hash = Column(String(64), nullable=True)
+    environmental_quality = Column(String(32), nullable=False, default="good", server_default="good")
+    last_environmental_update = Column(DateTime(timezone=True), nullable=True)
+    world_economy_version = Column(Integer, nullable=False, default=0, server_default="0")
+    last_economy_update = Column(DateTime(timezone=True), nullable=True)
+    admin_notes = Column(Text, nullable=True)
+    last_admin_action = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 class VehicleSessions(Base):

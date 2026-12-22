@@ -168,6 +168,8 @@ class WorldSimulation:
 
         previous = _as_utc(getattr(row, "sim_last_at", None))
         current_key = (day_index, segment)
+        before = {"weather": row.weather, "season": row.season, "time_of_day": row.time_of_day}
+        segment_changed = False
         if previous is None:
             # First contact: adopt the world as the player left it, so a
             # manually chosen weather/time/season is not instantly overwritten.
@@ -188,6 +190,7 @@ class WorldSimulation:
                 weather = weather_for(self.user_id, day_index, hour, season)
                 time_fraction = round(hour / 24.0, 6)
                 season_value = season
+                segment_changed = True
 
         event = event_for(self.user_id, day_index, season)
         event["active"] = (
@@ -209,6 +212,32 @@ class WorldSimulation:
         row.sim_last_at = now
         self.db.add(row)
         self.db.flush()
+        # Durable world memory: record environment changes in the outbox so the
+        # worker can persist them (idempotent, crash-safe). Identical content is
+        # deduped by the outbox key, so frequent refreshes never spam history.
+        try:
+            from . import history
+
+            if segment_changed or before["weather"] != weather or before["season"] != season_value:
+                history.enqueue_world_change(
+                    self.db, self.user_id, "environment",
+                    {"weather": weather, "season": season_value, "time_of_day": time_fraction, "day_index": day_index},
+                    before,
+                    changed_by="simulation",
+                    reason=f"segment {current_key[0]}:{current_key[1]}",
+                )
+            if isinstance(previous_event, dict) and previous_event.get("id") != event["id"]:
+                history.enqueue_world_change(
+                    self.db, self.user_id, "event",
+                    {"event": event},
+                    {"event": previous_event},
+                    changed_by="simulation",
+                    reason="active event changed",
+                )
+        except Exception:  # history must never break world refresh
+            # Never roll back here: the flushed world row is the primary state.
+            # submit_job handles its own integrity races; this is a safety net.
+            logger.warning("world history enqueue skipped", exc_info=True)
         return {
             "day_index": day_index,
             "hour": round(hour, 3),
@@ -299,6 +328,18 @@ def join_world_event(db: Any, user_id: str) -> Dict[str, Any]:
     if row is not None:
         row.active_event = event
     db.commit()
+    if not replayed:
+        try:
+            from . import history
+
+            history.enqueue_world_change(
+                db, user_id, "event_join",
+                {"event_id": event.get("id"), "type": event.get("type")},
+                changed_by=user_id,
+                reason="player joined world event",
+            )
+        except Exception:  # history is best-effort
+            logger.warning("event-join history enqueue skipped", exc_info=True)
     return {"joined": True, "replayed": replayed, "event": event}
 
 

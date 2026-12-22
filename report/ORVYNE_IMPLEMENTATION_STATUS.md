@@ -1,21 +1,24 @@
 # ORVYNE Implementation Status
 
-**Environment**: local workspace, Python 3.12+, Node 22+, gateway `:8001`, frontend `:5173` (dev) / `:4173` (preview), BATISSE `:9001`, WYA `:9002`, TryOn `:9003`, VELARIS `:9004`.
+**Environment**: local workspace, Python 3.14.4, Node 22.22.1, gateway `:8001`, frontend `:5173` (dev) / `:4173` (preview), BATISSE `:9001`, WYA `:9002`, TryOn `:9003`, VELARIS `:9004`.
 **Repository**: local monorepo. No remote services, deployments or GitHub operations are verified from this workspace.
-**Last recorded verification**: 2026-12-20 at HEAD `ca3fe08` + uncommitted presence edits. Counts are a dated snapshot, not a live guarantee; re-run after the tree settles.
+**Last recorded verification**: 2026-12-22.
 
 ## Current status
 
 | Area | State | Evidence |
 |---|---|---|
-| Gateway API | Green | Gateway pytest: **958 passed, 9 skipped** (includes the eight cross-phase scenarios; plus 24 legacy P1 tests in `backend/app/tests`) |
-| Frontend unit tests | Green | Vitest: **1168 passed in 147 files** |
-| Frontend types + build | Green | `tsc --noEmit` and production build passed |
-| Python lint + types | Green | `ruff check .` clean repo-wide; `mypy` clean (159 modules) |
-| Targeted E2E | Green | Playwright smoke suite (destinations, multiplayer, presence, home-visit): **10 passed**; this pass: `sso-home` **9 passed**, `account-recovery` **2 passed**, `account-security` **1 passed**, `creator-lifecycle` **1 passed**, `complete-player-journey` **1 passed**, `careers` **1 passed**, `home-visit` **1 passed** |
+| Gateway API | Green | Gateway pytest: **1525 passed, 9 skipped** (1534 total) in 260.88s |
+| Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
+| Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
+| Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (262 source files) |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **664 paths / 746 ops**; `git diff --exit-code contracts/openapi.json` clean |
+| Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
+| Subproject suites | Partially green | WYA 76, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, Luna Stylist 12, shared 7, TryOn 130; VELARIS blocked at the live-ML test (16 passed before the suite stopped) |
+| Luna / AI regressions | Green | Luna/AI subset: 217 passed; Luna/NPC subset: 30 passed |
+| Targeted E2E | Previously recorded | Smoke suite: 10 passed; `sso-home` 9, `account-recovery` 2, `account-security` 1, `creator-lifecycle` 1, `complete-player-journey` 1, `careers` 1, `home-visit` 1 (not rerun in this verification) |
 | Full E2E suite | Not verified | Only targeted/smoke runs recorded; the full suite is not run on every change |
 | Redis presence transport | Unverified locally | Database outbox is the verified transport; the Redis adapter is selected only while its broker answers a ping, and a working broker is wrapped in a fallback that degrades to the database on outage and recovers afterwards |
-| Subproject suites | Green | WYA 76, VELARIS 53, TryOn 130, Luna Stylist 12, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, shared 7 |
 | Mobile / physical devices | Not tested | No device-lab or phone runs recorded |
 | Performance budgets | Specified, not proven | Budget specs exist, but no mid-range-hardware frame-rate, draw-call or asset-size baseline is recorded |
 | Deployment / CD | Not implemented | No image publishing or staged deploy exists |
@@ -42,6 +45,7 @@ Feature work is secondary to those gates until they are green.
 - Account recovery is implemented end to end (single-use expiring tokens, session revocation, audit events) and tested with a fake mail transport. Real email delivery needs `SMTP_HOST`/`SMTP_FROM` (and credentials) configured; without them the endpoint honestly answers 503. Real SMTP delivery was not verified here.
 - Multiplayer is partial: presence, social state and shared editing work; full movement sync between every scene is incomplete.
 - Avatar generation is parametric/photo-derived, not photogrammetry; VELARIS trained classifiers and live model providers are optional upgrades.
+- VELARIS is not fully verified locally: its suite stops at `test_ml_health_flags`, which requires live ML models.
 - The eight cross-phase scenarios are automated against the gateway HTTP/DB layer (`ar-vr/tests/test_eight_scenarios.py`); full-browser equivalents are covered piecewise by targeted Playwright specs, not as one eight-scenario browser run.
 
 ## Related reports

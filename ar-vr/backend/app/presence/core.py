@@ -737,9 +737,14 @@ class PresenceHub(ActivityMixin):
             if socket is not None:
                 with contextlib.suppress(Exception):
                     await socket.close(code=4001)
-            # Update our remote tracking to reflect the new ownership
+            # Update our remote tracking to reflect the new ownership. The
+            # takeover event is published by the instance that adopted the
+            # session, so its origin is the new owner.
+            owner = event.get("origin")
+            if not isinstance(owner, str):
+                return
             async with self._lock:
-                self._remote[user_id] = {"scope": scope, "player": {"user_id": user_id, "instance_id": self._hub.instance_id}}
+                self._remote[user_id] = {"scope": scope, "player": {"user_id": user_id, "instance_id": owner}}
             return
         if kind == "force_close":
             message = payload.get("message") if isinstance(payload.get("message"), dict) else {}

@@ -25,4 +25,24 @@ Prioritized remaining work across the ORVYNE world. Priority order: Critical > H
 
 ## Audit notes
 
-Per-area audit of the codebase against these items is recorded here as it is completed.
+Per-area audit of the codebase against these items (2026-12-22).
+
+| Area | Strongest existing implementation | Main gap |
+|---|---|---|
+| Multiplayer integration | Presence hub/outbox/delivery journal, world instances, parties, shared studio editing | Concurrency validated only with two users/two sequential processes; no storms, failover or backpressure tests |
+| World persistence | Job worker with leases/backoff/dead-letter; world-history outbox with CAS versioning and snapshots | At-least-once handler execution side effects, outbox atomicity, snapshot replay, no Postgres migration coverage in CI |
+| NPC simulation | Deep world-scoped life/society/story engine (`ar-vr/backend/app/npc/`) with ~350 tests | No background/offline tick; deep state not consumed by the game client; four parallel NPC state systems |
+| Economy | Durable wallet/ledger, marketplace, crafting, fashion boutiques | Player business/production UI absent; no balancing loop; currency fragmented across subsystems |
+| Social | Communities, friends/blocks, visits, fashion society | No clubs, no player reputation, binary friend relationships, four separate social stacks |
+| Housing | Multi-floor plan editor, host visits, collaborator saves, BATISSE adapter | No live co-building, role UI missing, layouts not shared |
+| Luna | Context engine, 22-tool registry, memory, proactive rules | Rich context not sent to the model; tools limited to wardrobe/home/shop/memory |
+| Frontend | Single shell/renderer, 21 drawers, most panels gateway-backed | Panels bypassing `GameRuntime`, dead modules, 19 E2E specs target removed routes, no axe audit |
+| Infrastructure | Structured logs, request IDs, Prometheus text metrics, durable outbox recovery | No load tooling/baselines, no dashboards/alerts/tracing, Postgres backup/restore unverified, no CD, no Playwright in CI |
+| Vehicles | Personal cruiser drive loop, shared seats/handover API, driver presence sync | No passenger/seat UI, only the car model is rendered, no two-player car browser test |
+| Avatar | Rich parametric customisation, photo flow, fitting service, TryOn-main service | Presets/measurements not exposed in UI, TryOn-main not embedded, fit sends only `{ build }` |
+
+Cross-cutting: automated backend runs use SQLite; PostgreSQL-specific behaviour is only exercised by the manual `ar-vr/scripts/validate_production.py`, which CI never runs.
+
+## Progress log
+
+- 2026-12-22 · Multiplayer integration: fixed the failover takeover branch in `ar-vr/backend/app/presence/core.py` (`deliver_remote` referenced a non-existent `self._hub` and recorded the wrong owner instance) and added `test_failover_takeover_reassigns_session_and_remote_owner` in `ar-vr/tests/test_presence_distributed.py`, which proves session adoption by a healthy instance, stale-socket closure and remote-owner reassignment.

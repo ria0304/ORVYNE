@@ -13,7 +13,13 @@ import time
 
 import pytest
 from app.presence.core import core as presence
-from app.presence.store import SESSION_TTL_SECONDS, DatabasePresenceStore, PresenceStoreUnavailable, RedisPresenceStore
+from app.presence.store import (
+    INSTANCE_UNHEALTHY_AFTER,
+    SESSION_TTL_SECONDS,
+    DatabasePresenceStore,
+    PresenceStoreUnavailable,
+    RedisPresenceStore,
+)
 
 
 class FakeSocket:
@@ -666,3 +672,33 @@ def test_fallback_store_keeps_one_event_stream_across_outage_and_recovery(db_ses
     store.ack_event("bridge-1", during_outage)
     assert store.resume_event_id("bridge-1") == during_outage
     assert [event["id"] for event in store.read_events(during_outage)] == [after_recovery]
+
+
+def test_failover_takeover_reassigns_session_and_remote_owner(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        ws = FakeSocket()
+        await hub_a.join("user-one", ws, display_name="One", scope="mall")
+
+        bridge_a = presence.PresenceBridge(hub_a, store, heartbeat_interval=0)
+        bridge_b = presence.PresenceBridge(hub_b, store, heartbeat_interval=0)
+        bridge_a._cursor = store.max_event_id()
+        bridge_b._cursor = store.max_event_id()
+
+        # Hub A stops heartbeating; hub B notices and adopts its session.
+        later = time.time() + INSTANCE_UNHEALTHY_AFTER + 5
+        result = await bridge_b.pump(now=later)
+        assert result["unhealthy_instances"] >= 1
+        rows = store.list_active_sessions("mall", now=later)
+        assert [row["instance_id"] for row in rows] == ["instance-b"]
+
+        # Hub A receives the takeover event: the stale socket is closed and the
+        # user is tracked as remote on the adopting instance.
+        await bridge_a.pump(now=later)
+        assert ws.closed == 4001
+        entry = hub_a._remote["user-one"]
+        assert entry["player"]["instance_id"] == "instance-b"
+
+    asyncio.run(scenario())

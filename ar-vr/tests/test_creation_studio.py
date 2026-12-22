@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy
-from app import auth, database
+from app import auth, creation_studio, database
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -378,8 +378,11 @@ def test_creation_like_is_idempotent_and_blocks_self_likes(isolated_client, monk
     creator = auth_headers("like-creator")
     liker = auth_headers("like-fan")
     admin = auth_headers("like-admin")
-    creation = create(isolated_client, creator, visibility="public")
+    creation = create(isolated_client, creator)
     cid = creation["creation_id"]
+
+    denied = isolated_client.post(f"/api/creations/{cid}/like", headers=liker)
+    assert denied.status_code == 403
 
     publish = isolated_client.post(f"/api/creations/{cid}/publish", headers=creator)
     assert publish.status_code == 200, publish.text
@@ -400,3 +403,24 @@ def test_creation_like_is_idempotent_and_blocks_self_likes(isolated_client, monk
     profile = isolated_client.get("/api/creators/like-creator", headers=admin)
     assert profile.status_code == 200, profile.text
     assert profile.json()["total_likes"] == 1
+
+
+def test_record_creation_sale_increments_total_sales(db_session):
+    creation = database.Creations(
+        creation_id="cr_sale_test",
+        creator_id="seller",
+        kind="object",
+        title="Sale test",
+        data={"objects": []},
+        visibility="private",
+        moderation_status="unreviewed",
+    )
+    db_session.add(creation)
+    db_session.commit()
+
+    assert creation_studio.record_creation_sale(db_session, "seller", "buyer", "cr_sale_test", 10) is True
+    profile = db_session.query(database.CreatorProfiles).filter_by(user_id="seller").one()
+    assert profile.total_sales == 1
+
+    assert creation_studio.record_creation_sale(db_session, "seller", "seller", "cr_sale_test", 10) is False
+    assert creation_studio.record_creation_sale(db_session, "seller", "buyer", "missing", 10) is False

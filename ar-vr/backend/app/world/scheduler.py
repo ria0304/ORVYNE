@@ -60,14 +60,18 @@ def run_due_ticks(
     *,
     max_replay_days: int = MAX_REPLAY_DAYS,
 ) -> Dict[str, Any]:
-    """Enqueue idempotent day ticks for the replay window ending at ``day_index``."""
-    from .. import job_worker
+    """Enqueue idempotent day ticks for the replay window ending at ``day_index``.
+
+    Inserts into the caller's transaction (no commit): the caller owns the
+    commit, so ticks persist exactly when the surrounding world write does.
+    """
+    from . import history
 
     day = max(0, int(day_index))
     first = max(0, day - max(1, int(max_replay_days)) + 1)
     submitted = 0
     for d in range(first, day + 1):
-        job_worker.submit_job(
+        history.enqueue_job(
             db,
             job_type=DAY_TICK_JOB,
             payload=day_summary(user_id, d),
@@ -126,6 +130,8 @@ def handle_world_day_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
     if day % world_simulation.SIM_DAYS_PER_SEASON == 0:
         history.enqueue_snapshot(db, user_id, "environment", summary, snapshot_type="periodic")
     event_changes = _activate_scheduled_events(db, day)
+    # Outbox enqueues no longer commit; the worker owns this session's commit.
+    db.commit()
     return {"day": day, "scheduled_event_changes": event_changes}
 
 
@@ -167,6 +173,7 @@ def sweep_active_users(db: Any, *, limit: int = SWEEP_USER_LIMIT) -> Dict[str, A
     for user_id in dict.fromkeys(users):
         state = world_simulation.WorldSimulation(db, user_id).snapshot()
         run_due_ticks(db, user_id, int(state["day_index"]))
+        db.commit()
         processed += 1
     return {"users": processed, "swept_at": now.isoformat()}
 

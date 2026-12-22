@@ -457,14 +457,10 @@ def merge_presentation(states: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 __all__ = [
-    "AVATAR_FORMS", "MAX_TOTAL_POPULATION", "NAME_POOL", "OCCUPATIONS", "PALETTES", "POPULATION_PROFILES",
-    "REGION_CULTURES", "WARDROBE_STYLES",
-    "ambient_audio", "animation_cues", "appearance_profile", "apply_culture", "assign_unique_occupation",
-    "crowd_simulation", "dialogue_distance", "distribute_population", "ensure_unique_identity",
-    "ensure_unique_routine", "generate_backstory", "identity_fingerprint", "interruption_reaction",
-    "lip_sync", "merge_presentation", "personality_distance", "population_migration", "population_plan",
-    "population_snapshot", "presentation_state", "regional_culture", "relocate_npc", "routine_signature",
-    "should_present", "speech_style", "speech_timeline", "stamp_identity", "unique_name", "unique_roster",
-    "unique_preferences", "uniqueness_report", "verify_identity", "visitor_population", "voice_fallback",
-    "voice_profile",
+    "AVATAR_FORMS", "MAX_TOTAL_POPULATION", "NAME_POOL", "PALETTES", "POPULATION_PROFILES", "WARDROBE_STYLES",
+    "ambient_audio", "animation_cues", "appearance_profile", "dialogue_distance", "distribute_population",
+    "ensure_unique_identity", "identity_fingerprint", "interruption_reaction", "lip_sync", "merge_presentation",
+    "personality_distance", "population_plan", "population_snapshot", "presentation_state", "relocate_npc",
+    "should_present", "speech_style", "speech_timeline", "stamp_identity", "unique_roster", "uniqueness_report",
+    "verify_identity", "voice_fallback", "voice_profile",
 ]

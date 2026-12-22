@@ -805,16 +805,10 @@ ELEVATOR_WAIT_MINUTES = 2.0
 # Vertical access edges registered by the world (indoor-indoor by default = stairs).
 ELEVATORS: set = set()
 __all__ = [
-    "EMERGENCY_SERVICES", "EVENT_OBJECTS", "HAZARDS", "OBJECT_EFFECTS", "PLACE_GRAPH", "PLACE_OBJECTS", "SAFE_PLACES", "TRANSIT_ROUTES",
-    "advance_movement", "animation_transition", "avoid_collision", "avoid_obstacle", "begin_journey", "best_vehicle", "block_journey", "board_vehicle",
-    "buy_vehicle", "call_emergency_services", "can_enter_place", "can_occupy", "can_use_object", "carpool", "choose_transport_mode",
-    "crowd_awareness", "crowd_navigation", "detect_suspicious", "driver_behaviour", "edge_feature", "ensure_movement",
-    "exit_vehicle", "first_aid", "idle_animation", "interact_with_event_object", "interact_with_object",
-    "interaction_position", "interrupt_movement", "is_safe_place", "make_persistent_change", "movement_payload",
-    "movement_speed", "nearest_reachable", "object_spec", "park_vehicle", "pay_transport", "perceive",
-    "perceive_environment", "perceive_events", "personal_space", "physical_condition", "plan_route",
-    "prioritise_destination", "recognize_objects", "recover_after_stress", "recover_navigation",
-    "register_elevator", "remember_perception", "respond_to_emergency", "route_alternatives",
-    "service_vehicle", "share_vehicle", "traffic_aware_route", "traffic_delay", "traffic_level",
-    "transport_cost", "use_service", "vehicle_breakdown", "vehicle_preference", "visibility",
+    "HAZARDS", "OBJECT_EFFECTS", "PLACE_GRAPH", "PLACE_OBJECTS", "SAFE_PLACES", "TRANSIT_ROUTES", "advance_movement",
+    "begin_journey", "best_vehicle", "block_journey", "board_vehicle", "buy_vehicle", "can_use_object",
+    "choose_transport_mode", "edge_feature", "ensure_movement", "exit_vehicle", "first_aid", "interact_with_object",
+    "is_safe_place", "movement_payload", "movement_speed", "nearest_reachable", "object_spec", "perceive",
+    "plan_route", "recover_after_stress", "recover_navigation", "remember_perception", "respond_to_emergency",
+    "route_alternatives", "service_vehicle", "vehicle_breakdown", "visibility",
 ]

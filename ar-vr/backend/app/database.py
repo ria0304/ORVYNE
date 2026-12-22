@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import threading
 import time
 import uuid
@@ -524,6 +525,29 @@ def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[s
     except Exception as e:
         logger.warning("Database backup failed: %s", e, exc_info=True)
         return None
+
+
+def _prune_backups(keep: int = 10, backup_root: str = "./migrations/backups") -> int:
+    """Keep only the newest ``keep`` pre-migration backups; return removed count."""
+    import shutil
+
+    try:
+        if not os.path.isdir(backup_root):
+            return 0
+        entries = [
+            os.path.join(backup_root, name)
+            for name in os.listdir(backup_root)
+            if os.path.isdir(os.path.join(backup_root, name))
+        ]
+        entries.sort(key=lambda path: os.path.getmtime(path), reverse=True)
+        removed = 0
+        for path in entries[max(0, keep):]:
+            shutil.rmtree(path, ignore_errors=True)
+            removed += 1
+        return removed
+    except Exception:  # pruning is best-effort
+        logger.warning("Backup pruning skipped", exc_info=True)
+        return 0
 
 
 def verify_backup(backup_path: str, required_tables: set[str] | None = None) -> bool:
@@ -1051,14 +1075,20 @@ def init_db() -> None:
         else:
             # Create backup BEFORE any schema-altering operations. If a backup is
             # possible for this DB engine, it must be verified before we mutate.
+            # Tests disable this (ORVYNE_DISABLE_DB_BACKUP=1): init_db runs per
+            # test session and backups would otherwise fill the disk. Old
+            # backups are pruned so long-lived dev databases stay bounded.
             backup_meta: Optional[dict[str, Any]] = None
             backup_verified = False
+            backup_enabled = os.getenv("ORVYNE_DISABLE_DB_BACKUP", "").strip().lower() not in ("1", "true", "yes")
             try:
                 backup_session = SessionLocal()
                 try:
-                    backup_meta = create_backup(backup_session)
+                    backup_meta = create_backup(backup_session) if backup_enabled else None
                 finally:
                     backup_session.close()
+                if backup_enabled:
+                    _prune_backups()
                 if backup_meta:
                     # Verify the snapshot's own integrity only: concurrent
                     # gateway processes may be creating/altering tables while

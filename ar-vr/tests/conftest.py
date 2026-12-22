@@ -4,6 +4,9 @@ import tempfile
 _test_db_dir = tempfile.mkdtemp(prefix="orvyne-pytest-")
 os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_test_db_dir, 'integration.db')}"
 os.environ["AVATAR_ASSETS_DIR"] = os.path.join(_test_db_dir, "avatar_assets")
+# init_db runs once per test session: pre-migration backups are an ops safety
+# net, and writing one per test fills the disk (observed: 1.7 GB / 2300 dirs).
+os.environ["ORVYNE_DISABLE_DB_BACKUP"] = "1"
 
 import pytest
 from app import database

@@ -294,3 +294,33 @@ def test_a_new_game_day_offers_a_fresh_commission(isolated_client):
     assert later_preview["commission_id"] != first_preview["commission_id"]
     assert later_preview["status"] == "available"
     assert later_preview["mechanic"] == "kitchen"
+
+
+def test_commission_leaderboard_reports_solvers(isolated_client):
+    user_id = "commission-leaderboard-user"
+    headers = auth_headers(user_id)
+    destination = "orvyne-museum"
+    enter_destination(isolated_client, headers, destination)
+    commission = isolated_client.post(
+        f"/api/world/destinations/{destination}/commission/start", headers=headers,
+    ).json()
+
+    for _ in range(destination_commissions.ROUNDS_PER_COMMISSION):
+        choice = correct_choice_for(user_id, destination, commission["day_index"], commission["current_round"]["id"])
+        response = answer(isolated_client, headers, destination, commission, choice)
+        assert response.status_code == 200, response.text
+        commission = response.json()["commission"]
+
+    assert commission["status"] == "solved"
+    leaderboard = isolated_client.get(
+        f"/api/world/destinations/{destination}/commission/leaderboard", headers=headers,
+    )
+    assert leaderboard.status_code == 200, leaderboard.text
+    entries = leaderboard.json()["leaderboard"]
+    assert {"user_id": user_id, "solved_commissions": 1} in entries
+
+    other = isolated_client.get(
+        "/api/world/destinations/food-markets/commission/leaderboard", headers=headers,
+    )
+    assert other.status_code == 200, other.text
+    assert other.json()["leaderboard"] == []

@@ -45,7 +45,8 @@ def test_outbox_change_is_recorded_and_version_bumps(db_session):
 def test_identical_change_is_deduped_by_outbox_key(db_session):
     first = history.enqueue_world_change(db_session, "hist-user", "weather", {"weather": "rain"})
     second = history.enqueue_world_change(db_session, "hist-user", "weather", {"weather": "rain"})
-    assert first["job_id"] == second["job_id"]
+    assert first["deduped"] is False
+    assert second["deduped"] is True
     count = db_session.execute(
         database.JOBS_TABLE.select().where(database.JOBS_TABLE.c.job_type == history.HISTORY_JOB)
     ).mappings().all()
@@ -69,7 +70,7 @@ def test_snapshot_is_checksummed_deduped_and_pruned(db_session, monkeypatch):
     assert first["pruned"] == 0
 
     again = history.enqueue_snapshot(db_session, "snap-user", "economy", {"credits": 10})
-    assert again["job_id"] == same["job_id"]
+    assert again["deduped"] is True
 
     for credits in (20, 30):
         job = history.enqueue_snapshot(db_session, "snap-user", "economy", {"credits": credits})

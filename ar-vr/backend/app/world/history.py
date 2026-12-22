@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -52,6 +53,48 @@ def _digest(value: Any) -> str:
 # ── Outbox producers ────────────────────────────────────────────────────────
 
 
+def enqueue_job(
+    db: Any,
+    *,
+    job_type: str,
+    payload: Dict[str, Any],
+    idempotency_key: str,
+    max_retries: int = 5,
+) -> Dict[str, Any]:
+    """Insert an outbox job in the caller's transaction without committing.
+
+    A savepoint makes a duplicate idempotency key a no-op instead of an error
+    that poisons the caller's session. The caller's own commit persists the
+    job atomically together with whatever state it was recording.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    job_id = uuid.uuid4().hex
+    try:
+        with db.begin_nested():
+            db.execute(
+                database.JOBS_TABLE.insert().values(
+                    job_id=job_id,
+                    status="pending",
+                    retry_count=0,
+                    max_retries=max_retries,
+                    idempotency_key=idempotency_key,
+                    job_type=job_type,
+                    payload=payload,
+                    created_at=_now(),
+                )
+            )
+    except IntegrityError:
+        return {"job_id": None, "job_type": job_type, "deduped": True}
+    return {
+        "job_id": job_id,
+        "job_type": job_type,
+        "payload": payload,
+        "idempotency_key": idempotency_key,
+        "deduped": False,
+    }
+
+
 def enqueue_world_change(
     db: Any,
     user_id: str,
@@ -63,8 +106,6 @@ def enqueue_world_change(
     reason: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Enqueue one world-state change for durable recording (idempotent)."""
-    from .. import job_worker
-
     payload = {
         "user_id": user_id or "",
         "change_type": change_type,
@@ -73,9 +114,11 @@ def enqueue_world_change(
         "changed_by": changed_by,
         "reason": reason,
     }
-    key = f"history:{user_id}:{change_type}:{_digest(payload)[:20]}"
-    return job_worker.submit_job(
-        db, job_type=HISTORY_JOB, payload=payload, idempotency_key=key, max_retries=5,
+    return enqueue_job(
+        db,
+        job_type=HISTORY_JOB,
+        payload=payload,
+        idempotency_key=f"history:{user_id}:{change_type}:{_digest(payload)[:20]}",
     )
 
 
@@ -88,17 +131,17 @@ def enqueue_snapshot(
     snapshot_type: str = "periodic",
 ) -> Dict[str, Any]:
     """Enqueue a snapshot of one world-state slice (idempotent per content)."""
-    from .. import job_worker
-
     payload = {
         "user_id": user_id or "",
         "state_key": state_key,
         "state_data": state_data,
         "snapshot_type": snapshot_type,
     }
-    key = f"snapshot:{user_id}:{state_key}:{_digest(state_data)[:20]}"
-    return job_worker.submit_job(
-        db, job_type=SNAPSHOT_JOB, payload=payload, idempotency_key=key, max_retries=5,
+    return enqueue_job(
+        db,
+        job_type=SNAPSHOT_JOB,
+        payload=payload,
+        idempotency_key=f"snapshot:{user_id}:{state_key}:{_digest(state_data)[:20]}",
     )
 
 
@@ -358,6 +401,7 @@ def offline_summary(db: Any, user_id: str, *, since: Optional[datetime] = None, 
 __all__ = [
     "HISTORY_JOB",
     "SNAPSHOT_JOB",
+    "enqueue_job",
     "enqueue_world_change",
     "enqueue_snapshot",
     "handle_world_history_write",

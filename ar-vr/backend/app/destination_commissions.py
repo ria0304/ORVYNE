@@ -22,15 +22,16 @@ from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database, mall
+from .auth import get_current_user
 from .game import clock as game_clock
+from .rate_limiter import limiter
 from .services import progression_service
 from .world import sessions as world_sessions
-from .auth import get_current_user
-from .rate_limiter import limiter
 
 logger = logging.getLogger(__name__)
 

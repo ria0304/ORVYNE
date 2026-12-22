@@ -221,6 +221,8 @@ class WorldSimulation:
             # Offline progression: on first contact or a segment change, make
             # sure every day in the (bounded) absence window has a durable
             # day tick. Idempotent per user-day, so this is cheap on repeats.
+            # Enqueues run in an isolated session so they can never commit or
+            # poison this caller's transaction.
             if segment_changed or previous is None:
                 from . import scheduler
 
@@ -336,17 +338,15 @@ def join_world_event(db: Any, user_id: str) -> Dict[str, Any]:
         row.active_event = event
     db.commit()
     if not replayed:
-        try:
-            from . import history
+        from . import history
 
-            history.enqueue_world_change(
-                db, user_id, "event_join",
-                {"event_id": event.get("id"), "type": event.get("type")},
-                changed_by=user_id,
-                reason="player joined world event",
-            )
-        except Exception:  # history is best-effort
-            logger.warning("event-join history enqueue skipped", exc_info=True)
+        history.enqueue_world_change(
+            db, user_id, "event_join",
+            {"event_id": event.get("id"), "type": event.get("type")},
+            changed_by=user_id,
+            reason="player joined world event",
+        )
+        db.commit()
     return {"joined": True, "replayed": replayed, "event": event}
 
 

@@ -359,14 +359,7 @@ def inspect_npc(state: Any, *, now: float = 0.0) -> Dict[str, Any]:
 
 
 __all__ = [
-    "DEFAULT_LEASE_SECONDS", "acquire_lease", "action_log", "adaptive_interval",
-    "ai_budget", "apply_pending_events", "cache_get", "cache_set", "consume_ai_budget",
-    "consume_events", "consistency_check", "detect_duplicates", "detect_stuck",
-    "event_history", "handoff_npc", "handoff_region", "health_report", "importance_score",
-    "inspect_npc", "inspect_schedule", "lease_status", "load_test", "measure", "merge_states",
-    "metrics_summary", "plan_tick", "presence_list", "presence_update", "publish_event",
-    "rate_limit", "record_metric", "recover_simulation", "region_of", "release_lease",
-    "renew_lease", "replay_decision", "replay_from_snapshot", "resolve_state_conflict",
-    "restore_snapshot", "run_idempotent", "simulate_batch", "simulate_with_lease",
-    "snapshot_state", "sync_movement",
+    "DEFAULT_LEASE_SECONDS", "acquire_lease", "action_log", "adaptive_interval", "detect_duplicates", "detect_stuck",
+    "importance_score", "inspect_npc", "lease_status", "metrics_summary", "plan_tick", "record_metric",
+    "release_lease", "renew_lease", "replay_decision", "run_idempotent", "simulate_batch", "simulate_with_lease",
 ]

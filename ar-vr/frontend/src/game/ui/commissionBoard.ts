@@ -1,4 +1,4 @@
-import type { CommissionStreak } from '../../world/worldGateway'
+import type { CommissionStreak, ExplorerRoute } from '../../world/worldGateway'
 
 export interface HistoryEntry {
   dayIndex: number
@@ -47,4 +47,10 @@ export function streakMilestoneSummary(streak: CommissionStreak): string {
     ? ` Next: ${next.streak} days for +${next.bonus_credits} credits.`
     : ' All milestones reached.'
   return `${streak.current_streak}-day active streak · best ${streak.best_streak} · ${reached}/${streak.milestones.length} milestones.${nextText}`
+}
+
+export function formatExplorerRoute(route: ExplorerRoute): string {
+  if (route.reward_paid) return `Route complete — +${route.bonus_credits} credits claimed today.`
+  if (route.completed) return `All ${route.target} stops reached — claim +${route.bonus_credits} credits.`
+  return `${route.visited_count}/${route.target} stops visited today · +${route.bonus_credits} credits on completion.`
 }

@@ -43,6 +43,8 @@ XP_REWARD = 8
 CREDIT_REWARD = 4
 MAX_CHOICE_ID = 2
 STREAK_MILESTONES = ((3, 6), (7, 15), (14, 30), (30, 75))
+EXPLORER_ROUTE_TARGET = 3
+EXPLORER_ROUTE_BONUS = 8
 _LOCK = threading.Lock()
 
 
@@ -984,6 +986,76 @@ def commission_leaderboard_route(destination_id: str, limit: int = 20, user_id: 
     db = database.get_db_session()
     try:
         return {"destination_id": destination_id[:80], "leaderboard": commission_leaderboard(db, destination_id=destination_id[:80], limit=limit)}
+    finally:
+        db.close()
+
+
+def explorer_route(db: Session, user_id: str) -> dict[str, Any]:
+    day_index, anchored = current_day(db, user_id)
+    state = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    anchor = getattr(state, "game_clock_anchor_at", None) if state is not None else None
+    rows = (
+        db.query(database.WorldDestinationSessions.destination_id, database.WorldDestinationSessions.updated_at,
+                 database.WorldDestinationSessions.entered_at)
+        .filter_by(user_id=user_id)
+        .all()
+    )
+    visited = sorted({
+        str(destination_id)
+        for destination_id, updated_at, entered_at in rows
+        if game_clock.derived_day(anchor, updated_at or entered_at) == day_index
+    })
+    key = f"explorer-route:{user_id}:{day_index}"
+    paid = db.query(database.MallTransactions.id).filter_by(user_id=user_id, idempotency_key=key).first() is not None
+    return {
+        "user_id": user_id,
+        "day_index": day_index,
+        "clock_anchored": anchored,
+        "target": EXPLORER_ROUTE_TARGET,
+        "visited": visited,
+        "visited_count": len(visited),
+        "completed": len(visited) >= EXPLORER_ROUTE_TARGET,
+        "bonus_credits": EXPLORER_ROUTE_BONUS,
+        "reward_paid": paid,
+    }
+
+
+def claim_explorer_route(db: Session, user_id: str) -> dict[str, Any]:
+    summary = explorer_route(db, user_id)
+    if not summary["completed"]:
+        return {**summary, "awarded": False, "replayed": False}
+    key = f"explorer-route:{user_id}:{summary['day_index']}"
+    result = mall.apply_credit_delta(
+        db,
+        user_id,
+        amount=EXPLORER_ROUTE_BONUS,
+        kind="explorer_route",
+        description=f"Daily explorer route completed on day {summary['day_index']}",
+        idempotency_key=key,
+        details={"day_index": summary["day_index"], "visited": summary["visited"]},
+    )
+    return {
+        **summary,
+        "reward_paid": True,
+        "awarded": not bool(result.get("replayed")),
+        "replayed": bool(result.get("replayed")),
+    }
+
+
+@router.get("/explorer-route", summary="Daily destination discovery route progress")
+def explorer_route_route(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return explorer_route(db, user_id)
+    finally:
+        db.close()
+
+
+@router.post("/explorer-route/claim", summary="Claim the daily explorer route bonus")
+def explorer_route_claim_route(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return claim_explorer_route(db, user_id)
     finally:
         db.close()
 

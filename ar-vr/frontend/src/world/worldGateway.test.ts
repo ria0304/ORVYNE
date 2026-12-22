@@ -99,6 +99,19 @@ describe('world gateway adapter', () => {
     expect(api.mock.calls[3][1]).toMatchObject({ method: 'POST' })
   })
 
+  it('loads and claims the daily explorer route', async () => {
+    api.mockResolvedValueOnce({ target: 3, visited_count: 2, completed: false, reward_paid: false })
+      .mockResolvedValueOnce({ target: 3, visited_count: 3, completed: true, reward_paid: true, awarded: true, replayed: false })
+    const gateway = createWorldGateway()
+    expect(await gateway.loadExplorerRoute()).toMatchObject({ visited_count: 2 })
+    expect(await gateway.claimExplorerRoute()).toMatchObject({ awarded: true })
+    expect(api.mock.calls.map(call => call[0])).toEqual([
+      '/api/world/explorer-route',
+      '/api/world/explorer-route/claim',
+    ])
+    expect(api.mock.calls[1][1]).toMatchObject({ method: 'POST' })
+  })
+
   it('creates parties, invites, coordinates travel and arrives through the gateway', async () => {
     api.mockResolvedValueOnce({ party: { party_id: 'prty_1', leader_id: 'u1' } })
       .mockResolvedValueOnce({ invite: { invite_id: 'pinv_1', party_id: 'prty_1', invitee_id: 'u2' } })

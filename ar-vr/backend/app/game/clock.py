@@ -80,7 +80,7 @@ def derived_day(anchor: Any, now: datetime | None = None) -> int:
     anchor_dt = _as_utc(anchor)
     if anchor_dt is None:
         return 0
-    current = now or datetime.now(timezone.utc)
+    current = _as_utc(now) or datetime.now(timezone.utc)
     elapsed = (current - anchor_dt).total_seconds() + START_ELAPSED_SECONDS
     return max(0, int(elapsed // DAY_SECONDS))
 

@@ -375,6 +375,63 @@ def test_commission_streak_is_user_scoped_and_requires_authentication(isolated_c
     assert isolated_client.get("/api/world/commissions/streak", headers=second_headers).json()["best_streak"] == 0
 
 
+def test_explorer_route_tracks_distinct_destinations_and_pays_once(isolated_client):
+    user_id = "explorer-route-user"
+    headers = auth_headers(user_id)
+    assert isolated_client.get("/api/world/explorer-route").status_code in (401, 403)
+    assert isolated_client.post("/api/world/explorer-route/claim").status_code in (401, 403)
+
+    empty = isolated_client.get("/api/world/explorer-route", headers=headers)
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["visited_count"] == 0
+    assert empty.json()["completed"] is False
+    assert empty.json()["reward_paid"] is False
+    assert isolated_client.post("/api/world/explorer-route/claim", headers=headers).json()["awarded"] is False
+
+    for destination in ("orvyne-museum", "luxury-residences", "food-markets", "orvyne-museum"):
+        enter_destination(isolated_client, headers, destination)
+
+    progress = isolated_client.get("/api/world/explorer-route", headers=headers).json()
+    assert progress["visited"] == ["food-markets", "luxury-residences", "orvyne-museum"]
+    assert progress["visited_count"] == 3
+    assert progress["completed"] is True
+    assert progress["reward_paid"] is False
+
+    wallet_before = isolated_client.get("/api/mall/wallet", headers=headers).json()["wallet"]["credits"]
+    claim = isolated_client.post("/api/world/explorer-route/claim", headers=headers)
+    assert claim.status_code == 200, claim.text
+    assert claim.json()["awarded"] is True
+    assert claim.json()["replayed"] is False
+    wallet_after = isolated_client.get("/api/mall/wallet", headers=headers).json()["wallet"]["credits"]
+    assert wallet_after == wallet_before + destination_commissions.EXPLORER_ROUTE_BONUS
+
+    replay = isolated_client.post("/api/world/explorer-route/claim", headers=headers).json()
+    assert replay["awarded"] is False
+    assert replay["replayed"] is True
+    assert isolated_client.get("/api/mall/wallet", headers=headers).json()["wallet"]["credits"] == wallet_after
+
+    db = database.get_db_session()
+    try:
+        now = datetime.now(timezone.utc)
+        anchor = now - timedelta(seconds=324)
+        state = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if state is None:
+            db.add(database.WorldStates(user_id=user_id, game_clock_anchor_at=anchor))
+        else:
+            state.game_clock_anchor_at = anchor
+        db.query(database.WorldDestinationSessions).filter_by(user_id=user_id).update({
+            "updated_at": now - timedelta(seconds=250),
+            "entered_at": now - timedelta(seconds=250),
+        })
+        db.commit()
+    finally:
+        db.close()
+    next_day = isolated_client.get("/api/world/explorer-route", headers=headers).json()
+    assert next_day["day_index"] == 1
+    assert next_day["visited_count"] == 0
+    assert next_day["reward_paid"] is False
+
+
 def test_commission_leaderboard_reports_solvers(isolated_client):
     user_id = "commission-leaderboard-user"
     headers = auth_headers(user_id)

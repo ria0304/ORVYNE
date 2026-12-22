@@ -43112,6 +43112,62 @@
         ]
       }
     },
+    "/api/world/explorer-route": {
+      "get": {
+        "operationId": "explorer_route_route_api_world_explorer_route_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Explorer Route Route Api World Explorer Route Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Daily destination discovery route progress",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/explorer-route/claim": {
+      "post": {
+        "operationId": "explorer_route_claim_route_api_world_explorer_route_claim_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Explorer Route Claim Route Api World Explorer Route Claim Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Claim the daily explorer route bonus",
+        "tags": [
+          "world"
+        ]
+      }
+    },
     "/api/world/harmony": {
       "get": {
         "operationId": "world_harmony_get_api_world_harmony_get",

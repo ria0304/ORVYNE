@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CommissionStreak } from '../../world/worldGateway'
-import { parseHistory, parseLeaderboard, streakMilestoneSummary } from './commissionBoard'
+import type { CommissionStreak, ExplorerRoute } from '../../world/worldGateway'
+import { formatExplorerRoute, parseHistory, parseLeaderboard, streakMilestoneSummary } from './commissionBoard'
 
 describe('commission board parsing', () => {
   it('normalises history rows and bounds the list', () => {
@@ -48,5 +48,17 @@ describe('commission board parsing', () => {
       '3-day active streak · best 3 · 1/2 milestones. Next: 7 days for +15 credits.',
     )
     expect(streakMilestoneSummary({ ...streak, next_milestone: null })).toContain('All milestones reached.')
+  })
+
+  it('formats explorer route progress, completion and payout states', () => {
+    const route: ExplorerRoute = {
+      user_id: 'u1', day_index: 2, clock_anchored: true, target: 3,
+      visited: ['a', 'b'], visited_count: 2, completed: false, bonus_credits: 8, reward_paid: false,
+    }
+    expect(formatExplorerRoute(route)).toBe('2/3 stops visited today · +8 credits on completion.')
+    expect(formatExplorerRoute({ ...route, completed: true, visited_count: 3 }))
+      .toBe('All 3 stops reached — claim +8 credits.')
+    expect(formatExplorerRoute({ ...route, completed: true, visited_count: 3, reward_paid: true }))
+      .toBe('Route complete — +8 credits claimed today.')
   })
 })

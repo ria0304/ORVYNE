@@ -62,6 +62,8 @@ export interface WorldGateway extends WorldServicePort {
   loadCommissionLeaderboard(destinationId: string): Promise<{destination_id:string; leaderboard:any[]}>
   loadCommissionStreak(): Promise<CommissionStreak>
   claimCommissionStreak(): Promise<CommissionStreakClaim>
+  loadExplorerRoute(): Promise<ExplorerRoute>
+  claimExplorerRoute(): Promise<ExplorerRouteClaim>
   loadWorldState(): Promise<WorldStateRestore>
   saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void>
 }
@@ -153,6 +155,23 @@ export interface CommissionStreak {
 export interface CommissionStreakClaim extends CommissionStreak {
   awarded_bonuses: { streak: number; bonus_credits: number }[]
   already_claimed_bonuses: { streak: number; bonus_credits: number }[]
+}
+
+export interface ExplorerRoute {
+  user_id: string
+  day_index: number
+  clock_anchored: boolean
+  target: number
+  visited: string[]
+  visited_count: number
+  completed: boolean
+  bonus_credits: number
+  reward_paid: boolean
+}
+
+export interface ExplorerRouteClaim extends ExplorerRoute {
+  awarded: boolean
+  replayed: boolean
 }
 
 export interface PartyMember {
@@ -439,6 +458,14 @@ export function createWorldGateway(): WorldGateway {
 
     claimCommissionStreak() {
       return api<CommissionStreakClaim>('/api/world/commissions/streak/claim', { method: 'POST' })
+    },
+
+    loadExplorerRoute() {
+      return api<ExplorerRoute>('/api/world/explorer-route')
+    },
+
+    claimExplorerRoute() {
+      return api<ExplorerRouteClaim>('/api/world/explorer-route/claim', { method: 'POST' })
     },
 
     loadWorldState(): Promise<WorldStateRestore> {

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createWorldGateway, type CommissionStreak, type DestinationCommission } from '../../world/worldGateway'
-import { type HistoryEntry, type LeaderboardEntry, parseHistory, parseLeaderboard, streakMilestoneSummary } from './commissionBoard'
+import { createWorldGateway, type CommissionStreak, type DestinationCommission, type ExplorerRoute } from '../../world/worldGateway'
+import {
+  type HistoryEntry, type LeaderboardEntry, formatExplorerRoute, parseHistory, parseLeaderboard,
+  streakMilestoneSummary,
+} from './commissionBoard'
 
 const gateway = createWorldGateway()
 
-type BoardTab = 'board' | 'records' | 'leaderboard' | 'streak'
+type BoardTab = 'board' | 'records' | 'leaderboard' | 'streak' | 'route'
 
 export function DestinationCommissionCard({ destinationId }: { destinationId: string }) {
   const [commission, setCommission] = useState<DestinationCommission | null>(null)
@@ -15,6 +18,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
   const [history, setHistory] = useState<HistoryEntry[]>([])
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [streak, setStreak] = useState<CommissionStreak | null>(null)
+  const [route, setRoute] = useState<ExplorerRoute | null>(null)
   const [recordsBusy, setRecordsBusy] = useState(false)
 
   useEffect(() => {
@@ -27,6 +31,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     setHistory([])
     setLeaderboard([])
     setStreak(null)
+    setRoute(null)
     gateway.loadCommission(destinationId)
       .then(next => { if (active) setCommission(next) })
       .catch(() => { if (active) setError('The commission board is unavailable right now.') })
@@ -41,7 +46,9 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
       ? gateway.loadCommissionHistory(destinationId).then(data => { if (active) setHistory(parseHistory(data.history)) })
       : tab === 'leaderboard'
         ? gateway.loadCommissionLeaderboard(destinationId).then(data => { if (active) setLeaderboard(parseLeaderboard(data.leaderboard)) })
-        : gateway.loadCommissionStreak().then(data => { if (active) setStreak(data) })
+        : tab === 'streak'
+          ? gateway.loadCommissionStreak().then(data => { if (active) setStreak(data) })
+          : gateway.loadExplorerRoute().then(data => { if (active) setRoute(data) })
     load
       .catch(() => { if (active) setError('The commission records are unavailable right now.') })
       .finally(() => { if (active) setRecordsBusy(false) })
@@ -101,6 +108,25 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     }
   }
 
+  const claimRoute = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await gateway.claimExplorerRoute()
+      setRoute(result)
+      setFeedback(result.awarded
+        ? `Explorer route bonus paid: +${result.bonus_credits} credits.`
+        : result.reward_paid
+          ? 'Today’s explorer route bonus is already claimed.'
+          : 'Visit three different destinations today to complete the route.')
+    } catch {
+      setError('The explorer route ledger is unavailable right now.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const activeRound = commission?.status === 'active' ? commission.current_round : null
 
   useEffect(() => {
@@ -137,7 +163,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
       <div className="ory-row ory-commission-head">
         <p className="ory-eyebrow">Daily commission · {commission.mechanic_label} · Day {commission.day_index}{commission.clock_anchored ? ' · Live clock' : ''}</p>
         <div className="ory-chip-row" role="tablist" aria-label="Commission sections">
-          {(['board', 'records', 'leaderboard', 'streak'] as const).map(item => (
+          {(['board', 'records', 'leaderboard', 'streak', 'route'] as const).map(item => (
             <button
               key={item}
               type="button"
@@ -146,7 +172,10 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
               className={tab === item ? 'active' : ''}
               onClick={() => setTab(item)}
             >
-              {item === 'board' ? 'Board' : item === 'records' ? 'Records' : item === 'leaderboard' ? 'Leaderboard' : 'Streak'}
+              {item === 'board' ? 'Board'
+                : item === 'records' ? 'Records'
+                  : item === 'leaderboard' ? 'Leaderboard'
+                    : item === 'streak' ? 'Streak' : 'Route'}
             </button>
           ))}
         </div>
@@ -258,6 +287,29 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
               ))}
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={() => void claimStreak()}>
                 Check streak bonuses
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === 'route' && (
+        <div className="ory-commission-records" data-testid="explorer-route">
+          {recordsBusy && <p className="ory-note">Loading today’s explorer route…</p>}
+          {!recordsBusy && !route && <p className="ory-note">The explorer route is unavailable right now.</p>}
+          {!recordsBusy && route && (
+            <>
+              <p><strong>{formatExplorerRoute(route)}</strong></p>
+              {route.visited.map(stop => (
+                <p key={stop} className="ory-note">✓ {stop}</p>
+              ))}
+              <button
+                type="button"
+                className="ory-btn ory-btn--ghost"
+                disabled={busy || !route.completed || route.reward_paid}
+                onClick={() => void claimRoute()}
+              >
+                {route.reward_paid ? 'Route bonus claimed' : route.completed ? 'Claim route bonus' : 'Visit more destinations'}
               </button>
             </>
           )}

@@ -702,3 +702,50 @@ def test_failover_takeover_reassigns_session_and_remote_owner(db_session):
         assert entry["player"]["instance_id"] == "instance-b"
 
     asyncio.run(scenario())
+
+
+def test_concurrent_players_across_gateways_converge(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        sockets: dict[str, FakeSocket] = {}
+
+        async def join(hub, user_id):
+            ws = FakeSocket()
+            sockets[user_id] = ws
+            await hub.join(user_id, ws, display_name=user_id, scope="mall")
+
+        users_a = [f"a-{index}" for index in range(8)]
+        users_b = [f"b-{index}" for index in range(8)]
+        await asyncio.gather(
+            *[join(hub_a, user_id) for user_id in users_a],
+            *[join(hub_b, user_id) for user_id in users_b],
+        )
+
+        rows = store.list_sessions("mall")
+        assert len(rows) == len(users_a) + len(users_b), "every concurrent join must persist exactly one session"
+        owners = {row["user_id"]: row["instance_id"] for row in rows}
+        assert {owners[user_id] for user_id in users_a} == {"instance-a"}
+        assert {owners[user_id] for user_id in users_b} == {"instance-b"}
+
+        bridge_a = make_bridge(hub_a, store)
+        bridge_b = make_bridge(hub_b, store)
+
+        async def move(hub, user_id):
+            player = await hub.update(user_id, player_payload(user_id, x=1.0))
+            await hub.publish({"type": "update", "player": player}, exclude=user_id, scope="mall", kind="update")
+
+        await asyncio.gather(
+            *[move(hub_a, user_id) for user_id in users_a],
+            *[move(hub_b, user_id) for user_id in users_b],
+        )
+        await bridge_a.pump(now=0)
+        await bridge_b.pump(now=0)
+
+        everyone = users_a + users_b
+        for user_id in everyone:
+            received = [m["player"]["user_id"] for m in sockets[user_id].drain() if m.get("type") == "update"]
+            assert sorted(received) == sorted(set(everyone) - {user_id}), "each player sees every other player's update exactly once"
+
+    asyncio.run(scenario())

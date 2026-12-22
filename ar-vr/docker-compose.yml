@@ -36,6 +36,11 @@ services:
         condition: service_healthy
     environment:
       ORVYNE_ENV: production
+      # Presence identity: the instance id is the stable gateway identity and
+      # the delivery id is the durable outbox-consumer identity. When running
+      # more than one gateway replica, set both uniquely per replica.
+      ORVYNE_INSTANCE_ID: ${ORVYNE_INSTANCE_ID:-gateway-1}
+      ORVYNE_DELIVERY_ID: ${ORVYNE_DELIVERY_ID:-}
       REDIS_URL: ${REDIS_URL:-}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-orvyne}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orvyne}
       INTEGRATION_JWT_SECRET: ${INTEGRATION_JWT_SECRET:?Set a 32+ char INTEGRATION_JWT_SECRET}

@@ -79,16 +79,16 @@ def upgrade() -> None:
     )
 
     # ─── Add event tracking columns to existing world_states ─────────────────
+    # Idempotent: these columns are also ORM model columns.
+    insp = sa.inspect(op.get_bind())
+    existing = {c["name"] for c in insp.get_columns("world_states")} if insp.has_table("world_states") else set()
     with op.batch_alter_table("world_states", schema=None) as batch_op:
-        batch_op.add_column(
-            sa.Column("last_event_claimed_at", sa.TIMESTAMP(), nullable=True)
-        )
-        batch_op.add_column(
-            sa.Column("total_events_participated", sa.Integer(), nullable=False, server_default="0")
-        )
-        batch_op.add_column(
-            sa.Column("event_attendance_quality", sa.String(16))  # aggregated quality
-        )
+        if "last_event_claimed_at" not in existing:
+            batch_op.add_column(sa.Column("last_event_claimed_at", sa.TIMESTAMP(), nullable=True))
+        if "total_events_participated" not in existing:
+            batch_op.add_column(sa.Column("total_events_participated", sa.Integer(), nullable=False, server_default="0"))
+        if "event_attendance_quality" not in existing:
+            batch_op.add_column(sa.Column("event_attendance_quality", sa.String(16)))
 
     # ─── Indexes ────────────────────────────────────────────────────────────
     with op.batch_alter_table("world_events", schema=None) as batch_op:

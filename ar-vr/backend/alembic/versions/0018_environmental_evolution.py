@@ -74,13 +74,14 @@ def upgrade() -> None:
     )
 
     # ─── Add environmental state columns to world_states ─────────────────────
+    # Idempotent: these columns are also ORM model columns.
+    insp = sa.inspect(op.get_bind())
+    existing = {c["name"] for c in insp.get_columns("world_states")} if insp.has_table("world_states") else set()
     with op.batch_alter_table("world_states", schema=None) as batch_op:
-        batch_op.add_column(
-            sa.Column("environmental_quality", sa.String(32), nullable=False, server_default="good")
-        )
-        batch_op.add_column(
-            sa.Column("last_environmental_update", sa.TIMESTAMP(), nullable=True)
-        )
+        if "environmental_quality" not in existing:
+            batch_op.add_column(sa.Column("environmental_quality", sa.String(32), nullable=False, server_default="good"))
+        if "last_environmental_update" not in existing:
+            batch_op.add_column(sa.Column("last_environmental_update", sa.TIMESTAMP(), nullable=True))
 
     # ─── Create indexes after table columns exist ───────────────────────────
     op.create_index("ix_environmental_state_dest_user", "environmental_state", ["destination_id", "user_id"], unique=False)

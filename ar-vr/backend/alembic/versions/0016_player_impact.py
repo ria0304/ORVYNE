@@ -79,13 +79,14 @@ def upgrade() -> None:
     )
 
     # ─── Add contribution tracking columns to world_states ───────────────────
+    # Idempotent: these columns are also ORM model columns.
+    insp = sa.inspect(op.get_bind())
+    existing = {c["name"] for c in insp.get_columns("world_states")} if insp.has_table("world_states") else set()
     with op.batch_alter_table("world_states", schema=None) as batch_op:
-        batch_op.add_column(
-            sa.Column("total_player_contributions", sa.Integer(), nullable=False, server_default="0")
-        )
-        batch_op.add_column(
-            sa.Column("last_contribution_at", sa.TIMESTAMP(), nullable=True)
-        )
+        if "total_player_contributions" not in existing:
+            batch_op.add_column(sa.Column("total_player_contributions", sa.Integer(), nullable=False, server_default="0"))
+        if "last_contribution_at" not in existing:
+            batch_op.add_column(sa.Column("last_contribution_at", sa.TIMESTAMP(), nullable=True))
 
     # ─── Indexes for new tables ─────────────────────────────────────────────
     with op.batch_alter_table("player_contributions", schema=None) as batch_op:

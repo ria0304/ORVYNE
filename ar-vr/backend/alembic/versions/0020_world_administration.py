@@ -86,23 +86,25 @@ def upgrade() -> None:
     )
 
     # ─── world_event_management — event scheduling and management ─────────────
-    op.create_table(
-        "world_event_management",
-        sa.Column("id", sa.Integer(), primary_key=True, index=True),
-        sa.Column("event_id", sa.String(128), nullable=False, unique=True, index=True),
-        sa.Column("organizer_user_id", sa.String(255), nullable=False, index=True),
-        sa.Column("event_type", sa.String(32), nullable=False),
-        sa.Column("title", sa.String(120), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("scheduled_day", sa.Integer(), nullable=False),
-        sa.Column("scheduled_hour", sa.Integer(), nullable=False, server_default="14"),
-        sa.Column("target_destination", sa.String(120), nullable=True),
-        sa.Column("max_participants", sa.Integer()),
-        sa.Column("current_participants", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default="0"),
-        sa.Column("created_at", sa.TIMESTAMP(), nullable=False, server_default=sa.func.now()),
-        sa.Column("cancelled_at", sa.TIMESTAMP(), nullable=True),
-    )
+    # Idempotent: also an ORM model, so create_all may already have made it.
+    if not sa.inspect(op.get_bind()).has_table("world_event_management"):
+        op.create_table(
+            "world_event_management",
+            sa.Column("id", sa.Integer(), primary_key=True, index=True),
+            sa.Column("event_id", sa.String(128), nullable=False, unique=True, index=True),
+            sa.Column("organizer_user_id", sa.String(255), nullable=False, index=True),
+            sa.Column("event_type", sa.String(32), nullable=False),
+            sa.Column("title", sa.String(120), nullable=False),
+            sa.Column("description", sa.Text(), nullable=True),
+            sa.Column("scheduled_day", sa.Integer(), nullable=False),
+            sa.Column("scheduled_hour", sa.Integer(), nullable=False, server_default="14"),
+            sa.Column("target_destination", sa.String(120), nullable=True),
+            sa.Column("max_participants", sa.Integer()),
+            sa.Column("current_participants", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("is_active", sa.Boolean(), nullable=False, server_default="0"),
+            sa.Column("created_at", sa.TIMESTAMP(), nullable=False, server_default=sa.func.now()),
+            sa.Column("cancelled_at", sa.TIMESTAMP(), nullable=True),
+        )
 
     # ─── world_state_repairs — state repair and recovery tools ───────────────
     op.create_table(
@@ -135,9 +137,13 @@ def upgrade() -> None:
     )
 
     # ─── Add admin/monitoring columns to world_states ────────────────────────
+    # Idempotent: these columns are also ORM model columns.
+    existing = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("world_states")}
     with op.batch_alter_table("world_states", schema=None) as batch_op:
-        batch_op.add_column(sa.Column("admin_notes", sa.Text(), nullable=True))
-        batch_op.add_column(sa.Column("last_admin_action", sa.TIMESTAMP(), nullable=True))
+        if "admin_notes" not in existing:
+            batch_op.add_column(sa.Column("admin_notes", sa.Text(), nullable=True))
+        if "last_admin_action" not in existing:
+            batch_op.add_column(sa.Column("last_admin_action", sa.TIMESTAMP(), nullable=True))
 
     # ─── Indexes ────────────────────────────────────────────────────────────
     op.create_index("ix_world_admin_logs_action", "world_admin_logs", ["action_type"], unique=False)

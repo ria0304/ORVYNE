@@ -103,16 +103,17 @@ def upgrade() -> None:
     )
 
     # ─── Add economy tracking columns to world_states ────────────────────────
+    # Idempotent: these columns are also ORM model columns.
+    insp = sa.inspect(op.get_bind())
+    existing = {c["name"] for c in insp.get_columns("world_states")} if insp.has_table("world_states") else set()
     with op.batch_alter_table("world_states", schema=None) as batch_op:
-        batch_op.add_column(
-            sa.Column("world_economy_version", sa.Integer(), nullable=False, server_default="0")
-        )
-        batch_op.add_column(
-            sa.Column("last_economy_update", sa.TIMESTAMP(), nullable=True)
-        )
+        if "world_economy_version" not in existing:
+            batch_op.add_column(sa.Column("world_economy_version", sa.Integer(), nullable=False, server_default="0"))
+        if "last_economy_update" not in existing:
+            batch_op.add_column(sa.Column("last_economy_update", sa.TIMESTAMP(), nullable=True))
 
-    # ─── Indexes ────────────────────────────────────────────────────────────
-    op.create_index("ix_world_economy_version", "world_states", ["world_economy_version"], unique=False)
+    if "ix_world_economy_version" not in {ix["name"] for ix in sa.inspect(op.get_bind()).get_indexes("world_states")}:
+        op.create_index("ix_world_economy_version", "world_states", ["world_economy_version"], unique=False)
 
 
 def downgrade() -> None:

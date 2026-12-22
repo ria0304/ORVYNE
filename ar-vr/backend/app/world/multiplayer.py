@@ -432,6 +432,23 @@ def _select_instance(
     return instance
 
 
+def _allocation_lock(db: Session, destination_id: str, kind: str, owner_id: Optional[str]) -> None:
+    """Serialise instance allocation across gateway processes.
+
+    Without this, two gateways entering an empty destination concurrently both
+    see "no instance" and each create one (proven by the multi-process test).
+    PostgreSQL advisory locks are transaction-scoped and released on commit;
+    other dialects rely on their own write serialisation.
+    """
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    digest = hashlib.sha256(f"{destination_id}|{kind}|{owner_id or ''}".encode("utf-8")).digest()
+    key = int.from_bytes(digest[:8], "big", signed=True)
+    from sqlalchemy import text
+
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+
 def _join_instance(
     db: Session,
     destination_id: str,
@@ -442,6 +459,7 @@ def _join_instance(
     gateway_id: Optional[str],
     now: datetime,
 ) -> database.WorldInstances:
+    _allocation_lock(db, destination_id, kind, owner_id)
     for _ in range(5):
         instance = _select_instance(
             db,

@@ -174,13 +174,14 @@ def upgrade() -> None:
     )
 
     # ─── Add historical tracking columns to world_states ─────────────────────
+    # Idempotent: these columns are also ORM model columns.
+    insp = sa.inspect(op.get_bind())
+    existing = {c["name"] for c in insp.get_columns("world_states")} if insp.has_table("world_states") else set()
     with op.batch_alter_table("world_states", schema=None) as batch_op:
-        batch_op.add_column(
-            sa.Column("world_timeline_offset", sa.Integer(), nullable=False, server_default="0")
-        )
-        batch_op.add_column(
-            sa.Column("historical_snapshot_hash", sa.String(64), nullable=True)
-        )
+        if "world_timeline_offset" not in existing:
+            batch_op.add_column(sa.Column("world_timeline_offset", sa.Integer(), nullable=False, server_default="0"))
+        if "historical_snapshot_hash" not in existing:
+            batch_op.add_column(sa.Column("historical_snapshot_hash", sa.String(64), nullable=True))
 
     # ─── Indexes ────────────────────────────────────────────────────────────
     with op.batch_alter_table("world_timeline", schema=None) as batch_op:

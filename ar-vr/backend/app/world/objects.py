@@ -107,6 +107,16 @@ OBJECT_KINDS: Dict[str, Dict[str, Any]] = {
         "default_state": {"preset": "day"},
         "actions": ("cycle", "inspect"),
     },
+    "activity": {
+        "label": "Shared activity point",
+        "default_state": {
+            "participants": [],
+            "max_participants": 8,
+            "activity": "gathering",
+            "started": False,
+        },
+        "actions": ("join", "leave", "start", "end", "inspect"),
+    },
 }
 
 ENVIRONMENT_PRESETS = ("day", "evening", "night", "rain", "clear")
@@ -283,6 +293,36 @@ def _transition(kind: str, state: Dict[str, Any], action: str, payload: Optional
         current = state.get("preset", "day")
         index = ENVIRONMENT_PRESETS.index(current) if current in ENVIRONMENT_PRESETS else 0
         state["preset"] = ENVIRONMENT_PRESETS[(index + 1) % len(ENVIRONMENT_PRESETS)]
+    elif kind == "activity":
+        # Collaborative activity: many players share one object state. The
+        # compare-and-swap version below serialises joins/leaves, so the
+        # participant list is never lost to a concurrent update.
+        participants = [str(p) for p in (state.get("participants") or [])]
+        actor = str((payload or {}).get("user_id") or "")
+        limit = max(1, int(state.get("max_participants") or 8))
+        if action in ("join", "leave", "start", "end") and not actor:
+            raise WorldObjectError(422, "An authenticated user is required for this activity action")
+        if action == "join":
+            if actor not in participants:
+                if len(participants) >= limit:
+                    raise WorldObjectError(409, "This activity is full")
+                participants.append(actor)
+        elif action == "leave":
+            participants = [p for p in participants if p != actor]
+            if not participants:
+                state["started"] = False
+        elif action == "start":
+            if len(participants) < 2:
+                raise WorldObjectError(409, "At least two participants are needed to start")
+            if actor not in participants:
+                raise WorldObjectError(409, "Join the activity before starting it")
+            state["started"] = True
+        elif action == "end":
+            if actor not in participants:
+                raise WorldObjectError(409, "Only participants can end this activity")
+            state["started"] = False
+        state["participants"] = participants
+        extra["participants"] = participants
     return state, extra
 
 
@@ -311,12 +351,15 @@ def interact(
         raise WorldObjectError(422, f"Unsupported action '{action}' for {kind}; use one of {', '.join(definition['actions'])}")
 
     owner = _owner_id(user_id, location_id, shared)
+    # The acting user is part of the state transition for multi-user objects
+    # (e.g. collaborative activities); never mutate the caller's payload.
+    effective_payload = {**(payload or {}), "user_id": user_id}
     with _user_lock(owner):
         for _ in range(8):
             row = get_or_create(db, user_id, object_key, kind, location_id, shared=shared)
             db.refresh(row)
             state = {**definition["default_state"], **(row.state or {})}
-            state, extra = _transition(row.kind, state, action, payload)
+            state, extra = _transition(row.kind, state, action, effective_payload)
             expected_version = int(row.interaction_count or 0)
             result = db.execute(
                 update(database.InteractiveObjectStates)

@@ -117,7 +117,11 @@ def _bump_version(
     for _ in range(attempts):
         row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
         if row is None:
-            return 0
+            # The world row may not exist yet (history recorded before first
+            # visit); create it so versioning starts from a stable baseline.
+            row = database.WorldStates(user_id=user_id)
+            db.add(row)
+            db.flush()
         expected = int(row.world_state_version or 0)
         result = db.execute(
             update(database.WorldStates)

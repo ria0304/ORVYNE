@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     DateTime,
     Index,
     Integer,
     String,
     TIMESTAMP,
+    Text,
     func,
 )
 
@@ -58,6 +60,27 @@ class WorldStateHistory(Base):
         Index("ix_world_state_history_user", "user_id", "changed_at"),
         Index("ix_world_state_history_type", "change_type"),
     )
+
+
+class WorldEventManagement(Base):
+    """Scheduled/managed world events (admin or player organised)."""
+
+    __tablename__ = "world_event_management"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(String(128), nullable=False, unique=True, index=True)
+    organizer_user_id = Column(String(255), nullable=False, index=True)
+    event_type = Column(String(32), nullable=False)
+    title = Column(String(120), nullable=False)
+    description = Column(Text, nullable=True)
+    scheduled_day = Column(Integer, nullable=False)
+    scheduled_hour = Column(Integer, nullable=False, server_default="14")
+    target_destination = Column(String(120), nullable=True)
+    max_participants = Column(Integer, nullable=True)
+    current_participants = Column(Integer, nullable=False, server_default="0")
+    is_active = Column(Boolean, nullable=False, server_default="0")
+    created_at = Column(TIMESTAMP(), nullable=False, server_default=func.now())
+    cancelled_at = Column(TIMESTAMP(), nullable=True)
 
 
 class WorldStateVersions(Base):

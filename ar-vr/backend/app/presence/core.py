@@ -209,6 +209,27 @@ class PresenceHub(ActivityMixin):
             player.pets = sanitize_pets(pets)
             self._persist_session(player)
 
+    def _presence_access_ok(self, user_id: str, scope: Optional[str]) -> bool:
+        """Validate scope access, including home-visit rosters when a DB exists.
+
+        Runs outside the hub lock: the roster lookup is blocking database IO and
+        must never stall the event loop while the lock is held.
+        """
+        if scope is None:
+            return False
+        db = None
+        try:
+            from .. import database
+
+            db = database.get_db_session()
+        except Exception:
+            db = None
+        try:
+            return validate_presence_access(user_id, scope, db)
+        finally:
+            if db is not None:
+                db.close()
+
     async def join(
         self,
         user_id: str,
@@ -219,6 +240,7 @@ class PresenceHub(ActivityMixin):
     ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         replaced = None
         resumed = self._resume_session(user_id, scope)
+        access_ok = self._presence_access_ok(user_id, scope)
         async with self._lock:
             if user_id not in self._sockets and len(self._sockets) >= MAX_PLAYERS:
                 raise RuntimeError("world is at capacity")
@@ -239,12 +261,9 @@ class PresenceHub(ActivityMixin):
             player.display_name = _clean_text(display_name, MAX_DISPLAY_NAME) or player.display_name
             player.avatar = sanitize_avatar(avatar) if avatar is not None else player.avatar
             player.scope = scope
-            # Validate presence scope access (format + basic ownership where possible).
-            # Full authorisation (e.g. checking a user owns a home or has collaborator
-            # status on a studio) is the gateway's responsibility; this helper
-            # exists so the presence system can at minimum confirm scope format and
-            # basic ownership where the data is available in the session state.
-            access_ok = validate_presence_access(user_id, scope)
+            # Access was validated before taking the lock (home-visit rosters
+            # included). Venue/studio collaborator roles remain the gateway's
+            # responsibility, so a failure here is logged rather than fatal.
             if not access_ok:
                 logger.warning(
                     "Presence scope access not verified: user %s scope %s — "

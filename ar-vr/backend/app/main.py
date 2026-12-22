@@ -57,6 +57,7 @@ from .services import (  # noqa: F401
 from .style import features as style_router
 from .world import history as world_history  # noqa: F401 - registers history/snapshot job handlers
 from .world import objects as world_objects
+from .world import scheduler as world_scheduler  # noqa: F401 - registers day-tick/sweep handlers
 from .world import sessions as world_sessions
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,16 @@ async def lifespan(_: FastAPI):
         recovery_db = database.get_db_session()
         try:
             world_history.reconcile_on_startup(recovery_db)
+            # Offline progression for recently-active users, processed by the
+            # durable worker (one sweep per day thanks to the idempotency key).
+            from . import job_worker as _jw
+
+            _jw.submit_job(
+                recovery_db,
+                job_type=world_scheduler.SWEEP_JOB,
+                payload={},
+                idempotency_key=f"world-sweep:{time.strftime('%Y-%m-%d')}",
+            )
         finally:
             recovery_db.close()
     except Exception:

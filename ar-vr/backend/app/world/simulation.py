@@ -218,6 +218,13 @@ class WorldSimulation:
         try:
             from . import history
 
+            # Offline progression: on first contact or a segment change, make
+            # sure every day in the (bounded) absence window has a durable
+            # day tick. Idempotent per user-day, so this is cheap on repeats.
+            if segment_changed or previous is None:
+                from . import scheduler
+
+                scheduler.run_due_ticks(self.db, self.user_id, day_index)
             if segment_changed or before["weather"] != weather or before["season"] != season_value:
                 history.enqueue_world_change(
                     self.db, self.user_id, "environment",

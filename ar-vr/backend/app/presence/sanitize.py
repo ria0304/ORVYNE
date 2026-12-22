@@ -238,17 +238,59 @@ def sanitize_scope(raw: Any) -> Optional[str]:
 # available in the session state.
 # ──────────────────────────────────────────────────────────────────────
 
-def _home_host_access(user_id: str, scope: str) -> bool:
-    """Return True when *user_id* matches the host in ``home:<host_user_id>``.
+def _as_utc(value: Any) -> Optional[Any]:
+    """Normalize a datetime to UTC; returns None for missing values."""
+    from datetime import datetime, timezone
 
-    This is the most basic ownership check — the presence system does not store
-    an access list per home, so the gateway must maintain whatever roster it
-    needs (shared white-list, collaborator roles, etc.).
-    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _home_host_access(user_id: str, scope: str) -> bool:
+    """Return True when *user_id* matches the host in ``home:<host_user_id>``."""
     if not scope.startswith("home:"):
         return False
     host_id = scope[5:]
     return user_id == host_id
+
+
+def _home_visit_access(user_id: str, host_id: str, db: Any = None) -> Optional[bool]:
+    """Roster check for a visitor at ``home:<host_id>``.
+
+    Allowed when an active, unexpired home-visit session or an accepted,
+    unexpired invitation exists for (host, visitor). Returns ``None`` when the
+    decision cannot be made (no database), so callers can distinguish
+    "unknown" from "denied".
+    """
+    if db is None:
+        return None
+    from datetime import datetime, timezone
+
+    try:
+        from .. import database
+
+        now = datetime.now(timezone.utc)
+        session = (
+            db.query(database.HomeVisitSession)
+            .filter_by(host_user_id=host_id, visitor_user_id=user_id, status="active")
+            .first()
+        )
+        if session is not None and (_as_utc(session.expires_at) is None or _as_utc(session.expires_at) > now):
+            return True
+        invite = (
+            db.query(database.HomeVisitInvite)
+            .filter_by(host_user_id=host_id, invitee_user_id=user_id, status="accepted")
+            .first()
+        )
+        if invite is not None and (_as_utc(invite.expires_at) is None or _as_utc(invite.expires_at) > now):
+            return True
+        return False
+    except Exception:  # roster lookup must never break presence
+        logger.warning("home roster check failed", exc_info=True)
+        return None
 
 
 def _venue_access(user_id: str, scope: str) -> bool:
@@ -271,22 +313,22 @@ def _studio_access(user_id: str, scope: str) -> bool:
     return True
 
 
-def validate_presence_access(user_id: str, scope: str) -> bool:
-    """Minimal presence‑scope access check.
+def validate_presence_access(user_id: str, scope: str, db: Any = None) -> bool:
+    """Presence‑scope access check.
 
-    * ``home:<host_user_id>`` — only the matching host may pass (the presence
-      system has no per‑home access list; the gateway must enforce its own
-      roster).
-    * ``venue:<destination_id>`` — format‑valid scopes always return True; the
-      gateway checks collaborator/visitor permissions.
-    * ``studio:<creation_id>`` — format‑valid scopes always return True; the
-      gateway checks editor/viewer roles.
+    * ``home:<host_user_id>`` — the host always passes; visitors pass only
+      with an active home-visit session or accepted invitation (checked when
+      a database session is provided).
+    * ``venue:<destination_id>`` / ``studio:<creation_id>`` — format‑valid
+      scopes return True; the gateway checks collaborator/visitor permissions.
     * Public scopes (``mall``, ``city``, ``public``) — always allow.
     """
     if scope in ALLOWED_SCOPES:
         return True
     if scope.startswith("home:"):
-        return _home_host_access(user_id, scope)
+        if _home_host_access(user_id, scope):
+            return True
+        return bool(_home_visit_access(user_id, scope[5:], db))
     if scope.startswith("venue:"):
         return _venue_access(user_id, scope)
     if scope.startswith("studio:"):

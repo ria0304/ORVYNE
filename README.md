@@ -7,6 +7,7 @@
 <img src="https://img.shields.io/badge/Coordination-SQLite%20%7C%20Postgres-lightgrey?style=flat-square&logo=postgresql" />
 <a href="https://github.com/ria0304/ORVYNE/actions/workflows/ci.yml"><img src="https://github.com/ria0304/ORVYNE/actions/workflows/ci.yml/badge.svg" alt="ORVYNE CI" /></a>
 <img src="https://img.shields.io/badge/Status-Active%20Development-orange?style=flat-square" />
+<img src="https://img.shields.io/badge/Overall%20Implementation-Strong%20progress%20%C2%B7%2083%25-brightgreen?style=flat-square" />
 
 # ORVYNE
 
@@ -20,7 +21,7 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 ---
 
-> **Status: Active development.** Implementation status and test results live in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
+> **Status: Active development.** Overall implementation: **Strong progress · 83%**. Implementation status and test results live in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 ## The Problem
 

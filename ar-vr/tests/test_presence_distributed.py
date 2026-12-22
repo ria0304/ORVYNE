@@ -883,7 +883,8 @@ def test_same_user_insert_race_converges_on_the_winner(db_session, monkeypatch):
     )
 
     assert info == {"session_id": first["session_id"], "previous_instance": "winner"}
-    row = store.recent_session("shared")
-    assert row["instance_id"] == "challenger"
-    assert row["scope"] == "city"
-    assert row["state"] == {"x": 1}
+    rows = store.list_active_sessions("city")
+    assert len(rows) == 1
+    assert rows[0]["session_id"] == first["session_id"]
+    assert rows[0]["instance_id"] == "challenger"
+    assert rows[0]["state"] == {"x": 1}

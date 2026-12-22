@@ -1,7 +1,7 @@
 """Runway show sessions, casting, audience and replays."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 

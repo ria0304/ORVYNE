@@ -27,12 +27,14 @@ export const CAFE_STEP_DURATION_MS = 8000
 /** Café hit window: the first half of the current step window. */
 export function cafeOrderIsHit(step: number, stepStart: number, now: number): boolean {
   if (step <= 0) return false
-  return now - stepStart < CAFE_STEP_DURATION_MS / 2
+  const elapsed = now - stepStart
+  return elapsed >= 0 && elapsed < CAFE_STEP_DURATION_MS / 2
 }
 
 export function cafeStepMessage(step: number, messages: readonly string[]): string {
+  if (messages.length === 0) return ''
   const index = Math.max(0, Math.min(step - 1, messages.length - 1))
-  return messages[index]
+  return messages[index] ?? ''
 }
 
 export const GARDEN_GROW_MS = 4000

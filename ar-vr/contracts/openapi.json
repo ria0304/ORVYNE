@@ -12939,6 +12939,55 @@
         ]
       }
     },
+    "/api/creations/{creation_id}/like": {
+      "post": {
+        "operationId": "creation_like_api_creations__creation_id__like_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creation_id",
+            "required": true,
+            "schema": {
+              "title": "Creation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Creation Like Api Creations  Creation Id  Like Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Like a creation (idempotent per user)",
+        "tags": [
+          "creations"
+        ]
+      }
+    },
     "/api/creations/{creation_id}/merge": {
       "post": {
         "operationId": "creation_merge_api_creations__creation_id__merge_post",
@@ -42584,6 +42633,62 @@
           }
         ],
         "summary": "Record a completed destination activity",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/commissions/streak": {
+      "get": {
+        "operationId": "commission_streak_route_api_world_commissions_streak_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Commission Streak Route Api World Commissions Streak Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Daily commission streak and milestone bonuses",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/commissions/streak/claim": {
+      "post": {
+        "operationId": "commission_streak_claim_route_api_world_commissions_streak_claim_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Commission Streak Claim Route Api World Commissions Streak Claim Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Claim earned daily commission streak bonuses",
         "tags": [
           "world"
         ]

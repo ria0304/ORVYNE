@@ -190,8 +190,8 @@ def rate_outfit(items: Any, context: Optional[Dict[str, Any]] = None) -> Dict[st
     occasion = clean_text(ctx.get("occasion"), 24) or "everyday"
     season = clean_text(ctx.get("season"), 16) or "all"
     theme = clean_text(ctx.get("theme"), 120)
-    palette = ctx.get("personal_palette") if isinstance(ctx.get("personal_palette"), list) else []
-    palette = [colour for colour in palette if isinstance(colour, str) and colour.startswith("#")]
+    raw_palette = ctx.get("personal_palette")
+    palette = [colour for colour in raw_palette if isinstance(colour, str) and colour.startswith("#")] if isinstance(raw_palette, list) else []
 
     categories = [item["category"] for item in normalised]
     slots = [item["slot"] for item in normalised]

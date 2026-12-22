@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database, mall
@@ -1229,6 +1230,11 @@ def get_profile(db: Session, user_id: str) -> Dict[str, Any]:
         "attribution_name": row.attribution_name if row else "",
         "creation_count": creation_count,
         "sales": sales,
+        "total_creations": int(row.total_creations or 0) if row else 0,
+        "total_sales": int(row.total_sales or 0) if row else 0,
+        "total_likes": int(row.total_likes or 0) if row else 0,
+        "creative_fields": list(row.creative_fields or []) if row else [],
+        "joined_at": row.joined_at.isoformat() if row and row.joined_at else None,
     }
 
 
@@ -1480,30 +1486,46 @@ def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = N
 
 
 def record_creation_like(db: Session, user_id: str, creation_id: str) -> bool:
-    """Record that a user liked a creation, incrementing the creator's total_likes."""
-    from . import database as db_module
-    row = db_module.database.Creations.filter_by(creation_id=creation_id).first()
+    """Record an idempotent like on a creation and increment the creator's total_likes.
+
+    Returns True if the like is recorded (including an already-existing like),
+    False if the creation does not exist or the creator tries to like their own work.
+    """
+    row = db.query(database.Creations).filter_by(creation_id=creation_id, deleted_at=None).first()
     if row is None:
         return False
-    # Increment the creator's like count via their profile
-    profile = db_module.CreatorProfiles.filter_by(user_id=row.creator_id).first()
-    if profile is None:
+    if str(row.creator_id) == str(user_id):
         return False
-    profile.total_likes = int(profile.total_likes) + 1
-    db.add(profile)
-    db.commit()
+    existing = db.query(database.CreationLikes).filter_by(creation_id=creation_id, user_id=user_id).first()
+    if existing is not None:
+        return True
+    try:
+        db.add(database.CreationLikes(creation_id=creation_id, user_id=user_id))
+        profile = db.query(database.CreatorProfiles).filter_by(user_id=row.creator_id).first()
+        if profile is None:
+            profile = database.CreatorProfiles(user_id=row.creator_id)
+            db.add(profile)
+            db.flush()
+        profile.total_likes = int(profile.total_likes or 0) + 1
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return True
     return True
 
 
 def record_creation_sale(db: Session, seller_id: str, buyer_id: str, creation_id: str, price_credits: int) -> bool:
     """Record that a creation was sold, incrementing the seller's total_sales."""
-    from . import database as db_module
-    # Update seller's profile sales count
-    profile = db_module.CreatorProfiles.filter_by(user_id=seller_id).first()
+    if str(seller_id) == str(buyer_id) or int(price_credits) < 0:
+        return False
+    row = db.query(database.Creations).filter_by(creation_id=creation_id, deleted_at=None).first()
+    if row is None or str(row.creator_id) != str(seller_id):
+        return False
+    profile = db.query(database.CreatorProfiles).filter_by(user_id=seller_id).first()
     if profile is None:
-        profile = db_module.CreatorProfiles(user_id=seller_id)
+        profile = database.CreatorProfiles(user_id=seller_id)
         db.add(profile)
-    profile.total_sales = int(profile.total_sales) + 1
-    db.add(profile)
+        db.flush()
+    profile.total_sales = int(profile.total_sales or 0) + 1
     db.commit()
     return True

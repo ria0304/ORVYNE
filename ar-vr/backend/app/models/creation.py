@@ -43,6 +43,21 @@ class Creations(BaseModelMixin, Base):
     )
 
 
+class CreationLikes(Base):
+    """Per-user idempotent like on a creation."""
+
+    __tablename__ = "creation_likes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    creation_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_creation_like", "creation_id", "user_id", unique=True),
+    )
+
+
 class CreationVersions(Base):
     """Immutable snapshot of a creation after every saved edit."""
 

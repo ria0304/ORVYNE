@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createWorldGateway, type CommissionStreak, type DestinationCommission } from '../../world/worldGateway'
-import { parseHistory, parseLeaderboard, streakMilestoneSummary } from './commissionBoard'
+import { type HistoryEntry, type LeaderboardEntry, parseHistory, parseLeaderboard, streakMilestoneSummary } from './commissionBoard'
 
 const gateway = createWorldGateway()
 

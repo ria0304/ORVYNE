@@ -33,7 +33,7 @@ def conversation_history(state: Any, *, other_id: Optional[str] = None, limit: i
 
 def recent_events(state: Any, *, now: float, window_days: float = 3.0, limit: int = 3) -> List[Dict[str, Any]]:
     """Events the NPC recently lived through, eligible for conversation."""
-    entries = [
+    entries: List[Dict[str, Any]] = [
         {
             "memory_id": memory.get("id"), "content": str(memory.get("content", "")),
             "day": float(memory.get("day", 0.0)), "valence": float(memory.get("valence", 0.0)),

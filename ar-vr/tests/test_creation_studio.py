@@ -371,3 +371,32 @@ def test_creator_reputation_summarises_published_work(isolated_client):
     assert payload["creation_count"] == 1
     assert payload["published_creations"] == 0
     assert payload["tier"] == "newcomer"
+
+
+def test_creation_like_is_idempotent_and_blocks_self_likes(isolated_client, monkeypatch):
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "like-admin")
+    creator = auth_headers("like-creator")
+    liker = auth_headers("like-fan")
+    admin = auth_headers("like-admin")
+    creation = create(isolated_client, creator, visibility="public")
+    cid = creation["creation_id"]
+
+    publish = isolated_client.post(f"/api/creations/{cid}/publish", headers=creator)
+    assert publish.status_code == 200, publish.text
+    approve = isolated_client.post(f"/api/creations/{cid}/moderate", headers=admin, json={"decision": "approve"})
+    assert approve.status_code == 200, approve.text
+
+    self_like = isolated_client.post(f"/api/creations/{cid}/like", headers=creator)
+    assert self_like.status_code == 400
+
+    first = isolated_client.post(f"/api/creations/{cid}/like", headers=liker)
+    assert first.status_code == 200, first.text
+    assert first.json()["total_likes"] == 1
+
+    second = isolated_client.post(f"/api/creations/{cid}/like", headers=liker)
+    assert second.status_code == 200, second.text
+    assert second.json()["total_likes"] == 1
+
+    profile = isolated_client.get("/api/creators/like-creator", headers=admin)
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["total_likes"] == 1

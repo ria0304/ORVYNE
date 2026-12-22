@@ -453,7 +453,7 @@ def reconcile_purchase_completeness(db: Session, user_id: str) -> ReconcileResul
                             item_id=item_id,
                             source="mall",
                             kind=_coerce_kind_for_product(mall.PRODUCTS[product_id]),
-                            name=mall.PRODUCTS[product_id].get("name", product_id),
+                            name=str(mall.PRODUCTS[product_id].get("name") or product_id),
                             quantity=qty,
                             details={"mall_product_id": product_id, "reconciliation": True, "from_wallet": True},
                             transaction_id=f"reconcile-purchase:{product_id}",

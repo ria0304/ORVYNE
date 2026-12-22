@@ -105,6 +105,30 @@ async def creation_preview(creation_id: str, auth_user_id: str = Depends(get_cur
         db.close()
 
 
+@router.post("/api/creations/{creation_id}/like", tags=["creations"], summary="Like a creation (idempotent per user)")
+async def creation_like(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = creation_studio._creation_row(db, creation_id)
+        if row.creator_id == auth_user_id:
+            raise HTTPException(status_code=400, detail="You cannot like your own creation")
+        creation_studio._require_role(db, row, auth_user_id, ("owner", "editor", "viewer"))
+        if not creation_studio.record_creation_like(db, auth_user_id, creation_id):
+            raise HTTPException(status_code=400, detail="Could not record like")
+        profile = db.query(database.CreatorProfiles).filter_by(user_id=row.creator_id).first()
+        return {
+            "success": True,
+            "creation_id": creation_id,
+            "liked": True,
+            "total_likes": int(profile.total_likes or 0) if profile else 0,
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 @router.post("/api/creations/{creation_id}/integrate", tags=["creations"], summary="Attach an approved creation to a city destination")
 async def creation_integrate(creation_id: str, body: CreationIntegrateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()

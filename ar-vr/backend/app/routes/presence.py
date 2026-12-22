@@ -353,7 +353,7 @@ async def world_presence(
                 if emote is not None:
                     emote_msg = {"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
-                    dead: list[str] = []
+                    dead_emote: list[str] = []
                     for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
@@ -361,7 +361,7 @@ async def world_presence(
                                 continue
                         finally:
                             db2.close()
-                    for rid in dead:
+                    for rid in dead_emote:
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)

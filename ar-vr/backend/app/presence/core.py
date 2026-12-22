@@ -1066,3 +1066,11 @@ def reset_presence_hub() -> None:
     """Test helper: drop all local presence state."""
     global _hub
     _hub = PresenceHub()
+
+
+# Backwards compatibility: the presence module used to be a single file, so
+# tests and older callers do ``from app.presence.core import core as presence``.
+# Expose this module under that name rather than keeping a duplicate API.
+import sys as _sys
+
+core = _sys.modules[__name__]

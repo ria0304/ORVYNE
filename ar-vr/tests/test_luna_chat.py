@@ -306,7 +306,7 @@ def test_live_chat_forwards_client_reported_zone_and_rejects_unknown_zone(isolat
 def test_live_chat_with_existing_memory_does_not_crash_and_sends_real_history(isolated_client, monkeypatch):
     """Memories must not be forwarded as chat history (regression: KeyError 'role')."""
     from app import database
-from app.luna import memory as luna_memory
+    from app.luna import memory as luna_memory
 
     db = database.get_db_session()
     try:

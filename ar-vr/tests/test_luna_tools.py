@@ -352,7 +352,7 @@ def test_get_pets_and_reminders_are_user_scoped(monkeypatch, tmp_path):
     from datetime import datetime, timedelta, timezone
 
     from app.luna import reminders as luna_reminders
-from app.services import pet_service
+    from app.services import pet_service
 
     db = _db_session(monkeypatch, tmp_path)
     try:

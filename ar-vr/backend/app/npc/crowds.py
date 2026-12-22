@@ -5,9 +5,10 @@ presentation layer and never the other way around.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
-from . import life as npc_life, population as npc_population
+from . import life as npc_life
+from . import population as npc_population
 
 # ── Population dynamics ──────────────────────────────────────────────
 

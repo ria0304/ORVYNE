@@ -6,7 +6,6 @@ import importlib
 import pkgutil
 
 import pytest
-
 from app.npc import __path__ as npc_paths
 
 

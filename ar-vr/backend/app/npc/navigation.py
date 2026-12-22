@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import goals as npc_goals, life as npc_life, world as npc_world
+from . import goals as npc_goals
+from . import life as npc_life
+from . import world as npc_world
+
 
 def register_elevator(first: str, second: str) -> Dict[str, Any]:
     """Give an existing indoor edge elevator access instead of stairs."""

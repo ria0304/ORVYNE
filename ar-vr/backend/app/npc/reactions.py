@@ -4,10 +4,11 @@ Focused part of the life simulation; imports the core primitives it needs and
 is imported lazily by life.py to keep the module graph acyclic.
 """
 from __future__ import annotations
+
 from typing import Any, Dict
 
-from . import goals as npc_goals, life as npc_life
-
+from . import goals as npc_goals
+from . import life as npc_life
 
 # ── Reacting to events ──────────────────────────────────────────────────
 

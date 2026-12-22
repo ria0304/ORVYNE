@@ -9,12 +9,12 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import database, mall
-from ..services import harmony_service, inventory_service
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
+from ..schemas import DesignCollectionPayload, DesignCollectionSaveBody
+from ..services import harmony_service, inventory_service
 from .inventory_state import _normalize_inventory_slots, _normalize_visited_rooms
 from .social import _require_visit_context
-from ..schemas import DesignCollectionPayload, DesignCollectionSaveBody
 
 router = APIRouter()
 

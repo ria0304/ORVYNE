@@ -26,9 +26,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 
-from . import store as avatar_store
 from .. import database, model_readiness
 from ..image_inputs import decode_image_data_url, preprocess_image
+from . import store as avatar_store
 
 logger = logging.getLogger(__name__)
 

@@ -48,7 +48,7 @@ def _trend_payload(row: database.FashionTrend) -> Dict[str, Any]:
     return {
         "trend_id": row.trend_id, "name": row.name, "season": row.season,
         "status": row.status, "influence": round(float(row.influence or 0), 3),
-        "regions": regions, "top_region": max(regions, key=regions.get) if regions else None,
+        "regions": regions, "top_region": max(regions, key=lambda name: regions[name]) if regions else None,
         "tags": list(row.tags or []), "created_by": row.created_by,
         "week_index": int(row.week_index or 0),
         "history": history[-12:],

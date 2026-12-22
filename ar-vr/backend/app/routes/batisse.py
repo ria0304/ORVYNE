@@ -12,14 +12,21 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database
-from ..home import generation as home_generation, glb_export as home_glb_export
 from ..auth import get_current_user
 from ..gateway_helpers import downstream_error
+from ..home import generation as home_generation
+from ..home import glb_export as home_glb_export
 from ..permissions import AuditEvent, log_audit_event
-from .navigation import _player_to_dict
-from .social import _active_home_visit_session, _home_visit_allowed, _is_blocked, _require_visit_context, _resolve_home_owner
 from ..services.batisse_service import get_batisse_service
 from ..upload_security import validate_upload_file
+from .navigation import _player_to_dict
+from .social import (
+    _active_home_visit_session,
+    _home_visit_allowed,
+    _is_blocked,
+    _require_visit_context,
+    _resolve_home_owner,
+)
 
 router = APIRouter()
 

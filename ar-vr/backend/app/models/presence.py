@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from sqlalchemy import (
     JSON,
-    Column,
     Float,
     Index,
     Integer,
@@ -11,7 +10,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
-from ..db_base import Base
+from ..db_base import Base, Column
 
 
 class PresenceSessions(Base):

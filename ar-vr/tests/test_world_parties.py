@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy
 from app import auth, database
-from app.world import parties as world_parties
 from app.main import app
+from app.world import parties as world_parties
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker

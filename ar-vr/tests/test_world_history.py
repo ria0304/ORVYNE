@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from app import database
-from app.world import history, objects, simulation as world_simulation
+from app.world import history, objects
+from app.world import simulation as world_simulation
 
 
 def _user_row(db, user_id="hist-user"):

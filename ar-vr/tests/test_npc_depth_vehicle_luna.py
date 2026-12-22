@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from app import auth, database, vehicle_rules, vehicle_sessions
 from app.luna import autonomy as luna_autonomy
+from app.main import app
 from app.npc import depth as npc_depth
 from app.world import signals as world_signals
-from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

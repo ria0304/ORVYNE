@@ -15,11 +15,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database, mall
-from . import clock as game_clock
-from ..services import inventory_service, progression_service
 from ..auth import get_current_user
-from .scoring import classify_colour, score_outfit
 from ..npc.friendship import PERSONAS
+from ..services import inventory_service, progression_service
+from . import clock as game_clock
+from .scoring import classify_colour, score_outfit
 
 router = APIRouter(prefix="/events", tags=["game-events"])
 
@@ -352,7 +352,7 @@ def battle_current(week_index: int = 0, auth_user_id: str = Depends(get_current_
         rival_score = int(rival["score"]["total"])
         winner = None
         if entry is not None and vote is not None:
-            your_total = your_score + (3 if vote.choice == "you" else 0)
+            your_total = int(your_score or 0) + (3 if vote.choice == "you" else 0)
             rival_total = rival_score + (3 if vote.choice == "rival" else 0)
             winner = "you" if your_total >= rival_total else "rival"
         return {

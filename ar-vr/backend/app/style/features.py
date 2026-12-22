@@ -9,7 +9,12 @@ Routes, prefixes and reward keys are unchanged.
 
 from fastapi import APIRouter
 
-from . import colour as style_colour, costume as style_costume, dance as style_dance, photo as style_photo, showcase as style_showcase, thrift as style_thrift
+from . import colour as style_colour
+from . import costume as style_costume
+from . import dance as style_dance
+from . import photo as style_photo
+from . import showcase as style_showcase
+from . import thrift as style_thrift
 from .core import _award_xp, _profile, _slot_of, weather_for_day
 from .dance import grade_dance_hits
 from .photo import _rgb_of

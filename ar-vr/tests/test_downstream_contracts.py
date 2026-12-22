@@ -7,8 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 from app import config, database
-from app.routes import meta as routes_meta
 from app import main as main_module
+from app.routes import meta as routes_meta
 from app.services.batisse_service import BatisseService
 from app.services.tryon_service import TryOnService
 from app.services.velaris_service import VelarisService

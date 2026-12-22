@@ -10,11 +10,21 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import database, mall, velaris_catalogue
-from ..services import harmony_service, inventory_service, progression_service
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error, _record_activity
+from ..schemas import (
+    COMPLETE_LOOK_VERSION,
+    CompleteLookEnvelope,
+    CompleteLookItem,
+    CompleteLookListResponse,
+    CompleteLookSaveBody,
+    LookMetaUpdateBody,
+    RoomFunctionAssignmentBody,
+    ShareLookBody,
+    reject_glb_data_uri,
+)
+from ..services import harmony_service, inventory_service, progression_service
 from .social import _require_visit_context
-from ..schemas import COMPLETE_LOOK_VERSION, CompleteLookEnvelope, CompleteLookItem, CompleteLookListResponse, CompleteLookSaveBody, LookMetaUpdateBody, RoomFunctionAssignmentBody, ShareLookBody, reject_glb_data_uri
 
 logger = logging.getLogger(__name__)
 

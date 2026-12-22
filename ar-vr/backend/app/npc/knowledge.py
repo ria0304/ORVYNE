@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
 
-from . import conversation as npc_conversation, life as npc_life
+from . import conversation as npc_conversation
+from . import life as npc_life
+
 
 def _words(text: Any) -> set:
     return {word for word in "".join(ch if ch.isalnum() else " " for ch in str(text).lower()).split() if len(word) > 2}
@@ -40,7 +42,7 @@ def recent_events(state: Any, *, now: float, window_days: float = 3.0, limit: in
         if isinstance(memory, dict) and memory.get("kind") == "event"
         and float(now) - float(memory.get("day", now)) <= float(window_days)
     ]
-    entries.sort(key=lambda entry: (-entry["day"], str(entry["memory_id"])))
+    entries.sort(key=lambda entry: (-float(entry["day"]), str(entry["memory_id"])))
     return entries[: max(0, int(limit))]
 
 

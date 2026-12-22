@@ -13,11 +13,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import config, database, mall
-from ..services import inventory_service
 from ..auth import clear_wya_token, get_current_user, get_wya_token
 from ..gateway_helpers import _activity_dedupe, _record_activity, downstream_error
 from ..schemas import WardrobeMetaUpdateBody
-from ..services import garment_geometry
+from ..services import garment_geometry, inventory_service
 from ..services.wya_service import get_wya_service
 
 router = APIRouter()

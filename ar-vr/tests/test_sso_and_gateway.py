@@ -196,7 +196,9 @@ def test_each_user_reaches_wya_with_their_own_token():
         with patch("app.services.wya_service.WYAService.get_wardrobe", get_wardrobe):
             a = client.post("/api/wardrobe/browse", headers=_auth(ra.json()["access_token"])).json()
             b = client.post("/api/wardrobe/browse", headers=_auth(rb.json()["access_token"])).json()
-    assert a["items"] == [{"owner": ea}] and b["items"] == [{"owner": eb}]
+    # Items are enriched with per-user wardrobe metadata, so compare owners.
+    assert [i["owner"] for i in a["items"]] == [ea]
+    assert [i["owner"] for i in b["items"]] == [eb]
     assert seen[0] != seen[1]
 
 

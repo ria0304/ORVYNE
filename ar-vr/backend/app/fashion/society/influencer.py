@@ -53,7 +53,7 @@ def influencer_analytics(db: Session, user_id: str) -> Dict[str, Any]:
     career = db.query(database.FashionCareer).filter_by(user_id=user_id, role="influencer").first()
     streams = db.query(database.FashionLivestream).filter_by(host_id=user_id).all()
     sponsored = sum(1 for stream in streams if (stream.sponsorship or {}).get("brand_id"))
-    top_region = max(regions, key=regions.get) if regions else None
+    top_region = max(regions, key=lambda name: regions[name]) if regions else None
     return {
         "user_id": user_id,
         "handle": profile.handle,

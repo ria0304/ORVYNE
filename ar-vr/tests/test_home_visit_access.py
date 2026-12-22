@@ -3,8 +3,8 @@ from __future__ import annotations
 import httpx
 import pytest
 from app import auth, database
-from app.presence.core import core as presence
 from app.main import app
+from app.presence.core import core as presence
 from auth_support import ensure_account
 from ws_support import SocketRefused, live_server, open_socket
 

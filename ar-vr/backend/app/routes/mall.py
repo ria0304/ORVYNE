@@ -7,12 +7,12 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from .. import database, mall
-from ..services import inventory_service
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error
-from .wardrobe import _wya_call
 from ..schemas import MallPurchaseBody
+from ..services import inventory_service
 from ..services.wya_service import get_wya_service
+from .wardrobe import _wya_call
 
 router = APIRouter()
 

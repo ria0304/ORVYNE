@@ -13,9 +13,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database
-from ..game import clock as game_clock
-from ..npc import conversation as npc_conversation, life as npc_life, population as npc_population, runtime as npc_runtime, society as npc_society, story as npc_story, world as npc_world
 from ..auth import get_current_user
+from ..game import clock as game_clock
+from ..npc import conversation as npc_conversation
+from ..npc import life as npc_life
+from ..npc import population as npc_population
+from ..npc import runtime as npc_runtime
+from ..npc import society as npc_society
+from ..npc import story as npc_story
+from ..npc import world as npc_world
 
 router = APIRouter()
 

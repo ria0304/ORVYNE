@@ -5,9 +5,11 @@ per-NPC and every claim keeps its source.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Sequence
 
-from . import conversation as npc_conversation, life as npc_life
+from . import conversation as npc_conversation
+from . import life as npc_life
+
 
 def _words(text: Any) -> set:
     return {word for word in "".join(ch if ch.isalnum() else " " for ch in str(text).lower()).split() if len(word) > 2}
@@ -141,7 +143,7 @@ def community_knowledge(states: Sequence[Any], *, now: float) -> List[Dict[str, 
         }
         for subject, bucket in subjects.items()
     ]
-    summary.sort(key=lambda entry: (-entry["knowers"], entry["subject"]))
+    summary.sort(key=lambda entry: (-int(entry["knowers"]), str(entry["subject"])))
     return summary
 
 

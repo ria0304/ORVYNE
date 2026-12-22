@@ -17,8 +17,8 @@ import hashlib
 import json
 from typing import Any
 
-from ..avatar import generation as avatar_generation
 from .. import database
+from ..avatar import generation as avatar_generation
 from . import inventory_service
 
 SLOT_ATTACHMENT = {

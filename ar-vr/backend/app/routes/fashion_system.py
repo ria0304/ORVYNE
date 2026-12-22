@@ -860,7 +860,7 @@ def market_prices(ref_id: str, kind: Optional[str] = Query(default=None), db=Dep
 def add_wishlist(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     data = _data(body)
     return {"success": True, **fashion_industry.add_wishlist(
-        db, auth_user_id, data.get("ref_id"), data.get("kind", "item"), data.get("alert_price", 0),
+        db, auth_user_id, str(data.get("ref_id") or ""), data.get("kind", "item"), data.get("alert_price", 0),
     )}
 
 

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from app.npc import devtools as npc_devtools, life as npc_life, presence as npc_presence, runtime as npc_runtime, story as npc_story
+from app.npc import devtools as npc_devtools
+from app.npc import life as npc_life
+from app.npc import presence as npc_presence
+from app.npc import runtime as npc_runtime
+from app.npc import story as npc_story
 
 
 def _npc(db, npc_id="lumi"):

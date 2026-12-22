@@ -20,7 +20,8 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from .. import database
-from ..game import clock as game_clock, events as game_events
+from ..game import clock as game_clock
+from ..game import events as game_events
 from ..game.missions import MISSIONS
 from ..services.wya_service import get_wya_service
 

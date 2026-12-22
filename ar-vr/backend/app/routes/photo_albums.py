@@ -5,10 +5,10 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
 
-from ..services import album_service
 from .. import database
 from ..auth import get_current_user
 from ..schemas import AlbumCreateBody, AlbumItemBody, AlbumUpdateBody
+from ..services import album_service
 
 router = APIRouter()
 

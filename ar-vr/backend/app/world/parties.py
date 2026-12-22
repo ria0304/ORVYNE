@@ -25,7 +25,9 @@ from sqlalchemy.orm import Session
 
 from .. import database, mall
 from ..services import progression_service
-from . import destinations as world_destinations, objects as world_objects, sessions as world_sessions
+from . import destinations as world_destinations
+from . import objects as world_objects
+from . import sessions as world_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +183,7 @@ def _lock_party_row(db: Session, party_id: str) -> None:
         .where(database.WorldParties.party_id == party_id)
         .values(updated_at=func.now())
     )
-    if int(result.rowcount or 0) != 1:
+    if int(getattr(result, "rowcount", 0) or 0) != 1:
         raise PartyError(404, "Party not found", "party_not_found")
 
 
@@ -688,7 +690,7 @@ def _lock_party_travel(db: Session, party_id: str, destination_id: str, travel_i
         )
         .values(updated_at=func.now())
     )
-    if int(result.rowcount or 0) != 1:
+    if int(getattr(result, "rowcount", 0) or 0) != 1:
         raise PartyError(409, "That travel plan has been replaced", "stale_travel")
 
 
@@ -733,11 +735,11 @@ def arrive_travel(
                 update(database.WorldPartyMembers)
                 .where(
                     database.WorldPartyMembers.user_id == user_id,
-                    database.WorldPartyMembers.arrived == False,
+                    database.WorldPartyMembers.arrived.is_(False),
                 )
                 .values(arrived=True, travel_ready=True)
             )
-            if int(claimed.rowcount or 0) != 1:
+            if int(getattr(claimed, "rowcount", 0) or 0) != 1:
                 # Lost the claim race: the member is already arrived.
                 member = (
                     db.query(database.WorldPartyMembers)

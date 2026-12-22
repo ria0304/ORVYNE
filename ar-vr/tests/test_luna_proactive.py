@@ -5,7 +5,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.luna.context import ContextSlice, ContextSource, RetrievalStatus
-from app.luna.proactive import COOLDOWN_SECONDS, RELEVANCE_THRESHOLD, SUGGESTION_CATEGORIES, ProactiveConfig, ProactiveEngine, Suggestion, build_proactive_config
+from app.luna.proactive import (
+    COOLDOWN_SECONDS,
+    RELEVANCE_THRESHOLD,
+    SUGGESTION_CATEGORIES,
+    ProactiveConfig,
+    ProactiveEngine,
+    Suggestion,
+    build_proactive_config,
+)
 
 
 def _ctx(jewellery_designs=None, crafting=None, wardrobe_outfits=None):

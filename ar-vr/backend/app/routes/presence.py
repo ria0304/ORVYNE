@@ -10,14 +10,15 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from ..services import appearance_service
 from .. import config, creation_studio, database
-from ..presence import core as presence, store as presence_store
-from ..world import parties as world_parties
 from ..auth import get_current_user, session_id_from_token, user_id_from_token
 from ..gateway_helpers import _record_activity, _require_admin
-from .social import _active_home_visit_session, _are_friends, _home_visit_allowed, _is_blocked, _is_muted
+from ..presence import core as presence
+from ..presence import store as presence_store
+from ..services import appearance_service
+from ..world import parties as world_parties
 from ..ws_security import ReplayGuard, SlidingWindowRateLimiter
+from .social import _active_home_visit_session, _are_friends, _home_visit_allowed, _is_blocked, _is_muted
 
 router = APIRouter()
 
@@ -325,12 +326,12 @@ async def world_presence(
                 if time.time() - last_chat_at < 0.5:
                     continue
                 last_chat_at = time.time()
-                text = presence.sanitize_chat(message.get("text"))
-                if text is not None:
+                chat_text = presence.sanitize_chat(message.get("text"))
+                if chat_text is not None:
                     # Deliver chat message with block/mute checks
-                    chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()}
+                    chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": chat_text, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
-                    dead = []
+                    dead: list[str] = []
                     for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
@@ -352,7 +353,7 @@ async def world_presence(
                 if emote is not None:
                     emote_msg = {"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
-                    dead = []
+                    dead: list[str] = []
                     for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
@@ -399,7 +400,7 @@ async def world_presence(
                     )
                 continue
             if kind == "activity_start":
-                payload, error = await hub.start_activity(user_id, message.get("activity"), safe_scope)
+                payload, error = await hub.start_activity(user_id, message.get("activity") or "", safe_scope)
                 if payload is not None:
                     _activity_msg = {"type": "activity", "event": "started", "activity": payload}
                     await hub.broadcast(_activity_msg, scope=safe_scope)
@@ -408,7 +409,7 @@ async def world_presence(
                     await websocket.send_json({"type": "activity_error", "action": "start", "error": error})
                 continue
             if kind == "activity_join":
-                payload, error = await hub.join_activity(user_id, message.get("activity_id"))
+                payload, error = await hub.join_activity(user_id, message.get("activity_id") or "")
                 if payload is not None:
                     event = "started" if (payload.get("state") == "active" and payload.get("started_at")) else "joined"
                     _activity_msg = {"type": "activity", "event": event, "activity": payload}
@@ -418,7 +419,7 @@ async def world_presence(
                     await websocket.send_json({"type": "activity_error", "action": "join", "error": error})
                 continue
             if kind == "activity_leave":
-                payload, error = await hub.leave_activity(user_id, message.get("activity_id"))
+                payload, error = await hub.leave_activity(user_id, message.get("activity_id") or "")
                 if payload is not None:
                     _activity_msg = {"type": "activity", "event": error or "left", "activity": payload}
                     await hub.broadcast(_activity_msg, scope=safe_scope)
@@ -427,7 +428,7 @@ async def world_presence(
                     await websocket.send_json({"type": "activity_error", "action": "leave", "error": error})
                 continue
             if kind == "activity_finish":
-                payload, error, newly_completed = await hub.finish_activity(user_id, message.get("activity_id"))
+                payload, error, newly_completed = await hub.finish_activity(user_id, message.get("activity_id") or "")
                 if payload is not None:
                     _activity_msg = {"type": "activity", "event": "completed", "activity": payload}
                     await hub.broadcast(_activity_msg, scope=safe_scope)

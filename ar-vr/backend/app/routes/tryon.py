@@ -11,9 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .. import database
-from ..services import fitting_service
 from ..auth import get_current_user, get_tryon_user_id
 from ..gateway_helpers import _activity_dedupe, _record_activity, downstream_error
+from ..services import fitting_service
 from ..services.inventory_service import _clean
 from ..services.tryon_service import get_tryon_service
 

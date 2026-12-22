@@ -6,8 +6,8 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import database
-from ..home import generation as home_generation
 from ..auth import get_current_user
+from ..home import generation as home_generation
 from .social import _home_visit_allowed, _is_blocked
 
 router = APIRouter()

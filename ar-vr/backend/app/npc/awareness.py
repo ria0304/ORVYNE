@@ -5,9 +5,11 @@ primitives it needs, and is imported lazily by world.py.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
-from . import life as npc_life, world as npc_world
+from . import life as npc_life
+from . import world as npc_world
+
 
 def recognize_objects(state: Any, place: Optional[str] = None) -> List[Dict[str, Any]]:
     location = place or str(state.current_place or "home")

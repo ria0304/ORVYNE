@@ -6,8 +6,8 @@ import asyncio
 
 import sqlalchemy
 from app import database, mall
-from app.npc import friendship as npc_friendship
 from app.luna.tools import execute_tool
+from app.npc import friendship as npc_friendship
 from sqlalchemy.orm import sessionmaker
 
 

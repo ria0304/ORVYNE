@@ -12,9 +12,12 @@ in each project's own database. This module only stores coordination metadata.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from sqlalchemy import (
-    Column,
+    Column as _SQLAlchemyColumn,
+)
+from sqlalchemy import (
     DateTime,
     Integer,
     create_engine,
@@ -23,6 +26,11 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from .config import DATABASE_URL, DEBUG
+
+# Legacy declarative models assign ``Column(...)`` without ``Mapped[...]``
+# annotations. Typing the factory as Any keeps mypy from treating column
+# descriptors as the instance attribute type until models are migrated.
+Column: Any = _SQLAlchemyColumn
 
 # ── SQLAlchemy setup ─────────────────────────────────────────────────────────
 

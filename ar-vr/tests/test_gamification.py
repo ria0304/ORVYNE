@@ -7,9 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from app import auth, config, database
-from app.services import crafting_service
-from app.routes import commissions as routes_commissions
 from app.main import app
+from app.routes import commissions as routes_commissions
+from app.services import crafting_service
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

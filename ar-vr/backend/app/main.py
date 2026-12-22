@@ -55,9 +55,9 @@ from .services import (  # noqa: F401
     wya_service,
 )
 from .style import features as style_router
-from .world import history as world_history  # noqa: F401 - registers history/snapshot job handlers
+from .world import history as world_history
 from .world import objects as world_objects
-from .world import scheduler as world_scheduler  # noqa: F401 - registers day-tick/sweep handlers
+from .world import scheduler as world_scheduler
 from .world import sessions as world_sessions
 
 logger = logging.getLogger(__name__)

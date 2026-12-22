@@ -18,23 +18,18 @@ duplicated by a failed or repeated transaction.
 """
 from __future__ import annotations
 
-import hashlib
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from . import goals as npc_goals, habits as npc_habits, life as npc_life
+from . import life as npc_life
 from .society_profiles import (
     CHILD_AGE,
     DAYS_PER_YEAR,
-    DEFAULT_PROFILE,
     EDUCATION_PROGRAMMES,
-    MAX_HISTORY,
-    MAX_TRANSACTIONS,
     OCCUPATION_PROFILES,
     RETIREMENT_AGE,
     TITLE_LADDER,
     _log,
     _money,
-    _pick,
     _profile,
     _record,
     _salary_for,
@@ -42,6 +37,9 @@ from .society_profiles import (
     _stage_for_age,
     _unit,
     ensure_society,
+)
+from .society_profiles import (
+    DEFAULT_PROFILE as DEFAULT_PROFILE,
 )
 
 # ── Money primitives (atomic, non-duplicating) ────────────────────────
@@ -448,7 +446,8 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     outcome["education"] = study(state, 1.5, day=day)
     outcome["family"] = daily_family(state, day)
     outcome["business"] = business_day(state, day)
-    from . import economy as npc_economy, work as npc_work
+    from . import economy as npc_economy
+    from . import work as npc_work
     outcome["market"] = npc_economy.market_conditions(state, day)
     outcome["schedule"] = npc_work.apply_occupation_schedule(state, now=day)
     stage = life_stage(state, day)

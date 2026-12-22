@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from app.npc import conversation as npc_conversation, information as npc_information, knowledge as npc_knowledge, life as npc_life
+from app.npc import conversation as npc_conversation
+from app.npc import information as npc_information
+from app.npc import knowledge as npc_knowledge
+from app.npc import life as npc_life
 
 
 def _npc(db, npc_id="lumi"):

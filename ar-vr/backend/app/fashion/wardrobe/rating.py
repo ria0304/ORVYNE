@@ -167,7 +167,7 @@ def _theme_match(items: Sequence[Dict[str, Any]], theme: str) -> Tuple[float, Li
 def _personal_style_match(items: Sequence[Dict[str, Any]], palette: Sequence[str]) -> Tuple[float, List[str]]:
     if not palette:
         return (0.5, ["No personal palette yet."])
-    item_colours = [item.get("color") for item in items if item.get("color")]
+    item_colours = [str(item["color"]) for item in items if item.get("color")]
     if not item_colours:
         return (0.4, ["No colours to compare with your palette."])
     palette_hues = [_hsl(colour)[0] for colour in palette]

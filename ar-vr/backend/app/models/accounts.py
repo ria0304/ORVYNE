@@ -6,7 +6,6 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
-    Column,
     DateTime,
     Index,
     Integer,
@@ -16,7 +15,7 @@ from sqlalchemy import (
     text,
 )
 
-from ..db_base import Base
+from ..db_base import Base, Column
 
 # ── Single sign-on: ORVYNE accounts and downstream links ──────────────────────
 

@@ -7,7 +7,7 @@ simulated. Pure data and pure functions; no dependency on the society runtime.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Sequence, Tuple
 
 DAYS_PER_YEAR = 28
 MAX_TRANSACTIONS = 40

@@ -568,6 +568,13 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 .ory-commission p { margin: 0; font-size: 12px; line-height: 1.45; }
 .ory-commission .ory-row { flex-wrap: wrap; }
 .ory-commission .ory-btn { text-align: left; }
+.ory-commission-head { align-items: center; justify-content: space-between; gap: 8px; }
+.ory-commission-progress { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.ory-commission-progress-fill { height: 100%; background: var(--ory-gold, #d8b98a); transition: width 240ms ease; }
+.ory-commission-focus { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.ory-commission-pip { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(216, 185, 138, 0.55); background: transparent; }
+.ory-commission-pip--on { background: var(--ory-gold, #d8b98a); box-shadow: 0 0 8px rgba(216, 185, 138, 0.5); }
+.ory-commission-records { display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow-y: auto; }
 .ory-party-section { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .ory-party-section:first-of-type { padding-top: 0; border-top: 0; }
 .ory-party-section .ory-row { flex-wrap: wrap; align-items: center; gap: 6px; }

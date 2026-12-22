@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from app.npc import (crowds as npc_crowds, individuality as npc_individuality, life as npc_life,
-                     population as npc_population, society as npc_society)
+from app.npc import crowds as npc_crowds
+from app.npc import individuality as npc_individuality
+from app.npc import life as npc_life
+from app.npc import population as npc_population
+from app.npc import society as npc_society
 
 
 def _npc(db, npc_id="lumi"):

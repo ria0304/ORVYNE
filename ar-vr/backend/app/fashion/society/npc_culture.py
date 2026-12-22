@@ -191,7 +191,7 @@ def npc_react_to_outfit(db: Session, npc_id: str, items: Any) -> Dict[str, Any]:
     rating = rate_outfit(items)
     preferences = dict(row.preferences or {})
     palette = [colour for colour in preferences.get("colours", []) if isinstance(colour, str)]
-    outfit_colours = [item.get("color") for item in normalise_items(items) if item.get("color")]
+    outfit_colours = [str(item["color"]) for item in normalise_items(items) if item.get("color")]
     if palette and outfit_colours:
         harmony, _ = colour_harmony(outfit_colours + palette)
     else:

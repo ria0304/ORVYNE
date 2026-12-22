@@ -9,8 +9,11 @@ from __future__ import annotations
 import copy
 
 import pytest
-from app.npc import (goals as npc_goals, habits as npc_habits, hobbies as npc_hobbies,
-                     life as npc_life, reactions as npc_reactions)
+from app.npc import goals as npc_goals
+from app.npc import habits as npc_habits
+from app.npc import hobbies as npc_hobbies
+from app.npc import life as npc_life
+from app.npc import reactions as npc_reactions
 
 
 def _npc(db, npc_id="lumi", **kwargs):

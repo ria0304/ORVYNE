@@ -308,7 +308,7 @@ def shoot_summary(db: Session, user_id: str, session_id: str) -> Dict[str, Any]:
     if user_id not in (row.photographer_id, row.model_id):
         raise FashionSystemError(403, "That shoot is private to its photographer and model.")
     images = list(row.images or [])
-    poses = {}
+    poses: Dict[str, int] = {}
     for image in images:
         poses[image.get("pose", "editorial")] = poses.get(image.get("pose", "editorial"), 0) + 1
     return {

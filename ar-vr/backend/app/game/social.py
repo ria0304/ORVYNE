@@ -31,10 +31,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database
 from ..auth import get_current_user
-from .missions import MISSIONS
-from .scoring import item_key
 from ..models.game import CommunityEvents, GroupEvents, GroupInvites, GroupMembers
 from ..npc.friendship import PERSONAS
+from .missions import MISSIONS
+from .scoring import item_key
 
 router = APIRouter(prefix="/social", tags=["game-social"])
 

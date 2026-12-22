@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 from datetime import datetime, timezone
 from typing import Any, Dict
@@ -10,13 +11,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from .. import database
-from ..fashion import culture as fashion_culture
-from ..npc import dialogue as npc_dialogue
 from ..auth import get_current_user
+from ..fashion import culture as fashion_culture
 from ..gateway_helpers import _advance_story_for_activity, _record_activity
+from ..npc import dialogue as npc_dialogue
 from ..npc.depth import autonomous_tick
 from .social import _require_visit_context
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # ── Personal identity and in-world inhabitants ────────────────────────────────
@@ -299,6 +301,7 @@ def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = Fa
         try:
             depth = autonomous_tick(db, auth_user_id, npc_id=npc_id, hour=current_hour, weather=str(weather or "clear"))
         except Exception:
+            logger.debug("NPC autonomy tick skipped during conversation", exc_info=True)
             depth = None
         history = _npc_history(row)
         interaction_count = max(0, int(row.interaction_count or 0))

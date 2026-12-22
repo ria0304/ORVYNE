@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from sqlalchemy import (
     JSON,
-    Column,
     DateTime,
     Float,
     Index,
@@ -19,7 +18,7 @@ from sqlalchemy import (
     func,
 )
 
-from ..db_base import Base
+from ..db_base import Base, Column
 
 
 class WorldInstances(Base):

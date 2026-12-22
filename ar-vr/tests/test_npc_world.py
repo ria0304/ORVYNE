@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import pytest
-from app.npc import (awareness as npc_awareness, goals as npc_goals, life as npc_life,
-                     navigation as npc_navigation, safety as npc_safety, society as npc_society,
-                     transit as npc_transit, world as npc_world, world_actions as npc_world_actions)
+from app.npc import awareness as npc_awareness
+from app.npc import goals as npc_goals
+from app.npc import life as npc_life
+from app.npc import navigation as npc_navigation
+from app.npc import safety as npc_safety
+from app.npc import society as npc_society
+from app.npc import transit as npc_transit
+from app.npc import world as npc_world
+from app.npc import world_actions as npc_world_actions
 
 
 def _npc(db, npc_id="lumi"):

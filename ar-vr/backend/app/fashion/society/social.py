@@ -162,7 +162,7 @@ def create_post(
         raise FashionSystemError(429, "Daily post limit reached; share more tomorrow.")
     document = look if isinstance(look, dict) else {}
     items = normalise_items(document.get("items"))
-    payload = {
+    payload: Dict[str, Any] = {
         "items": items,
         "caption": clean_text(document.get("caption"), 200),
         "sections": document.get("sections") if isinstance(document.get("sections"), list) else [],

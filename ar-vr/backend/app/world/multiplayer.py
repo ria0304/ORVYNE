@@ -252,7 +252,7 @@ def sanitize_position(raw: Any) -> Dict[str, float]:
     """Clamp a reported transform to the world bounds."""
     if not isinstance(raw, dict):
         return {}
-    position: Dict[str, float] = {
+    position: Dict[str, Any] = {
         "x": _clamp(_finite(raw.get("x")), -MAX_POSITION, MAX_POSITION),
         "y": _clamp(_finite(raw.get("y")), -MAX_POSITION, MAX_POSITION),
         "z": _clamp(_finite(raw.get("z")), -MAX_POSITION, MAX_POSITION),

@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from app import database
 from app.npc import depth as npc_depth
-from app.world import signals as world_signals, simulation as world_simulation
+from app.world import signals as world_signals
+from app.world import simulation as world_simulation
 
 
 def _row(db, user_id="sim-user", **kwargs):

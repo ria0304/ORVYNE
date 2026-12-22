@@ -60,6 +60,8 @@ export interface WorldGateway extends WorldServicePort {
   postPartyMessage(partyId: string, body: string): Promise<{message:any}>
   loadCommissionHistory(destinationId: string): Promise<{destination_id:string; history:any[]}>
   loadCommissionLeaderboard(destinationId: string): Promise<{destination_id:string; leaderboard:any[]}>
+  loadCommissionStreak(): Promise<CommissionStreak>
+  claimCommissionStreak(): Promise<CommissionStreakClaim>
   loadWorldState(): Promise<WorldStateRestore>
   saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void>
 }
@@ -128,6 +130,29 @@ export interface DestinationCommissionAnswer {
   replayed: boolean
   focus_delta: number
   round_delta: number
+}
+
+export interface CommissionMilestone {
+  streak: number
+  bonus_credits: number
+  reached: boolean
+}
+
+export interface CommissionStreak {
+  user_id: string
+  day_index: number
+  clock_anchored: boolean
+  current_streak: number
+  best_streak: number
+  solved_days: number
+  solved_commissions: number
+  milestones: CommissionMilestone[]
+  next_milestone: CommissionMilestone | null
+}
+
+export interface CommissionStreakClaim extends CommissionStreak {
+  awarded_bonuses: { streak: number; bonus_credits: number }[]
+  already_claimed_bonuses: { streak: number; bonus_credits: number }[]
 }
 
 export interface PartyMember {
@@ -406,6 +431,14 @@ export function createWorldGateway(): WorldGateway {
       return api<{ destination_id: string; leaderboard: Record<string, unknown>[] }>(
         `/api/world/destinations/${encodeURIComponent(destinationId)}/commission/leaderboard`,
       )
+    },
+
+    loadCommissionStreak() {
+      return api<CommissionStreak>('/api/world/commissions/streak')
+    },
+
+    claimCommissionStreak() {
+      return api<CommissionStreakClaim>('/api/world/commissions/streak/claim', { method: 'POST' })
     },
 
     loadWorldState(): Promise<WorldStateRestore> {

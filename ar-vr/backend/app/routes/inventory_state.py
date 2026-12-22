@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import database
 from ..auth import get_current_user
-from .social import _require_visit_context
 from ..schemas import InventoryStateBody
+from .social import _require_visit_context
 
 router = APIRouter()
 

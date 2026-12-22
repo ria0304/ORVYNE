@@ -6,10 +6,10 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends
 
 from .. import database
-from ..services import story_service
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..schemas import StoryAdvanceBody, StoryStartBody
+from ..services import story_service
 
 router = APIRouter()
 

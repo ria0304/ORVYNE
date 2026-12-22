@@ -7,11 +7,24 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import database
-from ..luna import briefing as luna_briefing, companion as luna_companion, context as luna_context, memory as luna_memory, reminders as luna_reminders, tools as luna_tools
-from ..luna import proactive as luna_proactive_mod
 from ..auth import get_current_user, get_wya_token
 from ..gateway_helpers import _record_activity
-from ..schemas import LunaCompanionUpdate, MemoryCreateBody, MemoryOptOutBody, MemoryUpdateBody, ProactiveConfigBody, ReminderCreateBody, ToolExecuteBody
+from ..luna import briefing as luna_briefing
+from ..luna import companion as luna_companion
+from ..luna import context as luna_context
+from ..luna import memory as luna_memory
+from ..luna import proactive as luna_proactive_mod
+from ..luna import reminders as luna_reminders
+from ..luna import tools as luna_tools
+from ..schemas import (
+    LunaCompanionUpdate,
+    MemoryCreateBody,
+    MemoryOptOutBody,
+    MemoryUpdateBody,
+    ProactiveConfigBody,
+    ReminderCreateBody,
+    ToolExecuteBody,
+)
 
 logger = logging.getLogger(__name__)
 

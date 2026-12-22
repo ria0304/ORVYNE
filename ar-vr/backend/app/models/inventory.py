@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from sqlalchemy import (
     JSON,
-    Column,
     DateTime,
     Index,
     Integer,
@@ -21,7 +20,7 @@ from sqlalchemy import (
     func,
 )
 
-from ..db_base import Base, BaseModelMixin
+from ..db_base import Base, BaseModelMixin, Column
 
 
 class OwnedItems(BaseModelMixin, Base):

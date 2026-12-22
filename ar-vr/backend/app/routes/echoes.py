@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .. import database, echoes
-from ..game import clock as game_clock
-from ..world import signals as world_signals
 from ..auth import get_current_user
+from ..game import clock as game_clock
 from ..gateway_helpers import _record_activity
+from ..world import signals as world_signals
 
 router = APIRouter(tags=["echoes"])
 

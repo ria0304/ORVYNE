@@ -1,7 +1,4 @@
-import asyncio
 
-from app import database
-from app.presence.core import core as presence
 from app.presence.store import DatabasePresenceStore, FallbackPresenceStore
 
 

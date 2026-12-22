@@ -8,8 +8,8 @@ import pytest
 import sqlalchemy
 from app import auth, careers, communities, database
 from app.luna import reminders as luna_reminders
-from app.services import pet_service
 from app.main import app
+from app.services import pet_service
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker

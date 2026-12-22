@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from app.npc import (domestic as npc_domestic, events as npc_events, goals as npc_goals,
-                     influence as npc_influence, life as npc_life, society as npc_society,
-                     story as npc_story)
+from app.npc import domestic as npc_domestic
+from app.npc import events as npc_events
+from app.npc import goals as npc_goals
+from app.npc import influence as npc_influence
+from app.npc import life as npc_life
+from app.npc import society as npc_society
+from app.npc import story as npc_story
 
 
 def _npc(db, npc_id="lumi"):

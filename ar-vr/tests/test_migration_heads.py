@@ -11,7 +11,6 @@ import os
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
-
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 

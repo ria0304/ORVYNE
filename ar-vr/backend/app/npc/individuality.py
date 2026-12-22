@@ -6,11 +6,10 @@ presentation layer and never the other way around.
 from __future__ import annotations
 
 import hashlib
+from typing import Any, Dict, List, Sequence, Tuple
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-
-from . import habits as npc_habits, life as npc_life, population as npc_population
+from . import habits as npc_habits
+from . import population as npc_population
 
 OCCUPATIONS: Tuple[str, ...] = (
     "shopkeeper", "vendor", "barista", "gallery host", "student", "designer", "collector",

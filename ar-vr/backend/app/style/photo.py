@@ -203,7 +203,7 @@ def _match_from_extracted(colours, bands, contrast, dark_share, pale_share, mean
             continue
         if not candidates:
             continue
-        def _candidate_score(item: Dict[str, Any]) -> float:
+        def _candidate_score(item: Dict[str, Any], target: Any = target) -> float:
             dist = 1.0 - (_distance(item["_rgb"], target) / 441.7)
             palette = _palette_fit(item["_rgb"])
             return (0.7 * dist) + (0.3 * palette)

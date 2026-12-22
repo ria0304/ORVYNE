@@ -14,6 +14,11 @@ where = ["backend"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["backend"]
+# Do not retain per-test tmp dirs: the suite creates a database per test and
+# retained dirs of failing runs filled /tmp (disk-full errors masqueraded as
+# hundreds of unrelated test errors).
+tmp_path_retention_policy = "none"
+tmp_path_retention_count = 1
 
 [tool.mypy]
 python_version = "3.12"

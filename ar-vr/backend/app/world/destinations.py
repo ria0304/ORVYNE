@@ -10,9 +10,12 @@ id before any travel plan is created.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Dict
+
+logger = logging.getLogger(__name__)
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
 
@@ -133,5 +136,6 @@ def check_access(destination: DestinationInfo, user_id: str | None = None) -> bo
         finally:
             db.close()
     except Exception:
+        logger.debug("Destination access check opened no presence database", exc_info=True)
         return False
     return bool(row is not None and str(row.scope or "").find("personal") >= 0)

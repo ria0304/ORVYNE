@@ -25,15 +25,13 @@ holding the same state converge instead of drifting.
 """
 from __future__ import annotations
 
-import hashlib
-import math
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .. import database
 from .memory import (
-    MAX_MEMORIES,
-    MEMORY_FADE_STRENGTH,
-    MEMORY_KIND_BASE_IMPORTANCE,
+    MAX_MEMORIES as MAX_MEMORIES,
+)
+from .memory import (
     MEMORY_KINDS,
     decay_memories,
     describe_memory,
@@ -46,10 +44,9 @@ from .memory import (
     share_memory,
     summarize_memories,
 )
-from .primitives import _pick, _seed, _tokens, _unit, clamp, day_of, hour_of
+from .primitives import _seed, clamp, day_of, hour_of
+from .primitives import _unit as _unit
 from .psychology import (
-    EMOTION_DECAY_PER_HOUR,
-    EMOTION_THRESHOLD,
     EMOTION_VALENCE,
     EMOTIONS,
     TRAITS,
@@ -65,21 +62,24 @@ from .psychology import (
     mood_from_emotions,
     trigger_emotion,
 )
-class NpcLifeConflict(RuntimeError):
-    """Raised when a stale gateway copy tries to overwrite newer NPC state."""
-
-
 from .relationships import (
-    MAX_RELATIONSHIP_HISTORY,
-    RELATIONSHIP_TIERS,
+    MAX_RELATIONSHIP_HISTORY as MAX_RELATIONSHIP_HISTORY,
+)
+from .relationships import (
     SOCIAL_EVENT_DELTAS,
     apply_social_event,
     decay_relationships,
-    ensure_relationship,
     personality_compatibility,
     relationship_kind,
     social_network,
 )
+from .relationships import (
+    ensure_relationship as ensure_relationship,
+)
+
+
+class NpcLifeConflict(RuntimeError):
+    """Raised when a stale gateway copy tries to overwrite newer NPC state."""
 
 # ── Vocabulary ────────────────────────────────────────────────────────────
 
@@ -607,7 +607,8 @@ def _daily_life(state: Any, t: float) -> List[Dict[str, Any]]:
         )
         trigger_emotion(state, "happiness", 0.3, reason="my birthday", now=t)
         events.append({"day": day, "kind": "birthday", "label": "Birthday"})
-    from . import goals as npc_goals, habits as npc_habits
+    from . import goals as npc_goals
+    from . import habits as npc_habits
     for dropped in npc_goals.review_objectives(state, now=t):
         events.append({"day": day, "kind": "goal_abandoned", "objective": dropped.get("objective_id")})
     npc_goals.resolve_objective_conflicts(state, now=t)
@@ -647,7 +648,8 @@ def simulate(
             previous_place = str(state.current_place or "")
             decision = decide(state, now=t, weather=weather, nearby=nearby)
             if decision.get("changed"):
-                from . import goals as npc_goals, habits as npc_habits
+                from . import goals as npc_goals
+                from . import habits as npc_habits
                 npc_habits.record_habit(
                     state, str(decision["activity"]), hour=hour_of(t),
                     place=str(decision["place"]), now=t,

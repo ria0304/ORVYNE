@@ -296,6 +296,85 @@ def test_a_new_game_day_offers_a_fresh_commission(isolated_client):
     assert later_preview["mechanic"] == "kitchen"
 
 
+def set_game_day(isolated_client, user_id: str, day_index: int):
+    db = database.get_db_session()
+    try:
+        now = datetime.now(timezone.utc)
+        anchor = now - timedelta(seconds=240 * day_index)
+        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if row is None:
+            db.add(database.WorldStates(user_id=user_id, game_clock_anchor_at=anchor))
+        else:
+            row.game_clock_anchor_at = anchor
+        db.commit()
+    finally:
+        db.close()
+
+
+def solve_current_day(isolated_client, headers, user_id: str, destination: str):
+    enter_destination(isolated_client, headers, destination)
+    commission = isolated_client.post(
+        f"/api/world/destinations/{destination}/commission/start", headers=headers,
+    ).json()
+    for _ in range(destination_commissions.ROUNDS_PER_COMMISSION):
+        choice = correct_choice_for(user_id, destination, commission["day_index"], commission["current_round"]["id"])
+        response = answer(isolated_client, headers, destination, commission, choice)
+        assert response.status_code == 200, response.text
+        commission = response.json()["commission"]
+    assert commission["status"] == "solved"
+    return commission
+
+
+def test_commission_streak_pays_milestone_bonus_once_and_tracks_active_run(isolated_client):
+    user_id = "commission-streak-user"
+    headers = auth_headers(user_id)
+    destination = "orvyne-museum"
+    wallet_before = isolated_client.get("/api/mall/wallet", headers=headers).json()["wallet"]["credits"]
+
+    for day in range(3):
+        set_game_day(isolated_client, user_id, day)
+        solve_current_day(isolated_client, headers, user_id, destination)
+
+    streak = isolated_client.get("/api/world/commissions/streak", headers=headers)
+    assert streak.status_code == 200, streak.text
+    data = streak.json()
+    assert data["current_streak"] == 3
+    assert data["best_streak"] == 3
+    assert data["solved_days"] == 3
+    assert data["solved_commissions"] == 3
+    assert data["day_index"] == 2
+    assert data["milestones"][0] == {"streak": 3, "bonus_credits": 6, "reached": True}
+    assert data["next_milestone"]["streak"] == 7
+
+    wallet_after = isolated_client.get("/api/mall/wallet", headers=headers).json()["wallet"]["credits"]
+    assert wallet_after == wallet_before + 3 * destination_commissions.CREDIT_REWARD + 6
+
+    claim = isolated_client.post("/api/world/commissions/streak/claim", headers=headers)
+    assert claim.status_code == 200, claim.text
+    assert claim.json()["awarded_bonuses"] == []
+    assert claim.json()["already_claimed_bonuses"] == [{"streak": 3, "bonus_credits": 6}]
+    assert isolated_client.get("/api/mall/wallet", headers=headers).json()["wallet"]["credits"] == wallet_after
+
+    set_game_day(isolated_client, user_id, 5)
+    broken = isolated_client.get("/api/world/commissions/streak", headers=headers).json()
+    assert broken["current_streak"] == 0
+    assert broken["best_streak"] == 3
+
+
+def test_commission_streak_is_user_scoped_and_requires_authentication(isolated_client):
+    assert isolated_client.get("/api/world/commissions/streak").status_code in (401, 403)
+    assert isolated_client.post("/api/world/commissions/streak/claim").status_code in (401, 403)
+
+    first_headers = auth_headers("commission-streak-first")
+    auth_headers("commission-streak-second")
+    set_game_day(isolated_client, "commission-streak-first", 0)
+    solve_current_day(isolated_client, first_headers, "commission-streak-first", "food-markets")
+
+    assert isolated_client.get("/api/world/commissions/streak", headers=first_headers).json()["best_streak"] == 1
+    second_headers = auth_headers("commission-streak-second")
+    assert isolated_client.get("/api/world/commissions/streak", headers=second_headers).json()["best_streak"] == 0
+
+
 def test_commission_leaderboard_reports_solvers(isolated_client):
     user_id = "commission-leaderboard-user"
     headers = auth_headers(user_id)

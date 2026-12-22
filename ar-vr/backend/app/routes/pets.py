@@ -6,10 +6,10 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import database
-from ..services import pet_service
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..schemas import PetAdoptBody, PetCareBody, PetUpdateBody
+from ..services import pet_service
 
 router = APIRouter()
 

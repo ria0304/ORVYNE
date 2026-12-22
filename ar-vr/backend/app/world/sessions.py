@@ -25,11 +25,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import database
+from ..auth import get_current_user
 from ..presence import core as presence
+from ..rate_limiter import limiter
 from ..services import progression_service, story_service
 from . import objects as world_objects
-from ..auth import get_current_user
-from ..rate_limiter import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +188,7 @@ def record_entry(
                 )
                 if previous_key is not None:
                     if str(previous_key.user_id) != str(user_id) or str(previous_key.destination_id) != destination:
-                        raise ValueError("idempotency_key belongs to another entry")
+                        raise ValueError("idempotency_key belongs to another entry") from None
                     row = db.query(database.WorldDestinationSessions).filter_by(
                         user_id=user_id, destination_id=destination,
                     ).first()

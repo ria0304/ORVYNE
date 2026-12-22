@@ -180,7 +180,7 @@ def agency_booking(
     model = clean_text(model_id, 64)
     if model not in set(agency.roster or []):
         raise FashionSystemError(404, "That model is not on this agency's roster.")
-    booking = {
+    booking: Dict[str, Any] = {
         "booking_id": _new_id("bkg"), "model_id": model,
         "title": clean_text(title, 120) or "Agency booking",
         "fee": bounded_int(fee, 0, 0, 1_000_000),

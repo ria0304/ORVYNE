@@ -15,7 +15,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from .. import careers, database
-from ..game import clock as game_clock, events as game_events
+from ..game import clock as game_clock
+from ..game import events as game_events
 from ..services import memory_service, pet_service
 from ..world import signals as world_signals
 

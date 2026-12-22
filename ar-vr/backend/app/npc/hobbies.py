@@ -4,10 +4,10 @@ Focused part of the life simulation; imports the core primitives it needs and
 is imported lazily by life.py to keep the module graph acyclic.
 """
 from __future__ import annotations
+
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import life as npc_life
-
 
 HOBBIES: Dict[str, Dict[str, Any]] = {
     "exercise": {"place": "park", "activity": "leisure", "traits": ("discipline", "confidence"), "emotion": ("happiness", 0.10)},

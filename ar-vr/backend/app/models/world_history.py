@@ -9,18 +9,16 @@ from __future__ import annotations
 
 from sqlalchemy import (
     JSON,
+    TIMESTAMP,
     Boolean,
-    Column,
-    DateTime,
     Index,
     Integer,
     String,
-    TIMESTAMP,
     Text,
     func,
 )
 
-from ..db_base import Base
+from ..db_base import Base, Column
 
 
 class WorldSnapshots(Base):

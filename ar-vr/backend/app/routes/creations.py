@@ -9,7 +9,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from .. import creation_collab, creation_studio, database
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity, _require_admin
-from ..schemas import CreationCollaboratorBody, CreationCollabPresenceBody, CreationCreateBody, CreationIntegrateBody, CreationMergeBody, CreationModerateBody, CreationReportBody, CreationUpdateBody, CreatorProfileBody
+from ..schemas import (
+    CreationCollaboratorBody,
+    CreationCollabPresenceBody,
+    CreationCreateBody,
+    CreationIntegrateBody,
+    CreationMergeBody,
+    CreationModerateBody,
+    CreationReportBody,
+    CreationUpdateBody,
+    CreatorProfileBody,
+)
 
 router = APIRouter()
 

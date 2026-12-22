@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import database
-from ..home import generation as home_generation
 from ..auth import get_current_user
+from ..home import generation as home_generation
 from .social import _require_visit_context
 
 router = APIRouter()

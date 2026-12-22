@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from app import auth, config, database
-from app.services import crafting_service
 from app.main import app
+from app.services import crafting_service
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

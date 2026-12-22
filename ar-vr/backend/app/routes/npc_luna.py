@@ -12,10 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .. import database
+from ..auth import get_current_user
 from ..game import clock as game_clock
 from ..luna import autonomy as luna_autonomy
 from ..npc import depth as npc_depth
-from ..auth import get_current_user
 from ..world.signals import get_world_signals
 
 router = APIRouter(tags=["npc-depth", "luna-autonomy"])

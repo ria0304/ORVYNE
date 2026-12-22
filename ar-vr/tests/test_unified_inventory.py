@@ -1,7 +1,7 @@
 """Unified inventory: canonical ownership + legacy compatibility adapter."""
 
-from app.services import appearance_service, inventory_service
 from app import database, mall
+from app.services import appearance_service, inventory_service
 
 
 def _product():

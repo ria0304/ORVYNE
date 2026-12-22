@@ -5,11 +5,10 @@ primitives and never the other way around.
 """
 from __future__ import annotations
 
-import hashlib
-import time
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional
 
-from . import life as npc_life, runtime as npc_runtime
+from . import life as npc_life
+from . import runtime as npc_runtime
 
 # ── Multi-gateway presence, handoff and conflict resolution ───────────
 

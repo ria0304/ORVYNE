@@ -12,13 +12,28 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from .constants import ACTIVITY_JOIN_RADIUS, ACTIVITY_MIN_PARTICIPANTS, ACTIVITY_TTL_SECONDS, MAX_ACTIVE_ACTIVITIES, MAX_PLAYERS
+from .constants import (
+    ACTIVITY_JOIN_RADIUS,
+    ACTIVITY_MIN_PARTICIPANTS,
+    ACTIVITY_TTL_SECONDS,
+    MAX_ACTIVE_ACTIVITIES,
+    MAX_PLAYERS,
+)
 from .sanitize import _distance, sanitize_activity_id, sanitize_activity_kind
 
 logger = logging.getLogger(__name__)
 
 
 class ActivityMixin:
+    # Attributes supplied by PresenceHub; declared here so the mixin type-checks.
+    _store: Any
+    _activities: Dict[str, SharedActivity]
+    _remote_activities: Dict[str, Any]
+    _players: Dict[str, Any]
+    _remote: Dict[str, Any]
+    _sockets: Dict[str, Any]
+    _lock: Any
+
     def _activity_record(self, activity: SharedActivity) -> Dict[str, Any]:
         return {
             "activity_id": activity.activity_id,

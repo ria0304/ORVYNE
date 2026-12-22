@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .. import database
-from ..presence import core as presence
-from ..world import parties as world_parties
 from ..auth import get_current_user
+from ..presence import core as presence
 from ..rate_limiter import limiter
+from ..world import parties as world_parties
 
 logger = logging.getLogger(__name__)
 

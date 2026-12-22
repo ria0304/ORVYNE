@@ -21,8 +21,21 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from . import database
-from .services.inventory_service import _clean, find_by_transaction, get_pending_sync_jobs, grant, kind_for_wya_category, list_owned, list_owned_rows, owns, reconcile_sync_jobs, record_marketplace_purchase, record_wya_garment, sync_wya_wardrobe
 from .permissions import AuditEvent, log_audit_event
+from .services.inventory_service import (
+    _clean,
+    find_by_transaction,
+    get_pending_sync_jobs,
+    grant,
+    kind_for_wya_category,
+    list_owned,
+    list_owned_rows,
+    owns,
+    reconcile_sync_jobs,
+    record_marketplace_purchase,
+    record_wya_garment,
+    sync_wya_wardrobe,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +175,7 @@ def reconcile_inventory_gaps(db: Session, user_id: str) -> ReconcileResult:
                         item_id=item_id,
                         source="mall",
                         kind=_coerce_kind_for_product(mall.PRODUCTS[product_id]),
-                        name=mall.PRODUCTS[product_id].get("name", product_id),
+                        name=str(mall.PRODUCTS[product_id].get("name") or product_id),
                         quantity=qty,
                         details={"mall_product_id": product_id, "reconciliation": True},
                         transaction_id=f"reconcile-mall:{product_id}",

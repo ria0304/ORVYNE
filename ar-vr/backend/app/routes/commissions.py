@@ -6,10 +6,10 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..services import commission_service, harmony_service, progression_service
 from .. import database
 from ..auth import get_current_user
 from ..schemas import CommissionClaimBody, HarmonyRecomputeBody, VenueVisitBody
+from ..services import commission_service, harmony_service, progression_service
 from ..services.tryon_service import get_tryon_service
 from ..services.velaris_service import get_velaris_service
 from ..services.wya_service import get_wya_service

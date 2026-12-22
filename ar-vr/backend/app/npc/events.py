@@ -5,9 +5,11 @@ society record, and is imported lazily by story.py.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence
 
-from . import goals as npc_goals, life as npc_life, story as npc_story
+from . import goals as npc_goals
+from . import life as npc_life
+from . import story as npc_story
 
 # ── Celebrations, festivals, disappointments and community events ──────
 

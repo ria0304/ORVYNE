@@ -15,6 +15,7 @@ import logging
 import math
 import os
 import socket
+import sys as _sys
 import threading
 import time
 import uuid
@@ -23,8 +24,65 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .. import metrics
 from .activity import ActivityMixin, SharedActivity
-from .constants import _HEX_COLOR, ACTIVITY_JOIN_RADIUS, ACTIVITY_MIN_PARTICIPANTS, ACTIVITY_TTL_SECONDS, ACTIVITY_TYPES, ALLOWED_HOME_SCOPES, ALLOWED_SCOPES, AVATAR_TYPES, COMPANION_ACCESSORIES, COMPANION_MODES, EMOTES, MAX_ACTIVE_ACTIVITIES, MAX_ACTIVITY_ID, MAX_CHAT_CHARS, MAX_COMPANION_NAME, MAX_DISPLAY_NAME, MAX_MESSAGE_BYTES, MAX_PETS_SHARED, MAX_PLAYER_SPEED, MAX_PLAYERS, MAX_POSITION_Y, MAX_ROOM_ID, MAX_VEHICLE_SPEED, MAX_YAW, MIN_POSITION_Y, PET_ACCESSORIES, PET_SPECIES, SPEED_GUARD_WINDOW_S, SPEED_SLACK_M, WORLD_LIMIT
-from .sanitize import _clamp, _clean_text, _distance, _finite, _home_host_access, _presence_url, _sanitize_presence_model_spec, _sanitize_presence_outfit, _single_line_text, _studio_access, _venue_access, parse_client_message, sanitize_activity_id, sanitize_activity_kind, sanitize_avatar, sanitize_chat, sanitize_companion, sanitize_emote, sanitize_object_state, sanitize_object_update, sanitize_pets, sanitize_scope, sanitize_studio_message, sanitize_studio_transform, sanitize_update, sanitize_vehicle, validate_presence_access
+
+# Explicit re-exports keep the pre-split `presence.<name>` API working.
+from .constants import _HEX_COLOR as _HEX_COLOR
+from .constants import ACTIVITY_JOIN_RADIUS as ACTIVITY_JOIN_RADIUS
+from .constants import ACTIVITY_MIN_PARTICIPANTS as ACTIVITY_MIN_PARTICIPANTS
+from .constants import ACTIVITY_TTL_SECONDS as ACTIVITY_TTL_SECONDS
+from .constants import ACTIVITY_TYPES as ACTIVITY_TYPES
+from .constants import ALLOWED_HOME_SCOPES as ALLOWED_HOME_SCOPES
+from .constants import ALLOWED_SCOPES as ALLOWED_SCOPES
+from .constants import AVATAR_TYPES as AVATAR_TYPES
+from .constants import COMPANION_ACCESSORIES as COMPANION_ACCESSORIES
+from .constants import COMPANION_MODES as COMPANION_MODES
+from .constants import EMOTES as EMOTES
+from .constants import MAX_ACTIVE_ACTIVITIES as MAX_ACTIVE_ACTIVITIES
+from .constants import MAX_ACTIVITY_ID as MAX_ACTIVITY_ID
+from .constants import MAX_CHAT_CHARS as MAX_CHAT_CHARS
+from .constants import MAX_COMPANION_NAME as MAX_COMPANION_NAME
+from .constants import MAX_DISPLAY_NAME as MAX_DISPLAY_NAME
+from .constants import MAX_MESSAGE_BYTES as MAX_MESSAGE_BYTES
+from .constants import MAX_PETS_SHARED as MAX_PETS_SHARED
+from .constants import MAX_PLAYER_SPEED as MAX_PLAYER_SPEED
+from .constants import MAX_PLAYERS as MAX_PLAYERS
+from .constants import MAX_POSITION_Y as MAX_POSITION_Y
+from .constants import MAX_ROOM_ID as MAX_ROOM_ID
+from .constants import MAX_VEHICLE_SPEED as MAX_VEHICLE_SPEED
+from .constants import MAX_YAW as MAX_YAW
+from .constants import MIN_POSITION_Y as MIN_POSITION_Y
+from .constants import PET_ACCESSORIES as PET_ACCESSORIES
+from .constants import PET_SPECIES as PET_SPECIES
+from .constants import SPEED_GUARD_WINDOW_S as SPEED_GUARD_WINDOW_S
+from .constants import SPEED_SLACK_M as SPEED_SLACK_M
+from .constants import WORLD_LIMIT as WORLD_LIMIT
+from .sanitize import _clamp as _clamp
+from .sanitize import _clean_text as _clean_text
+from .sanitize import _distance as _distance
+from .sanitize import _finite as _finite
+from .sanitize import _home_host_access as _home_host_access
+from .sanitize import _presence_url as _presence_url
+from .sanitize import _sanitize_presence_model_spec as _sanitize_presence_model_spec
+from .sanitize import _sanitize_presence_outfit as _sanitize_presence_outfit
+from .sanitize import _single_line_text as _single_line_text
+from .sanitize import _studio_access as _studio_access
+from .sanitize import _venue_access as _venue_access
+from .sanitize import parse_client_message as parse_client_message
+from .sanitize import sanitize_activity_id as sanitize_activity_id
+from .sanitize import sanitize_activity_kind as sanitize_activity_kind
+from .sanitize import sanitize_avatar as sanitize_avatar
+from .sanitize import sanitize_chat as sanitize_chat
+from .sanitize import sanitize_companion as sanitize_companion
+from .sanitize import sanitize_emote as sanitize_emote
+from .sanitize import sanitize_object_state as sanitize_object_state
+from .sanitize import sanitize_object_update as sanitize_object_update
+from .sanitize import sanitize_pets as sanitize_pets
+from .sanitize import sanitize_scope as sanitize_scope
+from .sanitize import sanitize_studio_message as sanitize_studio_message
+from .sanitize import sanitize_studio_transform as sanitize_studio_transform
+from .sanitize import sanitize_update as sanitize_update
+from .sanitize import sanitize_vehicle as sanitize_vehicle
+from .sanitize import validate_presence_access as validate_presence_access
 
 logger = logging.getLogger(__name__)
 
@@ -223,6 +281,7 @@ class PresenceHub(ActivityMixin):
 
             db = database.get_db_session()
         except Exception:
+            logger.debug("Presence access check opened no database; using scope rules only", exc_info=True)
             db = None
         try:
             return validate_presence_access(user_id, scope, db)
@@ -1071,6 +1130,4 @@ def reset_presence_hub() -> None:
 # Backwards compatibility: the presence module used to be a single file, so
 # tests and older callers do ``from app.presence.core import core as presence``.
 # Expose this module under that name rather than keeping a duplicate API.
-import sys as _sys
-
 core = _sys.modules[__name__]

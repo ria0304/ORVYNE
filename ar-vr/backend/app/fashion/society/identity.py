@@ -39,7 +39,7 @@ def personal_style_identity(db: Session, user_id: str) -> Dict[str, Any]:
                 scores[aesthetic] += count * 0.7
     for design in designs:
         scores["avant_garde" if design.parent_design_id else "quiet_luxury"] += 0.3
-    dominant = max(scores, key=scores.get) if any(scores.values()) else "classic"
+    dominant = max(scores, key=lambda name: scores[name]) if any(scores.values()) else "classic"
     ranked = sorted(scores.items(), key=lambda pair: -pair[1])
     return {
         "dominant": dominant,

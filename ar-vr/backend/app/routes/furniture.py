@@ -7,12 +7,12 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import database, mall
-from ..services import harmony_service, inventory_service, progression_service
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error, _record_activity
+from ..schemas import CompleteLookItem, FurnitureSaveBody, reject_glb_data_uri
+from ..services import harmony_service, inventory_service, progression_service
 from .integration import _parse_complete_look_saved
 from .social import _resolve_home_owner, get_visit_context
-from ..schemas import CompleteLookItem, FurnitureSaveBody, reject_glb_data_uri
 
 router = APIRouter()
 

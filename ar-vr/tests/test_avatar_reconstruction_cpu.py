@@ -11,7 +11,9 @@ import numpy as np
 import pytest
 import sqlalchemy
 from app import auth, config, database
-from app.avatar import cpu_provider as avatar_cpu_provider, reconstruction as avatar_reconstruction, store as avatar_store
+from app.avatar import cpu_provider as avatar_cpu_provider
+from app.avatar import reconstruction as avatar_reconstruction
+from app.avatar import store as avatar_store
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient

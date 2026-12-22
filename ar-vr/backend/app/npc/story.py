@@ -19,7 +19,7 @@ import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import database
-from . import goals as npc_goals, life as npc_life
+from . import life as npc_life
 
 REPUTATION_COMMUNITIES: Tuple[str, ...] = ("lane", "market", "studio", "cafe", "plaza", "garden")
 REPUTATION_BASELINE = 0.5

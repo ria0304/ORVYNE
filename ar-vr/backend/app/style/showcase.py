@@ -10,10 +10,22 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database
-from ..services import progression_service
 from ..auth import get_current_user
 from ..game.scoring import classify_colour
-from .core import SEASON_PALETTES, _avatar_colours, _award_xp, _completed_rows, _display_name, _esc, _favourite_colours, _profile, _rank_for_xp, _slug, _top_looks
+from ..services import progression_service
+from .core import (
+    SEASON_PALETTES,
+    _avatar_colours,
+    _award_xp,
+    _completed_rows,
+    _display_name,
+    _esc,
+    _favourite_colours,
+    _profile,
+    _rank_for_xp,
+    _slug,
+    _top_looks,
+)
 
 router = APIRouter(prefix="/api/style", tags=["style-showcase"])
 

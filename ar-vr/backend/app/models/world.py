@@ -5,7 +5,6 @@ from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
-    Column,
     DateTime,
     Float,
     ForeignKey,
@@ -17,7 +16,7 @@ from sqlalchemy import (
     func,
 )
 
-from ..db_base import Base, BaseModelMixin
+from ..db_base import Base, BaseModelMixin, Column
 
 
 class FurnitureSaves(BaseModelMixin, Base):

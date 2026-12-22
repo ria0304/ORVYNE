@@ -10,8 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
 from .. import database, mall
-from ..services import inventory_service
 from ..auth import get_current_user
+from ..services import inventory_service
 from .core import _award_xp, _profile, _slug, _spend_coins
 
 router = APIRouter(prefix="/api/style", tags=["style-thrift-market"])

@@ -8,6 +8,7 @@ coins, XP and unlocks are granted exactly once and survive reloads.
 from __future__ import annotations
 
 import logging
+import re as _re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -15,11 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database, mall
-from . import clock as game_clock
-from ..services import inventory_service, progression_service, story_service
-from ..npc import friendship as npc_friendship
-from ..home import build as _home_build_module
 from ..auth import get_current_user, get_wya_token
+from ..home import build as _home_build_module
+from ..npc import friendship as npc_friendship
+from ..services import inventory_service, progression_service, story_service
+from . import clock as game_clock
+from . import events as _game_events_module
+from . import social as _game_social_module
 from .achievements import evaluate_achievements
 from .missions import MISSIONS
 from .scoring import item_key, score_outfit
@@ -414,8 +417,6 @@ def score_preview(body: ScorePreviewBody, auth_user_id: str = Depends(get_curren
 # Reliable scan-add (Priority 3): only raster garment photos, capped to the
 # same 8 MB encoded limit WYA itself enforces, with a category alias table so
 # classifier wording ("Tops", "blouse", "denim jeans") lands in a known slot.
-import re as _re
-
 _SCAN_IMAGE_RE = _re.compile(
     r"^data:image/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$", _re.IGNORECASE
 )
@@ -861,9 +862,5 @@ def reputation_ranks() -> Dict[str, Any]:
 
 # Home build (Pack 6) routes live in home_build.py under /api/game/home.
 router.include_router(_home_build_module.router)
-from . import events as _game_events_module
-
 router.include_router(_game_events_module.router)
-from . import social as _game_social_module
-
 router.include_router(_game_social_module.router)

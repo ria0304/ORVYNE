@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Boolean, Column, DateTime, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, func
 
-from ..db_base import Base, BaseModelMixin
+from ..db_base import Base, BaseModelMixin, Column
 
 
 class WorldParties(BaseModelMixin, Base):

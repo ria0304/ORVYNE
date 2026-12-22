@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 from app import auth, config, database
-from app.routes import mall as routes_mall, wardrobe as routes_wardrobe
 from app.main import app
+from app.routes import mall as routes_mall
+from app.routes import wardrobe as routes_wardrobe
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine

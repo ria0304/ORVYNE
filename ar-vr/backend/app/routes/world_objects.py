@@ -7,11 +7,11 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import database, mall
-from ..services import story_service
-from ..world import objects as world_objects
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..schemas import DestinationVisitBody, WorldObjectInteractBody
+from ..services import story_service
+from ..world import objects as world_objects
 
 logger = logging.getLogger(__name__)
 

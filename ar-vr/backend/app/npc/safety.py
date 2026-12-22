@@ -5,9 +5,11 @@ primitives it needs, and is imported lazily by world.py.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
-from . import life as npc_life, navigation as npc_navigation, world as npc_world
+from . import life as npc_life
+from . import navigation as npc_navigation
+from . import world as npc_world
 
 EMERGENCY_SERVICES: Dict[str, Dict[str, Any]] = {
     "fire": {"role": None, "services": ("fire", "security"), "eta_minutes": 6.0},

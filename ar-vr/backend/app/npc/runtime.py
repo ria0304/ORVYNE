@@ -340,7 +340,9 @@ def replay_decision(state: Any, *, now: float, weather: str = "clear") -> Dict[s
 
 def inspect_npc(state: Any, *, now: float = 0.0) -> Dict[str, Any]:
     """One payload that pulls every subsystem's view of an NPC together."""
-    from . import society as npc_society, story as npc_story, world as npc_world
+    from . import society as npc_society
+    from . import story as npc_story
+    from . import world as npc_world
 
     return {
         "life": npc_life.state_payload(state, now=now),

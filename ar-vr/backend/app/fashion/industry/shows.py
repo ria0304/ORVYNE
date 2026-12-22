@@ -63,7 +63,7 @@ def open_show_session(
     existing = db.query(database.FashionShowSession).filter_by(show_id=target_show).first()
     if existing is not None:
         return _show_payload(existing)
-    judge_entries = []
+    judge_entries: List[Dict[str, Any]] = []
     for raw in (judges or [])[:5]:
         entry = raw if isinstance(raw, dict) else {"user_id": raw}
         judge_id = clean_text(entry.get("user_id"), 64)

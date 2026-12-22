@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 
-from ..services import appearance_service, inventory_service, progression_service
 from .. import database, mall, velaris_catalogue
 from ..auth import get_current_user
 from ..gateway_helpers import _activity_dedupe, _raise_mall_error, _record_activity
+from ..schemas import AvatarOutfitBody, AvatarOutfitResponse, TitleUpdateBody
+from ..services import appearance_service, inventory_service, progression_service
 from .home import _AVATAR_OUTFIT_SLOTS
 from .social import _require_visit_context
-from ..schemas import AvatarOutfitBody, AvatarOutfitResponse, TitleUpdateBody
 
 router = APIRouter()
 

@@ -7,9 +7,8 @@ searchable historical archives for the persistent living world.
 
 from __future__ import annotations
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "0017_world_memory"
 down_revision = "0016_player_impact"

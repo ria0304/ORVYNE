@@ -5,9 +5,11 @@ primitives and is imported lazily by society.py where needed.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Sequence
 
-from . import goals as npc_goals, life as npc_life, society as npc_society
+from . import goals as npc_goals
+from . import life as npc_life
+from . import society as npc_society
 
 # ── Economy beyond the basics ───────────────────────────────────────────
 

@@ -11,7 +11,28 @@ import logging
 import math
 from typing import Any, Dict, List, Optional
 
-from .constants import _HEX_COLOR, ACTIVITY_JOIN_RADIUS, ACTIVITY_MIN_PARTICIPANTS, ACTIVITY_TTL_SECONDS, ACTIVITY_TYPES, ALLOWED_HOME_SCOPES, ALLOWED_SCOPES, AVATAR_TYPES, COMPANION_ACCESSORIES, COMPANION_MODES, EMOTES, MAX_ACTIVE_ACTIVITIES, MAX_ACTIVITY_ID, MAX_CHAT_CHARS, MAX_COMPANION_NAME, MAX_DISPLAY_NAME, MAX_MESSAGE_BYTES, MAX_PETS_SHARED, MAX_PLAYER_SPEED, MAX_PLAYERS, MAX_POSITION_Y, MAX_ROOM_ID, MAX_VEHICLE_SPEED, MAX_YAW, MIN_POSITION_Y, PET_ACCESSORIES, PET_SPECIES, SPEED_GUARD_WINDOW_S, SPEED_SLACK_M, WORLD_LIMIT
+from .constants import (
+    _HEX_COLOR,
+    ACTIVITY_TYPES,
+    ALLOWED_SCOPES,
+    AVATAR_TYPES,
+    COMPANION_ACCESSORIES,
+    COMPANION_MODES,
+    EMOTES,
+    MAX_ACTIVITY_ID,
+    MAX_CHAT_CHARS,
+    MAX_COMPANION_NAME,
+    MAX_DISPLAY_NAME,
+    MAX_MESSAGE_BYTES,
+    MAX_PETS_SHARED,
+    MAX_POSITION_Y,
+    MAX_ROOM_ID,
+    MAX_YAW,
+    MIN_POSITION_Y,
+    PET_ACCESSORIES,
+    PET_SPECIES,
+    WORLD_LIMIT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -278,14 +299,16 @@ def _home_visit_access(user_id: str, host_id: str, db: Any = None) -> Optional[b
             .filter_by(host_user_id=host_id, visitor_user_id=user_id, status="active")
             .first()
         )
-        if session is not None and (_as_utc(session.expires_at) is None or _as_utc(session.expires_at) > now):
+        session_expires = _as_utc(session.expires_at) if session is not None else None
+        if session is not None and (session_expires is None or session_expires > now):
             return True
         invite = (
             db.query(database.HomeVisitInvite)
             .filter_by(host_user_id=host_id, invitee_user_id=user_id, status="accepted")
             .first()
         )
-        if invite is not None and (_as_utc(invite.expires_at) is None or _as_utc(invite.expires_at) > now):
+        invite_expires = _as_utc(invite.expires_at) if invite is not None else None
+        if invite is not None and (invite_expires is None or invite_expires > now):
             return True
         return False
     except Exception:  # roster lookup must never break presence

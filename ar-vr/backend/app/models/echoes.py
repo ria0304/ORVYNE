@@ -12,14 +12,13 @@ from __future__ import annotations
 from sqlalchemy import (
     JSON,
     Boolean,
-    Column,
     Float,
     Index,
     String,
     UniqueConstraint,
 )
 
-from ..db_base import Base, BaseModelMixin
+from ..db_base import Base, BaseModelMixin, Column
 
 
 class EchoSettings(BaseModelMixin, Base):

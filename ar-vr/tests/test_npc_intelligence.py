@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 import sqlalchemy
 from app import auth, database
-from app.npc import dialogue as npc_dialogue
 from app.main import app
+from app.npc import dialogue as npc_dialogue
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker

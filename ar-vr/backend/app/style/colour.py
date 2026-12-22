@@ -8,10 +8,22 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database
-from ..game import clock as game_clock
 from ..auth import get_current_user
+from ..game import clock as game_clock
 from ..game.scoring import classify_colour, colour_key
-from .core import QUIZ_QUESTIONS, SEASON_ORDER, SEASON_PALETTES, _award_xp, _grant_coins_once, _palette_match_ratio, _profile, _season_suggested_looks, _stars_for, season_for_day, weather_for_day
+from .core import (
+    QUIZ_QUESTIONS,
+    SEASON_ORDER,
+    SEASON_PALETTES,
+    _award_xp,
+    _grant_coins_once,
+    _palette_match_ratio,
+    _profile,
+    _season_suggested_looks,
+    _stars_for,
+    season_for_day,
+    weather_for_day,
+)
 
 router = APIRouter(prefix="/api/style", tags=["style-colour-season"])
 

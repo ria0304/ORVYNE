@@ -15,9 +15,9 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from .. import database
+from ..npc.friendship import level_for_points
 from ..services import inventory_service
 from .missions import MISSIONS
-from ..npc.friendship import level_for_points
 
 ACHIEVEMENTS: List[Dict[str, str]] = [
     # Missions & stars
@@ -260,10 +260,10 @@ def evaluate_achievements(db: Any, user_id: str, wallet: Dict[str, Any], rank_in
     db.flush()
     payload: List[Dict[str, Any]] = []
     for definition in ACHIEVEMENTS:
-        row = existing.get(definition["id"])
+        unlock = existing.get(definition["id"])
         payload.append({
             **definition,
-            "unlocked": row is not None,
-            "unlocked_at": row.created_at.isoformat() if row is not None and row.created_at else None,
+            "unlocked": unlock is not None,
+            "unlocked_at": unlock.created_at.isoformat() if unlock is not None and unlock.created_at else None,
         })
     return payload

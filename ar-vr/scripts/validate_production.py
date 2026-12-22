@@ -17,7 +17,6 @@ Usage:
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import socket
@@ -29,6 +28,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent / "backend"
 PY = sys.executable
+DOCKER = shutil.which("docker") or "docker"
 
 
 def _free_port() -> int:
@@ -39,7 +39,7 @@ def _free_port() -> int:
 
 def _start_container(image: str, args: list[str]) -> str:
     name = f"orvyne-validate-{image.split(':')[0].replace('/', '-')}-{os.getpid()}"
-    subprocess.run(["docker", "run", "-d", "--rm", "--name", name, *args, image], check=True, capture_output=True)
+    subprocess.run([DOCKER, "run", "-d", "--rm", "--name", name, *args, image], check=True, capture_output=True)  # noqa: S603
     return name
 
 
@@ -54,7 +54,7 @@ def _wait_port(port: int, timeout: float = 60.0) -> None:
 
 
 def _run(cmd: list[str], env: dict[str, str], *, cwd: Path = BACKEND_DIR) -> str:
-    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)  # noqa: S603
     if result.returncode != 0:
         sys.stderr.write(result.stdout + result.stderr)
         raise RuntimeError(f"command failed: {' '.join(cmd)}")
@@ -145,7 +145,7 @@ finally:
                 "    db.close()\n"
             )
             def spawn(user: str, gateway: str, destination: str, capacity: int) -> subprocess.Popen:
-                return subprocess.Popen(
+                return subprocess.Popen(  # noqa: S603
                     [PY, str(worker), user, gateway, destination, str(capacity)],
                     cwd=BACKEND_DIR, env=env, stdout=subprocess.PIPE, text=True,
                 )
@@ -165,7 +165,7 @@ finally:
         return 0
     finally:
         for name in containers:
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            subprocess.run([DOCKER, "rm", "-f", name], capture_output=True)  # noqa: S603
 
 
 if __name__ == "__main__":

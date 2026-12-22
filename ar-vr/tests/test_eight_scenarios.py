@@ -17,9 +17,9 @@ import httpx
 import pytest
 import sqlalchemy
 from app import auth, config, database, job_worker, mall
+from app.main import app
 from app.presence.core import core as presence
 from app.world import simulation as world_simulation
-from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker

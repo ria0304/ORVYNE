@@ -6,7 +6,7 @@ simulation loop, so the core can import this freely.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from .memory import remember_event
 from .primitives import _pick, _seed, _unit, clamp

@@ -80,6 +80,25 @@ describe('world gateway adapter', () => {
     })
   })
 
+  it('loads commission records, leaderboard and streak bonuses', async () => {
+    api.mockResolvedValueOnce({ destination_id: 'orvyne-museum', history: [] })
+      .mockResolvedValueOnce({ destination_id: 'orvyne-museum', leaderboard: [] })
+      .mockResolvedValueOnce({ current_streak: 3, best_streak: 3, milestones: [], next_milestone: null })
+      .mockResolvedValueOnce({ current_streak: 3, awarded_bonuses: [{ streak: 3, bonus_credits: 6 }], already_claimed_bonuses: [] })
+    const gateway = createWorldGateway()
+    expect(await gateway.loadCommissionHistory('orvyne-museum')).toMatchObject({ history: [] })
+    expect(await gateway.loadCommissionLeaderboard('orvyne-museum')).toMatchObject({ leaderboard: [] })
+    expect(await gateway.loadCommissionStreak()).toMatchObject({ current_streak: 3 })
+    expect(await gateway.claimCommissionStreak()).toMatchObject({ awarded_bonuses: [{ streak: 3, bonus_credits: 6 }] })
+    expect(api.mock.calls.map(call => call[0])).toEqual([
+      '/api/world/destinations/orvyne-museum/commission/history',
+      '/api/world/destinations/orvyne-museum/commission/leaderboard',
+      '/api/world/commissions/streak',
+      '/api/world/commissions/streak/claim',
+    ])
+    expect(api.mock.calls[3][1]).toMatchObject({ method: 'POST' })
+  })
+
   it('creates parties, invites, coordinates travel and arrives through the gateway', async () => {
     api.mockResolvedValueOnce({ party: { party_id: 'prty_1', leader_id: 'u1' } })
       .mockResolvedValueOnce({ invite: { invite_id: 'pinv_1', party_id: 'prty_1', invitee_id: 'u2' } })

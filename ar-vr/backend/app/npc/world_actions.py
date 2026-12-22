@@ -5,9 +5,11 @@ primitives it needs, and is imported lazily by world.py.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict
 
-from . import life as npc_life, society as npc_society, world as npc_world
+from . import life as npc_life
+from . import society as npc_society
+from . import world as npc_world
 
 EVENT_OBJECTS: Dict[str, Dict[str, Any]] = {
     "stage": {"kind": "bench", "activity": "attend_event", "emotion": ("excitement", 0.10)},

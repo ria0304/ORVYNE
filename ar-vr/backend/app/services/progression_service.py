@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import database
-from . import inventory_service
 from ..game.missions import MISSIONS
+from . import inventory_service
 from .inventory_service import total_quantity
 
 logger = logging.getLogger(__name__)

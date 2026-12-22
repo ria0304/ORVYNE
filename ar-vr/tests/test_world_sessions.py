@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 import sqlalchemy
 from app import auth, database
+from app.main import app
 from app.services import commission_service
 from app.world import sessions as world_sessions
-from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker

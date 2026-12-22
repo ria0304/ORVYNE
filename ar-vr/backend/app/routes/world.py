@@ -6,13 +6,13 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import database
-from ..world import simulation as world_simulation
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
+from ..schemas import WorldStateBody
+from ..world import simulation as world_simulation
 from .inventory_state import _normalize_visited_rooms
 from .room import _bool_map, _npc_destinations, _vehicle_state_payload, _venue_npc_state, _world_row
 from .social import _require_visit_context, _resolve_home_owner
-from ..schemas import WorldStateBody
 
 router = APIRouter()
 

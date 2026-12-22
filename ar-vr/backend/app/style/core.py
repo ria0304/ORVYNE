@@ -11,8 +11,8 @@ from typing import Any, Dict, Iterable, List, Optional
 from fastapi import HTTPException
 
 from .. import database, mall
-from ..services import progression_service
 from ..game.scoring import classify_colour, colour_key
+from ..services import progression_service
 
 # Reputation ranks mirror game.py (imported lazily inside helpers avoided:
 # keep one local copy in sync with RANK_THRESHOLDS there).

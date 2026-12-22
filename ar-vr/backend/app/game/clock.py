@@ -18,9 +18,8 @@ Key design principles:
 """
 from __future__ import annotations
 
-import threading
-from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
 
 from .. import database
 
@@ -254,7 +253,7 @@ def next_business_open(season: str, current_hour: int) -> int:
 # Calendar and holiday integration
 # ──────────────────────────────────────────────────────────────────────
 
-def is_holiday(season: str, day_index: int, holiday_calendar: Optional[Dict[int, str]] = None) -> bool:
+def is_holiday(season: str, day_index: int, holiday_calendar: Optional[Dict[str, Dict[int, str]]] = None) -> bool:
     """Check if a given day index falls on a holiday for the current season.
 
     ``day_index`` is the global game day.  The function computes the day's
@@ -276,7 +275,7 @@ def is_holiday(season: str, day_index: int, holiday_calendar: Optional[Dict[int,
     return season_day_idx in season_holidays
 
 
-def get_holiday_name(season: str, day_index: int, holiday_calendar: Optional[Dict[int, str]] = None) -> Optional[str]:
+def get_holiday_name(season: str, day_index: int, holiday_calendar: Optional[Dict[str, Dict[int, str]]] = None) -> Optional[str]:
     """Return the holiday name for a given day, or None if not a holiday."""
     if holiday_calendar is None:
         hc = dict(HOLIDAY_CALENDAR)
@@ -331,26 +330,26 @@ def advance_world_time(db: Any, user_id: str, real_seconds: int) -> Dict[str, An
 # ──────────────────────────────────────────────────────────────────────
 
 __all__ = [
-    "DAY_SECONDS",
-    "START_ELAPSED_SECONDS",
-    "SIM_HOURS_PER_SIM_DAY",
-    "SIM_DAYS_PER_SEASON",
-    "SEASONS",
-    "WEATHER_SEGMENT_HOURS",
-    "OFFLINE_ACCELERATION_RATIO",
     "BUSINESS_HOURS",
-    "SEASON_DAYS",
+    "DAY_SECONDS",
     "HOLIDAY_CALENDAR",
-    "derived_day",
+    "OFFLINE_ACCELERATION_RATIO",
+    "SEASONS",
+    "SEASON_DAYS",
+    "SIM_DAYS_PER_SEASON",
+    "SIM_HOURS_PER_SIM_DAY",
+    "START_ELAPSED_SECONDS",
+    "WEATHER_SEGMENT_HOURS",
     "_as_utc",
     "_world_row",
+    "advance_world_time",
     "anchor_clock",
     "clock_payload",
-    "resolve_day",
     "compute_local_time",
-    "advance_world_time",
-    "is_business_open",
-    "next_business_open",
-    "is_holiday",
+    "derived_day",
     "get_holiday_name",
+    "is_business_open",
+    "is_holiday",
+    "next_business_open",
+    "resolve_day",
 ]

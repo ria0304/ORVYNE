@@ -13,7 +13,10 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, List, Sequence
 
-from . import conversation as npc_conversation, goals as npc_goals, life as npc_life, society as npc_society
+from . import conversation as npc_conversation
+from . import goals as npc_goals
+from . import life as npc_life
+from . import society as npc_society
 
 MAX_INVENTORY = 20
 
@@ -586,8 +589,8 @@ __all__ = [
     "neighbour_day",
     "organise_gathering",
     "react_to_event_together",
-    "reconcile",
     "recommend_employee",
+    "reconcile",
     "romance_day",
     "share_professional_opportunity",
     "social_ecosystem",

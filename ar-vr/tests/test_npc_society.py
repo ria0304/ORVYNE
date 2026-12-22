@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import pytest
-from app.npc import (domestic as npc_domestic, economy as npc_economy, enterprise as npc_enterprise,
-                     goals as npc_goals, kinship as npc_kinship, life as npc_life, school as npc_school,
-                     society as npc_society, work as npc_work)
+from app.npc import domestic as npc_domestic
+from app.npc import economy as npc_economy
+from app.npc import enterprise as npc_enterprise
+from app.npc import goals as npc_goals
+from app.npc import kinship as npc_kinship
+from app.npc import life as npc_life
+from app.npc import school as npc_school
+from app.npc import society as npc_society
+from app.npc import work as npc_work
 
 
 def _npc(db, npc_id="lumi"):

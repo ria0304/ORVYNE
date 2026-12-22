@@ -10,11 +10,11 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import database, mall
-from ..npc import friendship as npc_friendship
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error, _require_admin
-from .social import _account_public, _are_friends, _create_notification, _is_blocked
+from ..npc import friendship as npc_friendship
 from ..schemas import CreditAdjustmentBody, DailyEarnBody, GiftSendBody, TradeActionBody, TradeOfferBody
+from .social import _account_public, _are_friends, _create_notification, _is_blocked
 
 logger = logging.getLogger(__name__)
 

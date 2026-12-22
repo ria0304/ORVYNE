@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import database
-from ..fashion import house as fashion_house
 from ..auth import get_current_user
+from ..fashion import house as fashion_house
 
 router = APIRouter(prefix="/api/fashion", tags=["fashion"])
 

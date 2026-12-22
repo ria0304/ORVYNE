@@ -4,7 +4,6 @@ from __future__ import annotations
 from sqlalchemy import (
     JSON,
     Boolean,
-    Column,
     DateTime,
     Index,
     Integer,
@@ -12,7 +11,7 @@ from sqlalchemy import (
     func,
 )
 
-from ..db_base import Base
+from ..db_base import Base, Column
 
 # ── World runtime: destination sessions and journey progress ──────────────────
 

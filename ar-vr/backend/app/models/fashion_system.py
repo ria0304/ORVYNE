@@ -21,7 +21,6 @@ from __future__ import annotations
 from sqlalchemy import (
     JSON,
     Boolean,
-    Column,
     DateTime,
     Float,
     Index,
@@ -31,7 +30,7 @@ from sqlalchemy import (
     func,
 )
 
-from ..db_base import Base, BaseModelMixin
+from ..db_base import Base, BaseModelMixin, Column
 
 # ── Personal wardrobe ────────────────────────────────────────────────────
 

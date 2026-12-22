@@ -42,6 +42,7 @@ STARTING_FOCUS = 4
 XP_REWARD = 8
 CREDIT_REWARD = 4
 MAX_CHOICE_ID = 2
+STREAK_MILESTONES = ((3, 6), (7, 15), (14, 30), (30, 75))
 _LOCK = threading.Lock()
 
 
@@ -652,6 +653,11 @@ def _settle_solved(db: Session, user_id: str, row: database.WorldDestinationComm
         except Exception:
             db.rollback()
             logger.warning("Commission credit settlement failed for %s", r.commission_id, exc_info=True)
+    try:
+        settle_streak_milestones(db, user_id)
+    except Exception:
+        db.rollback()
+        logger.warning("Commission streak settlement failed for %s", user_id, exc_info=True)
 
 
 def get_commission(db: Session, user_id: str, destination_id: str) -> dict[str, Any]:
@@ -681,7 +687,8 @@ def list_commission_history(db: Session, user_id: str, destination_id: str | Non
     out: list[dict[str, Any]] = []
     for row in rows:
         state = row.state if isinstance(row.state, dict) else {}
-        history = state.get("history") if isinstance(state.get("history"), list) else []
+        raw_history = state.get("history")
+        history = raw_history if isinstance(raw_history, list) else []
         out.append({
             "commission_id": row.commission_id,
             "destination_id": row.destination_id,
@@ -707,6 +714,76 @@ def commission_leaderboard(db: Session, destination_id: str, limit: int = 20) ->
         .all()
     )
     return [{"user_id": str(uid), "solved_commissions": int(count or 0)} for uid, count in rows]
+
+
+def commission_streak(db: Session, user_id: str) -> dict[str, Any]:
+    day_index, anchored = current_day(db, user_id)
+    rows = (
+        db.query(database.WorldDestinationCommissions.day_index)
+        .filter_by(user_id=user_id, status="solved")
+        .distinct()
+        .order_by(database.WorldDestinationCommissions.day_index.asc())
+        .all()
+    )
+    days = sorted({int(row[0] or 0) for row in rows})
+    day_set = set(days)
+    best = 0
+    run = 0
+    previous: int | None = None
+    for day in days:
+        run = run + 1 if previous is not None and day == previous + 1 else 1
+        best = max(best, run)
+        previous = day
+    active = 0
+    cursor = day_index if day_index in day_set else day_index - 1
+    while cursor in day_set:
+        active += 1
+        cursor -= 1
+    solved_commissions = int(
+        db.query(func.count(database.WorldDestinationCommissions.id))
+        .filter_by(user_id=user_id, status="solved")
+        .scalar()
+        or 0
+    )
+    milestones = [
+        {"streak": target, "bonus_credits": bonus, "reached": best >= target}
+        for target, bonus in STREAK_MILESTONES
+    ]
+    next_milestone = next((item for item in milestones if not item["reached"]), None)
+    return {
+        "user_id": user_id,
+        "day_index": day_index,
+        "clock_anchored": anchored,
+        "current_streak": active,
+        "best_streak": best,
+        "solved_days": len(days),
+        "solved_commissions": solved_commissions,
+        "milestones": milestones,
+        "next_milestone": next_milestone,
+    }
+
+
+def settle_streak_milestones(db: Session, user_id: str) -> dict[str, Any]:
+    summary = commission_streak(db, user_id)
+    awarded: list[dict[str, Any]] = []
+    already_claimed: list[dict[str, Any]] = []
+    for target, bonus in STREAK_MILESTONES:
+        if summary["best_streak"] < target:
+            break
+        result = mall.apply_credit_delta(
+            db,
+            user_id,
+            amount=bonus,
+            kind="destination_commission_streak",
+            description=f"Commission streak milestone: {target} day(s)",
+            idempotency_key=f"commission-streak:{user_id}:{target}",
+            details={"streak": target, "bonus_credits": bonus},
+        )
+        entry = {"streak": target, "bonus_credits": bonus}
+        (already_claimed if result.get("replayed") else awarded).append(entry)
+    summary["awarded_bonuses"] = awarded
+    summary["already_claimed_bonuses"] = already_claimed
+    return summary
 
 
 def start_commission(db: Session, user_id: str, destination_id: str) -> dict[str, Any]:
@@ -907,5 +984,23 @@ def commission_leaderboard_route(destination_id: str, limit: int = 20, user_id: 
     db = database.get_db_session()
     try:
         return {"destination_id": destination_id[:80], "leaderboard": commission_leaderboard(db, destination_id=destination_id[:80], limit=limit)}
+    finally:
+        db.close()
+
+
+@router.get("/commissions/streak", summary="Daily commission streak and milestone bonuses")
+def commission_streak_route(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return commission_streak(db, user_id)
+    finally:
+        db.close()
+
+
+@router.post("/commissions/streak/claim", summary="Claim earned daily commission streak bonuses")
+def commission_streak_claim_route(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return settle_streak_milestones(db, user_id)
     finally:
         db.close()

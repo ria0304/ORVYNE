@@ -148,7 +148,6 @@ def upgrade() -> None:
     op.create_index("ix_world_population_monitoring_gateway", "world_population_monitoring", ["gateway_id"], unique=False)
     op.create_index("ix_world_event_management_active", "world_event_management", ["is_active"], unique=False)
     op.create_index("ix_world_state_repairs_status", "world_state_repairs", ["status"], unique=False)
-    op.create_index("ix_world_api_rate_limits_endpoint", "world_api_rate_limits", ["endpoint"], unique=False)
 
 
 def downgrade() -> None:

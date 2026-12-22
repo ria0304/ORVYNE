@@ -64,24 +64,27 @@ def upgrade() -> None:
     )
 
     # ─── economic_events — world economic events ─────────────────────────────
-    op.create_table(
-        "economic_events",
-        sa.Column("id", sa.Integer(), primary_key=True, index=True),
-        sa.Column("event_id", sa.String(128), nullable=False, unique=True, index=True),
-        sa.Column("event_type", sa.String(32), nullable=False),  # 'shortage' | 'boom' | 'crash' | 'tax_change' | 'subsidy' | 'regulation'
-        sa.Column("title", sa.String(120), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("affected_destination", sa.String(120), nullable=True),
-        sa.Column("affected_resources", sa.JSON(), nullable=True),  # resource_types and impact
-        sa.Column("severity", sa.String(16), nullable=False, default="moderate"),  # 'mild' | 'moderate' | 'severe'
-        sa.Column("day_index", sa.Integer(), nullable=False),  # global game day when event starts
-        sa.Column("duration_days", sa.Integer(), nullable=False, default=7),
-        sa.Column("is_active", sa.Boolean(), nullable=False, default=False),
-        sa.Column("event_data", sa.JSON(), nullable=True),  # event-specific parameters
-        sa.Column("created_at", sa.TIMESTAMP(), nullable=False, server_default=sa.func.now()),
-        sa.Index("ix_economic_events_active", "is_active"),
-        sa.Index("ix_economic_events_day", "day_index"),
-    )
+    # Idempotent: ``EconomicEvent`` is also an ORM model, so the baseline
+    # migration's create_all may already have created this table.
+    if not sa.inspect(op.get_bind()).has_table("economic_events"):
+        op.create_table(
+            "economic_events",
+            sa.Column("id", sa.Integer(), primary_key=True, index=True),
+            sa.Column("event_id", sa.String(128), nullable=False, unique=True, index=True),
+            sa.Column("event_type", sa.String(32), nullable=False),  # 'shortage' | 'boom' | 'crash' | 'tax_change' | 'subsidy' | 'regulation'
+            sa.Column("title", sa.String(120), nullable=False),
+            sa.Column("description", sa.Text(), nullable=True),
+            sa.Column("affected_destination", sa.String(120), nullable=True),
+            sa.Column("affected_resources", sa.JSON(), nullable=True),  # resource_types and impact
+            sa.Column("severity", sa.String(16), nullable=False, default="moderate"),  # 'mild' | 'moderate' | 'severe'
+            sa.Column("day_index", sa.Integer(), nullable=False),  # global game day when event starts
+            sa.Column("duration_days", sa.Integer(), nullable=False, default=7),
+            sa.Column("is_active", sa.Boolean(), nullable=False, default=False),
+            sa.Column("event_data", sa.JSON(), nullable=True),  # event-specific parameters
+            sa.Column("created_at", sa.TIMESTAMP(), nullable=False, server_default=sa.func.now()),
+            sa.Index("ix_economic_events_active", "is_active"),
+            sa.Index("ix_economic_events_day", "day_index"),
+        )
 
     # ─── world_economy_statistics — periodic economic summaries ───────────────
     op.create_table(

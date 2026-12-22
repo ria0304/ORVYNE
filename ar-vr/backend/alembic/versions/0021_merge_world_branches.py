@@ -1,19 +1,21 @@
-"""Merge the world-persistence, multiplayer-instance and wardrobe branches.
+"""Merge the world-persistence and multiplayer-instance branches.
 
-Three heads existed after the living-world work:
-  - 0008_wardrobe_item_meta (wardrobe metadata branch, no descendants)
+Two real heads existed after the living-world work:
   - 0019_multiplayer_instances (descends from 0018_environmental_evolution)
   - 0020_world_administration (continues 0019_world_economy)
 
-This revision joins them so ``alembic upgrade head`` is unambiguous again.
-It performs no schema changes.
+``0008_wardrobe_item_meta`` is only an *effective* head: 0012 already depends
+on it via ``depends_on``, so it is not a branch parent and must not be listed
+here (doing so makes Alembic's head maintainer raise KeyError at runtime).
+
+This revision joins the real branches so ``alembic upgrade head`` is
+unambiguous again. It performs no schema changes.
 """
 
 from __future__ import annotations
 
 revision = "0021_merge_world_branches"
 down_revision = (
-    "0008_wardrobe_item_meta",
     "0019_multiplayer_instances",
     "0020_world_administration",
 )

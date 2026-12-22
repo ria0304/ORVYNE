@@ -691,6 +691,7 @@ from .models.presence import *  # noqa: F403
 from .models.social import *  # noqa: F403
 from .models.style import *  # noqa: F403
 from .models.world import *  # noqa: F403
+from .models.world_history import *  # noqa: F403
 from .models.world_objects import *  # noqa: F403
 
 # ── Engine helpers ────────────────────────────────────────────────────────────

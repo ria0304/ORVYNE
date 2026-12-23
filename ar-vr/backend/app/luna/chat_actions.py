@@ -244,6 +244,16 @@ def detect_chat_tool(message: str, context: dict[str, Any] | None = None) -> dic
                     "fallback_tool": "get_home",
                 }
 
+    travel = re.search(r"\b(go to|head to|travel to|take me to|visit|walk to)\b", text)
+    if travel:
+        raw = text[travel.end():].strip(" .,!?:;")
+        if raw and not re.search(r"\b(who is|tell me about)\b", text):
+            return {
+                "tool": "travel_to",
+                "query": raw,
+                "fallback_tool": "get_destinations",
+            }
+
     for name, npc_id in KNOWN_NPC_NAMES.items():
         if re.search(rf"\b(who is|tell me about|what does|where is)\b.*\b{name}\b", text):
             return {"tool": "get_npc", "args": {"npc_id": npc_id}}
@@ -288,6 +298,7 @@ def resolve_chat_tool_plan(
     plan: dict[str, Any],
     context: dict[str, Any] | None = None,
     products: list[dict[str, Any]] | None = None,
+    destinations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Fill live-data-dependent arguments, or redirect to a read-only tool."""
     tool = plan.get("tool")
@@ -312,6 +323,19 @@ def resolve_chat_tool_plan(
         if match and match.get("product_id"):
             return {**plan, "args": {"product_id": str(match["product_id"]), "qty": 1}}
         return {"tool": "get_shop", "note": f"No shop product matched “{query}”."}
+
+    if tool == "travel_to":
+        query = str(plan.get("query") or "")
+        match = None
+        for entry in destinations or []:
+            if not isinstance(entry, dict):
+                continue
+            if _matches(query, str(entry.get("name") or "")) or _matches(query, str(entry.get("destination_id") or "")):
+                match = entry
+                break
+        if match and match.get("destination_id"):
+            return {**plan, "args": {"destination_id": str(match["destination_id"])}}
+        return {"tool": "get_destinations", "note": f"No destination matched “{query}”."}
 
     if tool == "place_furniture":
         home = _slice_value(context, "home")

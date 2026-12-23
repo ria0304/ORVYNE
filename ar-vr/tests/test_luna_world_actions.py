@@ -162,3 +162,79 @@ def test_npc_remembers_world_events_once(monkeypatch, tmp_path):
         assert any(memory["label"] == "bought a gold ring" for memory in mara["memories"])
     finally:
         db.close()
+
+
+def test_travel_to_records_session_visit_and_journey(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        result = _confirmed("travel_to", "u", db, {"destination_id": "orvyne-beach"})
+        assert result.ok is True, result.error
+        assert result.data["destination"]["destination_id"] == "orvyne-beach"
+        assert result.data["session"]["phase"] == "active"
+        assert result.data["visit"]["visit_count"] == 1
+        assert "discover" in result.data["journey_stages_completed"]
+
+        session = db.query(database.WorldDestinationSessions).filter_by(
+            user_id="u", destination_id="orvyne-beach",
+        ).one()
+        assert session.phase == "active"
+        visits = db.query(database.WorldDestinationVisits).filter_by(
+            user_id="u", destination_id="orvyne-beach",
+        ).one()
+        assert visits.visit_count == 1
+        stages = {
+            row.stage for row in db.query(database.WorldJourneyProgress).filter_by(user_id="u").all()
+            if row.completed
+        }
+        assert "discover" in stages
+    finally:
+        db.close()
+
+
+def test_travel_to_rejects_unknown_destination(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        staged = asyncio.run(execute_tool("travel_to", "u", db, {"destination_id": "not-a-place"}))
+        assert staged.confirmation_required is True
+        result = asyncio.run(execute_tool(
+            "travel_to", "u", db, {}, confirm_token=staged.confirmation_token,
+        ))
+        assert result.ok is False
+        assert "Unknown destination" in (result.error or "")
+    finally:
+        db.close()
+
+
+def test_interact_with_object_persists_and_queues_history(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        result = _confirmed("interact_with_object", "u", db, {
+            "object_key": "home:kitchen:door", "kind": "door", "action": "open",
+        })
+        assert result.ok is True, result.error
+        assert result.data["state"]["open"] is True
+        jobs = db.execute(
+            database.JOBS_TABLE.select().where(database.JOBS_TABLE.c.job_type == "world_history_write")
+        ).mappings().all()
+        assert jobs
+        assert any(dict(job)["payload"]["change_type"] == "object" for job in jobs)
+    finally:
+        db.close()
+
+
+def test_chat_travel_request_resolves_known_destination():
+    from app.luna.chat_actions import detect_chat_tool, resolve_chat_tool_plan
+
+    plan = detect_chat_tool("take me to the orvyne beach")
+    assert plan["tool"] == "travel_to"
+    resolved = resolve_chat_tool_plan(plan, {}, destinations=[
+        {"destination_id": "orvyne-beach", "name": "ORVYNE Beach"},
+    ])
+    assert resolved["args"] == {"destination_id": "orvyne-beach"}
+
+    unknown = resolve_chat_tool_plan(
+        detect_chat_tool("go to the moon"), {}, destinations=[
+            {"destination_id": "orvyne-beach", "name": "ORVYNE Beach"},
+        ],
+    )
+    assert unknown["tool"] == "get_destinations"

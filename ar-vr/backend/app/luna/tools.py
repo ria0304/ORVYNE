@@ -410,6 +410,22 @@ async def _tool_consult_agent(user_id: str, db, args: dict[str, Any], wya_token:
     )
 
 
+async def _tool_get_destinations(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """List known world destinations, optionally filtered by a free-text query."""
+    from ..world import destinations
+    query = str(args.get("query") or "").strip().lower()
+    rows = []
+    for info in destinations.list_destinations():
+        if query and query not in info.name.lower() and query not in info.id.lower() and query not in info.category.lower():
+            continue
+        rows.append({
+            "destination_id": info.id, "name": info.name, "kind": info.kind,
+            "category": info.category, "access": info.access,
+            "accessible": destinations.check_access(info, user_id),
+        })
+    return ToolResult(ok=True, tool="get_destinations", data={"destinations": rows, "total": len(rows)})
+
+
 # State-changing tools require confirmation.
 
 async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
@@ -438,6 +454,74 @@ async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Op
     except Exception as exc:
         logger.warning("unexpected error in %s", "_tool_set_memory", exc_info=True)
         return ToolResult(ok=False, tool="set_memory", error=str(exc)[:160])
+
+
+async def _tool_travel_to(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Record authoritative travel to a known destination and journey progress."""
+    from ..world import destinations
+    from ..world import objects as world_objects
+    from ..world import sessions as world_sessions
+    destination_id = str(args.get("destination_id") or "").strip()
+    if not destination_id:
+        return ToolResult(ok=False, tool="travel_to", error="destination_id is required")
+    try:
+        info = destinations.require(destination_id)
+    except destinations.UnknownDestination:
+        return ToolResult(ok=False, tool="travel_to", error=f"Unknown destination: {destination_id}")
+    if not destinations.check_access(info, user_id):
+        return ToolResult(ok=False, tool="travel_to", error="That destination is not accessible right now")
+    try:
+        session = world_sessions.record_entry(
+            db, user_id, info.id, commit=False,
+            idempotency_key=args.get("idempotency_key") if isinstance(args.get("idempotency_key"), str) else None,
+        )
+        visit = world_objects.record_destination_visit(
+            db, user_id, info.id, info.category, commit=False,
+        )
+        stages = world_sessions.advance_journey(
+            db, user_id, "destination.entered", source_event="luna_travel",
+            context={"destinationKind": info.kind, "destinationId": info.id},
+            commit=False,
+        )
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - surface a tool error instead of crashing the turn
+        db.rollback()
+        return ToolResult(ok=False, tool="travel_to", error=str(exc)[:160])
+    return ToolResult(
+        ok=True,
+        tool="travel_to",
+        data={
+            "destination": {"destination_id": info.id, "name": info.name, "kind": info.kind, "category": info.category},
+            "session": session,
+            "visit": visit,
+            "journey_stages_completed": stages,
+        },
+    )
+
+
+async def _tool_interact_with_object(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Apply a validated interaction to a persistent world object."""
+    from ..world import objects as world_objects
+    object_key = str(args.get("object_key") or "").strip()
+    kind = str(args.get("kind") or "").strip().lower()
+    action = str(args.get("action") or "").strip().lower()
+    if not object_key or not kind or not action:
+        return ToolResult(ok=False, tool="interact_with_object", error="object_key, kind and action are required")
+    payload = args.get("payload") if isinstance(args.get("payload"), dict) else None
+    try:
+        result = world_objects.interact(
+            db, user_id, object_key, kind, action,
+            location_id=str(args.get("location_id") or "home")[:80],
+            payload=payload,
+            shared=bool(args.get("shared")) and str(args.get("location_id") or "home") != "home",
+        )
+    except world_objects.WorldObjectError as exc:
+        db.rollback()
+        return ToolResult(ok=False, tool="interact_with_object", error=exc.detail)
+    except Exception as exc:  # noqa: BLE001 - surface a tool error instead of crashing the turn
+        db.rollback()
+        return ToolResult(ok=False, tool="interact_with_object", error=str(exc)[:160])
+    return ToolResult(ok=True, tool="interact_with_object", data=result)
 
 
 # ── Outfit upload tool ──────────────────────────────────────────────────
@@ -969,6 +1053,21 @@ _read_only_tools = [
         _tool_get_inventory,
     ),
     (
+        "get_destinations",
+        ToolSpec(
+            name="get_destinations",
+            description="List known ORVYNE destinations (venues, districts, home) with kind, category and access.",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string", "maxLength": 80}},
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.READ_ONLY,
+            category="world",
+        ),
+        _tool_get_destinations,
+    ),
+    (
         "get_npc",
         ToolSpec(
             name="get_npc",
@@ -1256,6 +1355,48 @@ _state_changing_tools = [
             category="wardrobe",
         ),
         _tool_outfit_upload,
+    ),
+    (
+        "travel_to",
+        ToolSpec(
+            name="travel_to",
+            description="Travel the player to a known ORVYNE destination, recording the visit and journey progress. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "destination_id": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "idempotency_key": {"type": "string", "maxLength": 128},
+                },
+                "required": ["destination_id"],
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="world",
+        ),
+        _tool_travel_to,
+    ),
+    (
+        "interact_with_object",
+        ToolSpec(
+            name="interact_with_object",
+            description="Use or change a persistent world object (doors, elevators, lights, signs, benches, shared activities). Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "object_key": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "kind": {"type": "string", "minLength": 1, "maxLength": 40},
+                    "action": {"type": "string", "minLength": 1, "maxLength": 40},
+                    "location_id": {"type": "string", "maxLength": 80},
+                    "shared": {"type": "boolean"},
+                    "payload": {"type": "object"},
+                },
+                "required": ["object_key", "kind", "action"],
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="world",
+        ),
+        _tool_interact_with_object,
     ),
 ]
 

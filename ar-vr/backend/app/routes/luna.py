@@ -129,6 +129,10 @@ async def _run_luna_chat_tool(
             shop = await luna_tools.execute_tool("get_shop", auth_user_id, db, {}, wya_token=wya_token)
             products = shop.data.get("products") if shop.ok and isinstance(shop.data, dict) else []
             resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context, products if isinstance(products, list) else [])
+        elif tool == "travel_to":
+            listed = await luna_tools.execute_tool("get_destinations", auth_user_id, db, {}, wya_token=wya_token)
+            destinations = listed.data.get("destinations") if listed.ok and isinstance(listed.data, dict) else []
+            resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context, destinations=destinations if isinstance(destinations, list) else [])
         else:
             resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context)
         if not isinstance(resolved, dict) or not resolved.get("tool"):
@@ -148,6 +152,8 @@ async def _run_luna_chat_tool(
                 "place_furniture": "Place it in your home?",
                 "style_home": "Apply this to your home?",
                 "set_memory": "Save this to Luna's memory?",
+                "travel_to": "Travel there now?",
+                "interact_with_object": "Use this object?",
             }
             payload["confirmation_prompt"] = prompts.get(payload.get("tool"), payload.get("confirmation_prompt"))
         return payload

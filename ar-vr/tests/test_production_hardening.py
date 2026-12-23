@@ -13,7 +13,7 @@ from app.fashion import industry
 from app.fashion.common import FashionSystemError
 from app.main import app
 from app.services import inventory_service
-from tests.fashion_support import grant_item, make_account, seed_wallet
+from fashion_support import grant_item, make_account, seed_wallet
 
 
 def test_inventory_debit_cannot_double_spend(db_session):
@@ -36,12 +36,14 @@ def test_boutique_sale_idempotency_and_stock_guard(db_session):
     btq = industry.open_boutique(db, "owner", name="Atelier", kind="luxury", destination_id="luxury-shopping-avenue")
     industry.stock_boutique(db, "owner", btq["boutique_id"], item_id="mall:silk-dress", name="Silk Dress", price=100)
 
+    buyer_before = mall.get_wallet(db, "buyer")["credits"]
+    owner_before = mall.get_wallet(db, "owner")["credits"]
     first = industry.boutique_sale(
         db, "buyer", btq["boutique_id"], "mall:silk-dress", qty=1, idempotency_key="sale-key-1"
     )
     assert first.get("replayed") is not True
-    assert mall.get_wallet(db, "buyer")["credits"] == 400
-    assert mall.get_wallet(db, "owner")["credits"] == 200
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before - 100
+    assert mall.get_wallet(db, "owner")["credits"] == owner_before + 100
 
     # Retrying with the same idempotency key when item is now out of stock or already sold
     # must not double-charge.
@@ -49,7 +51,7 @@ def test_boutique_sale_idempotency_and_stock_guard(db_session):
         industry.boutique_sale(
             db, "buyer", btq["boutique_id"], "mall:silk-dress", qty=1, idempotency_key="sale-key-1"
         )
-    assert mall.get_wallet(db, "buyer")["credits"] == 400
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before - 100
 
 
 def test_boutique_sale_idempotency_replays_when_stock_remains(db_session):

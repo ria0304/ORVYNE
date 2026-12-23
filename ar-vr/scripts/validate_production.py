@@ -53,6 +53,20 @@ def _wait_port(port: int, timeout: float = 60.0) -> None:
     raise RuntimeError(f"port {port} did not open in {timeout}s")
 
 
+def _wait_postgres(container: str, timeout: float = 60.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        res = subprocess.run(  # noqa: S603
+            [DOCKER, "exec", container, "pg_isready", "-U", "orvyne", "-d", "orvyne"],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0:
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"postgres container {container} did not become ready in {timeout}s")
+
+
 def _run(cmd: list[str], env: dict[str, str], *, cwd: Path = BACKEND_DIR) -> str:
     result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)  # noqa: S603
     if result.returncode != 0:
@@ -72,12 +86,13 @@ def main() -> int:
             if not docker_available:
                 raise RuntimeError("No DATABASE_URL and docker is unavailable")
             port = _free_port()
-            containers.append(_start_container(
+            pg_name = _start_container(
                 "postgres:16-alpine",
                 ["-e", "POSTGRES_PASSWORD=orvyne", "-e", "POSTGRES_USER=orvyne",
                  "-e", "POSTGRES_DB=orvyne", "-p", f"127.0.0.1:{port}:5432"],
-            ))
-            _wait_port(port)
+            )
+            containers.append(pg_name)
+            _wait_postgres(pg_name)
             database_url = f"postgresql+psycopg2://orvyne:orvyne@127.0.0.1:{port}/orvyne"
         if not redis_url:
             if not docker_available:

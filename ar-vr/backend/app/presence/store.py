@@ -794,7 +794,7 @@ class RedisPresenceStore(PresenceStore):
             "display_name": display_name, "state": json.dumps(state),
             "connected_epoch": now, "heartbeat_epoch": now, "closed_epoch": "",
         })
-        client.expire(key, SESSION_TTL_SECONDS + RECONNECT_GRACE_SECONDS + 3600)
+        client.expire(key, int(SESSION_TTL_SECONDS + RECONNECT_GRACE_SECONDS + 3600))
         client.sadd(self.USERS_KEY, user_id)
         client.sadd(self._scope_key(scope), user_id)
         return {"session_id": session_id, "previous_instance": previous_instance}
@@ -809,7 +809,7 @@ class RedisPresenceStore(PresenceStore):
             mapping["scope"] = scope
             client.sadd(self._scope_key(scope), user_id)
         client.hset(key, mapping=mapping)
-        client.expire(key, SESSION_TTL_SECONDS + RECONNECT_GRACE_SECONDS + 3600)
+        client.expire(key, int(SESSION_TTL_SECONDS + RECONNECT_GRACE_SECONDS + 3600))
         return True
 
     def close_session(self, *, user_id: str, instance_id: str) -> bool:

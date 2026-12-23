@@ -932,3 +932,34 @@ def test_finishing_an_activity_twice_across_workers_completes_once(db_session):
         assert second_changed is False
 
     asyncio.run(scenario())
+
+
+def test_restart_after_outbox_pruning_does_not_skip_reused_event_ids(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub = presence.PresenceHub(instance_id="instance-a", store=store)
+        ws = FakeSocket()
+        await hub.join("user-one", ws, scope="mall")
+        await hub.publish({"type": "chat", "user_id": "user-two", "text": "old"}, scope="mall", kind="chat")
+
+        bridge = presence.PresenceBridge(hub, store, delivery_id="journal-1", heartbeat_interval=10 ** 9)
+        bridge._cursor = 0
+        await bridge.pump(now=0)
+        ws.drain()
+        assert store.resume_event_id("journal-1") == store.max_event_id() > 0
+
+        # Retention deletes the whole outbox while the journal row survives
+        # (a crash between the two prunes); SQLite then reuses ids from 1.
+        store.prune_events(now=time.time() + 10 ** 6)
+        assert store.max_event_id() == 0
+        sender = presence.PresenceHub(instance_id="instance-b", store=store)
+        await sender.publish({"type": "chat", "user_id": "user-two", "text": "new"}, scope="mall", kind="chat")
+        assert store.max_event_id() == 1
+
+        restarted = presence.PresenceBridge(hub, store, delivery_id="journal-1", heartbeat_interval=10 ** 9)
+        assert restarted._resume_cursor() == 0, "a stale journal must not skip reused ids"
+        restarted._cursor = restarted._resume_cursor()
+        await restarted.pump(now=0)
+        assert any(m.get("text") == "new" for m in ws.drain())
+
+    asyncio.run(scenario())

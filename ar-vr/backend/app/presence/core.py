@@ -963,7 +963,17 @@ class PresenceBridge:
         )
         return derived
 
-    async def start(self) -> None:
+    def _resume_cursor(self) -> int:
+        """Where delivery resumes, guarding against outbox id reuse.
+
+        A brand-new consumer starts at the head (ephemeral presence events
+        produced before it existed are not replayed); a restarted one resumes
+        from its last acknowledgement so nothing produced while it was down is
+        silently skipped. Retention can delete the whole outbox and SQLite then
+        reuses ids from 1, so a journal cursor past the current tail would skip
+        the new events that reused those ids: resume from the start instead and
+        accept at-least-once redelivery rather than loss.
+        """
         resumed = 0
         resume = getattr(self._store, "resume_event_id", None)
         if resume is not None:
@@ -971,11 +981,19 @@ class PresenceBridge:
                 resumed = int(resume(self._delivery_id) or 0)
             except Exception:
                 logger.warning("Could not resume presence delivery cursor", exc_info=True)
-        # A brand-new instance starts at the head (ephemeral presence events
-        # produced before it existed are not replayed); a restarted one resumes
-        # from its last acknowledgement so nothing produced while it was down is
-        # silently skipped.
-        self._cursor = resumed if resumed > 0 else int(self._store.max_event_id())
+        tail = int(self._store.max_event_id())
+        if resumed > tail:
+            logger.warning(
+                "Presence delivery journal %s points past the outbox tail (%s > %s); resuming from the start",
+                self._delivery_id,
+                resumed,
+                tail,
+            )
+            return 0
+        return resumed if resumed > 0 else tail
+
+    async def start(self) -> None:
+        self._cursor = self._resume_cursor()
         self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:

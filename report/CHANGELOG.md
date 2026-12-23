@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (economy health and event-ledger dedupe)
+
+### What changed
+- **Economy health audit** - new `app/economy_health.py` and admin `GET /api/economy/health?window_days=...`: money supply, wallet count, top-holder share, Gini, ledger flows by type, economic-event totals, marketplace volume/commission, boutique sales/partner payouts/supply spend, wash-transfer pairs, large transfers, listing-price outliers and severity-tagged alerts.
+- **Exploit signals** - repeated sender/receiver transfer pairs (wash-trading signal), active listings above 3x the median price for the same item reference, wallet concentration and 50k+ transfers are surfaced rather than silently ignored.
+- **Economic-event dedupe fix** - `mall.record_economic_event` now takes a natural `dedupe_key` (order id, transfer idempotency key, trade id, daily/weekly reward key) and otherwise hashes the event details. Previously two same-amount events (for example transfers to different people) could collapse into one ledger row.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_economy.py ar-vr/tests/test_economy_health.py -q` -> 19 passed.
+- `python -m pytest ar-vr/tests/test_mall_wallet.py -q` -> 21 passed.
+- `ruff check` on changed backend and test files clean.
+- OpenAPI regenerated: 686 paths / 769 operations.
+
+---
+
 ## 2026-12-23 (shared boutique ownership)
 
 ### What changed

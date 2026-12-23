@@ -14343,6 +14343,56 @@
         ]
       }
     },
+    "/api/economy/health": {
+      "get": {
+        "operationId": "economy_health_snapshot_api_economy_health_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "window_days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "title": "Window Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Economy Health Snapshot Api Economy Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Admin economy health, flows and exploit signals",
+        "tags": [
+          "economy"
+        ]
+      }
+    },
     "/api/economy/trades": {
       "get": {
         "operationId": "economy_list_trades_api_economy_trades_get",

@@ -746,6 +746,7 @@ function GameShell() {
         onWearWardrobe={next => void runtime.wearFromWardrobe(next)}
         previewLook={outfit.previewLook}
         avatarBuild={avatar.previewScale.build}
+        avatarBody={avatar.props.modelSpec?.body}
         onTryPiece={piece => runtime.tryOnPiece(piece)}
         onClearPreview={() => runtime.dispatch({ type: 'outfit.previewChanged', look: null })}
         onWearPreview={() => void runtime.wearPreview()}

@@ -341,3 +341,66 @@ def test_restore_without_snapshot_raises_lookup_error(db_session):
 
     with pytest.raises(LookupError):
         history.restore_world_state(db_session, "no-snapshot-user", "environment")
+
+
+def test_snapshot_plus_history_replays_event_state(db_session):
+    now = datetime.now(timezone.utc)
+    base = {"event": {"id": "spring-fair", "type": "festival", "active": True}}
+    db_session.add(
+        database.WorldSnapshots(
+            user_id="event-replay-user",
+            snapshot_type="periodic",
+            state_key="environment",
+            state_data=base,
+            generated_at=now - timedelta(minutes=5),
+            checksum=history._digest(base),
+        )
+    )
+    db_session.add(
+        database.WorldStateHistory(
+            user_id="event-replay-user",
+            change_type="event",
+            new_state={"event": {"id": "spring-fair", "type": "festival", "active": False}},
+            changed_at=now - timedelta(minutes=1),
+        )
+    )
+    db_session.commit()
+
+    replay = history.replay_snapshot_state(db_session, "event-replay-user", "environment")
+    assert replay["replayed_changes"] == 1
+    assert replay["reconstructed_state"]["event"]["active"] is False
+
+
+def test_restore_world_state_restores_active_event(db_session):
+    now = datetime.now(timezone.utc)
+    row = _user_row(db_session, "event-restore-user")
+    row.active_event = {"id": "old-event", "active": True}
+    row.world_state_version = 1
+    base = {"event": {"id": "spring-fair", "type": "festival", "active": True}}
+    db_session.add(
+        database.WorldSnapshots(
+            user_id="event-restore-user",
+            snapshot_type="periodic",
+            state_key="environment",
+            state_data=base,
+            generated_at=now - timedelta(minutes=5),
+            checksum=history._digest(base),
+        )
+    )
+    db_session.add(
+        database.WorldStateHistory(
+            user_id="event-restore-user",
+            change_type="event",
+            new_state={"event": {"id": "spring-fair", "type": "festival", "active": False}},
+            changed_at=now - timedelta(minutes=1),
+        )
+    )
+    db_session.commit()
+
+    result = history.restore_world_state(db_session, "event-restore-user", "environment")
+    assert result["restored"] is True
+    assert "active_event" in result["restored_fields"]
+    assert result["matches_world_state"] is True
+    db_session.expire_all()
+    restored = db_session.query(database.WorldStates).filter_by(user_id="event-restore-user").one()
+    assert restored.active_event["active"] is False

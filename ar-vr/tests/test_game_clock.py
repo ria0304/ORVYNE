@@ -126,3 +126,27 @@ def test_venue_npc_state_roundtrip_and_partial_put_preserves_weather(isolated_cl
     assert entry["greeted"] is True
     assert len(entry["memories"]) == 6  # sanitizer caps at 6
     assert "bad-key" not in state["venue_npc_state"]
+
+
+def test_destination_timezone_offset_shifts_local_clock(isolated_client):
+    user = "clock-tz-user"
+    hdrs = headers(user)
+    assert isolated_client.post("/api/game/clock", headers=hdrs).status_code == 200
+    db = database.get_db_session()
+    try:
+        fixed = datetime.now(timezone.utc)
+        base = game_clock.compute_local_time(db, user, real_now=fixed)
+        island = game_clock.compute_local_time(
+            db, user, destination_id="island-getaway", real_now=fixed,
+        )
+        unknown = game_clock.compute_local_time(
+            db, user, destination_id="not-a-place", real_now=fixed,
+        )
+    finally:
+        db.close()
+
+    assert base["offset_minutes"] == 0
+    assert island["offset_minutes"] == 120
+    assert unknown["offset_minutes"] == 0
+    delta = (island["time_of_day_fraction"] - base["time_of_day_fraction"]) % 1.0
+    assert abs(delta - 120 / (24 * 60)) < 2e-6

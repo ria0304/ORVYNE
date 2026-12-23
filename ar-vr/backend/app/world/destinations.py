@@ -37,6 +37,7 @@ class DestinationInfo:
     kind: str
     category: str
     access: str
+    timezone_offset_minutes: int = 0
 
 
 # Curated from the frontend destination catalogue plus the backend-known ids.
@@ -45,7 +46,7 @@ _RAW: Dict[str, Dict[str, Any]] = {
     "luxury-residences": {"name": "Luxury Residential District", "kind": "exterior", "category": "residential"},
     "apartment-towers": {"name": "Modern Apartment Complex", "kind": "interior", "category": "residential"},
     "waterfront-residences": {"name": "Waterfront Residences", "kind": "exterior", "category": "residential"},
-    "mountain-retreats": {"name": "Mountain Retreats", "kind": "interior", "category": "residential"},
+    "mountain-retreats": {"name": "Mountain Retreats", "kind": "interior", "category": "residential", "timezone_offset_minutes": -60},
     "countryside-villas": {"name": "Countryside Villas", "kind": "exterior", "category": "residential"},
     "luxury-shopping-avenue": {"name": "Luxury Shopping Avenue", "kind": "exterior", "category": "commercial"},
     "jewellery-district": {"name": "Jewellery District", "kind": "interior", "category": "commercial"},
@@ -54,10 +55,10 @@ _RAW: Dict[str, Dict[str, Any]] = {
     "libraries-bookstores": {"name": "Libraries & Bookstores", "kind": "interior", "category": "commercial"},
     "food-markets": {"name": "Food Markets", "kind": "exterior", "category": "commercial"},
     "entertainment-complex": {"name": "Entertainment Complex", "kind": "interior", "category": "commercial"},
-    "orvyne-beach": {"name": "ORVYNE Beach", "kind": "exterior", "category": "recreational"},
-    "island-getaway": {"name": "Island Getaway", "kind": "exterior", "category": "recreational"},
+    "orvyne-beach": {"name": "ORVYNE Beach", "kind": "exterior", "category": "recreational", "timezone_offset_minutes": 60},
+    "island-getaway": {"name": "Island Getaway", "kind": "exterior", "category": "recreational", "timezone_offset_minutes": 120},
     "botanical-gardens": {"name": "Botanical Gardens", "kind": "exterior", "category": "recreational"},
-    "theme-parks": {"name": "Theme & Amusement Parks", "kind": "exterior", "category": "recreational"},
+    "theme-parks": {"name": "Theme & Amusement Parks", "kind": "exterior", "category": "recreational", "timezone_offset_minutes": 30},
     "sports-complex": {"name": "Sports Complex", "kind": "interior", "category": "recreational"},
     "wellness-centre": {"name": "Wellness Centre", "kind": "interior", "category": "recreational"},
     "orvyne-museum": {"name": "ORVYNE Museum", "kind": "interior", "category": "cultural"},
@@ -85,9 +86,18 @@ DESTINATIONS: Dict[str, DestinationInfo] = {
         kind=str(raw["kind"]),
         category=str(raw["category"]),
         access=ACCESS_PUBLIC,
+        timezone_offset_minutes=int(raw.get("timezone_offset_minutes", 0)),
     )
     for dest_id, raw in _RAW.items()
 }
+
+
+def timezone_offset_minutes(destination_id: str | None) -> int:
+    """Local-clock offset for a destination, in minutes (0 when unknown)."""
+    if not destination_id:
+        return 0
+    info = DESTINATIONS.get(destination_id)
+    return int(info.timezone_offset_minutes) if info is not None else 0
 
 
 def is_known(destination_id: str) -> bool:

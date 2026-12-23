@@ -410,7 +410,11 @@ export interface FitReport {
 /** Parametric fit report for a garment on the shared avatar (Priority 3). */
 export async function loadFitReport(input: {
   garment: { category: string; fabric?: string; size?: string; name?: string }
-  avatar?: { build?: number; build_scale?: number }
+  avatar?: {
+    build?: number
+    build_scale?: number
+    body?: { height_m: number; build: number; shoulder_width: number; head_scale: number; leg_length: number }
+  }
   size?: string
   easePreference?: string
 }): Promise<FitReport> {

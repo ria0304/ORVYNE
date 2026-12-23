@@ -516,6 +516,82 @@ def claim_instance_lease(
     return updated == 1
 
 
+def _claim_instance_for_gateway(
+    db: Session,
+    instance_id: str,
+    gateway_id: Optional[str],
+    now_epoch: float,
+) -> bool:
+    """Renew or recover ownership of one active instance for a gateway."""
+    gateway = _clean_id(gateway_id, 64)
+    if not gateway or not instance_id:
+        return False
+    instance = db.get(database.WorldInstances, instance_id)
+    if instance is None or instance.status != "active":
+        return False
+    previous_gateway = instance.gateway_id
+    claimed = claim_instance_lease(
+        db,
+        instance_id,
+        gateway,
+        now_epoch=now_epoch,
+        commit=False,
+    )
+    if claimed and previous_gateway != gateway and previous_gateway:
+        _record_instance_event(
+            db,
+            instance_id,
+            "lease_recovered",
+            {
+                "gateway_id": gateway,
+                "previous_gateway_id": previous_gateway,
+            },
+        )
+    return claimed
+
+
+def recover_orphaned_instances(
+    db: Session,
+    gateway_id: str,
+    *,
+    now_epoch: Optional[float] = None,
+    commit: bool = False,
+) -> Dict[str, Any]:
+    """Take ownership of active instances whose gateway lease has expired.
+
+    Safe to call on gateway startup or on the first enter after a crash: each
+    instance is claimed with a compare-and-swap style update, so two healthy
+    gateways racing for the same orphan cannot both win.
+    """
+    gateway = _clean_id(gateway_id, 64)
+    if not gateway:
+        return {"gateway_id": None, "recovered": [], "recovered_count": 0}
+    current = time.time() if now_epoch is None else now_epoch
+    orphans = (
+        db.query(database.WorldInstances)
+        .filter(
+            database.WorldInstances.status == "active",
+            database.WorldInstances.gateway_id.is_not(None),
+            database.WorldInstances.gateway_id != gateway,
+            database.WorldInstances.lease_expires_epoch.is_not(None),
+            database.WorldInstances.lease_expires_epoch < current,
+        )
+        .order_by(database.WorldInstances.created_at.asc())
+        .all()
+    )
+    recovered: List[str] = []
+    for instance in orphans:
+        if _claim_instance_for_gateway(db, instance.id, gateway, current):
+            recovered.append(instance.id)
+    if commit:
+        db.commit()
+    return {
+        "gateway_id": gateway,
+        "recovered": recovered,
+        "recovered_count": len(recovered),
+    }
+
+
 def reap_instances(
     db: Session,
     *,
@@ -765,6 +841,8 @@ def enter(
     now_epoch = now.timestamp()
     _mark_reconnecting(db, now_epoch)
     reap_instances(db, now=now, commit=False)
+    if gateway:
+        recover_orphaned_instances(db, gateway, now_epoch=now_epoch, commit=False)
 
     session = db.query(database.PlayerWorldSessions).filter_by(user_id=user).first()
     resumed = False
@@ -790,7 +868,7 @@ def enter(
         session.last_heartbeat_at = now
         session.expires_epoch = now_epoch + SESSION_TTL_SECONDS
         if gateway:
-            claim_instance_lease(db, instance.id, gateway, now_epoch=now_epoch)
+            _claim_instance_for_gateway(db, instance.id, gateway, now_epoch)
         if position is not None:
             _apply_position(session, member, sanitize_position(position), now_epoch)
         _record_instance_event(db, instance.id, "member_resumed", {"user_id": user})
@@ -862,6 +940,8 @@ def enter(
             session.last_heartbeat_at = now
             session.expires_epoch = now_epoch + SESSION_TTL_SECONDS
 
+        if gateway:
+            _claim_instance_for_gateway(db, instance.id, gateway, now_epoch)
         if position is not None:
             position_clean = sanitize_position(position)
             session.position = position_clean
@@ -917,6 +997,7 @@ def heartbeat(
     input_sequence: Optional[int] = None,
     position: Optional[Dict[str, Any]] = None,
     quality: Optional[Dict[str, Any]] = None,
+    gateway_id: Optional[str] = None,
     commit: bool = True,
 ) -> Dict[str, Any]:
     """Keep a session alive, acknowledge inputs and refresh the network profile.
@@ -966,6 +1047,8 @@ def heartbeat(
     member.last_seen_at = now
     session.last_heartbeat_at = now
     session.expires_epoch = now_epoch + SESSION_TTL_SECONDS
+    if gateway_id:
+        _claim_instance_for_gateway(db, session.instance_id, gateway_id, now_epoch)
     db.flush()
 
     result = {
@@ -998,6 +1081,7 @@ def apply_state(
     state: Dict[str, Any],
     sequence: Optional[int] = None,
     state_version: Optional[int] = None,
+    gateway_id: Optional[str] = None,
     commit: bool = True,
 ) -> Dict[str, Any]:
     """Apply an authoritative state revision, rejecting stale/duplicate input.
@@ -1051,6 +1135,10 @@ def apply_state(
     member.state = member_state
 
     instance = db.get(database.WorldInstances, session.instance_id)
+    now = _now()
+    now_epoch = now.timestamp()
+    if gateway_id:
+        _claim_instance_for_gateway(db, session.instance_id, gateway_id, now_epoch)
     if instance is not None:
         instance.state_version = int(instance.state_version or 0) + 1
 
@@ -1148,6 +1236,15 @@ def destination_instances(db: Session, destination_id: str, *, include_closed: b
             "population": int(row.population or 0),
             "available": max(0, int(row.capacity or 0) - int(row.population or 0)),
             "gateway_id": row.gateway_id,
+            "lease_expires_epoch": (
+                float(row.lease_expires_epoch)
+                if row.lease_expires_epoch is not None
+                else None
+            ),
+            "lease_expired": bool(
+                row.lease_expires_epoch is not None
+                and float(row.lease_expires_epoch) < time.time()
+            ),
             "state_version": int(row.state_version or 0),
             "created_at": _iso(row.created_at),
         }
@@ -1226,6 +1323,7 @@ __all__ = [
     "instance_access_code_hash",
     "leave",
     "reap_instances",
+    "recover_orphaned_instances",
     "rewind_position",
     "sanitize_position",
     "sanitize_quality",

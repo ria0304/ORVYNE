@@ -184,12 +184,12 @@ def compute_local_time(
     global_hour = int(global_hour_fraction)
     global_minute = int((global_hour_fraction % 1.0) * 60)
 
-    # Determine destination timezone offset (default 0 = no offset)
+    # Destination-local time uses the authoritative destination registry.
     offset_minutes = 0
     if destination_id is not None:
-        # TODO: fetch destination timezone offset from DB
-        # For now, offset remains 0; implement destination model later
-        offset_minutes = 0
+        from ..world import destinations as world_destinations
+
+        offset_minutes = world_destinations.timezone_offset_minutes(destination_id)
 
     # Apply offset to get local time
     total_minutes = global_hour * 60 + global_minute + offset_minutes

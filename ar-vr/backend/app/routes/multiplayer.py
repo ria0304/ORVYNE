@@ -120,6 +120,7 @@ def multiplayer_heartbeat(
             input_sequence=body.input_sequence,
             position=body.position,
             quality=body.quality.model_dump() if body.quality is not None else None,
+            gateway_id=_gateway_id(),
         )
     except multiplayer.MultiplayerError as error:
         raise _http_error(error) from error
@@ -147,6 +148,7 @@ def multiplayer_state(
             state=body.state,
             sequence=body.sequence,
             state_version=body.state_version,
+            gateway_id=_gateway_id(),
         )
     except multiplayer.MultiplayerError as error:
         raise _http_error(error) from error

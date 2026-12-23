@@ -294,6 +294,67 @@ def test_instance_lease_can_fail_over_after_expiry(db_session):
     assert _instance(db_session, instance_id).gateway_id == "gw2"
 
 
+def test_heartbeat_renews_lease_and_new_gateway_takes_over_after_expiry(db_session):
+    joined = multiplayer.enter(db_session, "u1", "orvyne-museum", gateway_id="gw1")
+    instance_id = joined["instance"]["id"]
+    before = _instance(db_session, instance_id).lease_expires_epoch
+
+    multiplayer.heartbeat(db_session, "u1", gateway_id="gw1")
+    renewed = _instance(db_session, instance_id).lease_expires_epoch
+    assert renewed >= before
+
+    row = _instance(db_session, instance_id)
+    row.lease_expires_epoch = time.time() - 5
+    db_session.commit()
+
+    multiplayer.heartbeat(db_session, "u1", gateway_id="gw2")
+    recovered = _instance(db_session, instance_id)
+    assert recovered.gateway_id == "gw2"
+    assert recovered.lease_expires_epoch > time.time()
+    event = (
+        db_session.query(database.WorldInstanceEvents)
+        .filter_by(instance_id=instance_id, kind="lease_recovered")
+        .one()
+    )
+    assert event.detail == {"gateway_id": "gw2", "previous_gateway_id": "gw1"}
+
+
+def test_enter_recovers_orphaned_instance_from_dead_gateway(db_session):
+    first = multiplayer.enter(db_session, "u1", "orvyne-museum", gateway_id="gw1")
+    instance_id = first["instance"]["id"]
+    row = _instance(db_session, instance_id)
+    row.lease_expires_epoch = time.time() - 10
+    db_session.commit()
+
+    second = multiplayer.enter(db_session, "u2", "orvyne-museum", gateway_id="gw2")
+    assert second["instance"]["id"] == instance_id
+    recovered = _instance(db_session, instance_id)
+    assert recovered.gateway_id == "gw2"
+    assert recovered.population == 2
+    assert (
+        db_session.query(database.WorldInstanceEvents)
+        .filter_by(instance_id=instance_id, kind="lease_recovered")
+        .count()
+        == 1
+    )
+
+
+def test_recover_orphaned_instances_skips_live_leases(db_session):
+    joined = multiplayer.enter(db_session, "u1", "orvyne-museum", gateway_id="gw1")
+    instance_id = joined["instance"]["id"]
+    live = multiplayer.recover_orphaned_instances(db_session, "gw2", commit=True)
+    assert live["recovered"] == []
+    assert _instance(db_session, instance_id).gateway_id == "gw1"
+
+    row = _instance(db_session, instance_id)
+    row.lease_expires_epoch = time.time() - 1
+    db_session.commit()
+    result = multiplayer.recover_orphaned_instances(db_session, "gw2", commit=True)
+    assert result["recovered"] == [instance_id]
+    assert result["recovered_count"] == 1
+    assert _instance(db_session, instance_id).gateway_id == "gw2"
+
+
 # ── HTTP surface ───────────────────────────────────────────────────────────
 
 

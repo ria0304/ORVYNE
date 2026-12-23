@@ -1232,7 +1232,7 @@ export function WardrobePanel({
 
 
 export function TryOnPanel({
-  look, preview, onTry, onClearPreview, onWearPreview, onBought, onOpenShop, onOpenWardrobe, avatarBuild,
+  look, preview, onTry, onClearPreview, onWearPreview, onBought, onOpenShop, onOpenWardrobe, avatarBuild, avatarBody,
 }: {
   look: Look | null
   preview: Look | null
@@ -1243,6 +1243,8 @@ export function TryOnPanel({
   onOpenShop: () => void
   onOpenWardrobe: () => void
   avatarBuild?: number
+  /** The saved body spec, so fitting uses the whole body, not only build. */
+  avatarBody?: { height_m: number; build: number; shoulder_width: number; head_scale: number; leg_length: number }
 }) {
   const runtime = useGameRuntime()
   const inventory = useGameState().inventory
@@ -1279,7 +1281,7 @@ export function TryOnPanel({
     setFitError('')
     runtime.services.tryon.loadFitReport({
       garment: { category: piece.category, fabric: piece.fabric, size, name: piece.name },
-      avatar: { build: avatarBuild },
+      avatar: avatarBody ? { body: avatarBody } : { build: avatarBuild },
       size,
       easePreference: ease,
     }).then(report => {

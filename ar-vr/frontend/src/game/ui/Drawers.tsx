@@ -107,6 +107,7 @@ interface Props {
   onLunaWorldChanged?: () => void | Promise<void>
   previewLook?: Look | null
   avatarBuild?: number
+  avatarBody?: { height_m: number; build: number; shoulder_width: number; head_scale: number; leg_length: number }
   onTryPiece?: (piece: LookItem) => void
   onClearPreview?: () => void
   onWearPreview?: () => void
@@ -605,6 +606,7 @@ export function Drawers(props: Props) {
             onOpenShop={() => onOpen('shop')}
             onOpenWardrobe={() => onOpen('wardrobe')}
             avatarBuild={props.avatarBuild}
+            avatarBody={props.avatarBody}
           />
         )}
         {drawer === 'jewellery' && (

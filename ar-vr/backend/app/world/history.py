@@ -330,7 +330,7 @@ def latest_snapshot(db: Any, user_id: str, state_key: str) -> Optional[Dict[str,
 
 
 RECOVERY_CHANGE_TYPES: Dict[str, tuple[str, ...]] = {
-    "environment": ("environment", "season"),
+    "environment": ("environment", "season", "event"),
 }
 WORLD_STATE_RECOVERABLE_FIELDS = (
     "visited_rooms",
@@ -343,7 +343,16 @@ WORLD_STATE_RECOVERABLE_FIELDS = (
     "vehicle_state",
     "npc_destinations",
     "venue_npc_state",
+    "event",
 )
+# Logical recovery keys whose value is stored under a differently named column.
+RECOVERABLE_FIELD_COLUMNS: Dict[str, str] = {
+    "event": "active_event",
+}
+
+
+def _column_for(field: str) -> str:
+    return RECOVERABLE_FIELD_COLUMNS.get(field, field)
 
 
 def _snapshot_valid(row: Any) -> bool:
@@ -438,7 +447,10 @@ def recovery_report(
         if field in reconstructed and world is not None
     ]
     matches = (
-        all(getattr(world, field, None) == reconstructed[field] for field in comparable)
+        all(
+            getattr(world, _column_for(field), None) == reconstructed[field]
+            for field in comparable
+        )
         if comparable
         else None
     )
@@ -453,7 +465,7 @@ def recovery_report(
         "matches_world_state": matches,
         "current_state": (
             {
-                field: getattr(world, field, None)
+                field: getattr(world, _column_for(field), None)
                 for field in comparable
             }
             if world is not None
@@ -483,7 +495,9 @@ def _restore_values(reconstructed: Dict[str, Any]) -> Dict[str, Any]:
             "venue_npc_state",
         ) and not isinstance(value, (list, dict)):
             continue
-        values[field] = value
+        if field == "event" and not isinstance(value, dict):
+            continue
+        values[_column_for(field)] = value
     return values
 
 

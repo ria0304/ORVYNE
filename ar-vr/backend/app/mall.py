@@ -12,6 +12,7 @@ both the gateway and the frontend, so there is one source of prices and stock.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import uuid
@@ -142,6 +143,7 @@ def record_economic_event(
     item_id: str | None = None,
     description: str = "",
     details: dict[str, Any] | None = None,
+    dedupe_key: str | None = None,
 ) -> database.EconomicEvent:
     """Record an economic event in the authoritative ledger.
 
@@ -150,9 +152,18 @@ def record_economic_event(
     market prices, and reward distribution.
 
     Events are idempotent by user_id + event_type + dedupe key, so
-    replays do not create duplicate entries.
+    replays do not create duplicate entries. Callers that have a natural
+    idempotency token (order id, transfer key, trade id) pass it as
+    ``dedupe_key``; otherwise a hash of the event details keeps distinct
+    same-amount events from collapsing into one row.
     """
-    key = f"{user_id}:{event_type}:{amount or 0}:{item_id or ''}"
+    token = str(dedupe_key or "").strip()
+    if token:
+        key = token[:160]
+    else:
+        detail_token = json.dumps(details or {}, sort_keys=True, default=str)
+        digest = hashlib.sha256(detail_token.encode("utf-8")).hexdigest()[:12]
+        key = f"{user_id}:{event_type}:{amount or 0}:{item_id or ''}:{digest}"
     existing = db.query(database.EconomicEvent).filter_by(
         user_id=user_id, event_type=event_type, dedupe_key=key
     ).first()
@@ -435,6 +446,7 @@ def _purchase_once(
         item_id=f"mall:{store_id}",
         description=f"Purchase at {store_id} — {total} credits debited",
         details={"store_id": store_id, "items": [{"product_id": pid, "qty": q} for pid, q in requested.items()], "total": total},
+        dedupe_key=order_id,
     )
 
     row.credits = new_balance
@@ -732,6 +744,7 @@ def _transfer_credits_once(
         amount=-amount,
         description=f"Credits destroyed — transfer to {receiver_id}",
         details={"counterparty": receiver_id, "direction": "out", "amount": amount},
+        dedupe_key=key,
     )
     record_economic_event(
         db, user_id=receiver_id,
@@ -739,6 +752,7 @@ def _transfer_credits_once(
         amount=amount,
         description=f"Credits received — transfer from {sender_id}",
         details={"counterparty": sender_id, "direction": "in", "amount": amount},
+        dedupe_key=f"{key}:recv" if key else None,
     )
     db.flush()
     sender_tx = _find_existing_transaction(db, sender_id, key) if key else None
@@ -847,6 +861,7 @@ def refund_credits(
             amount=amount,
             description=f"Refund — {reason}",
             details={"reason": reason, "amount": amount},
+            dedupe_key=key,
         )
         return {"success": True, "replayed": False, "transaction_id": tx.id, "wallet": _row_payload(row)}
 
@@ -1039,6 +1054,7 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
             amount=-(offer_credits or 0) - (request_credits or 0),
             description=f"Trade {trade_id} completed",
             details={"trade_id": trade_id, "counterparty": receiver_id, "offer_credits": offer_credits, "request_credits": request_credits},
+            dedupe_key=f"trade:{trade_id}:sender",
         )
         db.flush()
         db.commit()

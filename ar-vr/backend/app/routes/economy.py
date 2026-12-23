@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from .. import database, mall
+from .. import database, economy_health, mall
 from ..auth import get_current_user
 from ..gateway_helpers import _raise_mall_error, _require_admin
 from ..npc import friendship as npc_friendship
@@ -232,6 +232,7 @@ def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cur
             amount=amount,
             description="Daily visit reward",
             details={"date": today, "reward_type": "daily"},
+            dedupe_key=key,
         )
         return {"success": True, "amount": amount, "date": today, **result}
     except mall.MallError as e:
@@ -255,10 +256,21 @@ def economy_weekly_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cu
             amount=amount,
             description="Weekly visit reward",
             details={"week": this_week, "reward_type": "weekly"},
+            dedupe_key=key,
         )
         return {"success": True, "amount": amount, "week": this_week, **result}
     except mall.MallError as e:
         _raise_mall_error(e)
+    finally:
+        db.close()
+
+
+@router.get("/api/economy/health", tags=["economy"], summary="Admin economy health, flows and exploit signals")
+def economy_health_snapshot(window_days: int = 7, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        return {"success": True, **economy_health.snapshot(db, window_days=window_days)}
     finally:
         db.close()
 

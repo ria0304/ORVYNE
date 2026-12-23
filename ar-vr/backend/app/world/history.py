@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 HISTORY_JOB = "world_history_write"
 SNAPSHOT_JOB = "world_snapshot"
+HISTORY_MAINTENANCE_JOB = "world_history_maintenance"
 
 HISTORY_RETENTION_DAYS = int(os.getenv("ORVYNE_WORLD_HISTORY_DAYS", "30"))
 MAX_SNAPSHOTS_PER_KEY = int(os.getenv("ORVYNE_WORLD_SNAPSHOTS_PER_KEY", "24"))
@@ -653,6 +654,14 @@ def reconcile_on_startup(db: Any, *, keep_days: Optional[int] = None) -> Dict[st
     return result
 
 
+@register_handler(HISTORY_MAINTENANCE_JOB)
+def handle_world_history_maintenance(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Periodic retention/repair pass, safe to run on every gateway day."""
+    payload = payload or {}
+    keep_days = payload.get("keep_days")
+    return reconcile_on_startup(db, keep_days=int(keep_days) if keep_days is not None else None)
+
+
 # ── Offline summary ───────────────────────────────────────────────────────
 
 
@@ -675,10 +684,12 @@ def offline_summary(db: Any, user_id: str, *, since: Optional[datetime] = None, 
 
 __all__ = [
     "HISTORY_JOB",
+    "HISTORY_MAINTENANCE_JOB",
     "SNAPSHOT_JOB",
     "enqueue_job",
     "enqueue_snapshot",
     "enqueue_world_change",
+    "handle_world_history_maintenance",
     "handle_world_history_write",
     "handle_world_snapshot",
     "latest_snapshot",

@@ -515,3 +515,20 @@ def test_restore_world_state_recomputes_replay_on_cas_conflict(db_session, monke
     db_session.expire_all()
     restored = db_session.query(database.WorldStates).filter_by(user_id=user_id).one()
     assert restored.weather == "stormy"
+
+
+def test_maintenance_handler_runs_the_retention_pass(db_session):
+    db_session.add(database.WorldStateHistory(
+        user_id="maint-user", change_type="weather", new_state={},
+        changed_at=datetime.now(timezone.utc) - timedelta(days=90),
+    ))
+    db_session.add(database.WorldStateHistory(
+        user_id="maint-user", change_type="weather", new_state={},
+        changed_at=datetime.now(timezone.utc),
+    ))
+    db_session.commit()
+
+    outcome = history.handle_world_history_maintenance(db_session, {"keep_days": 30})
+    assert outcome["history_removed"] == 1
+    assert outcome["retention_days"] == 30
+    assert db_session.query(database.WorldStateHistory).filter_by(user_id="maint-user").count() == 1

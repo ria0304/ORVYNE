@@ -18,6 +18,7 @@
 | Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
+| Continuous history maintenance | Green | Daily game-day job runs retention, version closing, corrupt-snapshot pruning and snapshot retention; tick loop submits it idempotently; `tests/test_world_history.py` + `test_world_tick_loop.py` 24 passed |
 | Multiplayer lease failover | Green | Heartbeats/state renew gateway leases; orphaned instance leases are recovered by CAS on enter/startup; `tests/test_multiplayer_instances.py` 22 passed |
 | NPC population sweep | Green | Bounded multi-batch daily tick pages through due NPCs with leases, heap ranking and time caps; `tests/test_npc_runtime.py` 32 passed |
 | NPC society in background tick | Green | Daily hook now advances career, money, family, study, home and NPC-owned businesses under the population lease; `tests/test_npc_runtime.py` 33 passed, NPC society/life suites 117 passed |

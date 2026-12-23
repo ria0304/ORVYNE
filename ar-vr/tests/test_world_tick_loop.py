@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from app import database
 from app.npc import life as npc_life
 from app.npc import runtime as npc_runtime
+from app.world import history as world_history
 from app.world import scheduler as world_scheduler
 from app.world import tick_loop as world_tick_loop
 
@@ -45,15 +46,16 @@ def test_tick_loop_submits_one_job_per_game_bucket(db_session):
     second = loop.submit_due(db_session)
     assert first["npc_job"] == second["npc_job"]
     assert first["world_job"] == second["world_job"]
+    assert first["history_job"] == second["history_job"]
 
     jobs = db_session.execute(
         database.JOBS_TABLE.select().where(
             database.JOBS_TABLE.c.job_type.in_(
-                [npc_runtime.NPC_TICK_JOB, world_scheduler.SWEEP_JOB]
+                [npc_runtime.NPC_TICK_JOB, world_scheduler.SWEEP_JOB, world_history.HISTORY_MAINTENANCE_JOB]
             )
         )
     ).mappings().all()
-    assert len(jobs) == 2
+    assert len(jobs) == 3
 
 
 def test_tick_loop_parks_vehicles_with_stale_heartbeats(db_session):

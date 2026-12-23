@@ -16,6 +16,7 @@
  * mutated through the `services` facades below, which dispatch typed events
  * into the one inventory/home slices.
  */
+import { withTimeout } from '../../lib/withTimeout'
 import { audioEngine, playChime, saveAudioSettings, sanitiseAudioSettings, type AudioSettings } from '../../lib/audioEngine'
 import { rumbleGamepad } from '../../lib/haptics'
 import { recordNpcWorldEvent, recentNpcWorldEvents } from '../../lib/npcWorldEvents'
@@ -63,6 +64,10 @@ import {
   arcadePhaseAt, arcadeZoneIsHit, CAFE_STEP_DURATION_MS, cafeOrderIsHit, cafeStepMessage,
   gardenActionIsHit, gardenAct as gardenActOn, tickGardenPlants,
 } from './destinationMinigames'
+
+// Optional NPC depth must never block a conversation: the talk path falls
+// back to the scheduled/legacy line when the depth service is slow.
+const NPC_DEPTH_TIMEOUT_MS = 3000
 
 const errText = (err: unknown, fallback: string): string =>
   err instanceof Error ? err.message : fallback
@@ -1011,13 +1016,17 @@ export class GameRuntime {
       const depth = this.gateway.npcDepth
       if (!depth) return null
       const outfit = (state.outfit.look?.items ?? []).map(item => item.name).join(', ')
-      const response = await depth.interact(npcId, {
-        kind: 'chat',
-        outfit,
-        gift: false,
-        hour: state.clock?.hour ?? 12,
-        weather: state.clock?.weather ?? 'clear',
-      })
+      const response = await withTimeout(
+        depth.interact(npcId, {
+          kind: 'chat',
+          outfit,
+          gift: false,
+          hour: state.clock?.hour ?? 12,
+          weather: state.clock?.weather ?? 'clear',
+        }),
+        NPC_DEPTH_TIMEOUT_MS,
+        null,
+      )
       return typeof response?.dialogue === 'string' ? response.dialogue : null
     } catch {
       return null

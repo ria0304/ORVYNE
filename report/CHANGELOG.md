@@ -4,6 +4,19 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (continuous world-history maintenance)
+
+### What changed
+- **Daily retention job** - the world tick loop now submits `world_history_maintenance` once per game day with a game-day idempotency key, alongside the NPC and world sweeps.
+- **Same safe reconciliation** - the handler runs the existing startup pass: prune history past retention, close unresolved version rows, delete corrupt snapshots and enforce per-key snapshot retention.
+- **No startup-only drift** - a gateway that stays up for weeks keeps its durable history bounded instead of waiting for a restart.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_world_history.py ar-vr/tests/test_world_tick_loop.py -q` -> 24 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
 ## 2026-12-23 (container build validation)
 
 ### What changed

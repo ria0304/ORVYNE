@@ -951,6 +951,14 @@ class InviteActionBody(BaseModel):
     invite_id: str = Field(min_length=1, max_length=64)
 
 
+class HomeGrantCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=64)
+    role: Literal["visitor", "collaborator", "moderator"] = "visitor"
+    note: str = Field(default="", max_length=240)
+
+
 class HomeVisitRevokeBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

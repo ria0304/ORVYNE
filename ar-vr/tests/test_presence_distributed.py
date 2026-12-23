@@ -985,3 +985,39 @@ def test_slow_consumer_is_dropped_on_cross_worker_chat(db_session):
         assert "slow" not in hub_a._sockets, "a peer that cannot accept a chat message is dropped, not waited on"
 
     asyncio.run(scenario())
+
+
+def test_publish_event_retries_a_transient_store_failure(db_session):
+    class FlakyStore(DatabasePresenceStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.failures = 1
+
+        def publish(self, scope, origin, kind, payload):  # type: ignore[override]
+            if self.failures:
+                self.failures -= 1
+                raise RuntimeError("database is locked")
+            return super().publish(scope, origin, kind, payload)
+
+    async def scenario():
+        store = FlakyStore()
+        hub = presence.PresenceHub(instance_id="instance-a", store=store)
+        await hub.join("user-one", FakeSocket(), scope="mall")
+        before = store.max_event_id()
+        await hub.publish_event("chat", "mall", {"type": "chat", "user_id": "user-one", "text": "hi"})
+        assert store.max_event_id() == before + 1, "a transient lock failure must not drop the event"
+
+    asyncio.run(scenario())
+
+
+def test_publish_event_never_raises_when_the_store_is_down(db_session):
+    class BrokenStore(DatabasePresenceStore):
+        def publish(self, scope, origin, kind, payload):  # type: ignore[override]
+            raise RuntimeError("store down")
+
+    async def scenario():
+        hub = presence.PresenceHub(instance_id="instance-a", store=BrokenStore())
+        await hub.join("user-one", FakeSocket(), scope="mall")
+        await hub.publish_event("chat", "mall", {"type": "chat", "user_id": "user-one", "text": "hi"})
+
+    asyncio.run(scenario())

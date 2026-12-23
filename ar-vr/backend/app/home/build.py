@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from .. import database, mall
+from .. import database, home_access, mall
 from ..auth import get_current_user
 from ..game import clock as game_clock
 from ..game.scoring import classify_colour
@@ -523,6 +523,8 @@ def visit_allowed(db: Any, host_user_id: str, visitor_user_id: str) -> bool:
         return True
     if _blocked_between(db, host_user_id, visitor_user_id):
         return False
+    if home_access.visit_granted(db, host_user_id, visitor_user_id):
+        return True
     if _active_visit_session(db, host_user_id, visitor_user_id) is not None:
         return True
     prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
@@ -737,7 +739,10 @@ def get_build(
         payload = _payload(row)
         if visiting:
             sess = _active_visit_session(db, target, auth_user_id)
-            can_edit = sess is not None and str(getattr(sess, "role", "") or "") == "collaborator"
+            can_edit = home_access.can_edit(
+                db, target, auth_user_id,
+                str(getattr(sess, "role", "") or "") if sess is not None else None,
+            )
             payload["host_user_id"] = target
             payload["can_edit"] = can_edit
             payload["read_only"] = not can_edit
@@ -758,7 +763,8 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
         owner_id = auth_user_id
         if target and target != auth_user_id:
             sess = _active_visit_session(db, target, auth_user_id)
-            if sess is None or str(getattr(sess, "role", "") or "") != "collaborator" or _blocked_between(db, target, auth_user_id):
+            session_role = str(getattr(sess, "role", "") or "") if sess is not None else None
+            if not home_access.can_edit(db, target, auth_user_id, session_role) or _blocked_between(db, target, auth_user_id):
                 raise HTTPException(status_code=403, detail="Only the host or an invited collaborator can edit this home")
             owner_id = target
         row = _state_row(db, owner_id)

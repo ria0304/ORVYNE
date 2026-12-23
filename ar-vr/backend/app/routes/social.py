@@ -13,7 +13,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from .. import database, player_relationships, reputation
+from .. import database, home_access, player_relationships, reputation
 from ..auth import get_current_user
 from ..gateway_helpers import _advance_story_for_activity, _is_admin_user, _require_admin
 from ..presence import core as presence
@@ -22,6 +22,7 @@ from ..schemas import (
     BlockUserBody,
     FriendRequestActionBody,
     FriendRequestCreateBody,
+    HomeGrantCreateBody,
     HomeVisitRevokeAllBody,
     HomeVisitRevokeBody,
     InviteActionBody,
@@ -128,6 +129,10 @@ def _create_notification(db: Any, user_id: str, kind: str, title: str, body: str
 def _home_visit_allowed(db: Any, host_user_id: str, visitor_user_id: str, *, has_accepted_invite: bool = False) -> bool:
     if host_user_id == visitor_user_id:
         return True
+    # An explicit standing grant from the host outranks a policy default;
+    # callers check blocks before asking.
+    if home_access.visit_granted(db, host_user_id, visitor_user_id):
+        return True
     prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
     policy = (prof.home_visit_policy if prof else "friends") or "friends"
     if policy == "private":
@@ -192,10 +197,16 @@ def get_visit_context(request: Request, auth_user_id: str, db: Any = None) -> Vi
         if _is_blocked(db, auth_user_id, host) or _is_blocked(db, host, auth_user_id):
             raise HTTPException(status_code=403, detail="Access denied")
         sess = _active_home_visit_session(db, host, auth_user_id)
-        if sess is not None:
+        grant_role = home_access.grant_role(db, host, auth_user_id)
+        if sess is not None or grant_role:
+            role = home_access.effective_role(
+                db, host, auth_user_id,
+                session_role=str(getattr(sess, "role", "") or "") if sess is not None else None,
+            )
             return VisitContext(
-                host_user_id=host, visitor_user_id=auth_user_id, session_id=sess.session_id,
-                role=str(getattr(sess, "role", "") or "visitor"),
+                host_user_id=host, visitor_user_id=auth_user_id,
+                session_id=sess.session_id if sess is not None else "",
+                role=role or "visitor",
             )
         prof = db.query(database.UserProfile).filter_by(user_id=host).first()
         policy = (prof.home_visit_policy if prof else "friends") or "friends"
@@ -1028,6 +1039,63 @@ async def social_revoke_all_home_visits(body: HomeVisitRevokeAllBody | None = No
     return {"success": True, "revoked": revoked, "host_user_id": target_host}
 
 
+@router.get("/api/social/home-grants", tags=["social"], summary="Standing home-access grants I gave or received")
+def social_home_grants(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        data = home_access.list_grants(db, auth_user_id)
+        for key, other_key in (("given", "guest_user_id"), ("received", "host_user_id")):
+            for entry in data[key]:
+                other = entry[other_key]
+                entry["user"] = _account_public(db, other) or {"user_id": other, "username": "", "display_name": other}
+        return {"success": True, **data, "roles": list(home_access.ROLES)}
+    finally:
+        db.close()
+
+
+@router.post("/api/social/home-grants", status_code=201, tags=["social"], summary="Grant standing access to my home")
+def social_create_home_grant(body: HomeGrantCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        grant = home_access.grant_access(
+            db, auth_user_id, body.user_id,
+            role=body.role, note=body.note, commit=False,
+        )
+        _create_notification(
+            db, body.user_id, "home_access_granted", "Home access granted",
+            f"You now have {body.role} access to a neighbour's home.",
+            {"grant_id": grant["grant_id"], "host_user_id": auth_user_id, "role": body.role},
+        )
+        db.commit()
+        return {"success": True, "grant": grant}
+    except home_access.HomeAccessError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    finally:
+        db.close()
+
+
+@router.delete("/api/social/home-grants/{grant_id}", tags=["social"], summary="Revoke a standing home-access grant")
+def social_revoke_home_grant(grant_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        grant = home_access.revoke_access(db, auth_user_id, grant_id, commit=False)
+        other = grant["guest_user_id"] if grant["host_user_id"] == auth_user_id else grant["host_user_id"]
+        if grant["status"] == "revoked":
+            _create_notification(
+                db, other, "home_access_revoked", "Home access revoked",
+                "A standing home-access grant was revoked.",
+                {"grant_id": grant["grant_id"], "host_user_id": grant["host_user_id"]},
+            )
+        db.commit()
+        return {"success": True, "grant": grant}
+    except home_access.HomeAccessError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    finally:
+        db.close()
+
+
 @router.get("/api/social/home-access/{host_user_id}", tags=["social"], summary="Check if I can access a host's home")
 def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -1035,11 +1103,13 @@ def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_curren
         if _is_blocked(db, auth_user_id, host_user_id):
             return {"allowed": False, "reason": "blocked"}
         has_active = _active_home_visit_session(db, host_user_id, auth_user_id) is not None
+        grant_role = home_access.grant_role(db, host_user_id, auth_user_id)
         prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
         policy = (prof.home_visit_policy if prof else "friends") or "friends"
-        # Accepted invite is not enough when policy is invite-only.
-        allowed = host_user_id == auth_user_id or (has_active if policy == "invite" else _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active))
-        return {"allowed": allowed, "policy": policy, "has_active_session": has_active}
+        # Accepted invite is not enough when policy is invite-only; a standing
+        # grant is the host's explicit permission and does count.
+        allowed = host_user_id == auth_user_id or bool(grant_role) or (has_active if policy == "invite" else _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active))
+        return {"allowed": allowed, "policy": policy, "has_active_session": has_active, "has_access_grant": bool(grant_role), "grant_role": grant_role}
     finally:
         db.close()
 

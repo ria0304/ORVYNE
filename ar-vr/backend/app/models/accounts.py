@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -341,6 +342,31 @@ class HomeVisitSession(Base):
     __table_args__ = (
         Index("ix_home_visit_session_host_status", "host_user_id", "status"),
         Index("ix_home_visit_session_visitor_status", "visitor_user_id", "status"),
+    )
+
+
+class HomeAccessGrant(Base):
+    """Standing permission for one player to enter (or help build) another's home.
+
+    Invites create short-lived visit sessions; a grant is durable until the host
+    or guest revokes it and lets collaborators return without a new invite.
+    """
+
+    __tablename__ = "home_access_grants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    grant_id = Column(String(64), nullable=False, unique=True, index=True)
+    host_user_id = Column(String(64), nullable=False, index=True)
+    guest_user_id = Column(String(64), nullable=False, index=True)
+    role = Column(String(16), nullable=False, default="visitor")  # visitor|collaborator|moderator
+    status = Column(String(16), nullable=False, default="active")  # active|revoked
+    note = Column(String(240), nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("host_user_id", "guest_user_id", name="ux_home_access_host_guest"),
+        Index("ix_home_access_guest_status", "guest_user_id", "status"),
     )
 
 

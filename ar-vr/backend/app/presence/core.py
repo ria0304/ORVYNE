@@ -640,13 +640,23 @@ class PresenceHub(ActivityMixin):
                 logger.warning("Party update could not be published", exc_info=True)
 
     async def publish_event(self, kind: str, scope: Optional[str], message: Dict[str, Any]) -> None:
-        """Write an event to the shared outbox without re-broadcasting locally."""
+        """Write an event to the shared outbox without re-broadcasting locally.
+
+        Transient store failures (for example SQLite lock contention between
+        gateways) are retried briefly: dropping the event would leave the local
+        change applied but invisible to every other worker.
+        """
         if self._store is None or scope is None:
             return
-        try:
-            self._store.publish(scope, self.instance_id, kind, {"message": message})
-        except Exception:
-            logger.warning("Presence event could not be published", exc_info=True)
+        for attempt in range(3):
+            try:
+                self._store.publish(scope, self.instance_id, kind, {"message": message})
+                return
+            except Exception:
+                if attempt == 2:
+                    logger.warning("Presence event could not be published", exc_info=True)
+                    return
+                await asyncio.sleep(0.05 * (attempt + 1))
 
     def metrics(self) -> Dict[str, Any]:
         """Aggregate presence counters for health reporting (no user identifiers)."""

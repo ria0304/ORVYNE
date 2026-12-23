@@ -411,6 +411,7 @@ def test_concurrent_world_history_writes_converge_without_lost_versions(db_sessi
     all survive via CAS retries without losing a version or crashing on flush."""
     import threading
     import uuid
+
     from sqlalchemy.orm import sessionmaker
 
     factory = sessionmaker(autocommit=False, autoflush=False, bind=db_session.get_bind(), future=True)
@@ -436,7 +437,7 @@ def test_concurrent_world_history_writes_converge_without_lost_versions(db_sessi
             )
             with lock:
                 results.append(res)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             with lock:
                 errors.append(exc)
         finally:

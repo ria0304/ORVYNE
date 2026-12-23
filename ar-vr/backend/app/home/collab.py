@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from .. import database
+from .. import database, home_access
 from ..auth import get_current_user
 from . import build as home_build
 
@@ -164,7 +164,8 @@ def _require_editor(db: Session, host_user_id: str, user_id: str) -> None:
     if home_build._blocked_between(db, host_user_id, user_id):
         raise CollabError(403, "You cannot edit this home.")
     session = home_build._active_visit_session(db, host_user_id, user_id)
-    if session is None or str(getattr(session, "role", "") or "") != "collaborator":
+    session_role = str(getattr(session, "role", "") or "") if session is not None else None
+    if not home_access.can_edit(db, host_user_id, user_id, session_role):
         raise CollabError(403, "Only the host or an active collaborator can co-build this home.")
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy
-from app import auth, database
+from app import auth, database, mall
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -267,3 +267,62 @@ def test_tick_endpoint_submits_one_background_job_per_day(isolated_client):
 
     again = isolated_client.post("/api/npc-life/lumi/tick", headers=headers)
     assert again.json()["job_id"] == body["job_id"], "same-day submissions are idempotent"
+
+
+def test_business_patronage_moves_orv_and_replays(isolated_client):
+    headers = auth_headers("patron-player")
+    db = database.get_db_session()
+    try:
+        mall.apply_credit_delta(
+            db, "patron-player", amount=1000, kind="test_seed", description="patronage test",
+            idempotency_key="seed:patron-player",
+        )
+    finally:
+        db.close()
+
+    opened = isolated_client.post(
+        "/api/npc-life/juno/society/business",
+        json={"action": "open", "name": "Juno's Window", "kind": "boutique", "capital": 10.0, "day": 2, "hour": 10},
+        headers=headers,
+    )
+    assert opened.status_code == 200, opened.text
+    first = isolated_client.post(
+        "/api/npc-life/juno/business/patronize",
+        json={"amount": 100, "idempotency_key": "patronage-1", "day": 2, "hour": 11},
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
+    outcome = first.json()["outcome"]
+    assert outcome["patronized"] is True
+    assert outcome["replayed"] is False
+    assert outcome["npc_wallet_credits"] == 100
+    assert outcome["business"]["patronage_total"] == 100.0
+
+    replay = isolated_client.post(
+        "/api/npc-life/juno/business/patronize",
+        json={"amount": 100, "idempotency_key": "patronage-1", "day": 2, "hour": 12},
+        headers=headers,
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["outcome"]["replayed"] is True
+    assert replay.json()["outcome"]["npc_wallet_credits"] == 100
+
+    db = database.get_db_session()
+    try:
+        assert mall.get_wallet(db, "patron-player")["credits"] == 1200
+        assert mall.get_wallet(db, "juno")["credits"] == 100
+    finally:
+        db.close()
+
+    no_business = isolated_client.post(
+        "/api/npc-life/lumi/business/patronize",
+        json={"amount": 10, "idempotency_key": "patronage-none"},
+        headers=headers,
+    )
+    assert no_business.status_code == 409
+    invalid = isolated_client.post(
+        "/api/npc-life/juno/business/patronize",
+        json={"amount": 0},
+        headers=headers,
+    )
+    assert invalid.status_code == 422

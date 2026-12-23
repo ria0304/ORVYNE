@@ -18,6 +18,7 @@ from ..game import clock as game_clock
 from ..job_worker import submit_job
 from ..npc import conversation as npc_conversation
 from ..npc import life as npc_life
+from ..npc import player_economy as npc_player_economy
 from ..npc import population as npc_population
 from ..npc import runtime as npc_runtime
 from ..npc import society as npc_society
@@ -150,6 +151,15 @@ class BusinessBody(BaseModel):
     capital: float = 80.0
     employee_npc_id: Optional[str] = None
     price_index: float = 1.0
+    day: Optional[int] = None
+    hour: Optional[float] = None
+
+
+class BusinessPatronageBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    amount: int = Field(default=25, ge=1, le=npc_player_economy.MAX_PATRONAGE_CREDITS)
+    idempotency_key: Optional[str] = Field(default=None, max_length=80)
     day: Optional[int] = None
     hour: Optional[float] = None
 
@@ -518,6 +528,22 @@ def npc_life_society_business(npc_id: str, body: BusinessBody, auth_user_id: str
         npc_life.save(db, owner)
         db.commit()
         return {"success": True, "outcome": outcome, "career": dict(owner.career or {})}
+    finally:
+        db.close()
+
+
+@router.post("/api/npc-life/{npc_id}/business/patronize", tags=["npc"], summary="Spend ORV at an NPC-owned business")
+def npc_life_business_patronize(npc_id: str, body: BusinessPatronageBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        now = _game_time(db, auth_user_id, body.day, body.hour)
+        outcome = npc_player_economy.patronize_business(
+            db, auth_user_id, npc_id,
+            amount=body.amount, day=now, idempotency_key=body.idempotency_key,
+        )
+        if not outcome.get("patronized"):
+            raise HTTPException(status_code=int(outcome.get("status_code") or 409), detail=str(outcome.get("detail") or "Patronage failed"))
+        return {"success": True, "outcome": outcome}
     finally:
         db.close()
 

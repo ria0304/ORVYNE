@@ -174,6 +174,44 @@ class HomeBuildState(Base):
     )
 
 
+class HomeBuildHistory(Base):
+    """Persistent construction history entry for a home build (Phase F)."""
+
+    __tablename__ = "home_build_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    owner_user_id = Column(String(64), nullable=False, index=True)
+    editor_user_id = Column(String(64), nullable=False, index=True)
+    revision = Column(Integer, nullable=False)
+    summary = Column(String(240), nullable=False, default="")
+    snapshot = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "revision", name="ux_home_build_history_owner_rev"),
+    )
+
+
+class HomeTemplate(Base):
+    """Reusable home layout template / blueprint (Phase F)."""
+
+    __tablename__ = "home_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    template_id = Column(String(64), nullable=False, unique=True, index=True)
+    creator_user_id = Column(String(64), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    description = Column(String(240), nullable=False, default="")
+    is_public = Column(Boolean, nullable=False, default=True)
+    floors = Column(JSON, nullable=False, default=list)
+    rooms = Column(JSON, nullable=False, default=list)
+    vertical_links = Column(JSON, nullable=False, default=list)
+    wall_colors = Column(JSON, nullable=False, default=dict)
+    floor_style = Column(String(32), nullable=False, default="wood")
+    lighting = Column(String(32), nullable=False, default="warm")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class GameInvitation(Base):
     """RSVP + attendance state for one seasonal invitation (Pack 7)."""
 

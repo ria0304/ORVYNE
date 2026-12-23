@@ -4,6 +4,18 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (container build validation)
+
+### What changed
+- **CI image builds** - a new `container-build` job validates `docker compose config -q` and builds both `ar-vr/backend/Dockerfile` and `ar-vr/frontend/Dockerfile` from the real `ar-vr` build context. Images are built, not published.
+- **Compose check** - the required `POSTGRES_PASSWORD` and 32+ character `INTEGRATION_JWT_SECRET` are supplied as CI-only values so compose validation cannot silently skip interpolation errors.
+
+### Verification
+- `POSTGRES_PASSWORD=... INTEGRATION_JWT_SECRET=... docker compose config -q` passed locally in `ar-vr/`.
+- Full image builds were not run locally (no BuildKit/`--check` in this environment); the CI job performs them.
+
+---
+
 ## 2026-12-23 (Luna NPC economy tools)
 
 ### What changed

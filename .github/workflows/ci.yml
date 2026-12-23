@@ -213,6 +213,21 @@ jobs:
       - name: Production build
         run: npm run build
 
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose configuration
+        working-directory: ar-vr
+        env:
+          POSTGRES_PASSWORD: ci-postgres-password
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: docker compose config -q
+      - name: Build gateway image
+        run: docker build -f ar-vr/backend/Dockerfile -t orvyne-gateway:ci ar-vr
+      - name: Build frontend image
+        run: docker build -f ar-vr/frontend/Dockerfile -t orvyne-frontend:ci ar-vr
+
   batisse-frontend-checks:
     runs-on: ubuntu-latest
     defaults:

@@ -137,6 +137,15 @@ def test_presence_crosses_two_real_gateway_processes():
         assert update_one["player"]["position"]["x"] == -2
         assert update_one["player"]["companion"] is None
 
+        # Both processes update at the same moment: each side still sees the
+        # other's write, so concurrent shared-store writes converge.
+        ws_one.send_json({"type": "update", "position": {"x": 21, "y": 0, "z": 0}, "yaw": 0, "room": "mall", "display_name": "Process One"})
+        ws_two.send_json({"type": "update", "position": {"x": -21, "y": 0, "z": 0}, "yaw": 0, "room": "mall", "display_name": "Process Two"})
+        simultaneous_two = _receive_until(ws_two, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_one and m["player"]["position"]["x"] == 21)
+        simultaneous_one = _receive_until(ws_one, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_two and m["player"]["position"]["x"] == -21)
+        assert simultaneous_two["player"]["user_id"] == user_one
+        assert simultaneous_one["player"]["user_id"] == user_two
+
         # Chat crosses the process boundary via the shared outbox.
         ws_one.send_json({"type": "chat", "text": "hello across workers"})
         chat_two = _receive_until(ws_two, lambda m: m.get("type") == "chat")

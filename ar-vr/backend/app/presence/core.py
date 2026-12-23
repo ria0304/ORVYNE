@@ -807,6 +807,15 @@ class PresenceHub(ActivityMixin):
             if socket is not None:
                 with contextlib.suppress(Exception):
                     await socket.close(code=4001)
+            # Track the user as remote on the adopting instance so this gateway
+            # still answers ownership questions about them.
+            owner = event.get("origin") if isinstance(event.get("origin"), str) else source
+            async with self._lock:
+                self._remote[user_id] = {
+                    "scope": scope,
+                    "player": {"user_id": user_id, "instance_id": owner},
+                    "seen_at": time.time(),
+                }
             return
         if kind == "force_close":
             message = payload.get("message") if isinstance(payload.get("message"), dict) else {}

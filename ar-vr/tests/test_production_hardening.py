@@ -5,15 +5,14 @@ import os
 from pathlib import Path
 
 import pytest
-from fastapi import APIRouter
-from fastapi.testclient import TestClient
-
-from app import database, mall
+from app import mall
 from app.fashion import industry
 from app.fashion.common import FashionSystemError
 from app.main import app
 from app.services import inventory_service
 from fashion_support import grant_item, make_account, seed_wallet
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
 
 
 def test_inventory_debit_cannot_double_spend(db_session):

@@ -395,6 +395,44 @@ async def _tool_get_my_businesses(user_id: str, db, args: dict[str, Any], wya_to
     return ToolResult(ok=True, tool="get_my_businesses", data=payload)
 
 
+def _npc_day(db: Any, user_id: str) -> float:
+    """The player's game time as a day fraction, for NPC patronage records."""
+    from ..game import clock as game_clock
+    world = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    anchor = getattr(world, "game_clock_anchor_at", None) if world is not None else None
+    day = game_clock.derived_day(anchor) if anchor is not None else 0
+    fraction = float(world.time_of_day) if world is not None and world.time_of_day is not None else 0.35
+    return max(0.0, float(day)) + min(max(0.0, fraction) * 24.0, 23.99) / 24.0
+
+
+async def _tool_get_npc_businesses(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from ..npc import player_economy
+    query = str(args.get("query") or "")[:80]
+    directory = player_economy.list_businesses(db, query=query, limit=20)
+    return ToolResult(ok=True, tool="get_npc_businesses", data=directory)
+
+
+async def _tool_patronize_npc_business(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from ..npc import player_economy
+    npc_id = str(args.get("npc_id") or "").strip()
+    if not npc_id:
+        return ToolResult(ok=False, tool="patronize_npc_business", error="npc_id is required")
+    try:
+        amount = int(args.get("amount", 25))
+    except (TypeError, ValueError):
+        amount = 0
+    key = args.get("idempotency_key") if isinstance(args.get("idempotency_key"), str) else None
+    outcome = player_economy.patronize_business(
+        db, user_id, npc_id, amount=amount, day=_npc_day(db, user_id), idempotency_key=key,
+    )
+    if not outcome.get("patronized"):
+        return ToolResult(
+            ok=False, tool="patronize_npc_business",
+            error=str(outcome.get("detail") or "Patronage could not be completed"),
+        )
+    return ToolResult(ok=True, tool="patronize_npc_business", data=outcome)
+
+
 async def _tool_get_daily_briefing(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
     from . import briefing as luna_briefing
     briefing = luna_briefing.build_briefing(db, user_id)
@@ -1245,6 +1283,21 @@ _read_only_tools = [
         _tool_get_my_businesses,
     ),
     (
+        "get_npc_businesses",
+        ToolSpec(
+            name="get_npc_businesses",
+            description="List NPC-owned businesses with owner, kind, reputation, stock, shop wallet and patronage totals.",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string", "maxLength": 80}},
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.READ_ONLY,
+            category="economy",
+        ),
+        _tool_get_npc_businesses,
+    ),
+    (
         "get_daily_briefing",
         ToolSpec(
             name="get_daily_briefing",
@@ -1324,12 +1377,15 @@ _state_changing_tools = [
                 "type": "object",
                 "properties": {
                     "items": {"type": "array", "maxItems": 20, "items": {"type": "object"}},
+                    "id": {"type": "string", "maxLength": 80},
                     "kind": {"type": "string", "maxLength": 30},
                     "room_id": {"type": "string", "maxLength": 40},
                     "x": {"type": "number"},
                     "z": {"type": "number"},
                     "rotation": {"type": "number"},
                     "color": {"type": "string", "maxLength": 16},
+                    "product_id": {"type": "string", "maxLength": 120},
+                    "item_id": {"type": "string", "maxLength": 120},
                 },
                 "additionalProperties": False,
             },
@@ -1399,6 +1455,26 @@ _state_changing_tools = [
             category="wardrobe",
         ),
         _tool_outfit_upload,
+    ),
+    (
+        "patronize_npc_business",
+        ToolSpec(
+            name="patronize_npc_business",
+            description="Spend ORV at an NPC-owned business, raising its standing and your relationship with the owner. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "npc_id": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "amount": {"type": "integer", "minimum": 1, "maximum": 500},
+                    "idempotency_key": {"type": "string", "maxLength": 80},
+                },
+                "required": ["npc_id", "amount"],
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="economy",
+        ),
+        _tool_patronize_npc_business,
     ),
     (
         "travel_to",

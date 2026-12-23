@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from auth_support import ensure_account
-from fastapi.testclient import TestClient
-
 from app import auth
 from app.main import app
+from auth_support import ensure_account
+from fastapi.testclient import TestClient
 
 
 def _headers(user_id: str) -> dict[str, str]:

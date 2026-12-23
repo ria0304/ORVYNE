@@ -4,6 +4,19 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (Luna NPC economy tools)
+
+### What changed
+- **NPC business awareness** - Luna has a read-only `get_npc_businesses` tool over the NPC business directory (owner, kind, reputation, stock, wallet and patronage totals).
+- **Confirmed patronage** - `patronize_npc_business` is confirmation-required: Luna stages the ORV amount, and nothing moves until the player supplies the single-use confirmation token.
+- **Furniture schema fix** - `place_furniture` accepted single-item `id`, `product_id` and `item_id` in its handler but not its closed input schema; the schema now declares them so valid placements are no longer rejected as unknown input.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_luna_world_actions.py ar-vr/tests/test_luna_tools.py -q` -> 36 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
 ## 2026-12-23 (boutique pricing and staff UI)
 
 ### What changed

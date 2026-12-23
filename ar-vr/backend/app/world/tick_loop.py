@@ -77,7 +77,7 @@ class WorldTickLoop:
             db = database.get_db_session()
             try:
                 self.submit_due(db)
-            except Exception:  # noqa: BLE001 - the heartbeat must survive one bad cycle
+            except Exception:
                 logger.warning("World tick loop cycle failed", exc_info=True)
             finally:
                 db.close()

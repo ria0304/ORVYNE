@@ -283,3 +283,37 @@ def test_chat_routes_reputation_and_business_questions_to_tools():
     assert detect_chat_tool("what is my reputation?")["tool"] == "get_reputation"
     assert detect_chat_tool("show my business report")["tool"] == "get_my_businesses"
     assert detect_chat_tool("open my boutique")["tool"] == "get_my_businesses"
+
+
+def test_luna_lists_and_patronizes_npc_businesses(monkeypatch, tmp_path):
+    from app.npc import life as npc_life
+    from app.npc import society as npc_society
+
+    db = _db(monkeypatch, tmp_path)
+    try:
+        db.add(database.Account(
+            id="luna-patron", email="luna-patron@example.invalid", full_name="Patron",
+            username="luna-patron", password_hash="x",
+        ))
+        db.commit()
+        mall.apply_credit_delta(
+            db, "luna-patron", amount=100, kind="test_seed", description="patronage",
+            idempotency_key="seed:luna-patron",
+        )
+        juno = npc_life.load_or_create(db, "juno")
+        npc_society.ensure_society(juno)
+        assert npc_society.open_business(juno, name="Juno's Window", kind="boutique", day=0.0, capital=10.0)["opened"] is True
+        db.commit()
+
+        listed = asyncio.run(execute_tool("get_npc_businesses", "luna-patron", db, {}))
+        assert listed.ok is True, listed.error
+        assert any(row["npc_id"] == "juno" and row["business_name"] == "Juno's Window" for row in listed.data["businesses"])
+
+        supported = _confirmed("patronize_npc_business", "luna-patron", db, {"npc_id": "juno", "amount": 50})
+        assert supported.ok is True, supported.error
+        assert supported.data["patronized"] is True
+        assert supported.data["npc_wallet_credits"] == 50
+        assert mall.get_wallet(db, "luna-patron")["credits"] == 350
+        assert mall.get_wallet(db, "juno")["credits"] == 50
+    finally:
+        db.close()

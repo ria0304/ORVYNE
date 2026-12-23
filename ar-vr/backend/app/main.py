@@ -58,7 +58,6 @@ from .services import (  # noqa: F401
 from .style import features as style_router
 from .world import history as world_history
 from .world import objects as world_objects
-from .world import scheduler as world_scheduler
 from .world import sessions as world_sessions
 
 logger = logging.getLogger(__name__)

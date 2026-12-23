@@ -16575,6 +16575,123 @@
         ]
       }
     },
+    "/api/fashion/boutiques/{boutique_id}/partners": {
+      "post": {
+        "operationId": "boutique_add_partner_api_fashion_boutiques__boutique_id__partners_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "boutique_id",
+            "required": true,
+            "schema": {
+              "title": "Boutique Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FashionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Boutique Add Partner Api Fashion Boutiques  Boutique Id  Partners Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Add or update a boutique partner and revenue share",
+        "tags": [
+          "fashion-system"
+        ]
+      }
+    },
+    "/api/fashion/boutiques/{boutique_id}/partners/{partner_id}": {
+      "delete": {
+        "operationId": "boutique_remove_partner_api_fashion_boutiques__boutique_id__partners__partner_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "boutique_id",
+            "required": true,
+            "schema": {
+              "title": "Boutique Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Boutique Remove Partner Api Fashion Boutiques  Boutique Id  Partners  Partner Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Remove a boutique partner",
+        "tags": [
+          "fashion-system"
+        ]
+      }
+    },
     "/api/fashion/boutiques/{boutique_id}/pricing": {
       "patch": {
         "operationId": "boutique_pricing_api_fashion_boutiques__boutique_id__pricing_patch",

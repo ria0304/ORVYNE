@@ -652,6 +652,46 @@ def test_boutique_stock_sale_report_and_ownership(client: TestClient):
     assert "mall:btq-coat" not in owner_items
 
 
+def test_boutique_partner_api_shares_revenue_and_enforces_owner_controls(client: TestClient):
+    owner = hdrs("shared-owner")
+    partner = hdrs("shared-partner")
+    buyer = hdrs("shared-buyer")
+    grant_item("shared-owner", "mall:shared-jacket", name="Shared jacket", category="outerwear")
+    fund_wallet("shared-buyer", 5000)
+
+    boutique = client.post("/api/fashion/boutiques", headers=owner, json={
+        "name": "Shared Rail", "kind": "clothing",
+    }).json()["boutique"]
+    boutique_id = boutique["boutique_id"]
+    assert client.post(f"/api/fashion/boutiques/{boutique_id}/stock", headers=owner, json={
+        "item_id": "mall:shared-jacket", "name": "Shared jacket", "price": 100, "qty": 1,
+    }).status_code == 200
+
+    added = client.post(f"/api/fashion/boutiques/{boutique_id}/partners", headers=owner, json={
+        "user_id": "shared-partner", "share_percent": 40,
+    })
+    assert added.status_code == 200, added.text
+    assert added.json()["boutique"]["partners"][0]["share_percent"] == 40
+    assert client.post(f"/api/fashion/boutiques/{boutique_id}/partners", headers=partner, json={
+        "user_id": "shared-buyer", "share_percent": 10,
+    }).status_code == 403
+
+    sale = client.post(f"/api/fashion/boutiques/{boutique_id}/sales", headers=buyer, json={
+        "item_id": "mall:shared-jacket", "qty": 1,
+    }).json()
+    assert sale["paid"] == 100
+    assert sale["payouts"] == [
+        {"user_id": "shared-owner", "amount": 60},
+        {"user_id": "shared-partner", "amount": 40},
+    ]
+    detail = client.get(f"/api/fashion/boutiques/{boutique_id}").json()["boutique"]
+    assert detail["partners"][0]["user_id"] == "shared-partner"
+
+    removed = client.delete(f"/api/fashion/boutiques/{boutique_id}/partners/shared-partner", headers=owner)
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["boutique"]["partners"] == []
+
+
 def test_marketplace_resale_bids_commission_history_wishlist_and_report(client: TestClient):
     seller = hdrs("mk-seller")
     buyer = hdrs("mk-buyer")

@@ -332,6 +332,10 @@ export interface GameGateway {
     executeTool: typeof executeLunaTool
     setZone: typeof setLunaWorldZone
   }
+  agents: {
+    list: () => Promise<{ agents?: unknown }>
+    brief: (key: string) => Promise<unknown>
+  }
 }
 
 export function createGameGateway(): GameGateway {
@@ -620,6 +624,10 @@ export function createGameGateway(): GameGateway {
       listTools: listLunaTools,
       executeTool: executeLunaTool,
       setZone: setLunaWorldZone,
+    },
+    agents: {
+      list: () => api<{ agents?: unknown }>('/api/agents'),
+      brief: key => api<unknown>(`/api/agents/${encodeURIComponent(key)}/brief`),
     },
   }
 }

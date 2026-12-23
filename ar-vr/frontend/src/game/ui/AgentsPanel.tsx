@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api } from '../../lib/api'
 import { normalizeAgentBrief, normalizeAgents, type AgentBrief, type AgentSummary } from '../../lib/agents'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 
 /**
  * Personal agents drawer: the five coordinated ORVYNE agents (fashion,
@@ -10,6 +10,7 @@ import { normalizeAgentBrief, normalizeAgents, type AgentBrief, type AgentSummar
  * unavailable rather than invented.
  */
 export function AgentsPanel() {
+  const gateway = useGameRuntime().gateway
   const [agents, setAgents] = useState<AgentSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -19,7 +20,7 @@ export function AgentsPanel() {
 
   useEffect(() => {
     let alive = true
-    api<{ agents?: unknown }>('/api/agents')
+    gateway.agents.list()
       .then(res => { if (alive) setAgents(normalizeAgents(res.agents)) })
       .catch((err: unknown) => { if (alive) setError(err instanceof Error ? err.message : 'Agents unavailable') })
       .finally(() => { if (alive) setLoading(false) })
@@ -29,7 +30,7 @@ export function AgentsPanel() {
   const ask = async (agent: AgentSummary) => {
     setAsking(agent.key)
     try {
-      const raw = await api<unknown>(`/api/agents/${encodeURIComponent(agent.key)}/brief`)
+      const raw = await gateway.agents.brief(agent.key)
       const brief = normalizeAgentBrief(raw)
       if (!brief) throw new Error('The agent returned an unreadable brief.')
       setBriefs(prev => ({ ...prev, [agent.key]: brief }))

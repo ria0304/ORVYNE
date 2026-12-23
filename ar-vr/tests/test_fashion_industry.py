@@ -647,3 +647,62 @@ def test_gift_item_moves_ownership_without_creating_currency(db_session):
     industry.create_listing(db, "alice", ref_id="mall:listed")
     with pytest.raises(FashionSystemError):
         industry.gift_item(db, "alice", recipient_id="friend", item_id="mall:listed")
+
+
+def test_shared_boutique_ownership_splits_sales_and_allows_partner_operations(db_session):
+    db = db_session
+    for user_id in ("owner", "partner", "buyer", "outsider"):
+        make_account(db, user_id)
+    seed_wallet(db, "owner", 500)
+    seed_wallet(db, "buyer", 5000)
+    boutique = industry.open_boutique(db, "owner", name="Shared House")
+    boutique_id = boutique["boutique_id"]
+    industry.place_supply_order(db, "owner", boutique_id, sku="silk-top", qty=1)
+
+    with pytest.raises(FashionSystemError):
+        industry.add_boutique_partner(db, "owner", boutique_id, partner_id="owner", share_percent=10)
+    with pytest.raises(FashionSystemError):
+        industry.add_boutique_partner(db, "owner", boutique_id, partner_id="missing-player", share_percent=10)
+    with pytest.raises(FashionSystemError):
+        industry.add_boutique_partner(db, "outsider", boutique_id, partner_id="partner", share_percent=10)
+
+    shared = industry.add_boutique_partner(db, "owner", boutique_id, partner_id="partner", share_percent=25)
+    assert shared["partners"][0]["user_id"] == "partner"
+    assert shared["partners"][0]["share_percent"] == 25
+    with pytest.raises(FashionSystemError):
+        industry.add_boutique_partner(db, "owner", boutique_id, partner_id="outsider", share_percent=70)
+
+    industry.set_boutique_pricing(db, "partner", boutique_id, 1.0)
+    industry.hire_boutique_staff(db, "partner", boutique_id, name="Aide")
+    with pytest.raises(FashionSystemError):
+        industry.set_boutique_pricing(db, "outsider", boutique_id, 1.0)
+    with pytest.raises(FashionSystemError):
+        industry.add_boutique_partner(db, "partner", boutique_id, partner_id="outsider", share_percent=5)
+    with pytest.raises(FashionSystemError):
+        industry.boutique_sale(db, "partner", boutique_id, "supply:silk-top", qty=1)
+
+    owner_before = mall.get_wallet(db, "owner")["credits"]
+    partner_before = mall.get_wallet(db, "partner")["credits"]
+    buyer_before = mall.get_wallet(db, "buyer")["credits"]
+    sale = industry.boutique_sale(db, "buyer", boutique_id, "supply:silk-top", qty=1)
+    assert sale["paid"] == 95
+    assert sale["payouts"] == [
+        {"user_id": "owner", "amount": 72},
+        {"user_id": "partner", "amount": 23},
+    ]
+    assert mall.get_wallet(db, "owner")["credits"] == owner_before + 72
+    assert mall.get_wallet(db, "partner")["credits"] == partner_before + 23
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before - 95
+
+    report = industry.boutique_report(db, boutique_id)
+    assert report["partner_payouts"] == {"partner": 23}
+
+    with pytest.raises(FashionSystemError):
+        industry.remove_boutique_partner(db, "partner", boutique_id, "partner")
+    removed = industry.remove_boutique_partner(db, "owner", boutique_id, "partner")
+    assert removed["partners"] == []
+
+    industry.add_boutique_partner(db, "owner", boutique_id, partner_id="partner", share_percent=10)
+    transferred = industry.transfer_boutique(db, "owner", boutique_id, "partner")
+    assert transferred["owner_id"] == "partner"
+    assert all(entry["user_id"] != "partner" for entry in transferred["partners"])

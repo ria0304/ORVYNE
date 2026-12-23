@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (shared boutique ownership)
+
+### What changed
+- **Partner revenue shares** - owners can add up to five boutique partners (`POST /api/fashion/boutiques/{id}/partners`) with integer shares capped at 90% in total, and remove them (`DELETE /api/fashion/boutiques/{id}/partners/{partner_id}`). Partner records live on the boutique (`partners` JSON, migration `0025_boutique_partners`).
+- **Split settlement** - every boutique sale now pays the owner and partners in one transaction. Partner amounts round down by share, the owner receives the remainder, and each receiver gets a distinct ledger idempotency key. Payouts are stored on the sale for reporting (`partner_payouts` in the boutique report).
+- **Partner operations** - partners can stock pieces, set pricing/hours, hire staff and view supply orders; partner management, transfer, close, upgrade and wholesale ordering remain owner-only. Partners cannot buy from their own boutique.
+- **Transfer safety** - transferring a boutique clears the recipient from the partner list so the new owner cannot receive a duplicate share.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_fashion_industry.py ar-vr/tests/test_fashion_system_api.py ar-vr/tests/test_migration_heads.py -q` -> 52 passed.
+- `ruff check` on changed backend, migration and test files clean.
+- OpenAPI regenerated: 685 paths / 768 operations.
+
+---
+
 ## 2026-12-23 (reputation perks and leaderboard scaling)
 
 ### What changed

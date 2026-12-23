@@ -281,8 +281,8 @@ def boutique_sale(
     row = _boutique_row(db, boutique_id)
     if row.status != "open":
         raise FashionSystemError(409, "That boutique is closed.")
-    if row.owner_id == buyer_id:
-        raise FashionSystemError(422, "You cannot buy from your own boutique.")
+    if row.owner_id == buyer_id or _is_partner(row, buyer_id):
+        raise FashionSystemError(422, "You cannot buy from a boutique you own or partner in.")
     cleaned_item = clean_text(item_id, 80)
     stock = list(row.stock or [])
     entry = next((item for item in stock if item.get("item_id") == cleaned_item), None)

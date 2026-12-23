@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (tape measurements in the avatar creator)
+
+### What changed
+- **Measurements while creating** - the avatar creator now has optional bust/waist/hip/shoulder/inseam inputs. Valid values fold into the same height/build/shoulder/leg controls as the sliders; blanks are ignored and out-of-range values are rejected with a clear message.
+- **Saved colours are respected** - a manual avatar now seeds its palette from the saved primary/secondary colours instead of ignoring them.
+- **Shared validation** - `TAPE_ZONES` and `tapeMeasurementPatch` live in `lib/bodyMeasurements.ts` with Vitest coverage.
+
+### Verification
+- `npx vitest run src/lib/bodyMeasurements.test.ts` -> 5 passed.
+- `npx tsc --noEmit` passed.
+- `npx eslint` on the changed files clean.
+
+---
+
 ## 2026-12-23 (measurements applied to the 3D avatar)
 
 ### What changed

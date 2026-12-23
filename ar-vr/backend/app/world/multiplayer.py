@@ -450,6 +450,56 @@ def _allocation_lock(db: Session, destination_id: str, kind: str, owner_id: Opti
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
 
+def _party_preferred_instance(
+    db: Session,
+    user_id: str,
+    destination_id: str,
+    *,
+    kind: str,
+    owner_id: Optional[str],
+    now_epoch: float,
+) -> Optional[str]:
+    """The instance a party member is already in, so groups arrive together."""
+    if kind != "public" or owner_id is not None:
+        return None
+    membership = db.query(database.WorldPartyMembers).filter_by(user_id=user_id).first()
+    if membership is None:
+        return None
+    party = db.query(database.WorldParties).filter_by(party_id=membership.party_id).first()
+    if party is None or str(party.status or "active") != "active":
+        return None
+    member_ids = [
+        str(row.user_id)
+        for row in db.query(database.WorldPartyMembers).filter_by(party_id=membership.party_id).all()
+        if str(row.user_id) != user_id
+    ]
+    if not member_ids:
+        return None
+    sessions = (
+        db.query(database.PlayerWorldSessions)
+        .filter(
+            database.PlayerWorldSessions.user_id.in_(member_ids),
+            database.PlayerWorldSessions.destination_id == destination_id,
+            database.PlayerWorldSessions.phase.in_(("active", "reconnecting")),
+        )
+        .order_by(database.PlayerWorldSessions.id.asc())
+        .all()
+    )
+    for session in sessions:
+        if float(session.expires_epoch or 0.0) + RECONNECT_GRACE_SECONDS < now_epoch:
+            continue
+        instance = db.get(database.WorldInstances, session.instance_id)
+        if (
+            instance is not None
+            and instance.status == "active"
+            and instance.kind == "public"
+            and instance.owner_id is None
+            and int(instance.population or 0) < int(instance.capacity or 0)
+        ):
+            return str(instance.id)
+    return None
+
+
 def _join_instance(
     db: Session,
     destination_id: str,
@@ -459,7 +509,20 @@ def _join_instance(
     capacity: int,
     gateway_id: Optional[str],
     now: datetime,
+    preferred_instance_id: Optional[str] = None,
 ) -> database.WorldInstances:
+    if preferred_instance_id:
+        preferred = db.get(database.WorldInstances, preferred_instance_id)
+        if (
+            preferred is not None
+            and preferred.status == "active"
+            and preferred.kind == kind
+            and preferred.owner_id == owner_id
+            and _reserve_slot(db, preferred.id, now)
+        ):
+            db.refresh(preferred)
+            _record_instance_event(db, preferred.id, "party_joined", {"instance_id": preferred.id})
+            return preferred
     _allocation_lock(db, destination_id, kind, owner_id)
     for _ in range(5):
         instance = _select_instance(
@@ -884,6 +947,10 @@ def enter(
             capacity=requested_capacity,
             gateway_id=gateway,
             now=now,
+            preferred_instance_id=_party_preferred_instance(
+                db, user, destination,
+                kind=requested_kind, owner_id=owner, now_epoch=now_epoch,
+            ),
         )
         member = (
             db.query(database.WorldInstanceMembers)

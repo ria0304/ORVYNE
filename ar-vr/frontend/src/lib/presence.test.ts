@@ -333,3 +333,22 @@ describe('shared object presence', () => {
     expect(normalizePresenceObject(null)).toBeNull()
   })
 })
+
+describe('presence update ordering', () => {
+  it('drops an out-of-order update older than the accepted one', () => {
+    const current = [{ ...player('a', 10), updatedAt: 200 }]
+    const stale = reducePresence(current, {
+      type: 'update',
+      player: { ...player('a', 1), updated_at: 100 },
+    })
+    expect(stale).toBe(current)
+    expect(stale[0].position.x).toBe(10)
+
+    const newer = reducePresence(current, {
+      type: 'update',
+      player: { ...player('a', 12), updated_at: 300 },
+    })
+    expect(newer[0].position.x).toBe(12)
+    expect(newer[0].updatedAt).toBe(300)
+  })
+})

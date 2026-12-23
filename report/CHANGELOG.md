@@ -4,6 +4,34 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (party instance co-location)
+
+### What changed
+- **Parties arrive together** - when a player enters a public destination, instance allocation now prefers the instance already holding another member of their active party, provided it has capacity.
+- **Safe fallback** - the preference only applies to public instances without an owner; if the preferred instance is full or gone, normal least-populated allocation continues.
+- **Event trail** - joining through party preference records a `party_joined` instance event.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_multiplayer_instances.py -q` -> 23 passed.
+- `ruff check` on the changed module and test file clean.
+
+---
+
+## 2026-12-23 (persistent NPC bond UI)
+
+### What changed
+- **Real bonds replace device-local counters** - the Friends panel loads the player's relationship tier, trust/affection, interaction count and milestones for the Lane roster from `GET /api/npc-life/social-bonds`, a bounded bulk read of persisted NPC state.
+- **Hang out is a real interaction** - the button calls the NPC interaction endpoint, which records the player relationship, memory and emotions; the panel then refreshes the bond display.
+- **Typed client surface** - `npcLifeApi`/`GameGateway` expose `loadNpcSocialBonds` and `npcLifeInteract`; `lib/npcBonds.ts` owns heart/tier/milestone presentation.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_life_routes.py -q` -> 20 passed.
+- `npx tsc --noEmit` passed.
+- `npx vitest run src/lib/npcBonds.test.ts src/lib/npcBusiness.test.ts src/game/runtime/gameRuntime.test.ts` -> 38 passed.
+- ESLint reports only one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (continuous world-history maintenance)
 
 ### What changed

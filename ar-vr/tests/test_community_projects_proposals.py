@@ -72,7 +72,8 @@ def test_community_projects_and_governance_proposals():
 
 
 def test_completed_project_marks_the_world_and_rewards_once():
-    from app import communities as community_service, database
+    from app import communities as community_service
+    from app import database
 
     client = TestClient(app)
     owner = _headers("comm_world_owner")
@@ -90,7 +91,8 @@ def test_completed_project_marks_the_world_and_rewards_once():
     assert body["status"] == "completed"
     effect = body["world_effect"]
     assert effect["members_recorded"] >= 2
-    assert effect["contributor_rewards"][member_user_id := "comm_world_member"] > 0
+    member_user_id = "comm_world_member"
+    assert effect["contributor_rewards"][member_user_id] > 0
 
     db = database.get_db_session()
     try:

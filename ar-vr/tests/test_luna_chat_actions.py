@@ -125,3 +125,25 @@ def test_luna_chat_returns_executed_tool_and_current_activity(monkeypatch, tmp_p
         assert body["context"]["activity"]["value"]["current_activity"] == "shopping"
     finally:
         client.close()
+
+
+def test_failed_tool_never_claims_success(monkeypatch, tmp_path):
+    _db(monkeypatch, tmp_path)
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
+
+    async def failed_tool(*args, **kwargs):
+        return {"ok": False, "tool": "buy_item", "error": "out of stock", "confirmation_required": False}
+
+    monkeypatch.setattr("app.routes.luna._run_luna_chat_tool", failed_tool)
+    ensure_account("chat-actions-failure")
+    headers = {"Authorization": f"Bearer {auth.create_access_token('chat-actions-failure')}"}
+    client = TestClient(app)
+    try:
+        response = client.post("/api/luna/chat", headers=headers, json={"message": "buy me the linen shirt"})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["reply"].startswith("I couldn't do that")
+        assert "out of stock" in body["reply"]
+        assert "Nothing was changed" in body["reply"]
+    finally:
+        client.close()

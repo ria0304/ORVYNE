@@ -52,6 +52,8 @@ export interface PresencePlayer {
   pets: PresencePet[]
   /** Owner's cruiser pose while driving, sanitised by the gateway. */
   vehicle?: PresenceVehicle | null
+  /** Server stamp of the last accepted update; older updates are dropped. */
+  updatedAt?: number
 }
 
 export const PRESENCE_EMOTES = ['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const
@@ -253,6 +255,7 @@ export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
     companion: normalizePresenceCompanion(record.companion),
     pets: normalizePresencePets(record.pets),
     vehicle: normalizePresenceVehicle(record.vehicle),
+    updatedAt: finite(record.updated_at) ?? undefined,
   }
 }
 
@@ -487,6 +490,11 @@ export function reducePresence(
     }
     // Reconciliation: if position/yaw/room differ, merge authoritative values.
     const existing = players[index]
+    // Delivery is at-least-once and not globally ordered: never let a delayed
+    // older update overwrite a newer one.
+    if (player.updatedAt !== undefined && existing.updatedAt !== undefined && player.updatedAt < existing.updatedAt) {
+      return players
+    }
     if (
       existing.position.x !== player.position.x ||
       existing.position.y !== player.position.y ||
@@ -509,6 +517,7 @@ export function reducePresence(
         companion: player.companion,
         pets: player.pets,
         vehicle: player.vehicle,
+        updatedAt: player.updatedAt,
       }
       const next = [...players]
       next[index] = merged

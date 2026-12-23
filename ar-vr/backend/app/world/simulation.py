@@ -336,17 +336,18 @@ def join_world_event(db: Any, user_id: str) -> Dict[str, Any]:
     event["joined"] = True
     if row is not None:
         row.active_event = event
-    db.commit()
     if not replayed:
         from . import history
 
+        # Enqueue in the same transaction as the state change: committing the
+        # join first and the history second lost the record on a crash.
         history.enqueue_world_change(
             db, user_id, "event_join",
             {"event_id": event.get("id"), "type": event.get("type")},
             changed_by=user_id,
             reason="player joined world event",
         )
-        db.commit()
+    db.commit()
     return {"joined": True, "replayed": replayed, "event": event}
 
 

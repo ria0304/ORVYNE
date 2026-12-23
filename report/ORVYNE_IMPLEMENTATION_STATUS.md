@@ -12,14 +12,14 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (267 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **707 paths / 796 ops**; contract file regenerated |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **708 paths / 797 ops**; contract file regenerated |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
-| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (707 paths / 796 ops) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (708 paths / 797 ops) |
 | Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
 | Continuous history maintenance | Green | Daily game-day job runs retention, version closing, corrupt-snapshot pruning and snapshot retention; tick loop submits it idempotently; `tests/test_world_history.py` + `test_world_tick_loop.py` 24 passed |
-| Multiplayer lease failover | Green | Heartbeats/state renew gateway leases; orphaned instance leases are recovered by CAS on enter/startup; `tests/test_multiplayer_instances.py` 22 passed |
+| Multiplayer lease failover | Green | Heartbeats/state renew gateway leases; orphaned instance leases are recovered by CAS on enter/startup; party members prefer the same public instance; `tests/test_multiplayer_instances.py` 23 passed |
 | NPC population sweep | Green | Bounded multi-batch daily tick pages through due NPCs with leases, heap ranking and time caps; `tests/test_npc_runtime.py` 32 passed |
 | NPC society in background tick | Green | Daily hook now advances career, money, family, study, home and NPC-owned businesses under the population lease; `tests/test_npc_runtime.py` 33 passed, NPC society/life suites 117 passed |
 | NPC relationship milestones | Green | Durable kind transitions (friend/close friend/rival/enemy) recorded once per change, capped and exposed in the social network; `tests/test_npc_life.py` 62 passed |
@@ -27,6 +27,7 @@
 | NPC business shopping loop | Green | Funded NPC business owners buy stock from player boutiques in the daily sweep, lease-guarded once per day, with owner/partner payouts and business stock/history updates; `tests/test_npc_player_economy.py` + NPC/fashion regression suites 74 passed |
 | NPC emergent partnerships | Green | Mutually warm NPC business owners are paired into formal partnerships during the daily sweep under dual leases; `tests/test_npc_society.py` + NPC player-economy/runtime suites 91 passed |
 | NPC business directory UI | Green (unit/type/lint) | Shop drawer lists NPC businesses with reputation, stock, wallet and patronage totals and supports 1–500 ORV patronage via typed gateway methods; `tests/test_npc_life_routes.py` 19 passed, `npcBusiness.test.ts` 2 passed, `tsc --noEmit` passed |
+| Persistent NPC bond UI | Green (unit/type/lint) | Friends panel reads server bonds/milestones and writes real NPC interactions via `/api/npc-life/social-bonds`; `tests/test_npc_life_routes.py` 20 passed, `npcBonds.test.ts` 2 passed, 38 targeted frontend tests passed, `tsc --noEmit` passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); leaderboard uses bounded grouped queries; tiers expose economic perks; `tests/test_reputation.py` 5 passed |
 | Reputation economy perks | Green | Boutique wholesale catalogue gates premium SKUs by reputation tier and applies tier wholesale discounts; `tests/test_fashion_industry.py` 21 passed |

@@ -17696,6 +17696,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "One boutique",
         "tags": [
           "fashion-system"
@@ -17965,6 +17970,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Sales and profit report",
         "tags": [
           "fashion-system"
@@ -36783,6 +36793,57 @@
           }
         ],
         "summary": "Population plan and home distribution",
+        "tags": [
+          "npc"
+        ]
+      }
+    },
+    "/api/npc-life/social-bonds": {
+      "get": {
+        "description": "One bounded read for the Lane friends panel: kind, warmth and milestones.",
+        "operationId": "npc_life_social_bonds_api_npc_life_social_bonds_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "npc_ids",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Npc Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Npc Life Social Bonds Api Npc Life Social Bonds Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Your relationship summary with several NPCs",
         "tags": [
           "npc"
         ]

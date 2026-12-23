@@ -169,3 +169,24 @@ def test_vehicle_yaw_is_normalised_to_canonical_range():
     res = client.post(vehicle, headers=ha, json={'action': 'heartbeat', 'position': [1, 0, 1], 'yaw': 3 * _math.pi})
     assert res.status_code == 200, res.text
     assert abs(res.json()['session']['yaw'] - (-_math.pi)) < 1e-9
+
+
+def test_world_state_save_enqueues_history_for_changed_slices():
+    from app import database
+
+    ha = _auth("world-history-a")
+    r = client.put("/api/world/state", headers=ha, json={"door_states": {"living": True}})
+    assert r.status_code == 200, r.text
+
+    db = database.get_db_session()
+    try:
+        jobs = db.execute(
+            database.JOBS_TABLE.select().where(database.JOBS_TABLE.c.job_type == "world_history_write")
+        ).mappings().all()
+        payloads = [dict(job["payload"]) for job in jobs]
+        mine = [p for p in payloads if p.get("user_id") == "world-history-a"]
+        assert mine, "the world save must enqueue durable history"
+        assert mine[0]["change_type"] == "object"
+        assert mine[0]["new_state"]["door_states"] == {"living": True}
+    finally:
+        db.close()

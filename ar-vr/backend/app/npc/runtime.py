@@ -291,10 +291,17 @@ def simulate_with_lease(
     try:
         if state is None or str(getattr(state, "npc_id", "")) != str(npc_id):
             state = npc_life.load_or_create(db, npc_id)
+        expected_version = int(state.version or 0)
         outcome = npc_life.simulate(
             state, now=game_time, weather=weather, daily_hook=daily_hook, max_steps=max_steps,
         )
-        version = npc_life.save(db, state)
+        try:
+            version = npc_life.save(db, state, expected_version=expected_version)
+        except npc_life.NpcLifeConflict:
+            # A writer that bypassed the lease advanced the row: discard this
+            # simulation instead of silently overwriting their state.
+            db.rollback()
+            return {"simulated": False, "reason": "version-conflict", "gateway": gateway_id}
         db.commit()
         return {
             "simulated": True, "gateway": gateway_id, "version": version,

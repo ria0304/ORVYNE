@@ -107,6 +107,8 @@ def world_state_put(
     try:
         row = _world_row(db, auth_user_id)
         previous_rooms = set(row.visited_rooms or [])
+        tracked_slices = ("door_states", "window_states", "vehicle_state", "npc_destinations", "venue_npc_state")
+        previous_world = {key: dict(getattr(row, key) or {}) for key in tracked_slices}
         # Partial PUTs (e.g. venue_npc_state-only saves) must not reset
         # fields the caller did not send.
         if state.visited_rooms is not None:
@@ -133,6 +135,22 @@ def world_state_put(
             row.npc_destinations = _npc_destinations(state.npc_destinations)
         if state.venue_npc_state is not None:
             row.venue_npc_state = _venue_npc_state(state.venue_npc_state)
+        # Record durable history for every changed world slice in the same
+        # transaction as the write: a restart between the save and a later
+        # outbox write used to lose these changes silently.
+        for key in tracked_slices:
+            new_value = dict(getattr(row, key) or {})
+            if new_value == previous_world[key]:
+                continue
+            world_history.enqueue_world_change(
+                db,
+                auth_user_id,
+                "object",
+                {key: new_value},
+                {key: previous_world[key]},
+                changed_by=auth_user_id,
+                reason=f"world save: {key}",
+            )
         db.commit()
         for room in visited:
             if room not in previous_rooms:

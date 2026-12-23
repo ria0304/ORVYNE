@@ -444,6 +444,16 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
         if not tool_action:
             return reply
         text = str(reply.get("reply") or "")
+        if tool_action.get("ok") is False:
+            # The service did not confirm the action. Replace the reply instead
+            # of repeating a success claim the model produced from the request
+            # text alone.
+            reason = str(tool_action.get("error") or "that did not work")[:160]
+            return {
+                **reply,
+                "reply": f"I couldn't do that: {reason} Nothing was changed.",
+                "tool_action": tool_action,
+            }
         if tool_action.get("confirmation_required") and tool_action.get("confirmation_prompt"):
             prompt = str(tool_action["confirmation_prompt"])
             if prompt.lower() not in text.lower():

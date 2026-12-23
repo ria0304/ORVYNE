@@ -485,3 +485,18 @@ def test_background_tick_defaults_to_game_time_for_simulation(db_session):
     outcome = npc_runtime.run_npc_tick(db_session, "gateway-a", budget=4)
     assert 3.0 <= outcome["now"] < 4.0
     assert npc_life.load_or_create(db_session, "clocked").simulated_until == round(outcome["now"], 5)
+
+
+def test_lease_simulation_discards_its_work_on_a_version_conflict(db_session, monkeypatch):
+    _npc(db_session, "fenced")
+    db_session.commit()
+
+    def conflicting_save(db, state, **kwargs):
+        raise npc_life.NpcLifeConflict("simulated race with an unleased writer")
+
+    # The row-level conflict itself is covered in test_npc_life; here the
+    # runtime must discard the simulation instead of overwriting.
+    monkeypatch.setattr(npc_runtime.npc_life, "save", conflicting_save)
+    outcome = npc_runtime.simulate_with_lease(db_session, "fenced", "gateway-a", game_time=5.0)
+    assert outcome["simulated"] is False
+    assert outcome["reason"] == "version-conflict"

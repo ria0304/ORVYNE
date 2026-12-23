@@ -422,3 +422,26 @@ def test_multiplayer_http_lifecycle(isolated_client):
 def test_multiplayer_routes_require_auth(isolated_client):
     assert isolated_client.post("/api/world/multiplayer/sessions/enter", json={"destination_id": "orvyne-museum"}).status_code == 401
     assert isolated_client.get("/api/world/multiplayer/sessions/current").status_code == 401
+
+
+def test_party_members_prefer_the_same_public_instance(db_session):
+    db_session.add(database.WorldParties(
+        party_id="party-instance", leader_id="u1", name="Instance Walkers", status="active",
+    ))
+    db_session.add_all([
+        database.WorldPartyMembers(party_id="party-instance", user_id="u1", role="leader"),
+        database.WorldPartyMembers(party_id="party-instance", user_id="u2", role="member"),
+    ])
+    db_session.commit()
+
+    first = multiplayer.enter(db_session, "u1", "orvyne-museum", capacity=3)
+    party_instance = first["instance"]["id"]
+    multiplayer.enter(db_session, "u3", "orvyne-museum", capacity=3)
+    multiplayer.enter(db_session, "u4", "orvyne-museum", capacity=3)
+    other = multiplayer.enter(db_session, "u5", "orvyne-museum", capacity=3)["instance"]["id"]
+    assert other != party_instance
+    multiplayer.leave(db_session, "u5")
+    multiplayer.leave(db_session, "u4")
+
+    joined = multiplayer.enter(db_session, "u2", "orvyne-museum", capacity=3)
+    assert joined["instance"]["id"] == party_instance

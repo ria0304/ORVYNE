@@ -113,6 +113,10 @@ class PresencePlayer:
             "companion": dict(self.companion) if self.companion else None,
             "vehicle": dict(self.vehicle) if self.vehicle else None,
             "pets": [dict(pet) for pet in self.pets],
+            # Server stamp: lets clients drop an out-of-order update that
+            # arrives after a newer one (the outbox is at-least-once and
+            # cross-gateway delivery is not globally ordered).
+            "updated_at": round(float(self.updated_at or 0.0), 6),
         }
 
 

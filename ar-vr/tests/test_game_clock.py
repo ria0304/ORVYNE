@@ -150,3 +150,32 @@ def test_destination_timezone_offset_shifts_local_clock(isolated_client):
     assert unknown["offset_minutes"] == 0
     delta = (island["time_of_day_fraction"] - base["time_of_day_fraction"]) % 1.0
     assert abs(delta - 120 / (24 * 60)) < 2e-6
+
+
+def test_current_hour_is_none_until_anchored_then_follows_the_clock(isolated_client):
+    user = "clock-hour-user"
+    headers(user)
+    db = database.get_db_session()
+    try:
+        assert game_clock.current_hour(db, user) is None
+    finally:
+        db.close()
+    # 08:24 at day 0 => anchor offset START_ELAPSED (84s of a 240s day).
+    _set_anchor(user, datetime.now(timezone.utc))
+    db = database.get_db_session()
+    try:
+        hour = game_clock.current_hour(db, user)
+        assert hour is not None
+        assert 8.0 <= hour < 9.0
+    finally:
+        db.close()
+
+    _set_anchor(user, datetime.now(timezone.utc) - timedelta(seconds=60))
+    db = database.get_db_session()
+    try:
+        # 60s later on a 240s day is six game hours.
+        later = game_clock.current_hour(db, user)
+        assert later is not None
+        assert 14.0 <= later < 15.0
+    finally:
+        db.close()

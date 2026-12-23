@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { measurementDraft, measurementPatch, parseMeasurementCm } from './bodyMeasurements'
+import { bodySpecPatchFromMeasurements, measurementDraft, measurementPatch, parseMeasurementCm } from './bodyMeasurements'
 
 describe('body measurement helpers', () => {
   it('accepts only plausible centimetre values', () => {
@@ -15,6 +15,17 @@ describe('body measurement helpers', () => {
     expect(measurementPatch({ bust: '86.4', waist: '', hip: '94' })).toEqual({ bust: 86.4, hip: 94 })
     expect(measurementPatch({ bust: '86', waist: 'nope' })).toBeNull()
     expect(measurementPatch({})).toBeNull()
+  })
+
+  it('maps tape measurements onto the shared 3D body controls', () => {
+    const patch = bodySpecPatchFromMeasurements({
+      height_cm: 180, bust: 96, waist: 80, hip: 104, shoulder: 42, inseam: 84,
+    })
+    expect(patch.height_m).toBeCloseTo(1.8, 3)
+    expect(patch.build).toBeCloseTo(1.078, 2)
+    expect(patch.shoulderWidth).toBeCloseTo(1.044, 2)
+    expect(patch.legLength).toBeCloseTo(1.017, 2)
+    expect(bodySpecPatchFromMeasurements({})).toEqual({})
   })
 
   it('round-trips saved measurements into editable strings', () => {

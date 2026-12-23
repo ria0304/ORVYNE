@@ -128,6 +128,23 @@ def clock_payload(db: Any, user_id: str) -> dict[str, Any]:
     }
 
 
+def current_hour(db: Any, user_id: str, *, real_now: Optional[datetime] = None) -> Optional[float]:
+    """24-hour local time (0..24) for a user, or None when their clock is unanchored.
+
+    Used by time-dependent gameplay (business opening hours) that must not
+    invent a time when the world clock has not started.
+    """
+    row = _world_row(db, user_id, create=False)
+    anchor = _as_utc(getattr(row, "game_clock_anchor_at", None)) if row is not None else None
+    if anchor is None:
+        return None
+    local = compute_local_time(db, user_id, real_now=real_now)
+    hour = int(local["hour"]) % 12
+    if local["ampm"] == "pm":
+        hour += 12
+    return round(hour + float(local["minute"]) / 60.0, 4)
+
+
 def resolve_day(db: Any, user_id: str, body_day: Any) -> int:
     """Authoritative day for reward dedupe: derived when anchored, else body."""
     row = _world_row(db, user_id, create=False)
@@ -346,6 +363,7 @@ __all__ = [
     "anchor_clock",
     "clock_payload",
     "compute_local_time",
+    "current_hour",
     "derived_day",
     "get_holiday_name",
     "is_business_open",

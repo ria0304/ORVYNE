@@ -34,3 +34,41 @@ export function measurementDraft(measurements: Record<string, number>): Record<M
     hip: measurements.hip === undefined ? '' : String(measurements.hip),
   }
 }
+
+
+function clampValue(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value))
+}
+
+/** Approximate the shared 3D body spec from tape measurements. */
+export function bodySpecPatchFromMeasurements(measurements: Record<string, number>): {
+  height_m?: number
+  build?: number
+  shoulderWidth?: number
+  legLength?: number
+} {
+  const number = (value: unknown): number | null => {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+  }
+  const heightCm = number(measurements.height_cm)
+  const scale = heightCm ? heightCm / 170 : 1
+  const bust = number(measurements.bust)
+  const waist = number(measurements.waist)
+  const hip = number(measurements.hip)
+  const shoulder = number(measurements.shoulder)
+  const inseam = number(measurements.inseam)
+  const patch: { height_m?: number; build?: number; shoulderWidth?: number; legLength?: number } = {}
+  if (heightCm) patch.height_m = clampValue(heightCm / 100, 1.4, 2.1)
+  const buildSignals = [
+    bust ? bust / (86 * scale) : null,
+    waist ? waist / (68 * scale) : null,
+    hip ? hip / (92 * scale) : null,
+  ].filter((value): value is number => value !== null)
+  if (buildSignals.length) {
+    patch.build = clampValue(buildSignals.reduce((total, value) => total + value, 0) / buildSignals.length, 0.8, 1.25)
+  }
+  if (shoulder) patch.shoulderWidth = clampValue(shoulder / (38 * scale), 0.8, 1.25)
+  if (inseam) patch.legLength = clampValue(inseam / (78 * scale), 0.85, 1.2)
+  return patch
+}

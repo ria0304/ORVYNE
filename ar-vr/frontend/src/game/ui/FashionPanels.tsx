@@ -6,11 +6,12 @@ import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLoo
 import { isInPalette } from '../../lib/styleFeatures'
 import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
+import { withManualAvatarSpec } from '../../lib/avatarModel'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 import { api } from '../../lib/api'
 import type { NpcBusinessRow, NpcSocialBond } from '../net/npcLifeApi'
 import { ownerSharePercent, parsePartnerShare, parsePriceMultiplier, parseSupplyQuantity, partnerRoleLabel } from '../../lib/boutiqueBusiness'
-import { measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
+import { bodySpecPatchFromMeasurements, measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
 import { npcBusinessSubtitle, parsePatronageAmount } from '../../lib/npcBusiness'
 import { bondHearts, bondLabel, latestMilestoneLabel } from '../../lib/npcBonds'
 
@@ -1569,6 +1570,101 @@ export function ShopPanel({
   )
 }
 
+export function BoutiqueBrowsePanel({ reloadKey, onBought }: { reloadKey: number; onBought?: () => void }) {
+  const runtime = useGameRuntime()
+  const [boutiques, setBoutiques] = useState<PlayerBoutique[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+
+  const refresh = useCallback(() => {
+    setLoading(true)
+    setError('')
+    void runtime.gateway.fashion.loadBoutiques()
+      .then(rows => setBoutiques(rows))
+      .catch(err => setError(err instanceof Error ? err.message : 'The player boutiques are unavailable right now.'))
+      .finally(() => setLoading(false))
+  }, [runtime])
+
+  useEffect(() => { refresh() }, [refresh, reloadKey])
+
+  const buy = async (boutique: PlayerBoutique, itemId: string, name: string) => {
+    const key = `${boutique.boutique_id}:${itemId}`
+    setBusyKey(key)
+    setError('')
+    setMessage('')
+    try {
+      const result = await runtime.gateway.fashion.buyFromBoutique(
+        boutique.boutique_id, itemId, 1, `${key}:${Date.now()}`,
+      )
+      setMessage(
+        result.replayed
+          ? `${name} was already yours from ${boutique.name}. Nothing was charged twice.`
+          : `Bought ${name} from ${boutique.name} for ⛁${result.paid}.`,
+      )
+      onBought?.()
+      refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That purchase could not be completed. Nothing was charged.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  return (
+    <div className="ory-shop-panel">
+      <div className="ory-shop-head">
+        <p className="ory-lead">Player boutiques: owners set the stock, prices and opening hours. Buying delivers the piece straight to your inventory.</p>
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={refresh} disabled={loading}>Refresh</button>
+      </div>
+      {loading && <p className="ory-note">Opening the shutters…</p>}
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {message && <p className="ory-shop-message" role="status">{message}</p>}
+      {!loading && boutiques.length === 0 && !error && (
+        <p className="ory-note">No player boutiques are open yet. Open one from the business section below.</p>
+      )}
+      <div className="ory-shop-grid">
+        {boutiques.map(boutique => {
+          const multiplier = boutique.price_multiplier ?? 1
+          const shelf = (boutique.stock ?? []).filter(entry => entry.qty > 0)
+          return (
+            <article key={boutique.boutique_id} className="ory-shop-card">
+              <div className="ory-shop-copy">
+                <small>{boutique.destination_id || 'ORVYNE Lane'} · reputation {boutique.reputation}</small>
+                <h3>{boutique.name}</h3>
+                <p className="ory-note">
+                  {boutique.status === 'open' ? 'Open' : 'Closed'}
+                  {boutique.hours?.open !== undefined ? ` · ${boutique.hours.open}:00–${boutique.hours.close}:00` : ''}
+                  {` · prices ×${multiplier.toFixed(2)}`}
+                </p>
+                {shelf.length === 0 && <p className="ory-note">Sold out right now.</p>}
+                {shelf.map(entry => {
+                  const key = `${boutique.boutique_id}:${entry.item_id}`
+                  const price = Math.round(entry.price * multiplier)
+                  return (
+                    <div key={entry.item_id} className="ory-shop-buy">
+                      <span>{entry.name} · ⛁{price} · {entry.qty} left</span>
+                      <button
+                        type="button"
+                        className="ory-btn ory-btn--primary"
+                        disabled={busyKey !== null || boutique.status !== 'open'}
+                        onClick={() => void buy(boutique, entry.item_id, entry.name)}
+                      >
+                        {busyKey === key ? 'Buying…' : 'Buy'}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onChanged?: () => void }) {
   const runtime = useGameRuntime()
   const [data, setData] = useState<MyBoutiques | null>(null)
@@ -2079,6 +2175,7 @@ export function NpcBusinessPanel({ onChanged }: { onChanged?: () => void }) {
 
 export function BodyMeasurementsPanel() {
   const runtime = useGameRuntime()
+  const avatar = useGameState().avatar
   const [profile, setProfile] = useState<BodyProfile | null>(null)
   const [presets, setPresets] = useState<BodyPreset[]>([])
   const [draft, setDraft] = useState({ bust: '', waist: '', hip: '' })
@@ -2102,6 +2199,29 @@ export function BodyMeasurementsPanel() {
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Your body profile is unavailable right now.') })
     return () => { active = false }
   }, [runtime])
+
+  const applyToAvatar = async () => {
+    if (!profile) return
+    const patch = bodySpecPatchFromMeasurements(profile.measurements_cm)
+    if (!Object.keys(patch).length) {
+      setError('Save at least one measurement before applying it to the avatar.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      const base = avatar.props.modelSpec ?? withManualAvatarSpec(null, {})
+      const next = withManualAvatarSpec(base, patch)
+      await runtime.gateway.identity.saveAvatarModel(next)
+      runtime.dispatch({ type: 'avatar.changed', avatar: { ...avatar.props, modelSpec: next } })
+      setNote('Your 3D avatar now matches the saved measurements.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Those measurements could not be applied to the avatar.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const saveMeasurements = async () => {
     const patch = measurementPatch(draft)
@@ -2187,6 +2307,9 @@ export function BodyMeasurementsPanel() {
         ))}
         <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => void saveMeasurements()}>
           {busy ? 'Saving…' : 'Save measurements'}
+        </button>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || !profile} onClick={() => void applyToAvatar()}>
+          Apply to 3D avatar
         </button>
       </div>
     </section>

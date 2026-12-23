@@ -126,6 +126,8 @@ export interface GameGateway {
     loadSupplyOrders: typeof fashionApi.loadSupplyOrders
     setBoutiquePricing: typeof fashionApi.setBoutiquePricing
     hireBoutiqueStaff: typeof fashionApi.hireBoutiqueStaff
+    loadBoutiques: typeof fashionApi.loadBoutiques
+    buyFromBoutique: typeof fashionApi.buyFromBoutique
   }
   /** VELARIS jewellery catalogue + workshop generation. */
   velaris: {
@@ -458,6 +460,8 @@ export function createGameGateway(): GameGateway {
       loadSupplyOrders: fashionApi.loadSupplyOrders,
       setBoutiquePricing: fashionApi.setBoutiquePricing,
       hireBoutiqueStaff: fashionApi.hireBoutiqueStaff,
+      loadBoutiques: fashionApi.loadBoutiques,
+      buyFromBoutique: fashionApi.buyFromBoutique,
     },
     velaris: {
       loadCatalogue: fashionApi.loadVelarisCatalogue,

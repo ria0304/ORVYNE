@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (measurements applied to the 3D avatar)
+
+### What changed
+- **One body, two views** - the Body Measurements panel can apply saved tape measurements to the shared 3D avatar instead of leaving them only in fit reports.
+- **Approximate mapping** - `bodySpecPatchFromMeasurements` converts height/bust/waist/hip/shoulder/inseam into the existing height/build/shoulder/leg controls, clamped to the avatar's supported ranges.
+- **Persisted spec** - applying saves the resulting `AvatarModelSpec` through the identity gateway and dispatches the live avatar update.
+
+### Verification
+- `npx vitest run src/lib/bodyMeasurements.test.ts src/game/runtime/gameRuntime.test.ts` -> 38 passed.
+- `npx tsc --noEmit` passed.
+- ESLint reports only one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (multi-week world evolution drill)
 
 ### What changed

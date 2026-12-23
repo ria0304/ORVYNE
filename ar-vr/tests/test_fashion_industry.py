@@ -752,3 +752,35 @@ def test_supply_order_idempotency_replays_without_double_charge(db_session):
     assert replay["replayed"] is True
     assert mall.get_wallet(db, "owner")["credits"] == after_first
     assert industry.get_boutique(db, boutique_id)["stock_units"] == first["boutique"]["stock_units"]
+
+
+def test_boutique_sales_respect_opening_hours(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    seed_wallet(db, "buyer", 500)
+    grant_item(db, "owner", "mall:hour-top", category="top")
+    boutique = industry.open_boutique(db, "owner", name="Hour House")
+    boutique_id = boutique["boutique_id"]
+    industry.stock_boutique(db, "owner", boutique_id, item_id="mall:hour-top", price=10)
+
+    # Default trading is 9:00-20:00.
+    with pytest.raises(FashionSystemError):
+        industry.boutique_sale(db, "buyer", boutique_id, "mall:hour-top", now_hour=22.0)
+    sale = industry.boutique_sale(db, "buyer", boutique_id, "mall:hour-top", now_hour=10.0)
+    assert sale["paid"] == 10
+
+
+def test_boutique_opening_hours_handle_overnight_trading(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    seed_wallet(db, "buyer", 500)
+    grant_item(db, "owner", "mall:night-top", category="top", quantity=2)
+    boutique = industry.open_boutique(db, "owner", name="Night Owl")
+    boutique_id = boutique["boutique_id"]
+    industry.stock_boutique(db, "owner", boutique_id, item_id="mall:night-top", price=10, qty=2)
+    industry.set_boutique_pricing(db, "owner", boutique_id, 1.0, {"open": 20, "close": 2})
+
+    assert industry.boutique_sale(db, "buyer", boutique_id, "mall:night-top", now_hour=23.5)["paid"] == 10
+    assert industry.boutique_sale(db, "buyer", boutique_id, "mall:night-top", now_hour=1.0)["paid"] == 10
+    with pytest.raises(FashionSystemError):
+        industry.boutique_sale(db, "buyer", boutique_id, "mall:night-top", now_hour=12.0)

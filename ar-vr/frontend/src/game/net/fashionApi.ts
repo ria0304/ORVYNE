@@ -384,11 +384,23 @@ export interface BoutiqueStaff {
   hired_at?: string
 }
 
+export interface BoutiqueStockEntry {
+  item_id: string
+  name: string
+  price: number
+  qty: number
+  supplier_id?: string
+  unit_cost?: number
+}
+
 export interface PlayerBoutique {
   boutique_id: string
   owner_id: string
   name: string
+  kind?: string
+  destination_id?: string
   status: string
+  stock?: BoutiqueStockEntry[]
   stock_units: number
   revenue: number
   reputation: number
@@ -399,6 +411,14 @@ export interface PlayerBoutique {
   hours?: Record<string, number>
   employees?: BoutiqueStaff[]
   rent_due?: number
+}
+
+export interface BoutiqueSaleResult {
+  boutique: PlayerBoutique
+  paid: number
+  quantity: number
+  payouts: { user_id: string; amount: number }[]
+  replayed?: boolean
 }
 
 export interface SupplyCatalogueEntry {
@@ -756,4 +776,23 @@ export interface SavedJewelleryDesign {
 export async function listSavedJewelleryDesigns(): Promise<SavedJewelleryDesign[]> {
   const response = await api<{ designs?: SavedJewelleryDesign[] }>('/api/jewellery/saved-designs')
   return Array.isArray(response?.designs) ? response.designs : []
+}
+
+/** Every open boutique in the world, newest reputation first (customer view). */
+export async function loadBoutiques(limit = 20): Promise<PlayerBoutique[]> {
+  const response = await api<{ boutiques?: PlayerBoutique[] }>(`/api/fashion/boutiques?limit=${limit}`)
+  return Array.isArray(response?.boutiques) ? response.boutiques : []
+}
+
+/** Buy a stocked piece from a player boutique. The key makes retries safe. */
+export async function buyFromBoutique(
+  boutiqueId: string,
+  itemId: string,
+  qty = 1,
+  idempotencyKey?: string,
+): Promise<BoutiqueSaleResult> {
+  return api<BoutiqueSaleResult>(`/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/sales`, {
+    method: 'POST',
+    body: JSON.stringify({ item_id: itemId, qty, idempotency_key: idempotencyKey }),
+  })
 }

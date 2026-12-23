@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from .. import database
 from ..auth import get_current_user
+from ..game import clock as game_clock
 from ..fashion import industry as fashion_industry
 from ..fashion import society as fashion_society
 from ..fashion import wardrobe as fashion_wardrobe
@@ -780,6 +781,7 @@ def boutique_sale(boutique_id: str, body: FashionBody, auth_user_id: str = Depen
     return {"success": True, **fashion_industry.boutique_sale(
         db, auth_user_id, boutique_id, data.get("item_id"), data.get("qty", 1),
         idempotency_key=data.get("idempotency_key"),
+        now_hour=game_clock.current_hour(db, auth_user_id),
     )}
 
 

@@ -312,6 +312,26 @@ def hire_boutique_staff(
     return {"boutique": _boutique_payload(row), "employee": employee}
 
 
+def is_open_at(row: database.FashionBoutique, hour: Optional[float]) -> bool:
+    """Whether the boutique's opening hours include ``hour``.
+
+    ``hour`` is the world-clock hour (0..24); None means no authoritative clock
+    is available and the shop is treated as open. An ``open`` later than
+    ``close`` means the shop trades overnight.
+    """
+    if hour is None:
+        return True
+    hours = row.hours or {}
+    opened = int(hours.get("open", 9))
+    closed = int(hours.get("close", 20))
+    value = float(hour) % 24.0
+    if opened == closed:
+        return True
+    if opened < closed:
+        return opened <= value < closed
+    return value >= opened or value < closed
+
+
 def boutique_sale(
     db: Session,
     buyer_id: str,
@@ -319,6 +339,7 @@ def boutique_sale(
     item_id: Any,
     qty: Any = 1,
     idempotency_key: Optional[str] = None,
+    now_hour: Optional[float] = None,
 ) -> Dict[str, Any]:
     cleaned_key = clean_text(idempotency_key, 96) if idempotency_key else ""
     sale_ref = hashlib.sha256(f"btq:{boutique_id}:{buyer_id}:{cleaned_key}".encode("utf-8")).hexdigest()[:32] if cleaned_key else uuid.uuid4().hex
@@ -336,6 +357,9 @@ def boutique_sale(
     if row.status != "open":
         db.rollback()
         raise FashionSystemError(409, "That boutique is closed.")
+    if not is_open_at(row, now_hour):
+        db.rollback()
+        raise FashionSystemError(409, "That boutique is closed at this hour.")
     if row.owner_id == buyer_id or _is_partner(row, buyer_id):
         db.rollback()
         raise FashionSystemError(422, "You cannot buy from a boutique you own or partner in.")

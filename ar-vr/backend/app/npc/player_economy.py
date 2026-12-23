@@ -165,6 +165,7 @@ def _buy_one(
     *,
     day_index: int,
     budget: int,
+    hour: Optional[float] = None,
 ) -> Dict[str, Any]:
     from ..fashion.industry import boutiques
 
@@ -177,6 +178,9 @@ def _buy_one(
     )
     candidates: List[tuple] = []
     for row in rows:
+        # Residents only shop while the shutters are up.
+        if not boutiques.is_open_at(row, hour):
+            continue
         multiplier = float(row.price_multiplier or 1.0)
         for entry in row.stock or []:
             if int(entry.get("qty", 0)) < 1:
@@ -246,7 +250,7 @@ def shop_local_boutiques(
             if not business or wallet is None or int(wallet.credits or 0) <= 0:
                 continue
             budget = min(int(wallet.credits or 0), MAX_NPC_SHOPPING_CREDITS)
-            outcome = _buy_one(db, state, day_index=day_index, budget=budget)
+            outcome = _buy_one(db, state, day_index=day_index, budget=budget, hour=(moment % 1.0) * 24.0)
             business = dict(business)
             business["last_orv_purchase_day"] = day_index
             if outcome.get("purchased"):

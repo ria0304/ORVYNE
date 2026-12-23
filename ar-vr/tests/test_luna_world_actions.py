@@ -238,3 +238,48 @@ def test_chat_travel_request_resolves_known_destination():
         ],
     )
     assert unknown["tool"] == "get_destinations"
+
+
+def test_luna_reads_reputation_and_shared_businesses(monkeypatch, tmp_path):
+    from app.fashion import industry
+
+    db = _db(monkeypatch, tmp_path)
+    try:
+        for user_id in ("luna-owner", "luna-partner"):
+            db.add(database.Account(
+                id=user_id, email=f"{user_id}@example.invalid", full_name=user_id,
+                username=user_id, password_hash="x",
+            ))
+        db.commit()
+        boutique = industry.open_boutique(db, "luna-owner", name="Luna Rail")
+        industry.add_boutique_partner(
+            db, "luna-owner", boutique["boutique_id"],
+            partner_id="luna-partner", share_percent=30,
+        )
+
+        owned = asyncio.run(execute_tool("get_my_businesses", "luna-owner", db, {}))
+        assert owned.ok is True, owned.error
+        assert owned.data["owned"][0]["role"] == "owner"
+        assert owned.data["owned"][0]["share_percent"] == 70
+        assert owned.data["partnered"] == []
+
+        partnered = asyncio.run(execute_tool("get_my_businesses", "luna-partner", db, {}))
+        assert partnered.ok is True, partnered.error
+        assert partnered.data["partnered"][0]["role"] == "partner"
+        assert partnered.data["partnered"][0]["share_percent"] == 30
+
+        reputation = asyncio.run(execute_tool("get_reputation", "luna-owner", db, {}))
+        assert reputation.ok is True, reputation.error
+        assert reputation.data["tier"]["key"] == "newcomer"
+        assert reputation.data["perks"]["wholesale_discount_percent"] == 0
+        assert "breakdown" in reputation.data
+    finally:
+        db.close()
+
+
+def test_chat_routes_reputation_and_business_questions_to_tools():
+    from app.luna.chat_actions import detect_chat_tool
+
+    assert detect_chat_tool("what is my reputation?")["tool"] == "get_reputation"
+    assert detect_chat_tool("show my business report")["tool"] == "get_my_businesses"
+    assert detect_chat_tool("open my boutique")["tool"] == "get_my_businesses"

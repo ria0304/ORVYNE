@@ -719,6 +719,11 @@ def list_boutiques(
     return {"success": True, "boutiques": fashion_industry.list_boutiques(db, owner_id=owner_id, destination_id=destination_id, limit=limit)}
 
 
+@router.get("/boutiques/mine", summary="Boutiques you own or partner in")
+def my_boutiques(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, **fashion_industry.list_my_boutiques(db, auth_user_id)}
+
+
 @router.get("/boutiques/{boutique_id}", summary="One boutique")
 def get_boutique(boutique_id: str, db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, "boutique": fashion_industry.get_boutique(db, boutique_id)}

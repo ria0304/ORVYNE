@@ -171,6 +171,43 @@ def get_boutique(db: Session, boutique_id: str) -> Dict[str, Any]:
     return _boutique_payload(_boutique_row(db, boutique_id))
 
 
+def list_my_boutiques(db: Session, user_id: str) -> Dict[str, Any]:
+    """Every boutique the player owns or partners in, with role and share.
+
+    Partner entries live in a JSON list on the boutique; the population of
+    boutiques is small (each player can run at most ``MAX_BOUTIQUES``), so this
+    filters in Python rather than relying on database-specific JSON operators.
+    """
+    rows = (
+        db.query(database.FashionBoutique)
+        .order_by(database.FashionBoutique.reputation.desc(), database.FashionBoutique.boutique_id.asc())
+        .all()
+    )
+    owned: List[Dict[str, Any]] = []
+    partnered: List[Dict[str, Any]] = []
+    for row in rows:
+        partner = next(
+            (entry for entry in (row.partners or []) if str(entry.get("user_id")) == str(user_id)),
+            None,
+        )
+        if row.owner_id == user_id:
+            partner_share = sum(int(entry.get("share_percent") or 0) for entry in (row.partners or []))
+            owned.append({**_boutique_payload(row), "role": "owner", "share_percent": max(0, 100 - partner_share)})
+        elif partner is not None:
+            partnered.append({**_boutique_payload(row), "role": "partner", "share_percent": int(partner.get("share_percent") or 0)})
+    rep = reputation.reputation_for(db, user_id)
+    return {
+        "user_id": user_id,
+        "reputation": {
+            "score": rep["score"], "tier": rep["tier"]["key"],
+            "tier_name": rep["tier"]["name"], "perks": rep["perks"],
+        },
+        "owned": owned,
+        "partnered": partnered,
+        "total": len(owned) + len(partnered),
+    }
+
+
 def stock_boutique(
     db: Session,
     user_id: str,

@@ -258,6 +258,10 @@ def detect_chat_tool(message: str, context: dict[str, Any] | None = None) -> dic
         if re.search(rf"\b(who is|tell me about|what does|where is)\b.*\b{name}\b", text):
             return {"tool": "get_npc", "args": {"npc_id": npc_id}}
 
+    if re.search(r"\b(reputation|standing|leaderboard rank)\b", text):
+        return {"tool": "get_reputation"}
+    if re.search(r"\b(my|our)\s+(boutiques?|businesses?|shops?)\b", text) or re.search(r"\bbusiness (report|overview)\b", text):
+        return {"tool": "get_my_businesses"}
     if re.search(r"\b(my|the)\s+(looks|saved looks|saved outfits)\b", text) or re.search(r"\bshow me my looks\b", text):
         return {"tool": "get_looks"}
     if re.search(r"\b(wardrobe|clothes|closet)\b", text):

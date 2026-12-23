@@ -941,6 +941,7 @@ def test_restart_after_outbox_pruning_does_not_skip_reused_event_ids(db_session)
         ws = FakeSocket()
         await hub.join("user-one", ws, scope="mall")
         await hub.publish({"type": "chat", "user_id": "user-two", "text": "old"}, scope="mall", kind="chat")
+        await hub.publish({"type": "chat", "user_id": "user-two", "text": "older"}, scope="mall", kind="chat")
 
         bridge = presence.PresenceBridge(hub, store, delivery_id="journal-1", heartbeat_interval=10 ** 9)
         bridge._cursor = 0

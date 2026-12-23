@@ -692,6 +692,27 @@ def test_boutique_partner_api_shares_revenue_and_enforces_owner_controls(client:
     assert removed.json()["boutique"]["partners"] == []
 
 
+def test_boutique_mine_lists_owned_and_partnered_shops(client: TestClient):
+    owner = hdrs("mine-owner")
+    partner = hdrs("mine-partner")
+    boutique = client.post("/api/fashion/boutiques", headers=owner, json={
+        "name": "Mine Rail", "kind": "clothing",
+    }).json()["boutique"]
+    boutique_id = boutique["boutique_id"]
+    assert client.post(f"/api/fashion/boutiques/{boutique_id}/partners", headers=owner, json={
+        "user_id": "mine-partner", "share_percent": 20,
+    }).status_code == 200
+
+    owner_view = client.get("/api/fashion/boutiques/mine", headers=owner)
+    assert owner_view.status_code == 200, owner_view.text
+    assert owner_view.json()["owned"][0]["boutique_id"] == boutique_id
+    assert owner_view.json()["owned"][0]["share_percent"] == 80
+    partner_view = client.get("/api/fashion/boutiques/mine", headers=partner)
+    assert partner_view.status_code == 200, partner_view.text
+    assert partner_view.json()["partnered"][0]["share_percent"] == 20
+    assert client.get("/api/fashion/boutiques/mine").status_code == 401
+
+
 def test_marketplace_resale_bids_commission_history_wishlist_and_report(client: TestClient):
     seller = hdrs("mk-seller")
     buyer = hdrs("mk-buyer")

@@ -53,7 +53,7 @@ class ToolSpec(BaseModel):
     description: str
     input_schema: dict[str, Any]
     permission: ToolPermission
-    category: str  # wardrobe | home | world | inventory | crafting | jewellery | tryon | npc | memory | action
+    category: str  # wardrobe | home | world | inventory | crafting | jewellery | tryon | npc | memory | economy | action
 
 
 # ── Persistent confirmation records ───────────────────────────────────────
@@ -371,6 +371,28 @@ async def _tool_get_careers(user_id: str, db, args: dict[str, Any], wya_token: O
             ],
         },
     )
+
+
+async def _tool_get_reputation(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from .. import reputation
+    payload = reputation.reputation_for(db, user_id)
+    return ToolResult(
+        ok=True,
+        tool="get_reputation",
+        data={
+            "score": payload["score"],
+            "tier": payload["tier"],
+            "perks": payload["perks"],
+            "breakdown": payload["breakdown"],
+            "leaderboard_rank": reputation.rank_for(db, user_id),
+        },
+    )
+
+
+async def _tool_get_my_businesses(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from ..fashion.industry import boutiques
+    payload = boutiques.list_my_boutiques(db, user_id)
+    return ToolResult(ok=True, tool="get_my_businesses", data=payload)
 
 
 async def _tool_get_daily_briefing(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
@@ -1199,6 +1221,28 @@ _read_only_tools = [
             category="home",
         ),
         _tool_get_careers,
+    ),
+    (
+        "get_reputation",
+        ToolSpec(
+            name="get_reputation",
+            description="Retrieve the user's cross-system reputation score, tier progression, breakdown, unlocked perks and leaderboard rank.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="economy",
+        ),
+        _tool_get_reputation,
+    ),
+    (
+        "get_my_businesses",
+        ToolSpec(
+            name="get_my_businesses",
+            description="Retrieve boutiques the user owns or partners in, including role, revenue share, stock, sales and reputation perks.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="economy",
+        ),
+        _tool_get_my_businesses,
     ),
     (
         "get_daily_briefing",

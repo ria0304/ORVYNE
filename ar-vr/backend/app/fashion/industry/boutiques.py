@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ... import database, mall
+from ... import database, mall, reputation
 from ...services import inventory_service
 from ..common import (
     MAX_BOUTIQUES,
@@ -50,6 +50,18 @@ SUPPLY_CATALOG: Dict[str, Dict[str, Any]] = {
         "item_id": "supply:cashmere-scarf", "name": "Wholesale cashmere scarf", "category": "accessory",
         "supplier_id": "velaris-textiles", "unit_cost": 24, "suggested_price": 62,
         "appearance": {"category": "accessory", "material": "cashmere"},
+    },
+    "atelier-coat": {
+        "item_id": "supply:atelier-coat", "name": "Atelier wholesale coat", "category": "outerwear",
+        "supplier_id": "lane-atelier", "unit_cost": 120, "suggested_price": 290,
+        "min_tier": "connector",
+        "appearance": {"category": "outerwear", "fabric": "wool", "fit": "tailored"},
+    },
+    "runway-gown": {
+        "item_id": "supply:runway-gown", "name": "Runway wholesale gown", "category": "dress",
+        "supplier_id": "velaris-atelier", "unit_cost": 210, "suggested_price": 520,
+        "min_tier": "patron",
+        "appearance": {"category": "dress", "fabric": "silk", "occasion": "formal"},
     },
 }
 
@@ -340,8 +352,18 @@ def place_supply_order(
     entry = SUPPLY_CATALOG.get(key)
     if entry is None:
         raise FashionSystemError(422, f"Unknown supply sku. Choose one of: {', '.join(SUPPLY_CATALOG)}")
+    rep = reputation.reputation_for(db, user_id)
+    tier_key = rep["tier"]["key"]
+    required_tier = entry.get("min_tier")
+    if required_tier and reputation.tier_rank(tier_key) < reputation.tier_rank(required_tier):
+        raise FashionSystemError(
+            403,
+            f"{entry['name']} unlocks at {required_tier} reputation tier (you are {tier_key}).",
+        )
+    discount_percent = int(rep["perks"]["wholesale_discount_percent"])
     amount = bounded_int(qty, 1, 1, 50)
-    total_cost = int(entry["unit_cost"]) * amount
+    gross_cost = int(entry["unit_cost"]) * amount
+    total_cost = (gross_cost * (100 - discount_percent) + 50) // 100
     stock = list(row.stock or [])
     existing = next((item for item in stock if item.get("item_id") == entry["item_id"]), None)
     if existing is None and len(stock) >= 200:
@@ -389,6 +411,9 @@ def place_supply_order(
         "order": _supply_order_payload(order),
         "boutique": _boutique_payload(row),
         "paid": total_cost,
+        "list_cost": gross_cost,
+        "discount_percent": discount_percent,
+        "reputation_tier": tier_key,
     }
 
 

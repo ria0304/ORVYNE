@@ -492,6 +492,10 @@ class ActivityMixin:
             activity.state = "complete"
             activity.completed_at = time.time()
             activity.updated_at = activity.completed_at
+            if not self._persist_activity(activity):
+                # Another worker completed (or advanced) this activity first:
+                # exactly one finisher wins, so rewards and broadcasts fire once.
+                return None, "not_active", False
             payload = self._activity_payload(activity)
             self._activities.pop(safe_id, None)
             self._delete_stored_activity(safe_id)

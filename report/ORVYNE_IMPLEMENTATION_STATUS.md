@@ -15,9 +15,11 @@
 | OpenAPI contract | Green | `scripts/export_openapi.py` produced **683 paths / 766 ops**; contract file regenerated |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
 | Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (683 paths / 766 ops) |
+| Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
 | Multiplayer lease failover | Green | Heartbeats/state renew gateway leases; orphaned instance leases are recovered by CAS on enter/startup; `tests/test_multiplayer_instances.py` 22 passed |
+| NPC population sweep | Green | Bounded multi-batch daily tick pages through due NPCs with leases, heap ranking and time caps; `tests/test_npc_runtime.py` 32 passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); `tests/test_reputation.py` 3 passed |
 | Relationship progression | Green | Durable player-to-player tiers and breakdown (`/api/social/relationships/me`, `/{user_id}`), surfaced on friends/public profiles and in the Friends drawer; `tests/test_relationships.py` 3 passed |

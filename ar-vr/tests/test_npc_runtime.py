@@ -376,6 +376,51 @@ def test_background_tick_job_is_registered_and_budgeted(db_session):
     assert outcome["simulated"] == 2
 
 
+def test_npc_tick_batches_page_through_a_larger_population(db_session):
+    for index in range(8):
+        npc_life.load_or_create(db_session, f"crowd-{index}")
+    db_session.commit()
+
+    first = npc_runtime.run_npc_tick(
+        db_session, "gateway-a", now=100.0, budget=2, max_batches=2,
+    )
+    assert first["batches"] == 2
+    assert len(first["selected"]) == 4
+    assert first["simulated"] == 4
+    assert first["remaining_due"] == 4
+
+    second = npc_runtime.run_npc_tick(
+        db_session, "gateway-a", now=100.0, budget=2, max_batches=4,
+    )
+    assert second["simulated"] == 4
+    assert second["remaining_due"] == 0
+    advanced = {
+        row.npc_id: row.simulated_until
+        for row in db_session.query(npc_life.database.NpcLifeState).all()
+    }
+    assert set(advanced) == {f"crowd-{index}" for index in range(8)}
+    assert all(value == 100.0 for value in advanced.values())
+
+
+def test_npc_tick_time_and_batch_bounds_stop_the_sweep(db_session):
+    for index in range(6):
+        npc_life.load_or_create(db_session, f"bounded-{index}")
+    db_session.commit()
+
+    outcome = npc_runtime.run_npc_tick(
+        db_session, "gateway-a", now=100.0, budget=1, max_batches=2,
+    )
+    assert outcome["batches"] == 2
+    assert outcome["simulated"] == 2
+    assert outcome["remaining_due"] == 4
+
+    zero_time = npc_runtime.run_npc_tick(
+        db_session, "gateway-a", now=100.0, budget=2, max_batches=8, max_seconds=0.0,
+    )
+    assert zero_time["batches"] == 0
+    assert zero_time["simulated"] == 0
+
+
 def test_single_npc_tick_job_advances_by_requested_hours(db_session):
     from app import job_worker
 

@@ -904,3 +904,31 @@ def test_bridge_records_outbox_gauges(db_session):
         assert metrics.METRICS.get_gauge("orvyne_presence_dead_letter_events") == 0
 
     asyncio.run(scenario())
+
+
+def test_finishing_an_activity_twice_across_workers_completes_once(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        for hub, user_id in ((hub_a, "host"), (hub_b, "guest")):
+            await hub.join(user_id, FakeSocket(), scope="mall")
+            await hub.update(user_id, player_payload(user_id, x=0))
+
+        started, error = await hub_a.start_activity("host", "dance_circle", "mall")
+        assert error is None
+        activity_id = started["activity_id"]
+        await hub_b.join_activity("guest", activity_id)
+
+        first, first_error, first_changed = await hub_a.finish_activity("host", activity_id)
+        assert first_error is None and first_changed is True
+        assert first["state"] == "complete"
+
+        # hub_b still holds its pre-finish copy; the store row is already gone,
+        # so it must not complete (or reward) the same activity a second time.
+        second, second_error, second_changed = await hub_b.finish_activity("guest", activity_id)
+        assert second is None
+        assert second_error == "not_active"
+        assert second_changed is False
+
+    asyncio.run(scenario())

@@ -103,7 +103,10 @@ async def lifespan(_: FastAPI):
             _jw.submit_job(
                 recovery_db,
                 job_type=npc_runtime.NPC_TICK_JOB,
-                payload={},
+                payload={
+                    "max_batches": npc_runtime.NPC_TICK_MAX_BATCHES,
+                    "max_seconds": npc_runtime.NPC_TICK_MAX_SECONDS,
+                },
                 idempotency_key=f"npc-tick:{time.strftime('%Y-%m-%d')}",
             )
         finally:

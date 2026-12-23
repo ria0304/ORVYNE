@@ -134,3 +134,66 @@ def test_reputation_leaderboard_orders_scores_and_hides_blocked(client: TestClie
     hidden = client.get("/api/social/reputation/leaderboard?limit=10", headers=h_low).json()["leaderboard"]
     assert [row["user_id"] for row in hidden] == [low]
     assert client.get(f"/api/social/reputation/{high}", headers=h_low).status_code == 404
+
+
+def test_reputation_leaderboard_uses_bounded_queries_and_matches_single_breakdown(client: TestClient):
+    from app import reputation
+    from sqlalchemy import event
+
+    db = database.get_db_session()
+    try:
+        for index in range(25):
+            user_id = f"rep-bulk-{index:02d}"
+            db.add(database.Account(
+                id=user_id, email=f"{user_id}@example.invalid", full_name=f"Bulk {index}",
+                username=user_id, password_hash="x",
+            ))
+            db.add(database.UserProfile(user_id=user_id, display_name=f"Bulk {index}"))
+        for index in range(5):
+            owner = f"rep-bulk-{index:02d}"
+            community_id = f"rep-bulk-community-{index:02d}"
+            db.add(database.Communities(community_id=community_id, owner_id=owner, name=f"Circle {index}"))
+            db.add(database.CommunityPosts(
+                post_id=f"rep-bulk-post-{index:02d}", community_id=community_id,
+                user_id=owner, body="hello",
+            ))
+        db.commit()
+
+        selects: list[str] = []
+
+        def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("SELECT"):
+                selects.append(statement)
+
+        event.listen(database.engine, "before_cursor_execute", before_cursor_execute)
+        try:
+            rows = reputation.leaderboard(db, limit=50)
+        finally:
+            event.remove(database.engine, "before_cursor_execute", before_cursor_execute)
+
+        assert len(rows) == 5
+        assert len(selects) <= 20
+        for row in rows:
+            single = reputation.reputation_for(db, row["user_id"])
+            assert row["score"] == single["score"]
+            assert row["tier"] == single["tier"]["key"]
+            assert row["display_name"] == single["display_name"]
+    finally:
+        db.close()
+
+
+def test_reputation_perks_are_tier_gated(client: TestClient):
+    from app import reputation
+
+    assert reputation.perks_for_tier("newcomer") == {
+        "wholesale_discount_percent": 0,
+        "premium_supply_access": False,
+        "export_market_access": False,
+    }
+    assert reputation.perks_for_tier("connector")["wholesale_discount_percent"] == 5
+    assert reputation.perks_for_tier("connector")["premium_supply_access"] is True
+    assert reputation.perks_for_tier("icon")["wholesale_discount_percent"] == 20
+    h = headers("rep-perk-newcomer")
+    body = client.get("/api/social/reputation/me", headers=h).json()
+    assert body["perks"]["wholesale_discount_percent"] == 0
+    assert body["perks"]["premium_supply_access"] is False

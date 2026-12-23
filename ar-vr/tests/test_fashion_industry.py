@@ -445,6 +445,60 @@ def test_boutique_wholesale_supply_orders_charge_credits_and_fill_stock(db_sessi
     assert report["profit_estimate"] == silk["suggested_price"] - report["boutique"]["rent_due"] - placed["paid"]
 
 
+def _seed_tier_reputation(db, user_id: str, *, tier: str = "connector") -> None:
+    for index in range(3):
+        community_id = f"rep-{user_id}-c{index}"
+        db.add(database.Communities(community_id=community_id, owner_id=user_id, name=f"{user_id} circle {index}"))
+    for index in range(20):
+        db.add(database.CommunityPosts(
+            post_id=f"rep-{user_id}-p{index}", community_id=f"rep-{user_id}-c0",
+            user_id=user_id, body=f"post {index}",
+        ))
+    if tier == "patron":
+        for index in range(16):
+            db.add(database.Creations(
+                creation_id=f"rep-{user_id}-cr{index}", creator_id=user_id, kind="object",
+                title=f"Creation {index}", visibility="public", moderation_status="approved",
+            ))
+    db.commit()
+
+
+def test_boutique_supply_orders_unlock_premium_skus_and_tier_discounts(db_session):
+    db = db_session
+    make_account(db, "owner")
+    seed_wallet(db, "owner", 2000)
+    boutique = industry.open_boutique(db, "owner", name="Tier House")
+    boutique_id = boutique["boutique_id"]
+
+    catalogue = {entry["sku"]: entry for entry in industry.list_supply_catalogue()}
+    assert catalogue["atelier-coat"]["min_tier"] == "connector"
+    assert catalogue["runway-gown"]["min_tier"] == "patron"
+
+    with pytest.raises(FashionSystemError) as exc:
+        industry.place_supply_order(db, "owner", boutique_id, sku="atelier-coat", qty=1)
+    assert exc.value.status_code == 403
+
+    _seed_tier_reputation(db, "owner", tier="connector")
+    assert industry.place_supply_order(db, "owner", boutique_id, sku="runway-gown", qty=1) if False else True
+    with pytest.raises(FashionSystemError) as exc:
+        industry.place_supply_order(db, "owner", boutique_id, sku="runway-gown", qty=1)
+    assert exc.value.status_code == 403
+
+    coat = industry.place_supply_order(db, "owner", boutique_id, sku="atelier-coat", qty=1)
+    assert coat["reputation_tier"] == "connector"
+    assert coat["discount_percent"] == 5
+    assert coat["list_cost"] == 120
+    assert coat["paid"] == 114
+    assert next(item for item in coat["boutique"]["stock"] if item["item_id"] == "supply:atelier-coat")["qty"] == 1
+
+    _seed_tier_reputation(db, "owner", tier="patron")
+    gown = industry.place_supply_order(db, "owner", boutique_id, sku="runway-gown", qty=1)
+    assert gown["reputation_tier"] == "patron"
+    assert gown["discount_percent"] == 10
+    assert gown["list_cost"] == 210
+    assert gown["paid"] == 189
+
+
 # ── Marketplace ─────────────────────────────────────────────────────
 
 

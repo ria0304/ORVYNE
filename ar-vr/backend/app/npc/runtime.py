@@ -18,6 +18,7 @@ No wall-clock dependency leaks into the simulation: leases take an explicit
 from __future__ import annotations
 
 import hashlib
+import heapq
 import os
 import socket
 import time
@@ -33,6 +34,8 @@ DEFAULT_LEASE_SECONDS = 30.0
 MAX_IDEMPOTENT_KEYS = 50
 NPC_TICK_JOB = "npc_tick_sweep"
 NPC_TICK_SCAN_LIMIT = 200
+NPC_TICK_MAX_BATCHES = int(os.getenv("ORVYNE_NPC_TICK_MAX_BATCHES", "32"))
+NPC_TICK_MAX_SECONDS = float(os.getenv("ORVYNE_NPC_TICK_MAX_SECONDS", "10"))
 
 
 # ── Ownership leases ───────────────────────────────────────────────────
@@ -182,16 +185,23 @@ def adaptive_interval(importance: float, *, base_hours: float = 1.0) -> float:
 
 
 def plan_tick(states: Sequence[Any], *, now: float, budget: int = 8) -> List[str]:
-    """Rank NPCs by importance and staleness, then take the budget."""
+    """Rank NPCs by importance and staleness, then take the budget.
+
+    Uses a bounded heap selection (O(n log k)) instead of sorting the whole
+    population, and only keeps the top ``budget`` ids in memory.
+    """
+    requested = max(0, int(budget))
+    if requested == 0:
+        return []
     ranked: List[tuple] = []
     for state in states:
         importance = importance_score(state)
         stale = max(0.0, float(now) - float(state.simulated_until or 0.0))
         interval = max(0.25, adaptive_interval(importance))
         score = importance + min(1.0, stale / interval)
-        ranked.append((round(score, 6), str(state.npc_id)))
-    ranked.sort(key=lambda item: (-item[0], item[1]))
-    return [npc_id for _, npc_id in ranked[: max(0, int(budget))]]
+        ranked.append((-round(score, 6), str(state.npc_id)))
+    best = heapq.nsmallest(requested, ranked)
+    return [npc_id for _, npc_id in best]
 
 
 def simulate_batch(
@@ -231,6 +241,7 @@ def simulate_with_lease(
     weather: str = "clear",
     daily_hook: Optional[Callable[[Any, float], None]] = None,
     ttl: float = DEFAULT_LEASE_SECONDS,
+    state: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Lease-guarded simulation: exactly one gateway advances an NPC at a time.
 
@@ -242,7 +253,8 @@ def simulate_with_lease(
     if not lease["acquired"]:
         return {"simulated": False, "reason": lease["reason"], "owner": lease["owner"]}
     try:
-        state = npc_life.load_or_create(db, npc_id)
+        if state is None or str(getattr(state, "npc_id", "")) != str(npc_id):
+            state = npc_life.load_or_create(db, npc_id)
         outcome = npc_life.simulate(state, now=game_time, weather=weather, daily_hook=daily_hook)
         version = npc_life.save(db, state)
         db.commit()
@@ -273,35 +285,75 @@ def run_npc_tick(
     budget: int = 8,
     weather: str = "clear",
     scan_limit: int = NPC_TICK_SCAN_LIMIT,
+    max_batches: int = 1,
+    max_seconds: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Advance a bounded, importance-ranked slice of the NPC population.
+    """Advance a bounded, importance-ranked sweep of the NPC population.
 
-    Every selected NPC is simulated under its gateway lease, so several
-    gateways can run this tick concurrently without ever double-advancing one
-    NPC. Stalest NPCs are scanned first and the per-tick budget keeps the cost
-    bounded as the population grows.
+    Each batch reads only the stalest ``scan_limit`` rows that are actually
+    due (``simulated_until < now``), ranks them with a bounded heap, and
+    simulates at most ``budget`` under gateway leases. Simulated rows move to
+    ``simulated_until == now``, so the next batch naturally pages to the next
+    unprocessed NPCs without loading the whole population at once. ``budget``
+    bounds one transaction burst; ``max_batches`` / ``max_seconds`` bound the
+    whole sweep (the daily job requests multiple batches so a population
+    larger than one scan window still advances in a single sweep).
     """
     moment = _epoch(now)
-    states = (
-        db.query(database.NpcLifeState)
-        .order_by(database.NpcLifeState.simulated_until.asc())
-        .limit(max(1, int(scan_limit)))
-        .all()
-    )
-    selected = plan_tick(states, now=moment, budget=budget)
+    started = time.perf_counter()
+    batch_limit = max(1, int(max_batches))
     results: List[Dict[str, Any]] = []
-    for npc_id in selected:
-        outcome = simulate_with_lease(
-            db, npc_id, gateway_id, game_time=moment, now=moment, weather=weather,
+    selected: List[str] = []
+    batches = 0
+    attempted: set[str] = set()
+    for _ in range(batch_limit):
+        if max_seconds is not None and (time.perf_counter() - started) >= max(0.0, float(max_seconds)):
+            break
+        states = (
+            db.query(database.NpcLifeState)
+            .filter(database.NpcLifeState.simulated_until < moment)
+            .order_by(database.NpcLifeState.simulated_until.asc())
+            .limit(max(1, int(scan_limit)))
+            .all()
         )
-        results.append({"npc_id": npc_id, **outcome})
+        candidates = [state for state in states if str(state.npc_id) not in attempted]
+        if not candidates:
+            break
+        batch_selected = plan_tick(candidates, now=moment, budget=budget)
+        if not batch_selected:
+            break
+        batches += 1
+        by_id = {str(state.npc_id): state for state in candidates}
+        for npc_id in batch_selected:
+            attempted.add(npc_id)
+            selected.append(npc_id)
+            outcome = simulate_with_lease(
+                db,
+                npc_id,
+                gateway_id,
+                game_time=moment,
+                now=moment,
+                weather=weather,
+                state=by_id.get(npc_id),
+            )
+            results.append({"npc_id": npc_id, **outcome})
+        if max_seconds is not None and (time.perf_counter() - started) >= max(0.0, float(max_seconds)):
+            break
     simulated = sum(1 for row in results if row.get("simulated"))
+    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
     return {
         "now": moment,
         "gateway": gateway_id,
         "selected": selected,
         "simulated": simulated,
         "skipped": len(results) - simulated,
+        "batches": batches,
+        "remaining_due": (
+            db.query(database.NpcLifeState)
+            .filter(database.NpcLifeState.simulated_until < moment)
+            .count()
+        ),
+        "elapsed_ms": elapsed_ms,
         "results": results,
     }
 
@@ -316,6 +368,8 @@ def handle_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         now=payload.get("now"),
         budget=int(payload.get("budget") or 8),
         weather=str(payload.get("weather") or "clear"),
+        max_batches=int(payload.get("max_batches") or 1),
+        max_seconds=payload.get("max_seconds"),
     )
 
 

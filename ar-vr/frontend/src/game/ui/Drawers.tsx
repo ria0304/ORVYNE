@@ -15,6 +15,7 @@ import { CoopStudioPanel } from './CoopStudioPanel'
 import { StoriesPanel } from './StoriesPanel'
 import { CommissionsSection, DailyMuseSection, DailyWeeklySection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
 import { PetSection } from './SocialPanel'
+import { SharedRidesSection } from './SharedRidesSection'
 import { LANE_MISSION_LOCATIONS, metersBetween } from '../state/mission'
 import { trendForDay } from '../world/trend'
 import type { EffectiveTier, QualityTier } from '../world/quality'
@@ -635,6 +636,7 @@ export function Drawers(props: Props) {
               presence={props.presence}
             />
             <PetSection onSay={onSay} onPetChanged={next => props.onPetChanged?.(next)} />
+            <SharedRidesSection playerPos={props.playerPos} />
             <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />
           </>
         )}

@@ -46,6 +46,11 @@ export interface VehicleSessionInfo {
   capacity?: number
   status?: string
   role?: 'driver' | 'passenger' | null
+  seats?: Record<string, number>
+  seat?: number | null
+  parking_zone?: string | null
+  park_valid?: boolean
+  updated_at?: string | null
 }
 
 export interface GameGateway {
@@ -145,8 +150,9 @@ export interface GameGateway {
     trends: typeof echoesApi.loadEchoTrends
     report: typeof echoesApi.reportEcho
   }
-  /** Personal cruiser driver session (server-persisted across devices). */
+  /** Personal cruiser driver session + shared world fleet seating. */
   vehicles: {
+    listShared(activeOnly?: boolean): Promise<VehicleSessionInfo[]>
     getSession(vehicleId?: string): Promise<VehicleSessionInfo | null>
     postSession(
       action: 'enter' | 'exit' | 'heartbeat' | 'release',
@@ -416,6 +422,11 @@ export function createGameGateway(): GameGateway {
       report: echoesApi.reportEcho,
     },
     vehicles: {
+      async listShared(activeOnly = false) {
+        const query = activeOnly ? '?active_only=true' : ''
+        const raw = await api<{ vehicles?: VehicleSessionInfo[] }>(`/api/vehicles${query}`)
+        return raw.vehicles ?? []
+      },
       async getSession(vehicleId = 'personal-cruiser') {
         const raw = await api<{ session?: VehicleSessionInfo }>(
           `/api/vehicles/${encodeURIComponent(vehicleId)}/session`,

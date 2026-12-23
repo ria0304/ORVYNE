@@ -18,7 +18,7 @@ Merge strategy:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Set
 
 
 def _room_key(room: Dict[str, Any]) -> str:
@@ -58,7 +58,7 @@ def _merge_rooms(
     merged: List[Dict[str, Any]] = []
 
     # Rooms only in base (other didn't touch them)
-    for key, room in base_by_key.items():
+    for room in base_by_key.values():
         merged.append(room)
 
     # Rooms in other (possibly also in base)
@@ -68,7 +68,6 @@ def _merge_rooms(
             merged.append(room)
         else:
             # Room exists in both — LWW by revision
-            base_room = base_by_key[key]
             if other_rev > base_rev:
                 # Other's version wins
                 merged.append(room)

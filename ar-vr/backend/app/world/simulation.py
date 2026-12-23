@@ -128,10 +128,14 @@ def event_for(user_id: str, day_index: int, season: str) -> Dict[str, Any]:
 class WorldSimulation:
     """Per-user living-world simulation backed by the authoritative clock."""
 
-    def __init__(self, db: Any, user_id: str = ""):
+    def __init__(self, db: Any, user_id: str = "", *, now: Optional[datetime] = None):
         self.db = db
         self.user_id = user_id or ""
+        self._now_override = _as_utc(now)
         self.state: Dict[str, Any] = self._refresh()
+
+    def _now(self) -> datetime:
+        return self._now_override or datetime.now(timezone.utc)
 
     # ── Persistence ────────────────────────────────────────────────────
 
@@ -158,7 +162,7 @@ class WorldSimulation:
         return self._day_hour(anchor, now)
 
     def _refresh(self) -> Dict[str, Any]:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         row = self._row()
         anchor = _as_utc(getattr(row, "game_clock_anchor_at", None)) or now
         row.game_clock_anchor_at = anchor

@@ -4,6 +4,31 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (multi-week world evolution drill)
+
+### What changed
+- **Injectable simulation clock** - `WorldSimulation` accepts an explicit `now` for deterministic drills while production still uses the real clock.
+- **14-day evolution drill** - a test advances two weeks of game time, runs every queued world-history job, snapshots the environment, deliberately corrupts the live world row, then restores from snapshot+history and asserts the exact weather/season/time and a consistent recovery report.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_world_history.py -q` -> 21 passed.
+- `python -m pytest ar-vr/tests/test_world_simulation.py ar-vr/tests/test_world_tick_loop.py ar-vr/tests/test_world_history_routes.py -q` -> 23 passed.
+
+---
+
+## 2026-12-23 (Luna vehicle tools)
+
+### What changed
+- **Fleet awareness** - read-only `get_vehicle` returns the personal cruiser state and shared vehicle sessions with driver, occupants, seats and parking state.
+- **Confirmed seat changes** - `set_vehicle_seat` enters or exits a shared vehicle only after confirmation; the server still decides the seat and promotes the next driver on exit.
+- **Chat routing** - shared-ride / "who is driving" questions resolve to the read-only tool.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_luna_world_actions.py -q` -> 15 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
 ## 2026-12-23 (Luna NPC business chat routing)
 
 ### What changed

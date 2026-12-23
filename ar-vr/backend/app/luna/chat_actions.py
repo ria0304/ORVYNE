@@ -260,6 +260,8 @@ def detect_chat_tool(message: str, context: dict[str, Any] | None = None) -> dic
 
     if re.search(r"\b(reputation|standing|leaderboard rank)\b", text):
         return {"tool": "get_reputation"}
+    if re.search(r"\b(shared ride|shared vehicle|car seats?|who is driving)\b", text):
+        return {"tool": "get_vehicle"}
     if re.search(r"\b(businesses?|shops?)\b", text) and re.search(r"\b(open|around|nearby|list|what|which|who)\b", text) and not re.search(r"\b(my|our)\b", text):
         return {"tool": "get_npc_businesses"}
     support = re.search(r"\b(support|patronize|patronise|tip|invest in)\b", text)

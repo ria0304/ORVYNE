@@ -433,6 +433,42 @@ async def _tool_patronize_npc_business(user_id: str, db, args: dict[str, Any], w
     return ToolResult(ok=True, tool="patronize_npc_business", data=outcome)
 
 
+async def _tool_get_vehicle(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from .. import vehicle_sessions
+    shared = vehicle_sessions.list_shared(db, user_id)["vehicles"]
+    personal_row = (
+        db.query(database.UserVehicleSessions)
+        .filter_by(user_id=user_id, vehicle_id="personal-cruiser")
+        .first()
+    )
+    personal = {
+        "vehicle_id": "personal-cruiser",
+        "parked": bool(personal_row.parked) if personal_row is not None else True,
+        "position": personal_row.position if personal_row is not None else None,
+        "yaw": float(personal_row.yaw or 0.0) if personal_row is not None else 0.0,
+    }
+    return ToolResult(ok=True, tool="get_vehicle", data={"personal": personal, "shared": shared[:20]})
+
+
+async def _tool_set_vehicle_seat(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from .. import vehicle_sessions
+    vehicle_id = str(args.get("vehicle_id") or "").strip()
+    action = str(args.get("action") or "enter").strip().lower()
+    if not vehicle_id:
+        return ToolResult(ok=False, tool="set_vehicle_seat", error="vehicle_id is required")
+    try:
+        if action == "enter":
+            result = vehicle_sessions.enter(db, vehicle_id, user_id)
+        elif action == "exit":
+            result = vehicle_sessions.exit_vehicle(db, vehicle_id, user_id, strict=False)
+        else:
+            return ToolResult(ok=False, tool="set_vehicle_seat", error="action must be enter or exit")
+    except vehicle_sessions.VehicleError as exc:
+        db.rollback()
+        return ToolResult(ok=False, tool="set_vehicle_seat", error=exc.detail)
+    return ToolResult(ok=True, tool="set_vehicle_seat", data=result)
+
+
 async def _tool_get_daily_briefing(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
     from . import briefing as luna_briefing
     briefing = luna_briefing.build_briefing(db, user_id)
@@ -1298,6 +1334,17 @@ _read_only_tools = [
         _tool_get_npc_businesses,
     ),
     (
+        "get_vehicle",
+        ToolSpec(
+            name="get_vehicle",
+            description="Read the user's personal cruiser state and the shared world vehicle fleet with seats and occupants.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="world",
+        ),
+        _tool_get_vehicle,
+    ),
+    (
         "get_daily_briefing",
         ToolSpec(
             name="get_daily_briefing",
@@ -1475,6 +1522,25 @@ _state_changing_tools = [
             category="economy",
         ),
         _tool_patronize_npc_business,
+    ),
+    (
+        "set_vehicle_seat",
+        ToolSpec(
+            name="set_vehicle_seat",
+            description="Enter or leave a seat in a shared world vehicle. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "vehicle_id": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "action": {"type": "string", "enum": ["enter", "exit"]},
+                },
+                "required": ["vehicle_id"],
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="world",
+        ),
+        _tool_set_vehicle_seat,
     ),
     (
         "travel_to",

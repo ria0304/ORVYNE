@@ -869,9 +869,6 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
         # merging for the common case of concurrent non-overlapping edits while
         # preserving the original 409 for truly conflicting changes.
         if body.base_revision is not None and body.base_revision != int(row.revision or 1):
-            base_rev = body.base_revision
-            current_rev = int(row.revision or 1)
-
             # Determine which rooms and furniture the editor is changing.
             # We look at which items in the body are new/modified compared to the
             # current state, and check whether the other editor also modified them.

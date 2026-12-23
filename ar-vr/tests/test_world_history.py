@@ -532,3 +532,56 @@ def test_maintenance_handler_runs_the_retention_pass(db_session):
     assert outcome["history_removed"] == 1
     assert outcome["retention_days"] == 30
     assert db_session.query(database.WorldStateHistory).filter_by(user_id="maint-user").count() == 1
+
+
+def test_multi_week_world_evolution_replays_and_restores(db_session):
+    from app.game.clock import DAY_SECONDS
+
+    user_id = "long-run-user"
+    anchor = datetime.now(timezone.utc)
+    row = _user_row(db_session, user_id)
+    row.game_clock_anchor_at = anchor
+    row.sim_last_at = anchor
+    db_session.commit()
+
+    state = None
+    for day in range(1, 15):
+        sim = world_simulation.WorldSimulation(
+            db_session, user_id, now=anchor + timedelta(seconds=DAY_SECONDS * day),
+        )
+        state = sim.advance_time()
+    assert state is not None
+    assert state["day_index"] >= 14
+
+    jobs = db_session.execute(
+        database.JOBS_TABLE.select()
+        .where(database.JOBS_TABLE.c.job_type == history.HISTORY_JOB)
+        .order_by(database.JOBS_TABLE.c.id.asc())
+    ).mappings().all()
+    assert len(jobs) >= 14
+    for job in jobs:
+        _run_job(db_session, dict(job))
+
+    world = _user_row(db_session, user_id)
+    saved = {
+        "weather": world.weather, "season": world.season,
+        "time_of_day": world.time_of_day,
+    }
+    snapshot = history.enqueue_snapshot(db_session, user_id, "environment", saved)
+    _run_job(db_session, snapshot)
+
+    world.weather = "storm"
+    world.season = "winter"
+    world.time_of_day = 0.99
+    db_session.commit()
+    before = history.recovery_report(db_session, user_id, "environment")
+    assert before["snapshot_found"] is True
+    assert before["matches_world_state"] is False
+
+    restored = history.restore_world_state(db_session, user_id, "environment")
+    assert restored["restored"] is True
+    assert restored["current_state"]["weather"] == saved["weather"]
+    assert restored["current_state"]["season"] == saved["season"]
+    assert restored["current_state"]["time_of_day"] == saved["time_of_day"]
+    after = history.recovery_report(db_session, user_id, "environment")
+    assert after["matches_world_state"] is True

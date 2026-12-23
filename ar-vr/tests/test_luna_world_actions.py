@@ -284,6 +284,7 @@ def test_chat_routes_reputation_and_business_questions_to_tools():
     assert detect_chat_tool("show my business report")["tool"] == "get_my_businesses"
     assert detect_chat_tool("open my boutique")["tool"] == "get_my_businesses"
     assert detect_chat_tool("what businesses are open?")["tool"] == "get_npc_businesses"
+    assert detect_chat_tool("who is driving the shared ride?")["tool"] == "get_vehicle"
     support = detect_chat_tool("support Juno's shop with 50 ORV")
     assert support["tool"] == "patronize_npc_business"
     assert support["args"] == {"npc_id": "juno", "amount": 50}
@@ -319,5 +320,27 @@ def test_luna_lists_and_patronizes_npc_businesses(monkeypatch, tmp_path):
         assert supported.data["npc_wallet_credits"] == 50
         assert mall.get_wallet(db, "luna-patron")["credits"] == 350
         assert mall.get_wallet(db, "juno")["credits"] == 50
+    finally:
+        db.close()
+
+
+def test_luna_reads_and_changes_shared_vehicle_seats(monkeypatch, tmp_path):
+    from app import vehicle_sessions
+
+    db = _db(monkeypatch, tmp_path)
+    try:
+        vehicle_sessions.enter(db, "lane-shuttle", "neighbour")
+        listed = asyncio.run(execute_tool("get_vehicle", "u", db, {}))
+        assert listed.ok is True, listed.error
+        shuttle = next(row for row in listed.data["shared"] if row["vehicle_id"] == "lane-shuttle")
+        assert shuttle["driver_user_id"] == "neighbour"
+
+        seated = _confirmed("set_vehicle_seat", "u", db, {"vehicle_id": "lane-shuttle", "action": "enter"})
+        assert seated.ok is True, seated.error
+        assert "u" in seated.data["session"]["occupants"]
+
+        left = _confirmed("set_vehicle_seat", "u", db, {"vehicle_id": "lane-shuttle", "action": "exit"})
+        assert left.ok is True, left.error
+        assert "u" not in left.data["session"]["occupants"]
     finally:
         db.close()

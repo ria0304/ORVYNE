@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .primitives import clamp
 
 MAX_RELATIONSHIP_HISTORY = 30
+MAX_RELATIONSHIP_MILESTONES = 20
 
 SOCIAL_EVENT_DELTAS: Dict[str, Tuple[float, float, float]] = {
     # (trust, respect, affection)
@@ -50,6 +51,7 @@ def _new_relationship(*, entity_type: str = "npc", category: str = "social") -> 
         "interactions": 0,
         "last_interaction": None,
         "history": [],
+        "milestones": [],
     }
 
 
@@ -99,6 +101,19 @@ def personality_compatibility(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return round(clamp(2.0 * similarity - 1.0, -1.0, 1.0), 4)
 
 
+def _record_milestone(record: Dict[str, Any], *, kind: str, now: float, event: str) -> None:
+    """Keep durable kind transitions separate from the bounded event history."""
+    if kind in ("stranger", "acquaintance"):
+        return
+    milestones = [entry for entry in (record.get("milestones") or []) if isinstance(entry, dict)]
+    if milestones and str(milestones[-1].get("kind")) == kind:
+        return
+    milestones.append({
+        "kind": kind, "day": round(float(now), 4), "event": str(event)[:80],
+    })
+    record["milestones"] = milestones[-MAX_RELATIONSHIP_MILESTONES:]
+
+
 def apply_social_event(
     state: Any,
     other_id: str,
@@ -135,6 +150,8 @@ def apply_social_event(
     record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
     previous_kind = str(record.get("kind", "stranger"))
     record["kind"] = relationship_kind(record)
+    if record["kind"] != previous_kind:
+        _record_milestone(record, kind=record["kind"], now=now, event=event)
     relationships = dict(state.relationships or {})
     relationships[other_id] = record
     state.relationships = relationships
@@ -165,6 +182,8 @@ def decay_relationships(state: Any, now: float, *, days_since: float = 1.0) -> L
                 updated[key] = round(max(target, value - step), 4)
         previous = str(updated.get("kind", "stranger"))
         updated["kind"] = relationship_kind(updated)
+        if updated["kind"] != previous:
+            _record_milestone(updated, kind=updated["kind"], now=now, event="drifted with time")
         relationships[other_id] = updated
         if updated["kind"] != previous:
             changes.append({"other_id": other_id, "from": previous, "to": updated["kind"], "day": round(now, 3)})
@@ -188,6 +207,7 @@ def social_network(state: Any) -> Dict[str, Any]:
             "trust": round(float(record.get("trust", 0.0)), 3),
             "affection": round(float(record.get("affection", 0.0)), 3),
             "respect": round(float(record.get("respect", 0.0)), 3),
+            "milestones": list(record.get("milestones") or [])[-3:],
         })
     people.sort(key=lambda item: (-(item["trust"] + item["affection"]), item["id"]))
     return {"counts": counts, "people": people[:20]}
@@ -213,3 +233,8 @@ def _current_intention(state: Any) -> Optional[Dict[str, Any]]:
     return npc_goals.current_intention(state)
 
 
+
+
+def relationship_milestones(state: Any, other_id: str) -> List[Dict[str, Any]]:
+    record = (state.relationships or {}).get(str(other_id)) or {}
+    return [dict(entry) for entry in (record.get("milestones") or []) if isinstance(entry, dict)]

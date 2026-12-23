@@ -14,6 +14,7 @@ from app.npc import habits as npc_habits
 from app.npc import hobbies as npc_hobbies
 from app.npc import life as npc_life
 from app.npc import reactions as npc_reactions
+from app.npc import relationships as npc_relationships
 
 
 def _npc(db, npc_id="lumi", **kwargs):
@@ -705,3 +706,28 @@ def test_hobby_choice_is_exposed_in_decisions(db_session):
         assert decision["hobby"] in npc_hobbies.HOBBIES
     else:
         assert decision["hobby"] is None
+
+
+def test_relationship_milestones_record_kind_transitions_once(db_session):
+    npc = _npc(db_session)
+    npc_life.apply_social_event(npc, "orin", "help", magnitude=5.0, now=1.0)
+    npc_life.apply_social_event(npc, "orin", "help", magnitude=5.0, now=2.0)
+    assert npc.relationships["orin"]["kind"] == "friend"
+    milestones = npc_relationships.relationship_milestones(npc, "orin")
+    assert milestones[-1]["kind"] == "friend"
+    count = len(milestones)
+
+    npc_life.apply_social_event(npc, "orin", "chat", magnitude=0.1, now=3.0)
+    assert len(npc_relationships.relationship_milestones(npc, "orin")) == count
+
+    npc_life.apply_social_event(npc, "orin", "betrayal", magnitude=5.0, now=4.0)
+    assert npc.relationships["orin"]["kind"] == "enemy"
+    milestones = npc_relationships.relationship_milestones(npc, "orin")
+    assert milestones[-1]["kind"] == "enemy"
+    count = len(milestones)
+    npc_life.apply_social_event(npc, "orin", "betrayal", magnitude=1.0, now=5.0)
+    assert len(npc_relationships.relationship_milestones(npc, "orin")) == count
+
+    network = npc_life.social_network(npc)
+    person = next(row for row in network["people"] if row["id"] == "orin")
+    assert person["milestones"][-1]["kind"] == "enemy"

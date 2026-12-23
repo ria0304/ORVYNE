@@ -54,24 +54,26 @@ Key frontend facts:
 
 ## 3. Gateway structure
 
+_Refreshed 2026-12-23 (the rest of this document is the 2026-12-11 snapshot)._
+
 ```mermaid
 flowchart LR
-    subgraph Gateway["FastAPI gateway (main.py 7,055 lines, 266 route decorators)"]
+    subgraph Gateway["FastAPI gateway (main.py 570 lines + routes/ 50 files)"]
         AUTH["auth.py - ORVYNE JWT"]
-        DOM["domain modules imported by main.py"]
-        ADAPTERS["services/ - batisse, wya, tryon, velaris, garment_geometry, health, http_client"]
-        PRES["presence.py hub + presence_store.py"]
-        PROG["progression_service.py"]
+        ROUTES["routes/ - one router per API area"]
+        DOM["domain packages<br/>world · npc · luna · fashion · presence · home"]
+        ADAPTERS["services/ - batisse, wya, tryon, velaris, ..."]
+        WORKER["job_worker - durable outbox jobs"]
     end
+    ROUTES --> DOM
     DOM --> ADAPTERS
-    DOM --> PROG
-    Gateway --> DB[("database.py - 78 tables")]
+    Gateway --> DB[("coordination DB<br/>194 tables across models/")]
+    WORKER --> DB
 ```
 
-- `main.py` imports 30+ modules and declares most endpoints inline.
-- `auth.py` owns `/api/auth/*` (4 router routes: register, login, me, logout).
-- Persistence: one `database.py` with 78 `__tablename__`s, SQLAlchemy declarative, additive migrations applied at startup (`_apply_additive_migrations`, `init_db`).
-- Alembic exists (`0001_coordination_baseline`, `0002_luna_proactive_state`) but the runtime migration path is the additive one.
+- `main.py` is now a slim application factory (lifespan, middleware, router registration); endpoint groups live under `routes/` (50 modules) and domain logic in packages such as `world/`, `npc/`, `luna/`, `fashion/`, `presence/` and `home/`.
+- `auth.py` owns `/api/auth/*`; `/api/health`, `/livez`, `/readyz` and `/metrics` live in `routes/meta.py`.
+- Persistence: the coordination database is modelled under `models/` (194 tables). Production uses the Alembic chain (`ar-vr/backend/alembic/versions`, through `0027`); development and tests keep `create_all` plus additive in-place migrations.
 
 ## 4. Domain modules in the gateway
 
@@ -103,10 +105,13 @@ flowchart LR
 
 ## 6. Multiplayer as it exists
 
-- `presence.py`: single-process WebSocket hub, server-validated and clamped payloads, public scope `mall` and private `home:<host>` (access-checked against visit sessions / policy / blocks).
-- `presence_store.py`: cross-process sessions + append-only event outbox in the coordination DB (verified by cross-process tests); Redis adapter exists but is unverified without a broker.
-- Shared activities (`dance_circle`, `fountain_photo`, `high_five`, `outfit_swaps`, `decorating_together`, `co_shopping`) are server-owned with membership and proximity checks, persisted as `ActivityEvents`.
-- Not present: shared object ownership/versioning, interest management, reconnection reconciliation, venue-scoped presence, authoritative movement validation beyond clamping.
+_Refreshed 2026-12-23 (the rest of this document is the 2026-12-11 snapshot)._
+
+- `presence/` package (hub, store, activity, sanitize, constants): WebSocket presence with server-validated payloads, speed/vehicle clamps, interest-radius filtering for movement updates, venue-scoped and home scopes, reconnect resume, party targeting and remote-player mirrors.
+- `presence/store.py`: shared sessions, an append-only event outbox and a per-consumer delivery journal (ack/retry/dead-letter); Redis is an optional session transport wrapped in a database fallback, and the database outbox stays authoritative.
+- Multi-gateway upkeep: heartbeats, unhealthy-instance detection, session takeover with lease rebalancing, id-reuse guards on resume, and a bounded send timeout that drops unresponsive consumers instead of stalling fan-out.
+- Shared activities are server-owned with membership/proximity checks and CAS-versioned state; exactly one worker wins completion. Parties, coordinated travel, lease-owned world instances and real-time collaborative studio/home editing sit on the same session layer.
+- Validated by two-process tests (presence, chat, activities, connection replacement), in-process two-hub tests (CAS, delivery journal, failover), and multi-player convergence tests; full movement sync between every scene remains incomplete.
 
 ## 7. AI surface
 

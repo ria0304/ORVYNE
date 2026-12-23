@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (NPC relationship milestones)
+
+### What changed
+- **Durable milestones** - each NPC relationship now stores kind transitions (`friend`, `close_friend`, `rival`, `enemy`) with the day and triggering event, capped at 20 entries. The raw event history stays bounded separately.
+- **No duplicates** - a milestone is written only when the derived kind actually changes; repeated events at the same kind do not append.
+- **Decay included** - neglected relationships that drift back to a colder kind record a "drifted with time" milestone.
+- **Read surface** - the relationship network includes the latest three milestones per person, and `relationships.relationship_milestones(state, other_id)` returns the full list.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_life.py -q` -> 62 passed.
+- `ruff check` on the changed module and test file clean.
+
+---
+
 ## 2026-12-23 (community events UI)
 
 ### What changed

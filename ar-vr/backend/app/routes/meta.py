@@ -98,6 +98,9 @@ def liveness() -> Dict[str, str]:
     return {"status": "ok"}
 
 
+_cached_redis_store: Any = None
+
+
 @router.get("/readyz", tags=["meta"], summary="Readiness probe (database and required dependencies)")
 def readiness(request: Request) -> Response:
     """Can this gateway serve traffic right now?
@@ -106,6 +109,7 @@ def readiness(request: Request) -> Response:
     checked when REDIS_URL is configured; if ORVYNE_REQUIRE_REDIS=true, a
     Redis outage also fails readiness (503) instead of degrading to DB fallback.
     """
+    global _cached_redis_store
     db = database.get_db_session()
     try:
         db.execute(text("SELECT 1"))
@@ -115,13 +119,14 @@ def readiness(request: Request) -> Response:
     finally:
         db.close()
 
-    from ..presence import store as presence_store
-
-    store_status = presence_store.presence_store_status()
-    redis_info = store_status.get("redis", {})
+    redis_url = os.getenv("REDIS_URL", "").strip()
     redis_state = "not_configured"
-    if redis_info.get("configured"):
-        redis_state = "ok" if redis_info.get("verified") else "unavailable"
+    if redis_url:
+        from ..presence import store as presence_store
+
+        if _cached_redis_store is None or _cached_redis_store.url != redis_url:
+            _cached_redis_store = presence_store.RedisPresenceStore(redis_url)
+        redis_state = "ok" if _cached_redis_store.verified() else "unavailable"
         require_redis = os.getenv("ORVYNE_REQUIRE_REDIS", "").strip().lower() in ("1", "true", "yes", "on")
         if require_redis and redis_state != "ok":
             return JSONResponse(

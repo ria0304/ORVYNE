@@ -5,7 +5,7 @@ import {
   applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
   studioPeerList, type StudioCollabState,
 } from '../../lib/studioCollab'
-import type { CareerProjectRow, CareerRow, CommissionRow, CommunityDetail, CommunityPostRow, CommunityRow } from '../net/socialApi'
+import type { CareerProjectRow, CareerRow, CommissionRow, CommunityDetail, CommunityEventRow, CommunityPostRow, CommunityProgress, CommunityRow } from '../net/socialApi'
 import {
   CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, creationSceneToFurniture,
   type CreationRow, type CreationSceneData, type DiscoveryRow, type ListingRow, type OwnedRow,
@@ -347,6 +347,12 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [communityDetail, setCommunityDetail] = useState<CommunityDetail | null>(null)
   const [communityPosts, setCommunityPosts] = useState<CommunityPostRow[]>([])
   const [communityPostBody, setCommunityPostBody] = useState('')
+  const [communityProgress, setCommunityProgress] = useState<CommunityProgress | null>(null)
+  const [communityEvents, setCommunityEvents] = useState<CommunityEventRow[]>([])
+  const [eventTitle, setEventTitle] = useState('')
+  const [eventKind, setEventKind] = useState('celebration')
+  const [eventStart, setEventStart] = useState('')
+  const [eventMax, setEventMax] = useState('')
   const [collections, setCollections] = useState<Array<{ collection_id: string; name: string; item_count: number }>>([])
   const [collectionName, setCollectionName] = useState('')
   const [pendingCollection, setPendingCollection] = useState<{ id: string; action: 'restore' | 'delete' } | null>(null)
@@ -423,6 +429,8 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     setSelectedCommunityId(id)
     gw.social.getCommunity(id).then(setCommunityDetail).catch(() => setCommunityDetail(null))
     gw.social.listCommunityPosts(id).then(setCommunityPosts).catch(() => setCommunityPosts([]))
+    gw.social.getCommunityProgress(id).then(setCommunityProgress).catch(() => setCommunityProgress(null))
+    gw.social.listCommunityEvents(id).then(setCommunityEvents).catch(() => setCommunityEvents([]))
   }
 
   const load = () => {
@@ -970,6 +978,13 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
           <p className="ory-note">
             {communityDetail.category ?? ''}{communityDetail.my_role ? ` · your role: ${communityDetail.my_role}` : ''}
           </p>
+          {communityProgress && (
+            <p className="ory-note">
+              Level {communityProgress.level} · {communityProgress.tier} · {communityProgress.xp} XP
+              {communityProgress.next_level_xp === null ? ' · top level' : ` · next at ${communityProgress.next_level_xp} XP`}
+              {' · '}{communityProgress.member_count} members · {communityProgress.post_count} posts · {communityProgress.event_count} events
+            </p>
+          )}
           <label className="ory-settings-row"><span>Community post body</span>
             <textarea value={communityPostBody} onChange={event => setCommunityPostBody(event.target.value)} rows={3} />
           </label>
@@ -993,6 +1008,81 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
               <p key={String(post.post_id)}>{post.author_name ? `${post.author_name}: ` : ''}{post.body}</p>
             ))}
           </div>
+          <h5>Events</h5>
+          <label className="ory-settings-row"><span>Event title</span>
+            <input value={eventTitle} onChange={event => setEventTitle(event.target.value)} maxLength={120} />
+          </label>
+          <label className="ory-settings-row"><span>Event kind</span>
+            <select value={eventKind} onChange={event => setEventKind(event.target.value)}>
+              {['celebration', 'festival', 'competition', 'challenge'].map(kind => <option key={kind} value={kind}>{kind}</option>)}
+            </select>
+          </label>
+          <label className="ory-settings-row"><span>Starts</span>
+            <input type="datetime-local" value={eventStart} onChange={event => setEventStart(event.target.value)} />
+          </label>
+          <label className="ory-settings-row"><span>Capacity (optional)</span>
+            <input type="number" min={1} max={200} value={eventMax} onChange={event => setEventMax(event.target.value)} />
+          </label>
+          <div className="ory-row">
+            <button
+              type="button" className="ory-btn ory-btn--primary"
+              disabled={busy || !eventTitle.trim() || !eventStart}
+              onClick={() => void run(async () => {
+                const capacity = eventMax.trim() ? Number(eventMax) : null
+                await gw.social.createCommunityEvent(selectedCommunityId, {
+                  title: eventTitle.trim(), kind: eventKind,
+                  start_at: new Date(eventStart).toISOString(),
+                  max_participants: capacity && Number.isFinite(capacity) ? capacity : null,
+                })
+                setEventTitle('')
+                setEventStart('')
+                setEventMax('')
+                openCommunity(selectedCommunityId)
+              }, 'Community event created.')}
+            >
+              Create event
+            </button>
+          </div>
+          {communityEvents.length ? communityEvents.map(event => {
+            const full = Boolean(event.max_participants) && event.current_participants >= Number(event.max_participants)
+            const closed = event.status === 'cancelled' || event.status === 'completed'
+            return (
+              <div key={event.event_id} className="ory-codex-item">
+                <div>
+                  <strong>{event.title}</strong>
+                  <p>{event.status} · {event.kind} · {event.current_participants}{event.max_participants ? `/${event.max_participants}` : ''} going · {event.start_at ? new Date(event.start_at).toLocaleString() : 'no start time'}</p>
+                </div>
+                <div className="ory-row">
+                  {!event.joined ? (
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={busy || closed || full}
+                      onClick={() => void run(() => gw.social.joinCommunityEvent(selectedCommunityId, event.event_id).then(() => openCommunity(selectedCommunityId)), 'Joined the event.')}
+                    >
+                      {full ? 'Full' : 'Join'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={busy || closed}
+                      onClick={() => void run(() => gw.social.leaveCommunityEvent(selectedCommunityId, event.event_id).then(() => openCommunity(selectedCommunityId)), 'Left the event.')}
+                    >
+                      Leave
+                    </button>
+                  )}
+                  {(communityDetail.my_role === 'owner' || communityDetail.my_role === 'moderator') && !closed && (
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={busy}
+                      onClick={() => void run(() => gw.social.cancelCommunityEvent(selectedCommunityId, event.event_id).then(() => openCommunity(selectedCommunityId)), 'Event cancelled.')}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          }) : <p className="ory-note">No events yet. Owners and moderators can start one.</p>}
           <h5>Members</h5>
           {(communityDetail.members ?? []).map(member => (
             <div key={member.user_id} className="ory-row">

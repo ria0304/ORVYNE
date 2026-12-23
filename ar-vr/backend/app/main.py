@@ -25,6 +25,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from slowapi.middleware import SlowAPIMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import capsule as capsule_router
 from . import careers, communities, config, creation_studio, database, feature_flags, runway_shows
@@ -241,16 +242,24 @@ async def lifespan(_: FastAPI):
         worker_thread = threading.Thread(target=worker.start, daemon=True)
         worker_thread.start()
         app.state.job_worker = worker
+        app.state.job_worker_thread = worker_thread
         logger.info("Durable job worker %s started", worker.worker_id)
 
     yield
     # Shutdown
     worker = getattr(app.state, "job_worker", None)
+    worker_thread = getattr(app.state, "job_worker_thread", None)
     if worker is not None:
         worker.stop()
+        if worker_thread is not None and worker_thread.is_alive():
+            worker_thread.join(timeout=10.0)
         logger.info("Durable job worker %s stopped", worker.worker_id)
     if bridge is not None:
         await bridge.stop()
+    try:
+        database.engine.dispose()
+    except Exception:
+        logger.warning("Database engine dispose failed on shutdown", exc_info=True)
     logger.info("ar-vr integration service shutting down")
 
 
@@ -474,6 +483,35 @@ async def story_error_handler(_: Request, exc: story_service.StoryError) -> JSON
 @app.exception_handler(album_service.AlbumError)
 async def album_error_handler(_: Request, exc: album_service.AlbumError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Sanitise 5xx HTTPException details in non-debug builds so internal errors never leak."""
+    request_id = getattr(request.state, "request_id", None)
+    if exc.status_code >= 500 and not config.DEBUG:
+        logger.error("[%s] HTTP %s on %s %s: %s", request_id, exc.status_code, request.method, request.url.path, exc.detail)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": "Internal server error", "request_id": request_id},
+            headers=getattr(exc, "headers", None),
+        )
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers=getattr(exc, "headers", None),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch-all handler ensuring internal errors never leak stack traces or DB details."""
+    request_id = getattr(request.state, "request_id", None)
+    logger.exception("[%s] Unhandled exception on %s %s", request_id, request.method, request.url.path, exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": request_id},
+    )
 
 
 # ── Request Logging Middleware ────────────────────────────────────────────────

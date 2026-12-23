@@ -132,6 +132,29 @@ def restore_postgres(backup_file: Path, target_url: str) -> dict[str, object]:
     return {"ok": True, "kind": "postgres", "restored_to": dbname, "from": str(backup_file)}
 
 
+def prune_backups(dest_dir: Path, *, keep_latest: int = 7, max_age_days: int = 30) -> dict[str, object]:
+    """Prune old backup files (and their .sha256 sidecars) while keeping at least ``keep_latest``."""
+    if not dest_dir.is_dir():
+        return {"ok": True, "removed": 0, "kept": 0}
+    candidates = sorted(
+        [p for p in dest_dir.iterdir() if p.is_file() and p.suffix in {".db", ".dump"}],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    cutoff = datetime.now(timezone.utc).timestamp() - max(1, max_age_days) * 86400
+    removed = 0
+    kept = 0
+    for idx, path in enumerate(candidates):
+        if idx < max(1, keep_latest) or path.stat().st_mtime >= cutoff:
+            kept += 1
+            continue
+        sidecar = path.with_suffix(path.suffix + ".sha256")
+        path.unlink(missing_ok=True)
+        sidecar.unlink(missing_ok=True)
+        removed += 1
+    return {"ok": True, "removed": removed, "kept": kept}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="ORVYNE coordination DB backup & restore")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -147,6 +170,11 @@ def main() -> int:
     r.add_argument("backup_file")
     r.add_argument("--target", required=True)
 
+    p = sub.add_parser("prune")
+    p.add_argument("--dir", default="./backups")
+    p.add_argument("--keep-latest", type=int, default=7)
+    p.add_argument("--max-age-days", type=int, default=30)
+
     args = parser.parse_args()
     if args.command == "backup":
         sqlite_path = _sqlite_path_from_url(args.database_url)
@@ -154,6 +182,8 @@ def main() -> int:
     elif args.command == "verify":
         backup_file = Path(args.backup_file)
         result = verify_postgres(backup_file) if backup_file.suffix == ".dump" else verify_sqlite(backup_file)
+    elif args.command == "prune":
+        result = prune_backups(Path(args.dir), keep_latest=args.keep_latest, max_age_days=args.max_age_days)
     else:
         backup_file = Path(args.backup_file)
         if backup_file.suffix == ".dump":

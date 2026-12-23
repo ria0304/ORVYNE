@@ -198,6 +198,12 @@ export interface GameGateway {
     listCommunityPosts: typeof socialApi.listCommunityPosts
     createCommunityPost: typeof socialApi.createCommunityPost
     decideCommunityMember: typeof socialApi.decideCommunityMember
+    getCommunityProgress: typeof socialApi.getCommunityProgress
+    listCommunityEvents: typeof socialApi.listCommunityEvents
+    createCommunityEvent: typeof socialApi.createCommunityEvent
+    joinCommunityEvent: typeof socialApi.joinCommunityEvent
+    leaveCommunityEvent: typeof socialApi.leaveCommunityEvent
+    cancelCommunityEvent: typeof socialApi.cancelCommunityEvent
     listPets: typeof socialApi.listPets
     adoptPet: typeof socialApi.adoptPet
     carePet: typeof socialApi.carePet
@@ -488,6 +494,12 @@ export function createGameGateway(): GameGateway {
       listCommunityPosts: socialApi.listCommunityPosts,
       createCommunityPost: socialApi.createCommunityPost,
       decideCommunityMember: socialApi.decideCommunityMember,
+      getCommunityProgress: socialApi.getCommunityProgress,
+      listCommunityEvents: socialApi.listCommunityEvents,
+      createCommunityEvent: socialApi.createCommunityEvent,
+      joinCommunityEvent: socialApi.joinCommunityEvent,
+      leaveCommunityEvent: socialApi.leaveCommunityEvent,
+      cancelCommunityEvent: socialApi.cancelCommunityEvent,
       listPets: socialApi.listPets,
       adoptPet: socialApi.adoptPet,
       carePet: socialApi.carePet,

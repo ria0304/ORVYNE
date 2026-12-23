@@ -333,6 +333,78 @@ export async function decideCommunityMember(id: string, targetUserId: string, ac
   })
 }
 
+export interface CommunityProgress {
+  community_id: string
+  xp: number
+  level: number
+  tier: string
+  level_floor: number
+  next_level_xp: number | null
+  next_tier: string | null
+  member_count: number
+  post_count: number
+  event_count: number
+}
+
+export interface CommunityEventRow {
+  event_id: string
+  community_id: string
+  title: string
+  description: string
+  kind: string
+  status: string
+  start_at: string | null
+  end_at: string | null
+  location_id: string | null
+  max_participants: number | null
+  current_participants: number
+  participants: string[]
+  joined: boolean
+  created_by?: string | null
+}
+
+export async function getCommunityProgress(id: string): Promise<CommunityProgress> {
+  return api<CommunityProgress>(`/api/communities/${encodeURIComponent(id)}/progress`)
+}
+
+export async function listCommunityEvents(id: string): Promise<CommunityEventRow[]> {
+  const response = await api<{ events?: CommunityEventRow[] }>(`/api/communities/${encodeURIComponent(id)}/events`)
+  return response.events ?? []
+}
+
+export async function createCommunityEvent(id: string, input: {
+  title: string
+  description?: string
+  kind?: string
+  start_at: string
+  end_at?: string | null
+  location_id?: string | null
+  max_participants?: number | null
+}): Promise<CommunityEventRow> {
+  return api<CommunityEventRow>(`/api/communities/${encodeURIComponent(id)}/events`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function joinCommunityEvent(id: string, eventId: string): Promise<CommunityEventRow> {
+  return api<CommunityEventRow>(`/api/communities/${encodeURIComponent(id)}/events/${encodeURIComponent(eventId)}/join`, {
+    method: 'POST', body: '{}',
+  })
+}
+
+export async function leaveCommunityEvent(id: string, eventId: string): Promise<CommunityEventRow> {
+  return api<CommunityEventRow>(`/api/communities/${encodeURIComponent(id)}/events/${encodeURIComponent(eventId)}/leave`, {
+    method: 'POST', body: '{}',
+  })
+}
+
+export async function cancelCommunityEvent(id: string, eventId: string): Promise<CommunityEventRow> {
+  return api<CommunityEventRow>(`/api/communities/${encodeURIComponent(id)}/events/${encodeURIComponent(eventId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export interface PetRow {
   pet_id: string
   species: string

@@ -770,6 +770,9 @@ class RedisPresenceStore(PresenceStore):
                 decode_responses=True,
                 socket_connect_timeout=connect_timeout,
                 socket_timeout=connect_timeout,
+                socket_keepalive=True,
+                retry_on_timeout=True,
+                health_check_interval=30,
             )
         return self._client
 
@@ -791,6 +794,7 @@ class RedisPresenceStore(PresenceStore):
             "display_name": display_name, "state": json.dumps(state),
             "connected_epoch": now, "heartbeat_epoch": now, "closed_epoch": "",
         })
+        client.expire(key, SESSION_TTL_SECONDS + RECONNECT_GRACE_SECONDS + 3600)
         client.sadd(self.USERS_KEY, user_id)
         client.sadd(self._scope_key(scope), user_id)
         return {"session_id": session_id, "previous_instance": previous_instance}
@@ -805,6 +809,7 @@ class RedisPresenceStore(PresenceStore):
             mapping["scope"] = scope
             client.sadd(self._scope_key(scope), user_id)
         client.hset(key, mapping=mapping)
+        client.expire(key, SESSION_TTL_SECONDS + RECONNECT_GRACE_SECONDS + 3600)
         return True
 
     def close_session(self, *, user_id: str, instance_id: str) -> bool:
@@ -875,12 +880,17 @@ class RedisPresenceStore(PresenceStore):
         for user_id in client.smembers(self.USERS_KEY):
             key = self._session_key(user_id)
             data = client.hgetall(key)
-            if not data or data.get("closed_epoch"):
+            if not data:
+                client.srem(self.USERS_KEY, user_id)
+                continue
+            if data.get("closed_epoch"):
                 continue
             if float(data.get("heartbeat_epoch") or 0) >= cutoff:
                 continue
             if client.hset(key, "closed_epoch", current) == 0:
                 closed.append({"user_id": user_id, "scope": data.get("scope"), "instance_id": data.get("instance_id")})
+                if data.get("scope"):
+                    client.srem(self._scope_key(str(data.get("scope"))), user_id)
         return closed
 
     def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
@@ -894,14 +904,21 @@ class RedisPresenceStore(PresenceStore):
 
     def read_events(self, after_id: int, limit: int = 200) -> List[Dict[str, Any]]:
         client = self._require()
-        raw = client.zrangebyscore(self.EVENT_KEY, f"({int(after_id)}", "+inf", start=0, num=max(1, min(int(limit), 500)))
+        raw = client.zrangebyscore(
+            self.EVENT_KEY,
+            f"({int(after_id)}",
+            "+inf",
+            start=0,
+            num=max(1, min(int(limit), 500)),
+            withscores=True,
+        )
         events: List[Dict[str, Any]] = []
-        for entry in raw:
+        for entry, score in raw:
             try:
                 data = json.loads(entry)
             except ValueError:
                 continue
-            events.append({"id": int(client.zscore(self.EVENT_KEY, entry) or 0), **data})
+            events.append({"id": int(score or 0), **data})
         events.sort(key=lambda item: item["id"])
         return events
 

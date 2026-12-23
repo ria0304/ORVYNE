@@ -200,20 +200,38 @@ def place_market_bid(
     }
 
 
-def buy_listing(db: Session, buyer_id: str, listing_id: str) -> Dict[str, Any]:
-    row = _listing_row(db, listing_id)
+def buy_listing(db: Session, buyer_id: str, listing_id: str, *, _begin_tx: bool = True) -> Dict[str, Any]:
+    peek = _listing_row(db, listing_id)
+    if _begin_tx:
+        _ensure_wallet_row(db, buyer_id)
+        _ensure_wallet_row(db, peek.seller_id)
+        mall._begin_write_transaction(db)
+    row = (
+        db.query(database.FashionMarketListing)
+        .filter_by(listing_id=clean_text(listing_id, 64))
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        db.rollback()
+        raise FashionSystemError(404, "Listing not found.")
     if row.status == "sold":
         if row.sold_to == buyer_id:
+            db.rollback()
             return {"replayed": True, "listing": _listing_payload(row)}
+        db.rollback()
         raise FashionSystemError(409, "That listing was sold to someone else.")
     if row.status != "active":
+        db.rollback()
         raise FashionSystemError(409, "That listing is not active.")
     if row.seller_id == buyer_id:
+        db.rollback()
         raise FashionSystemError(422, "You cannot buy your own listing.")
     price = int(row.price or 0)
     commission = marketplace_commission(price)
     seller_receives = max(0, price - commission)
     if row.kind == "item" and not inventory_service.owns(db, row.seller_id, row.ref_id):
+        db.rollback()
         raise FashionSystemError(409, "The seller no longer owns that piece.")
     transfer = _settle_credits(
         db, buyer_id, row.seller_id, price,
@@ -266,23 +284,38 @@ def buy_listing(db: Session, buyer_id: str, listing_id: str) -> Dict[str, Any]:
 
 
 def accept_market_offer(db: Session, seller_id: str, listing_id: str, bidder_id: str) -> Dict[str, Any]:
-    row = _listing_row(db, listing_id)
-    if row.seller_id != seller_id:
-        raise FashionSystemError(403, "Only the seller can accept an offer.")
+    peek = _listing_row(db, listing_id)
     buyer = clean_text(bidder_id, 64)
+    _ensure_wallet_row(db, buyer)
+    _ensure_wallet_row(db, peek.seller_id)
+    mall._begin_write_transaction(db)
+    row = (
+        db.query(database.FashionMarketListing)
+        .filter_by(listing_id=clean_text(listing_id, 64))
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        db.rollback()
+        raise FashionSystemError(404, "Listing not found.")
+    if row.seller_id != seller_id:
+        db.rollback()
+        raise FashionSystemError(403, "Only the seller can accept an offer.")
     offer = (
         db.query(database.FashionMarketOffer)
         .filter_by(listing_id=row.listing_id, user_id=buyer, status="open")
         .order_by(database.FashionMarketOffer.amount.desc())
+        .with_for_update()
         .first()
     )
     if offer is None:
+        db.rollback()
         raise FashionSystemError(404, "No open offer from that player.")
     row.price = int(offer.amount)
     offer.status = "accepted"
     db.flush()
     try:
-        return buy_listing(db, buyer, row.listing_id)
+        return buy_listing(db, buyer, row.listing_id, _begin_tx=False)
     except Exception:
         db.rollback()
         raise
@@ -449,6 +482,19 @@ def resolve_dispute(
     if not permissions.user_is_admin(db, moderator_id):
         raise FashionSystemError(403, "Only a moderator can resolve disputes.")
     decision = enum_value(outcome, ("upheld", "rejected", "refunded", "warned", "removed"), "outcome", "upheld")
+    mall._begin_write_transaction(db)
+    row = (
+        db.query(database.FashionReport)
+        .filter_by(report_id=clean_text(report_id, 64))
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        db.rollback()
+        raise FashionSystemError(404, "Report not found")
+    if row.status != "open":
+        db.rollback()
+        raise FashionSystemError(409, "That dispute is already resolved.")
     details = dict(row.details or {})
     refunded = 0
     if decision == "refunded":

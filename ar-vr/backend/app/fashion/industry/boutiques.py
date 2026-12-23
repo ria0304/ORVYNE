@@ -18,7 +18,7 @@ from ..common import (
     enum_value,
     utcnow,
 )
-from .support import _iso, _new_id, _settle_credits
+from .support import _ensure_wallet_row, _iso, _new_id, _settle_credits
 
 BOUTIQUE_KINDS = ("clothing", "luxury", "shoes", "accessories", "designer_outlet")
 
@@ -315,23 +315,50 @@ def boutique_sale(
     boutique_id: str,
     item_id: Any,
     qty: Any = 1,
+    idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
-    row = _boutique_row(db, boutique_id)
+    cleaned_key = clean_text(idempotency_key, 96) if idempotency_key else ""
+    sale_ref = hashlib.sha256(f"btq:{boutique_id}:{buyer_id}:{cleaned_key}".encode("utf-8")).hexdigest()[:32] if cleaned_key else uuid.uuid4().hex
+    _ensure_wallet_row(db, buyer_id)
+    mall._begin_write_transaction(db)
+    row = (
+        db.query(database.FashionBoutique)
+        .filter_by(boutique_id=clean_text(boutique_id, 64))
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        db.rollback()
+        raise FashionSystemError(404, "Boutique not found.")
     if row.status != "open":
+        db.rollback()
         raise FashionSystemError(409, "That boutique is closed.")
     if row.owner_id == buyer_id or _is_partner(row, buyer_id):
+        db.rollback()
         raise FashionSystemError(422, "You cannot buy from a boutique you own or partner in.")
     cleaned_item = clean_text(item_id, 80)
     stock = list(row.stock or [])
     entry = next((item for item in stock if item.get("item_id") == cleaned_item), None)
     if entry is None:
+        db.rollback()
         raise FashionSystemError(404, "That piece is not in stock.")
     amount = bounded_int(qty, 1, 1, int(entry.get("qty", 0)))
     if amount < 1:
+        db.rollback()
         raise FashionSystemError(409, "That piece is sold out.")
     price = int(round(int(entry.get("price", 0)) * float(row.price_multiplier or 1.0) * amount))
-    sale_ref = uuid.uuid4().hex
     payouts = _payout_split(row.owner_id, row.partners, price)
+    if cleaned_key and payouts:
+        first_tag = hashlib.sha256(str(payouts[0]["user_id"]).encode("utf-8")).hexdigest()[:12]
+        existing_tx = db.query(database.MallTransactions).filter_by(
+            user_id=buyer_id, idempotency_key=f"btq-sale:{sale_ref}:{first_tag}",
+        ).first()
+        if existing_tx is not None:
+            db.rollback()
+            return {
+                "replayed": True, "boutique": _boutique_payload(row),
+                "paid": price, "quantity": amount, "payouts": payouts,
+            }
     for payout in payouts:
         receiver_tag = hashlib.sha256(str(payout["user_id"]).encode("utf-8")).hexdigest()[:12]
         _settle_credits(
@@ -346,7 +373,7 @@ def boutique_sale(
             name=entry.get("name", ""), quantity=amount,
             appearance=dict(supply["appearance"]) if supply else None,
             details={"boutique_id": row.boutique_id, "supplier_id": entry.get("supplier_id", "")} if supply else None,
-            transaction_id=f"boutique:{row.boutique_id}:{uuid.uuid4().hex}", commit=False,
+            transaction_id=f"boutique:{row.boutique_id}:{sale_ref}", commit=False,
         )
     remaining_qty = int(entry.get("qty", 0)) - amount
     row.stock = [

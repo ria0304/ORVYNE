@@ -150,6 +150,25 @@ class TryOnFitBody(BaseModel):
     ease_preference: str | None = Field(default=None, max_length=24)
 
 
+def _saved_body_measurements(auth_user_id: str) -> dict[str, float]:
+    """The player's durable bust/waist/hip measurements, if one is saved."""
+    db = database.get_db_session()
+    try:
+        row = db.query(database.FashionBodyProfile).filter_by(user_id=auth_user_id).first()
+        raw = dict(row.measurements_cm or {}) if row is not None else {}
+    finally:
+        db.close()
+    measurements: dict[str, float] = {}
+    for zone in ("bust", "waist", "hip"):
+        try:
+            value = float(raw.get(zone))
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            measurements[zone] = value
+    return measurements if len(measurements) == 3 else {}
+
+
 @router.post("/api/tryon/fit", tags=["tryon"], summary="Parametric fit report for a garment on the shared avatar")
 def tryon_fit(body: TryOnFitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Size/ease/fabric-behaviour report (Priority 3).
@@ -157,8 +176,21 @@ def tryon_fit(body: TryOnFitBody, auth_user_id: str = Depends(get_current_user))
     Deterministic and body-neutral: estimates from the avatar spec's build
     signals and the garment size chart. The live drape itself is simulated
     on the shared avatar in 3D; this endpoint never claims photoreal cloth.
+    Saved body measurements fill in when the request carries none, so the
+    fitting room and the body-measurements panel judge the same body.
     """
-    report = fitting_service.fit_report(body.garment, body.avatar, body.size, body.ease_preference)
+    avatar = dict(body.avatar or {})
+    body_spec = avatar.get("body") if isinstance(avatar.get("body"), dict) else {}
+    has_explicit = any(
+        key in source
+        for source in (avatar, body_spec)
+        for key in ("measurements_cm", "measurements")
+    )
+    if not has_explicit:
+        saved = _saved_body_measurements(auth_user_id)
+        if saved:
+            avatar["measurements_cm"] = saved
+    report = fitting_service.fit_report(body.garment, avatar, body.size, body.ease_preference)
     _record_activity(auth_user_id, "tryon_fit_reported", {"category": report["category"], "size": report["size"]})
     return report
 

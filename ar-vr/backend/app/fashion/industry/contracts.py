@@ -142,10 +142,22 @@ def review_contract(
 
 def claim_contract_reward(db: Session, user_id: str, contract_id: str) -> Dict[str, Any]:
     from .careers import _career_row
-    row = _contract_row(db, user_id, contract_id)
+    mall.get_wallet(db, user_id)
+    mall._begin_write_transaction(db)
+    row = (
+        db.query(database.FashionContract)
+        .filter_by(contract_id=clean_text(contract_id, 64), user_id=user_id)
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        db.rollback()
+        raise FashionSystemError(404, "Contract not found.")
     if row.status != "approved":
+        db.rollback()
         raise FashionSystemError(409, "Only approved contracts pay out.")
     if (row.deliverable or {}).get("paid"):
+        db.rollback()
         raise FashionSystemError(409, "That contract has already been paid.")
     penalty = 0
     if (row.deliverable or {}).get("late"):

@@ -887,8 +887,7 @@ def transfer_owned_item(
         get_wallet(db, sender_id)
         get_wallet(db, receiver_id)
         _begin_write_transaction(db)
-        sender = _locked_wallet(db, sender_id)
-        receiver = _locked_wallet(db, receiver_id)
+        sender, receiver = _locked_wallet_in_order(db, sender_id, receiver_id)
         # Replay guard: a retried gift (same inventory transaction) must not
         # move a second copy — the unified receiver row is the receipt.
         txn = str(inventory_transaction_id or "").strip()
@@ -970,8 +969,7 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
         if trade is None:
             db.rollback()
             raise MallError(404, "Trade not found", "trade-not-found")
-        sender = _locked_wallet(db, sender_id)
-        receiver = _locked_wallet(db, receiver_id)
+        sender, receiver = _locked_wallet_in_order(db, sender_id, receiver_id)
         sstate = sanitise_wallet(sender.credits, sender.stock, sender.owned)
         rstate = sanitise_wallet(receiver.credits, receiver.stock, receiver.owned)
         offer_credits = int(trade.offer_credits or 0)

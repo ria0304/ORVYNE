@@ -28,32 +28,28 @@ flowchart LR
 
 ## 2. Frontend structure
 
+_Refreshed 2026-12-23 (the rest of this document is the 2026-12-11 snapshot). The multi-route dashboard described in the original version no longer exists._
+
 ```mermaid
 flowchart TB
-    subgraph Shell["App.tsx - dashboard shell (react-router dock)"]
-        R1["/ → BatissePage (the world + home)"]
-        R2["/studio → StudioPage (explore, editor, market, stories, albums)"]
-        R3["/avatar → AvatarStudio"]
-        R4["/wardrobe → WyaPage"]
-        R5["/tryon → TryOnPage"]
-        R6["/jewellery → VelarisPage"]
-        R7["/luna → LunaPage"]
+    subgraph Shell["main.tsx → OrvyneGame.tsx - one shell, one scene"]
+        WC["WorldCanvas<br/>mounted once for every screen"]
+        UI["Screens · HUD · drawers · panels"]
+        RT["GameRuntime<br/>game state · gateway client · actions"]
     end
-    subgraph World["BatissePage (4,197 lines) - de-facto runtime"]
-        TV["ThreeViewer (1,777 lines)<br/>city + district + mall + home render loop"]
-        HUD["useHUD + WorldHud<br/>panels, stations, inventory"]
-        SYS["stations (wardrobe, fitting room,<br/>display case, workbench)"]
-        SOC["social, presence, pets, crafting,<br/>memories, Luna HUD/companion"]
-    end
-    R1 --> World
+    RT --> NET["game/net + lib clients<br/>typed gateway calls"]
+    RT --> WR["world/worldRuntime.ts<br/>via worldRuntimeBridge.ts"]
+    UI --> RT
+    WC --> WR
+    NET --> GW["Gateway :8001"]
 ```
 
 Key frontend facts:
 
-- `App.tsx` (321 lines): auth gate, dock navigation, avatar/outfit lifting, routes.
-- `BatissePage.tsx` (4,197 lines): the world. Owns scene, player, collision, furniture, HUD, mall, presence, stations, Luna, pets, social.
-- `ThreeViewer.tsx` (1,777 lines): renders home geometry, the city (`city.ts`), the district (`district.ts`) and the mall; also runs the frame loop.
-- ~120 pure modules under `lib/` with colocated tests (444 tests in 60 files per the status report).
+- `main.tsx` mounts only `OrvyneGame`; there is no react-router dock any more. `game/OrvyneGame.tsx` is the shell that wires screens, HUD, drawers, presence and the permanently mounted `WorldCanvas`.
+- `game/runtime/` (`gameRuntime.ts`, `gameGateway.ts`, `gameState.ts`, `useGameRuntime.tsx`) is the single coordination point for feature state; panels should go through it rather than calling the API directly.
+- `game/world/worldRuntimeBridge.ts` connects the React runtime to the headless world in `world/worldRuntime.ts`; rendering lives under `game/world/` (`WorldCanvas`, systems, NPC simulation, remote players, vehicles).
+- UI is organised as `game/screens/`, `game/ui/` (`Drawers.tsx` renders every drawer id, `SideBar.tsx` the navigation) plus domain folders (`game/avatar/`, `game/luna/`, `game/net/`), with pure logic under `lib/` and colocated Vitest files.
 - Data-driven pieces that work well: `worldDestinations.ts` (26 destinations), `venues3d.ts` (26 interiors + shared asset factory), `interactions.ts` (13 object kinds), `roomFunctions.ts` (12 room functions), `worldStreaming.ts` (LOD/frustum/LRU).
 
 ## 3. Gateway structure

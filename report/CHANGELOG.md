@@ -4,6 +4,32 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (community events UI)
+
+### What changed
+- **Progress and events in the panel** - the creator/community detail now shows community level, tier, XP, next threshold and member/post/event counts.
+- **Event controls** - owners/moderators create events with title, kind, start time and optional capacity; members join or leave; moderators cancel. Every action refreshes the detail from the gateway.
+- **Typed client surface** - `socialApi`/`GameGateway` expose `getCommunityProgress`, `listCommunityEvents`, `createCommunityEvent`, `joinCommunityEvent`, `leaveCommunityEvent` and `cancelCommunityEvent`.
+
+### Verification
+- `npx tsc --noEmit` passed.
+- `npx vitest run src/lib/communities.test.ts src/game/runtime/gameRuntime.test.ts` -> 39 passed.
+- `npx eslint` on changed files reports only three pre-existing hook-dependency warnings in `CreatorPanel`.
+
+---
+
+## 2026-12-23 (saved body measurements feed fit reports)
+
+### What changed
+- **One body for fitting** - `POST /api/tryon/fit` now reads the player's saved `FashionBodyProfile` bust/waist/hip when the request has no explicit measurements. The body-measurements panel therefore changes the fit report the fitting room shows.
+- **Explicit request wins** - measurements sent on the request (top-level or under `avatar.body`) still take precedence, so previews and tests can judge a hypothetical body.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_fashion_ecosystem.py -q` -> 22 passed.
+- `ruff check` on the changed route and test file clean.
+
+---
+
 ## 2026-12-23 (standing home-access grants)
 
 ### What changed

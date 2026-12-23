@@ -223,8 +223,9 @@ def test_record_helpers_update_every_declared_series():
 
 
 def test_presence_connection_gauge_tracks_active_sockets():
+    start = metrics.METRICS.get_gauge("orvyne_presence_connections_active") or 0
     metrics.record_presence_connection("connect")
     metrics.record_presence_connection("connect")
-    assert metrics.METRICS.get_gauge("orvyne_presence_connections_active") == 2
+    assert metrics.METRICS.get_gauge("orvyne_presence_connections_active") == start + 2
     metrics.record_presence_connection("disconnect")
-    assert metrics.METRICS.get_gauge("orvyne_presence_connections_active") == 1
+    assert metrics.METRICS.get_gauge("orvyne_presence_connections_active") == start + 1

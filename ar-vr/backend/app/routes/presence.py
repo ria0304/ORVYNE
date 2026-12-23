@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 from typing import Any, Dict
 
@@ -40,6 +41,7 @@ def presence_status(request: Request, auth_user_id: str = Depends(get_current_us
 
 
 SESSION_REVOCATION_CHECK_SECONDS = 0.5
+WS_RECEIVE_TIMEOUT_SECONDS = max(10.0, float(os.getenv("ORVYNE_WS_RECEIVE_TIMEOUT_SECONDS", "120.0")))
 
 
 async def _watch_session_revocation(websocket: WebSocket, session_id: str) -> None:
@@ -252,6 +254,8 @@ async def world_presence(
         await hub.publish({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope, kind="join")
     except Exception as e:
         logger.error("Presence welcome/broadcast failed: %s", e, exc_info=True)
+        with contextlib.suppress(Exception):
+            await hub.leave(user_id, websocket)
         await websocket.close(code=1011)
         return
 
@@ -266,7 +270,13 @@ async def world_presence(
 
     try:
         while True:
-            text = await websocket.receive_text()
+            try:
+                text = await asyncio.wait_for(websocket.receive_text(), timeout=WS_RECEIVE_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                logger.info("Closing idle WS connection for %s in scope %s", user_id, safe_scope)
+                with contextlib.suppress(Exception):
+                    await websocket.close(code=1000)
+                return
             # Message size limit
             if len(text) > 8192:
                 logger.warning("Oversized WS message from %s", user_id)

@@ -1068,15 +1068,19 @@ def debit(db: Any, user_id: str, item_id: str, quantity: int = 1) -> bool:
     """
     cleaned = _clean(item_id)
     wanted = max(1, min(int(quantity or 1), 999))
-    if not cleaned or quantity_of(db, user_id, cleaned) < wanted:
+    if not cleaned:
         return False
     rows = (
         db.query(database.OwnedItems)
         .filter_by(user_id=user_id, item_id=cleaned)
         .filter(database.OwnedItems.quantity > 0)
         .order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc())
+        .with_for_update()
         .all()
     )
+    available = sum(int(row.quantity or 0) for row in rows)
+    if available < wanted:
+        return False
     remaining = wanted
     for row in rows:
         if remaining <= 0:

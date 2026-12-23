@@ -325,6 +325,30 @@ def test_fit_report_uses_garment_measurements_and_labels_estimate(client: TestCl
     assert "Estimate" in body["note"]
 
 
+def test_fit_report_uses_saved_body_profile_unless_request_overrides(client: TestClient):
+    user = "fit-saved-body"
+    saved = client.put("/api/fashion/body", headers=hdrs(user), json={
+        "measurements_cm": {"bust": 91.5, "waist": 73.5, "hip": 99.5},
+    })
+    assert saved.status_code == 200, saved.text
+    res = client.post("/api/tryon/fit", headers=hdrs(user), json={
+        "garment": {"category": "top", "fabric": "linen", "size": "M"},
+        "avatar": {"build": 1.0},
+    })
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["measurements"]["body_source"] == "avatar-measurements"
+    assert body["body_cm"]["bust"] == 91.5
+    assert body["body_cm"]["waist"] == 73.5
+    assert body["body_cm"]["hip"] == 99.5
+
+    explicit = client.post("/api/tryon/fit", headers=hdrs(user), json={
+        "garment": {"category": "top", "fabric": "linen", "size": "M"},
+        "avatar": {"measurements_cm": {"bust": 85, "waist": 68, "hip": 90}},
+    }).json()
+    assert explicit["body_cm"]["bust"] == 85.0
+
+
 def test_fit_report_bottom_size_depends_on_waist_not_bust(client: TestClient):
     user = "fit-bottom"
     res = client.post("/api/tryon/fit", headers=hdrs(user), json={

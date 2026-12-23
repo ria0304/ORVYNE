@@ -147,7 +147,9 @@ def economy_create_trade(body: TradeOfferBody, auth_user_id: str = Depends(get_c
     except HTTPException:
         db.rollback(); raise
     except Exception as e:
-        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create trade: {str(e)[:120]}") from e
+        db.rollback()
+        logger.exception("Failed to create trade")
+        raise HTTPException(status_code=500, detail="Failed to create trade") from e
     finally:
         db.close()
 

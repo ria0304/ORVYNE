@@ -1,10 +1,12 @@
 """Health endpoint extracted from main.py."""
 from __future__ import annotations
 
+import hmac
 import logging
+import os
 from typing import Any, Dict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
@@ -96,13 +98,13 @@ def liveness() -> Dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/readyz", tags=["meta"], summary="Readiness probe (database only)")
-def readiness() -> Response:
+@router.get("/readyz", tags=["meta"], summary="Readiness probe (database and required dependencies)")
+def readiness(request: Request) -> Response:
     """Can this gateway serve traffic right now?
 
-    Only the coordination database is part of readiness: downstream services
-    are optional per feature and are reported by /api/health instead, so a
-    missing wardrobe service must not take the whole gateway out of rotation.
+    The coordination database is always required for readiness. Redis is
+    checked when REDIS_URL is configured; if ORVYNE_REQUIRE_REDIS=true, a
+    Redis outage also fails readiness (503) instead of degrading to DB fallback.
     """
     db = database.get_db_session()
     try:
@@ -112,7 +114,36 @@ def readiness() -> Response:
         return JSONResponse(status_code=503, content={"status": "unavailable", "database": "unavailable"})
     finally:
         db.close()
-    return JSONResponse(status_code=200, content={"status": "ok", "database": "ok"})
+
+    from ..presence import store as presence_store
+
+    store_status = presence_store.presence_store_status()
+    redis_info = store_status.get("redis", {})
+    redis_state = "not_configured"
+    if redis_info.get("configured"):
+        redis_state = "ok" if redis_info.get("verified") else "unavailable"
+        require_redis = os.getenv("ORVYNE_REQUIRE_REDIS", "").strip().lower() in ("1", "true", "yes", "on")
+        if require_redis and redis_state != "ok":
+            return JSONResponse(
+                status_code=503,
+                content={"status": "unavailable", "database": "ok", "redis": redis_state},
+            )
+
+    worker = getattr(request.app.state, "job_worker", None)
+    worker_thread = getattr(request.app.state, "job_worker_thread", None)
+    worker_state = "disabled"
+    if worker is not None:
+        worker_state = "running" if (worker_thread is None or worker_thread.is_alive()) else "stopped"
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "status": "ok",
+            "database": "ok",
+            "redis": redis_state,
+            "worker": worker_state,
+        },
+    )
 
 
 @router.get("/api/capabilities", tags=["meta"], summary="Capability matrix generated from code")
@@ -127,8 +158,18 @@ def capability_matrix() -> Dict[str, Any]:
 
 
 @router.get("/metrics", include_in_schema=False)
-def metrics_endpoint() -> Response:
+def metrics_endpoint(request: Request) -> Response:
     """Prometheus text exposition of in-process gateway metrics."""
+    metrics_token = os.getenv("METRICS_AUTH_TOKEN", "").strip()
+    metrics_public = os.getenv("METRICS_PUBLIC", "").strip().lower() in ("1", "true", "yes", "on")
+    if metrics_token:
+        auth_header = request.headers.get("authorization", "")
+        bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+        provided = request.headers.get("x-metrics-token", "").strip() or bearer
+        if not provided or not hmac.compare_digest(provided, metrics_token):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+    elif config.ORVYNE_ENV == "production" and not metrics_public:
+        raise HTTPException(status_code=403, detail="Metrics endpoint requires METRICS_AUTH_TOKEN or METRICS_PUBLIC=true in production")
     return Response(
         content=metrics_mod.METRICS.render(),
         media_type="text/plain; version=0.0.4; charset=utf-8",

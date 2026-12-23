@@ -1222,6 +1222,9 @@ def get_db() -> Generator[Session, None, None]:
     db = get_db_session()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 

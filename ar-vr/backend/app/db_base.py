@@ -12,6 +12,7 @@ in each project's own database. This module only stores coordination metadata.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from sqlalchemy import (
@@ -40,7 +41,29 @@ if DATABASE_URL.startswith("sqlite"):
     # presence). A longer busy timeout avoids spurious "database is locked" errors.
     _engine_kwargs["connect_args"] = {"timeout": 30, "check_same_thread": False}
 else:
-    _engine_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_recycle": 1800})
+    _pool_size = max(1, int(os.getenv("DB_POOL_SIZE", "10")))
+    _max_overflow = max(0, int(os.getenv("DB_MAX_OVERFLOW", "20")))
+    _pool_timeout = max(1, int(os.getenv("DB_POOL_TIMEOUT", "10")))
+    _pool_recycle = max(60, int(os.getenv("DB_POOL_RECYCLE", "1800")))
+    _connect_timeout = max(1, int(os.getenv("DB_CONNECT_TIMEOUT", "10")))
+    _statement_timeout_ms = max(1000, int(os.getenv("DB_STATEMENT_TIMEOUT_MS", "15000")))
+    _lock_timeout_ms = max(500, int(os.getenv("DB_LOCK_TIMEOUT_MS", "5000")))
+    _idle_tx_timeout_ms = max(5000, int(os.getenv("DB_IDLE_TX_TIMEOUT_MS", "30000")))
+    _pg_options = (
+        f"-c statement_timeout={_statement_timeout_ms} "
+        f"-c lock_timeout={_lock_timeout_ms} "
+        f"-c idle_in_transaction_session_timeout={_idle_tx_timeout_ms}"
+    )
+    _engine_kwargs.update({
+        "pool_size": _pool_size,
+        "max_overflow": _max_overflow,
+        "pool_timeout": _pool_timeout,
+        "pool_recycle": _pool_recycle,
+        "connect_args": {
+            "connect_timeout": _connect_timeout,
+            "options": _pg_options,
+        },
+    })
 
 engine = create_engine(
     DATABASE_URL,

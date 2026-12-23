@@ -778,6 +778,7 @@ def boutique_sale(boutique_id: str, body: FashionBody, auth_user_id: str = Depen
     data = _data(body)
     return {"success": True, **fashion_industry.boutique_sale(
         db, auth_user_id, boutique_id, data.get("item_id"), data.get("qty", 1),
+        idempotency_key=data.get("idempotency_key"),
     )}
 
 

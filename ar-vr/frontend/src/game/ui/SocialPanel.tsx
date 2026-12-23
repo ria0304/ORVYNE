@@ -228,6 +228,12 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
         return (
           <div key={id} className="ory-friend-row">
             <strong>{personName(friend)}</strong>
+            {friend.relationship && (
+              <small>
+                {friend.relationship.tier_name} · {friend.relationship.score} bond points
+                {friend.relationship.to_next > 0 ? ` · ${friend.relationship.to_next} to next tier` : ' · top tier'}
+              </small>
+            )}
             <span className="ory-row">
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
                 onClick={() => void run(() => gw.social.inviteHomeVisit(id, inviteRole), `Home invite sent to ${personName(friend)} as ${inviteRole}.`)}>

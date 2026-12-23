@@ -131,7 +131,7 @@ def test_relationship_list_orders_by_score_and_hides_blocked(client: TestClient)
     actor, low, high = "rel-list-a", "rel-list-low", "rel-list-high"
     h_actor = headers(actor)
     h_low, h_high = headers(low), headers(high)
-    for user_id, h in ((actor, h_actor), (low, h_low), (high, h_high)):
+    for h in (h_actor, h_low, h_high):
         assert client.get("/api/social/me/profile", headers=h).status_code == 200
 
     db = database.get_db_session()

@@ -18,6 +18,7 @@
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); `tests/test_reputation.py` 3 passed |
+| Relationship progression | Green | Durable player-to-player tiers and breakdown (`/api/social/relationships/me`, `/{user_id}`), surfaced on friends/public profiles and in the Friends drawer; `tests/test_relationships.py` 3 passed |
 | Shared rides seat board | Green (unit/type/lint) | Friends-drawer shared vehicle seat UI wired to `GET /api/vehicles` + session actions; `sharedRides.test.ts` 5 passed; two-account E2E spec added (not run locally) |
 | Fashion industry stock escrow | Green | Boutique stock now escrows owned units before stocking and removes zero-qty rows on sale; `tests/test_fashion_industry.py` 20 passed |
 | Subproject suites | Partially green | WYA 76, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, Luna Stylist 12, shared 7, TryOn 130; VELARIS blocked at the live-ML test (16 passed before the suite stopped) |

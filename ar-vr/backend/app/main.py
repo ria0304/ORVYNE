@@ -357,8 +357,8 @@ from .routes import crafting as routes_crafting
 from .routes import inventory_state as routes_inventory_state
 from .routes import mall as routes_mall
 from .routes import reconciliation as routes_reconciliation
-from .routes import reputation as routes_reputation
 from .routes import relationships as routes_relationships
+from .routes import reputation as routes_reputation
 
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)

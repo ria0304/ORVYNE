@@ -91,8 +91,6 @@ export function resolveForContext(
   }
 }
 
-import type { AvatarModelSpec } from '../../lib/avatarModel'
-
 export interface BodyPresetPatch {
   height_m: number
   build: number

@@ -8,12 +8,20 @@ import type { LookItem } from '../state/types'
  * Every call is authenticated by the shared api() helper.
  */
 
+export interface RelationshipSummary {
+  score: number
+  tier: string
+  tier_name: string
+  to_next: number
+}
+
 export interface PublicPerson {
   id?: string
   user_id?: string
   display_name?: string
   name?: string
   username?: string
+  relationship?: RelationshipSummary
   [key: string]: unknown
 }
 

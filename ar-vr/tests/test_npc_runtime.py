@@ -374,3 +374,16 @@ def test_background_tick_job_is_registered_and_budgeted(db_session):
     )
     assert len(outcome["selected"]) == 2
     assert outcome["simulated"] == 2
+
+
+def test_single_npc_tick_job_advances_by_requested_hours(db_session):
+    from app import job_worker
+
+    _npc(db_session, "lumi")
+    assert npc_runtime.NPC_SINGLE_TICK_JOB in job_worker._HANDLERS
+
+    outcome = npc_runtime.handle_single_npc_tick(
+        db_session, {"npc_id": "lumi", "duration_hours": 24},
+    )
+    assert outcome["simulated"] is True
+    assert npc_life.load_or_create(db_session, "lumi").simulated_until == 1.0

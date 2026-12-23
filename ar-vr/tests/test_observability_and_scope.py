@@ -69,13 +69,18 @@ def test_json_formatter_stamps_request_id_and_extra_fields():
 def test_metrics_registry_renders_prometheus_text():
     registry = metrics.MetricsRegistry()
     registry.declare("counter", "demo_total", "demo counter")
+    registry.declare("gauge", "demo_backlog", "demo gauge")
     registry.declare("histogram", "demo_seconds", "demo histogram", buckets=(0.1, 1.0))
     registry.inc("demo_total", {"kind": "a"})
+    registry.set_gauge("demo_backlog", 3, {"queue": "presence"})
     registry.observe("demo_seconds", 0.05, {"service": "wya"})
     registry.observe("demo_seconds", 2.0, {"service": "wya"})
     text = registry.render()
     assert "# TYPE demo_total counter" in text
     assert 'demo_total{kind="a"} 1' in text
+    assert "# TYPE demo_backlog gauge" in text
+    assert 'demo_backlog{queue="presence"} 3' in text
+    assert registry.get_gauge("demo_backlog", {"queue": "presence"}) == 3.0
     assert 'demo_seconds_bucket{service="wya",le="0.1"} 1' in text
     assert 'demo_seconds_bucket{service="wya",le="1"} 1' in text
     assert 'demo_seconds_bucket{service="wya",le="+Inf"} 2' in text
@@ -98,6 +103,9 @@ def test_gateway_middleware_echoes_and_generates_request_ids():
 def test_metrics_endpoint_exposes_gateway_metrics():
     client = TestClient(app)
     try:
+        # One request first so the duration histogram has an observation to
+        # render (the middleware records after the response is produced).
+        client.get("/metrics")
         response = client.get("/metrics")
     finally:
         client.close()
@@ -160,3 +168,38 @@ def test_frozen_feature_is_refused_only_when_enforcement_is_on(monkeypatch):
     assert response.status_code == 404
     assert response.json()["feature"] == "pets"
     assert response.json()["request_id"] == response.headers["X-Request-Id"]
+
+
+def test_liveness_and_readiness_probes():
+    client = TestClient(app)
+    try:
+        live = client.get("/livez")
+        ready = client.get("/readyz")
+    finally:
+        client.close()
+    assert live.status_code == 200
+    assert live.json() == {"status": "ok"}
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ok", "database": "ok"}
+
+
+def test_readiness_fails_only_on_the_database(monkeypatch):
+    from app import database
+
+    class BrokenSession:
+        def execute(self, *args, **kwargs):
+            raise RuntimeError("database down")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(database, "get_db_session", lambda: BrokenSession())
+    client = TestClient(app)
+    try:
+        ready = client.get("/readyz")
+        live = client.get("/livez")
+    finally:
+        client.close()
+    assert ready.status_code == 503
+    assert ready.json()["database"] == "unavailable"
+    assert live.status_code == 200

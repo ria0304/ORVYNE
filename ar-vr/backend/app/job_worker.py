@@ -22,11 +22,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import database
-from .npc.life import simulate as npc_simulate, load_or_create as npc_load_or_create, save as npc_save
+from . import database, metrics
+from .npc.life import load_or_create as npc_load_or_create
+from .npc.life import save as npc_save
+from .npc.life import simulate as npc_simulate
 
 logger = logging.getLogger(__name__)
 
@@ -459,6 +461,18 @@ class JobWorker:
         """Claim and execute at most one job. Returns True if a job ran."""
         db = database.get_db_session()
         try:
+            try:
+                pending = int(
+                    db.execute(
+                        select(func.count())
+                        .select_from(database.JOBS_TABLE)
+                        .where(database.JOBS_TABLE.c.status == "pending")
+                    ).scalar()
+                    or 0
+                )
+                metrics.METRICS.set_gauge("orvyne_job_queue_pending", pending)
+            except Exception:
+                logger.debug("Job queue gauge could not be recorded", exc_info=True)
             recover_expired_jobs(db)
             reconcile_deadlines(db)
             job = claim_job(db, self.worker_id)

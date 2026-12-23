@@ -12,12 +12,14 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (262 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **664 paths / 746 ops**; `git diff --exit-code contracts/openapi.json` clean |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **667 paths / 749 ops**; `git diff --exit-code contracts/openapi.json` clean |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (667 paths / 749 ops) |
+| World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Subproject suites | Partially green | WYA 76, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, Luna Stylist 12, shared 7, TryOn 130; VELARIS blocked at the live-ML test (16 passed before the suite stopped) |
 | Luna / AI regressions | Green | Luna/AI subset: 217 passed; Luna/NPC subset: 30 passed |
 | Targeted E2E | Previously recorded | Smoke suite: 10 passed; `sso-home` 9, `account-recovery` 2, `account-security` 1, `creator-lifecycle` 1, `complete-player-journey` 1, `careers` 1, `home-visit` 1 (not rerun in this verification) |
-| Full E2E suite | Not verified | Only targeted/smoke runs recorded; the full suite is not run on every change |
+| Full E2E suite | Partially verified | Playwright full suite: **112 passed, 21 failed, 6 skipped, 7 did not run** (48.8m); TryOn/VELARIS were not started for this run |
 | Redis presence transport | Unverified locally | Database outbox is the verified transport; the Redis adapter is selected only while its broker answers a ping, and a working broker is wrapped in a fallback that degrades to the database on outage and recovers afterwards |
 | Mobile / physical devices | Not tested | No device-lab or phone runs recorded |
 | Performance budgets | Specified, not proven | Budget specs exist, but no mid-range-hardware frame-rate, draw-call or asset-size baseline is recorded |

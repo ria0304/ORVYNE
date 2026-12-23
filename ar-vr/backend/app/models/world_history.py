@@ -53,6 +53,7 @@ class WorldStateHistory(Base):
     changed_by = Column(String(255), nullable=True)
     changed_at = Column(TIMESTAMP(), nullable=False, server_default=func.now())
     reason = Column(String(255), nullable=True)
+    dedupe_key = Column(String(255), nullable=True, unique=True, index=True)
 
     __table_args__ = (
         Index("ix_world_state_history_user", "user_id", "changed_at"),

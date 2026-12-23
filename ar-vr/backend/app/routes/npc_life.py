@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .. import database
 from ..auth import get_current_user
 from ..game import clock as game_clock
+from ..job_worker import submit_job
 from ..npc import conversation as npc_conversation
 from ..npc import life as npc_life
 from ..npc import population as npc_population
@@ -254,6 +255,25 @@ def npc_life_decide(npc_id: str, body: DecideBody, auth_user_id: str = Depends(g
         return {"success": True, "decision": decision}
     finally:
         db.close()
+
+
+@router.post("/api/npc-life/{npc_id}/tick", tags=["npc"], summary="Submit an NPC tick job (background life advancement)")
+def npc_life_tick(npc_id: str, db: Any = Depends(database.get_db_session), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Submit a background NPC tick job.
+
+    Payload defaults to 24 game hours of advancement. The job is idempotent
+    per (npc_id, date) and will be retried with backoff if the dependent
+    services are temporarily unavailable.
+    """
+    import time
+    job = submit_job(
+        db,
+        job_id=f"npc-tick:{npc_id}:{time.strftime('%Y-%m-%d')}",
+        job_type="npc_tick",
+        payload={"npc_id": npc_id, "duration_hours": 24.0},
+        max_retries=3,
+    )
+    return {"success": True, "job_id": job["job_id"], "status": job.get("status")}
 
 
 @router.post("/api/npc-life/{npc_id}/interact", tags=["npc"], summary="Player interacts with an NPC")

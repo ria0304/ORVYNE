@@ -888,3 +888,19 @@ def test_same_user_insert_race_converges_on_the_winner(db_session, monkeypatch):
     assert rows[0]["session_id"] == first["session_id"]
     assert rows[0]["instance_id"] == "challenger"
     assert rows[0]["state"] == {"x": 1}
+
+
+def test_bridge_records_outbox_gauges(db_session):
+    from app import metrics
+
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        await hub_a.join("user-one", FakeSocket(), scope="mall")
+        bridge = presence.PresenceBridge(hub_a, store, heartbeat_interval=0)
+        await bridge.pump(now=0)
+
+        assert metrics.METRICS.get_gauge("orvyne_presence_outbox_backlog") == 0
+        assert metrics.METRICS.get_gauge("orvyne_presence_dead_letter_events") == 0
+
+    asyncio.run(scenario())

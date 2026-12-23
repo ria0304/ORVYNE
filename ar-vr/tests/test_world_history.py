@@ -163,3 +163,47 @@ def test_object_interaction_and_history_outbox_commit_together(db_session, monke
     after = objects.inspect(db_session, "alice", "home:kitchen:door", "door", "home")
     assert after["state"] == opened["state"], "a failed outbox write must roll back the interaction"
     assert after["version"] == opened["version"]
+
+
+def test_history_handler_retry_after_commit_is_idempotent(db_session):
+    _user_row(db_session, "retry-user")
+    job = history.enqueue_world_change(
+        db_session, "retry-user", "object", {"object_key": "door", "state": {"open": True}},
+    )
+    db_session.commit()
+    first = history.handle_world_history_write(db_session, job["payload"])
+    second = history.handle_world_history_write(db_session, job["payload"])
+    assert first["version"] == 1
+    assert second.get("deduped") is True
+    assert db_session.query(database.WorldStateHistory).filter_by(user_id="retry-user").count() == 1
+    assert _user_row(db_session, "retry-user").world_state_version == 1
+
+
+def test_history_handler_commits_version_and_record_together(db_session, monkeypatch):
+    _user_row(db_session, "atomic-user")
+    job = history.enqueue_world_change(db_session, "atomic-user", "weather", {"weather": "snow"})
+    db_session.commit()
+
+    original_commit = db_session.commit
+    calls = []
+
+    def failing_commit():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("crash before commit")
+        return original_commit()
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    try:
+        history.handle_world_history_write(db_session, job["payload"])
+    except RuntimeError:
+        pass
+    db_session.rollback()
+
+    assert db_session.query(database.WorldStateHistory).filter_by(user_id="atomic-user").count() == 0
+    assert _user_row(db_session, "atomic-user").world_state_version == 0
+
+    monkeypatch.setattr(db_session, "commit", original_commit)
+    result = history.handle_world_history_write(db_session, job["payload"])
+    assert result["version"] == 1
+    assert db_session.query(database.WorldStateHistory).filter_by(user_id="atomic-user").count() == 1

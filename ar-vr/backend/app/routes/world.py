@@ -9,6 +9,7 @@ from .. import database
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..schemas import WorldStateBody
+from ..world import history as world_history
 from ..world import simulation as world_simulation
 from .inventory_state import _normalize_visited_rooms
 from .room import _bool_map, _npc_destinations, _vehicle_state_payload, _venue_npc_state, _world_row
@@ -207,5 +208,60 @@ def world_event_join(auth_user_id: str = Depends(get_current_user)) -> Dict[str,
             db.commit()
             result["reward_credits"] = reward
         return result
+    finally:
+        db.close()
+
+
+@router.get(
+    "/api/world/history",
+    tags=["world"],
+    summary="Durable history of world changes (newest first)",
+)
+def world_history_get(
+    limit: int = 50,
+    change_type: str | None = None,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        changes = world_history.query_timeline(
+            db, auth_user_id, limit=limit, change_type=change_type,
+        )
+        return {"changes": changes, "count": len(changes)}
+    finally:
+        db.close()
+
+
+@router.get(
+    "/api/world/offline-summary",
+    tags=["world"],
+    summary="While-you-were-away digest of recorded world changes",
+)
+def world_offline_summary_get(
+    limit: int = 10,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return world_history.offline_summary(db, auth_user_id, limit=limit)
+    finally:
+        db.close()
+
+
+@router.get(
+    "/api/world/snapshots/{state_key}",
+    tags=["world"],
+    summary="Latest checksummed snapshot of one world-state slice",
+)
+def world_snapshot_get(
+    state_key: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        snapshot = world_history.latest_snapshot(db, auth_user_id, state_key[:128])
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="No snapshot recorded for this state key")
+        return {"snapshot": snapshot}
     finally:
         db.close()

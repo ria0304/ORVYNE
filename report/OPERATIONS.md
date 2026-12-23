@@ -82,9 +82,25 @@ Example JSON line:
 | `orvyne_downstream_requests_total` | counter | `service`, `status` |
 | `orvyne_downstream_request_duration_seconds` | histogram | `service` |
 | `orvyne_feature_frozen_total` | counter | `feature` |
+| `orvyne_job_queue_pending` | gauge | - |
+| `orvyne_presence_outbox_backlog` | gauge | - |
+| `orvyne_presence_dead_letter_events` | gauge | - |
 
 `path` uses the route template (e.g. `/api/pets/{pet_id}`), not raw URLs, to cap
-cardinality. Metrics are per process and reset on restart.
+cardinality. Metrics are per process and reset on restart. Queue and presence gauges are
+refreshed by the job worker and presence bridge on each cycle.
+
+### Probes and load smoke
+
+- `GET /livez` - process liveness (always 200 once the server answers).
+- `GET /readyz` - readiness gate on the coordination database only; downstream
+  wardrobe/try-on services are reported by `/api/health` and do not evict a
+  healthy gateway from rotation.
+- `python ar-vr/scripts/load_test.py --base-url http://127.0.0.1:8001 --path /api/health --requests 100 --concurrency 10 --p95-ms 500`
+  runs a bounded concurrent load smoke, prints status counts and p50/p95/p99
+  latency JSON, and exits non-zero when error-rate or p95 thresholds fail. CI
+  runs it against a migrated PostgreSQL + Redis stack in the
+  `production-validation` job.
 
 ## Capability matrix
 

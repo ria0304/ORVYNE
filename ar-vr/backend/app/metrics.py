@@ -1,7 +1,7 @@
 """Dependency-free Prometheus-compatible metrics for the ORVYNE gateway.
 
 The project deliberately keeps its runtime dependencies small, so this module
-implements just the two primitives it needs (counters and histograms) and
+implements just the primitives it needs (counters, gauges and histograms) and
 renders the Prometheus text exposition format at ``GET /metrics``.
 
 Everything is process-local and in-memory: metrics reset on restart and are not
@@ -52,13 +52,14 @@ def _format_labels(labels: Tuple[Tuple[str, str], ...], extra: str | None = None
 
 
 class MetricsRegistry:
-    """Thread-safe counters and histograms rendered as Prometheus text."""
+    """Thread-safe counters, gauges and histograms rendered as Prometheus text."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._order: list[Tuple[str, str]] = []  # (kind, name) in declaration order
         self._help: Dict[str, str] = {}
         self._counters: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], float] = defaultdict(float)
+        self._gauges: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], float] = {}
         self._histograms: Dict[
             Tuple[str, Tuple[Tuple[str, str], ...]],
             Dict[str, object],
@@ -79,6 +80,15 @@ class MetricsRegistry:
         key = (name, _label_key(labels))
         with self._lock:
             self._counters[key] += amount
+
+    def set_gauge(self, name: str, value: float, labels: Labels = None) -> None:
+        key = (name, _label_key(labels))
+        with self._lock:
+            self._gauges[key] = float(value)
+
+    def get_gauge(self, name: str, labels: Labels = None) -> float | None:
+        with self._lock:
+            return self._gauges.get((name, _label_key(labels)))
 
     def observe(self, name: str, value: float, labels: Labels = None) -> None:
         key = (name, _label_key(labels))
@@ -109,6 +119,11 @@ class MetricsRegistry:
                         if metric != name:
                             continue
                         lines.append(f"{name}{_format_labels(labels)} {value:g}")
+                elif kind == "gauge":
+                    for (metric, labels), value in sorted(self._gauges.items()):
+                        if metric != name:
+                            continue
+                        lines.append(f"{name}{_format_labels(labels)} {value:g}")
                 elif kind == "histogram":
                     buckets = self._buckets.get(name, DEFAULT_BUCKETS)
                     for (metric, labels), entry in sorted(self._histograms.items()):
@@ -129,6 +144,7 @@ class MetricsRegistry:
     def reset(self) -> None:
         with self._lock:
             self._counters.clear()
+            self._gauges.clear()
             self._histograms.clear()
 
 
@@ -150,6 +166,17 @@ METRICS.declare(
     "orvyne_presence_connections_total",
     "WebSocket presence connection lifecycle events (connect/disconnect).",
 )
+METRICS.declare(
+    "gauge",
+    "orvyne_presence_outbox_backlog",
+    "Undelivered presence outbox events for this consumer (tail minus cursor).",
+)
+METRICS.declare(
+    "gauge",
+    "orvyne_presence_dead_letter_events",
+    "Presence outbox events dead-lettered for this consumer.",
+)
+METRICS.declare("gauge", "orvyne_job_queue_pending", "Pending durable jobs visible to this worker.")
 # Inventory sync job metrics.
 METRICS.declare(
     "counter",

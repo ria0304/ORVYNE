@@ -90,6 +90,31 @@ async def health(strict: bool = False) -> IntegrationHealth:
     return body
 
 
+@router.get("/livez", tags=["meta"], summary="Process liveness probe")
+def liveness() -> Dict[str, str]:
+    """The gateway process is up and answering requests."""
+    return {"status": "ok"}
+
+
+@router.get("/readyz", tags=["meta"], summary="Readiness probe (database only)")
+def readiness() -> Response:
+    """Can this gateway serve traffic right now?
+
+    Only the coordination database is part of readiness: downstream services
+    are optional per feature and are reported by /api/health instead, so a
+    missing wardrobe service must not take the whole gateway out of rotation.
+    """
+    db = database.get_db_session()
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        logger.warning("unexpected error in %s", "readiness", exc_info=True)
+        return JSONResponse(status_code=503, content={"status": "unavailable", "database": "unavailable"})
+    finally:
+        db.close()
+    return JSONResponse(status_code=200, content={"status": "ok", "database": "ok"})
+
+
 @router.get("/api/capabilities", tags=["meta"], summary="Capability matrix generated from code")
 def capability_matrix() -> Dict[str, Any]:
     """What this build is made of: real, mock or unavailable per capability.

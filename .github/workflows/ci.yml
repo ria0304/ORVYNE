@@ -74,6 +74,68 @@ jobs:
           python3 scripts/export_openapi.py
           git diff --exit-code contracts/openapi.json
 
+  production-validation:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: orvyne
+          POSTGRES_PASSWORD: orvyne
+          POSTGRES_DB: orvyne
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U orvyne"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ar-vr/backend/requirements-dev.txt
+      - name: Install gateway dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Validate PostgreSQL migrations + Redis presence + multi-process worlds
+        env:
+          DATABASE_URL: postgresql+psycopg2://orvyne:orvyne@127.0.0.1:5432/orvyne
+          REDIS_URL: redis://127.0.0.1:6379/0
+          ORVYNE_ENV: test
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: python scripts/validate_production.py
+      - name: Gateway load smoke (readiness + health latency baseline)
+        env:
+          DATABASE_URL: postgresql+psycopg2://orvyne:orvyne@127.0.0.1:5432/orvyne
+          REDIS_URL: redis://127.0.0.1:6379/0
+          ORVYNE_ENV: test
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+          ENABLE_JOB_WORKER: "false"
+        run: |
+          PYTHONPATH=backend uvicorn app.main:app --host 127.0.0.1 --port 8001 >/tmp/gateway.log 2>&1 &
+          gateway_pid=$!
+          trap 'kill $gateway_pid 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8001/livez >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8001/readyz >/dev/null
+          python scripts/load_test.py --base-url http://127.0.0.1:8001             --path /api/health --path /livez --path /readyz             --requests 90 --concurrency 10 --p95-ms 2000 --max-error-rate 0.0
+
   # Every sub-project's own test suite, so no service ships untested.
   # Suites verified locally on 2026-12-18: WYA 76, VELARIS 53, TryOn 126,
   # Luna Stylist 12 passing.

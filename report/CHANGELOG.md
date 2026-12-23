@@ -4,6 +4,17 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (world-history retry safety and production validation)
+
+### What changed
+- **Retry-safe world history** - `world_history_write` history rows now carry a content `dedupe_key` (unique) and the CAS version bump commits in the same transaction. A worker retry after a committed job (crash before acknowledgement) returns `deduped: true` rather than duplicating history or bumping `world_state_version` twice. Migration `0023_world_history_dedupe` adds the column/index.
+- **Production validation in CI** - new `production-validation` workflow job runs `scripts/validate_production.py` against PostgreSQL 16 and Redis 7 (migrations, Redis presence, multi-process instance allocation), then starts the gateway and runs the new load smoke against `/api/health`, `/livez` and `/readyz`.
+- **Load smoke tooling** - `ar-vr/scripts/load_test.py` is dependency-free, reports status counts plus p50/p95/p99 latency and throughput, and enforces error-rate/p95 thresholds. Covered by `ar-vr/tests/test_load_test.py`.
+- **Observability docs** - `report/OPERATIONS.md` lists the new gauges (`orvyne_job_queue_pending`, `orvyne_presence_outbox_backlog`, `orvyne_presence_dead_letter_events`), probes and load-smoke usage.
+- **World history API** - authenticated `GET /api/world/history` (optional `change_type`/`limit`), `GET /api/world/offline-summary` and `GET /api/world/snapshots/{state_key}` expose the durable history, offline digest and latest checksummed snapshot, scoped to the signed-in user. Covered by `ar-vr/tests/test_world_history_routes.py`.
+
+---
+
 ## 2026-12-20 (presence selection and recovery)
 
 Verification this pass: gateway pytest **958 passed, 9 skipped** (full suite, includes the eight scenarios); `test_presence_distributed.py` **13 passed, 1 skipped**; frontend `tsc --noEmit` **passed**; frontend Vitest **1168 passed in 147 files**; `ruff check` on changed files clean; `mypy` clean on changed files. Playwright was not run in this pass.

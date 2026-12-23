@@ -36027,6 +36027,56 @@
         ]
       }
     },
+    "/api/npc-life/{npc_id}/tick": {
+      "post": {
+        "description": "Submit a background NPC tick job.\n\nPayload defaults to 24 game hours of advancement. The job is idempotent\nper (npc_id, date) and will be retried with backoff if the dependent\nservices are temporarily unavailable.",
+        "operationId": "npc_life_tick_api_npc_life__npc_id__tick_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "npc_id",
+            "required": true,
+            "schema": {
+              "title": "Npc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Npc Life Tick Api Npc Life  Npc Id  Tick Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Submit an NPC tick job (background life advancement)",
+        "tags": [
+          "npc"
+        ]
+      }
+    },
     "/api/npcs": {
       "get": {
         "operationId": "npcs_list_api_npcs_get",
@@ -43244,6 +43294,72 @@
         ]
       }
     },
+    "/api/world/history": {
+      "get": {
+        "operationId": "world_history_get_api_world_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "change_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Change Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response World History Get Api World History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Durable history of world changes (newest first)",
+        "tags": [
+          "world"
+        ]
+      }
+    },
     "/api/world/journey": {
       "get": {
         "operationId": "journey_get_api_world_journey_get",
@@ -43814,6 +43930,56 @@
         ]
       }
     },
+    "/api/world/offline-summary": {
+      "get": {
+        "operationId": "world_offline_summary_get_api_world_offline_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response World Offline Summary Get Api World Offline Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "While-you-were-away digest of recorded world changes",
+        "tags": [
+          "world"
+        ]
+      }
+    },
     "/api/world/sessions": {
       "get": {
         "operationId": "sessions_list_api_world_sessions_get",
@@ -43938,6 +44104,55 @@
         ]
       }
     },
+    "/api/world/snapshots/{state_key}": {
+      "get": {
+        "operationId": "world_snapshot_get_api_world_snapshots__state_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "state_key",
+            "required": true,
+            "schema": {
+              "title": "State Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response World Snapshot Get Api World Snapshots  State Key  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Latest checksummed snapshot of one world-state slice",
+        "tags": [
+          "world"
+        ]
+      }
+    },
     "/api/world/state": {
       "get": {
         "operationId": "world_state_get_api_world_state_get",
@@ -44009,6 +44224,52 @@
         "summary": "Save the signed-in user's exploration and weather state",
         "tags": [
           "world"
+        ]
+      }
+    },
+    "/livez": {
+      "get": {
+        "description": "The gateway process is up and answering requests.",
+        "operationId": "liveness_livez_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Liveness Livez Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Process liveness probe",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Can this gateway serve traffic right now?\n\nOnly the coordination database is part of readiness: downstream services\nare optional per feature and are reported by /api/health instead, so a\nmissing wardrobe service must not take the whole gateway out of rotation.",
+        "operationId": "readiness_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness probe (database only)",
+        "tags": [
+          "meta"
         ]
       }
     }

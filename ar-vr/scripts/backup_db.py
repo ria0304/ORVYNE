@@ -43,7 +43,19 @@ def backup_sqlite(source: Path, dest_dir: Path) -> dict[str, object]:
     return {"ok": True, "kind": "sqlite", "backup_path": str(target), "sha256": checksum, **integrity}
 
 
+def _check_sidecar(path: Path) -> None:
+    """Compare a backup against its written ``.sha256`` sidecar when present."""
+    sidecar = path.with_suffix(path.suffix + ".sha256")
+    if not sidecar.is_file():
+        return
+    expected = sidecar.read_text(encoding="utf-8").split()[0]
+    actual = _sha256(path)
+    if expected != actual:
+        raise RuntimeError(f"Checksum mismatch for {path}: expected {expected}, got {actual}")
+
+
 def verify_sqlite(path: Path) -> dict[str, object]:
+    _check_sidecar(path)
     with sqlite3.connect(path) as conn:
         check = conn.execute("PRAGMA integrity_check").fetchone()
         tables = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()
@@ -62,11 +74,15 @@ def restore_sqlite(backup_file: Path, target: Path) -> dict[str, object]:
     return {"ok": True, "restored_to": str(target), "from": str(backup_file)}
 
 
+def _postgres_url(database_url: str) -> str:
+    return database_url.replace("postgresql+psycopg2://", "postgresql://", 1)
+
+
 def backup_postgres(database_url: str, dest_dir: Path) -> dict[str, object]:
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target = dest_dir / f"orvyne-pg-{stamp}.dump"
-    clean_url = database_url.replace("postgresql+psycopg2://", "postgresql://", 1)
+    clean_url = _postgres_url(database_url)
     # Fixed argv built locally, no shell: the database URL is an operator-supplied config value.
     subprocess.run(  # noqa: S603
         [shutil.which("pg_dump") or "pg_dump", "--format=custom", f"--file={target}", clean_url],
@@ -74,7 +90,46 @@ def backup_postgres(database_url: str, dest_dir: Path) -> dict[str, object]:
     )
     checksum = _sha256(target)
     (target.with_suffix(".dump.sha256")).write_text(f"{checksum}  {target.name}\n", encoding="utf-8")
-    return {"ok": True, "kind": "postgres", "backup_path": str(target), "sha256": checksum}
+    verified = verify_postgres(target)
+    return {"ok": True, "kind": "postgres", "backup_path": str(target), "sha256": checksum, **verified}
+
+
+def verify_postgres(path: Path) -> dict[str, object]:
+    """Validate a custom-format dump by reading its table of contents."""
+    if not path.is_file():
+        raise FileNotFoundError(f"PostgreSQL dump not found: {path}")
+    _check_sidecar(path)
+    completed = subprocess.run(  # noqa: S603
+        [shutil.which("pg_restore") or "pg_restore", "--list", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    entries = [
+        line for line in (completed.stdout or "").splitlines()
+        if line.strip() and not line.lstrip().startswith(";")
+    ]
+    if not entries:
+        raise RuntimeError(f"PostgreSQL dump {path} has an empty table of contents")
+    return {"integrity": "ok", "toc_entries": len(entries)}
+
+
+def restore_postgres(backup_file: Path, target_url: str) -> dict[str, object]:
+    verify_postgres(backup_file)
+    clean_url = _postgres_url(target_url)
+    # Fixed argv built locally, no shell: the database URL is an operator-supplied config value.
+    subprocess.run(  # noqa: S603
+        [
+            shutil.which("pg_restore") or "pg_restore",
+            "--no-owner",
+            "--no-privileges",
+            f"--dbname={clean_url}",
+            str(backup_file),
+        ],
+        check=True,
+    )
+    dbname = clean_url.rsplit("/", 1)[-1] or "database"
+    return {"ok": True, "kind": "postgres", "restored_to": dbname, "from": str(backup_file)}
 
 
 def main() -> int:
@@ -97,9 +152,14 @@ def main() -> int:
         sqlite_path = _sqlite_path_from_url(args.database_url)
         result = backup_sqlite(sqlite_path, Path(args.out_dir)) if sqlite_path else backup_postgres(args.database_url, Path(args.out_dir))
     elif args.command == "verify":
-        result = verify_sqlite(Path(args.backup_file))
+        backup_file = Path(args.backup_file)
+        result = verify_postgres(backup_file) if backup_file.suffix == ".dump" else verify_sqlite(backup_file)
     else:
-        result = restore_sqlite(Path(args.backup_file), Path(args.target))
+        backup_file = Path(args.backup_file)
+        if backup_file.suffix == ".dump":
+            result = restore_postgres(backup_file, args.target)
+        else:
+            result = restore_sqlite(backup_file, Path(args.target))
 
     print(json.dumps(result, indent=2))
     return 0

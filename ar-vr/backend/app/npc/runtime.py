@@ -319,6 +319,28 @@ def handle_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
+NPC_SINGLE_TICK_JOB = "npc_tick"
+
+
+@register_handler(NPC_SINGLE_TICK_JOB)
+def handle_single_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Worker entry point for one NPC's requested game-hour advancement."""
+    payload = payload or {}
+    npc_id = str(payload.get("npc_id") or "")
+    if not npc_id:
+        raise RuntimeError("npc_tick requires npc_id")
+    hours = max(0.0, float(payload.get("duration_hours") or 24.0))
+    state = npc_life.load_or_create(db, npc_id)
+    target = float(state.simulated_until or 0.0) + hours / 24.0
+    outcome = simulate_with_lease(
+        db,
+        npc_id,
+        str(payload.get("gateway_id") or gateway_identity()),
+        game_time=target,
+    )
+    return {"npc_id": npc_id, "duration_hours": hours, **outcome}
+
+
 # ── Metrics and developer tools ────────────────────────────────────────
 
 def record_metric(state: Any, name: str, value: Any) -> None:

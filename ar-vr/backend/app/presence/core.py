@@ -1067,6 +1067,15 @@ class PresenceBridge:
                 logger.warning("Could not read dead-lettered presence events", exc_info=True)
         return list(self._dead_lettered)
 
+    def _record_gauges(self) -> None:
+        """Publish this consumer's outbox health (best effort, never raises)."""
+        try:
+            tail = int(self._store.max_event_id())
+            metrics.METRICS.set_gauge("orvyne_presence_outbox_backlog", max(0, tail - int(self._cursor)))
+            metrics.METRICS.set_gauge("orvyne_presence_dead_letter_events", len(self.dead_letters()))
+        except Exception:
+            logger.debug("Presence metrics could not be recorded", exc_info=True)
+
     async def pump(self, now: Optional[float] = None) -> Dict[str, int]:
         """One deterministic delivery/heartbeat cycle (called by the loop and by tests)."""
         current = time.time() if now is None else now
@@ -1091,6 +1100,7 @@ class PresenceBridge:
         pruned = 0
         if current - self._last_heartbeat >= self._heartbeat_interval:
             self._last_heartbeat = current
+            self._record_gauges()
             # Detect unhealthy instances and trigger failover
             unhealthy = self._store.detect_unhealthy_instances(current)
             for instance_id in unhealthy:

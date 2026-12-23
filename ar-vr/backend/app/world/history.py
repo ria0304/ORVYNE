@@ -114,11 +114,15 @@ def enqueue_world_change(
         "changed_by": changed_by,
         "reason": reason,
     }
+    idempotency_key = f"history:{user_id}:{change_type}:{_digest(payload)[:20]}"
+    # Carry the content key with the payload so worker retries can recognise a
+    # record that was committed before the job was marked succeeded.
+    payload["dedupe_key"] = idempotency_key
     return enqueue_job(
         db,
         job_type=HISTORY_JOB,
         payload=payload,
-        idempotency_key=f"history:{user_id}:{change_type}:{_digest(payload)[:20]}",
+        idempotency_key=idempotency_key,
     )
 
 
@@ -187,7 +191,7 @@ def _bump_version(
                     resolution="newer_wins",
                 )
             )
-            db.commit()
+            # The caller commits the version together with its history record.
             return expected + 1
         db.rollback()
     raise RuntimeError(f"Concurrent world-state update for {user_id}/{state_key}")
@@ -202,6 +206,19 @@ def handle_world_history_write(db: Any, payload: Dict[str, Any]) -> Dict[str, An
     if not user_id:
         raise RuntimeError("world_history_write requires user_id")
 
+    dedupe_key = str(payload.get("dedupe_key") or "") or None
+    if dedupe_key:
+        existing = db.query(database.WorldStateHistory).filter_by(dedupe_key=dedupe_key).first()
+        if existing is not None:
+            world = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+            version = int(world.world_state_version or 0) if world else 0
+            return {
+                "user_id": user_id,
+                "change_type": change_type,
+                "version": version,
+                "deduped": True,
+            }
+
     state_hash = _digest(new_state)
     version = _bump_version(db, user_id, change_type, state_hash, source_event=change_type)
 
@@ -214,9 +231,18 @@ def handle_world_history_write(db: Any, payload: Dict[str, Any]) -> Dict[str, An
             changed_by=str(payload.get("changed_by") or "system")[:255],
             changed_at=_now(),
             reason=(payload.get("reason") or None),
+            dedupe_key=dedupe_key,
         )
     )
-    db.commit()
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        # One commit makes the version bump and the history row atomic.
+        db.commit()
+    except IntegrityError:
+        # A concurrent retry of the same outbox record won the unique key.
+        db.rollback()
+        return {"user_id": user_id, "change_type": change_type, "deduped": True}
     return {"user_id": user_id, "change_type": change_type, "version": version}
 
 

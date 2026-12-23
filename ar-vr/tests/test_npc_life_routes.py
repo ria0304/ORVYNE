@@ -255,3 +255,15 @@ def test_journey_endpoint_moves_the_npc(isolated_client):
     body = response.json()
     assert body["journey"]["started"] is True
     assert body["world"]["place"] == "cafe"
+
+
+def test_tick_endpoint_submits_one_background_job_per_day(isolated_client):
+    headers = auth_headers()
+    response = isolated_client.post("/api/npc-life/lumi/tick", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["success"] is True
+    assert body["job_id"]
+
+    again = isolated_client.post("/api/npc-life/lumi/tick", headers=headers)
+    assert again.json()["job_id"] == body["job_id"], "same-day submissions are idempotent"

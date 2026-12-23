@@ -129,6 +129,14 @@ try:
     a = multiplayer.enter(db, "validate-a", f"validate-venue-{os.getpid()}", gateway_id="gw-a")
     b = multiplayer.enter(db, "validate-b", f"validate-venue-{os.getpid()}", gateway_id="gw-b")
     assert a["instance"]["id"] == b["instance"]["id"]
+    # Crash drill: a dead gateway's lease is taken over by a healthy one.
+    db.query(database.WorldInstances).filter_by(id=a["instance"]["id"]).update(
+        {"gateway_id": "gw-a", "lease_expires_epoch": 0}
+    )
+    db.commit()
+    recovered = multiplayer.recover_orphaned_instances(db, "gw-b", now_epoch=1.0, commit=True)
+    assert recovered["recovered_count"] >= 1, recovered
+    assert db.get(database.WorldInstances, a["instance"]["id"]).gateway_id == "gw-b"
     ra = RedisPresenceStore(os.environ["REDIS_URL"])
     rb = RedisPresenceStore(os.environ["REDIS_URL"])
     assert ra.available(), "redis unavailable"

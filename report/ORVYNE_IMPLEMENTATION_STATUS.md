@@ -52,6 +52,7 @@
 | Performance budgets | Specified, not proven | Budget specs exist, but no mid-range-hardware frame-rate, draw-call or asset-size baseline is recorded |
 | Migration chain | Green | Full Alembic upgrade from an empty database succeeds and creates the expected world/fashion/community/home/NPC tables; `tests/test_migration_heads.py` 3 passed |
 | Container build validation | CI job added | Compose config validated locally; CI builds gateway and frontend images from the `ar-vr` context (no publishing) |
+| Production recovery drill | CI job extended | `validate_production.py` now expires an instance lease and asserts gateway B takes ownership after gateway A crashes |
 | Deployment / CD | Not implemented | No image publishing or staged deploy exists |
 
 The durable history behind this table lives in [`CHANGELOG.md`](./CHANGELOG.md) (dated entries, newest first).

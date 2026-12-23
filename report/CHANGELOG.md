@@ -4,6 +4,18 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (production gateway-recovery drill)
+
+### What changed
+- **Crash recovery is exercised against production transports** - `scripts/validate_production.py` now expires the gateway lease on a live world instance and asserts a second gateway recovers ownership through `recover_orphaned_instances`.
+- Runs inside the existing PostgreSQL + Redis `production-validation` CI job next to migration, history CAS, scheduler, multi-process allocation and presence checks.
+
+### Verification
+- `ruff check ar-vr/scripts/validate_production.py` clean.
+- The drill itself runs in CI against PostgreSQL/Redis (not re-run locally in this environment).
+
+---
+
 ## 2026-12-23 (party instance co-location)
 
 ### What changed

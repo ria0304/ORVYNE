@@ -220,3 +220,11 @@ def test_record_helpers_update_every_declared_series():
     assert 'orvyne_sync_jobs_succeeded_total{job_type="wardrobe",service="wya"}' in text
     assert 'orvyne_luna_calls_failed_total{mode="live"}' in text
     assert metrics.METRICS.get_gauge("orvyne_luna_provider_mode") == 0, "the last Luna call was mock"
+
+
+def test_presence_connection_gauge_tracks_active_sockets():
+    metrics.record_presence_connection("connect")
+    metrics.record_presence_connection("connect")
+    assert metrics.METRICS.get_gauge("orvyne_presence_connections_active") == 2
+    metrics.record_presence_connection("disconnect")
+    assert metrics.METRICS.get_gauge("orvyne_presence_connections_active") == 1

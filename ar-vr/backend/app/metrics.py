@@ -168,6 +168,11 @@ METRICS.declare(
 )
 METRICS.declare(
     "gauge",
+    "orvyne_presence_connections_active",
+    "Presence WebSocket connections currently open in this process.",
+)
+METRICS.declare(
+    "gauge",
     "orvyne_presence_outbox_backlog",
     "Undelivered presence outbox events for this consumer (tail minus cursor).",
 )
@@ -219,9 +224,17 @@ def record_frozen_feature(feature: str) -> None:
     METRICS.inc("orvyne_feature_frozen_total", {"feature": feature})
 
 
+_ACTIVE_PRESENCE_CONNECTIONS = {"count": 0}
+
+
 def record_presence_connection(event: str) -> None:
     with contextlib.suppress(Exception):
         METRICS.inc("orvyne_presence_connections_total", {"event": event})
+        if event == "connect":
+            _ACTIVE_PRESENCE_CONNECTIONS["count"] += 1
+        elif event == "disconnect":
+            _ACTIVE_PRESENCE_CONNECTIONS["count"] = max(0, _ACTIVE_PRESENCE_CONNECTIONS["count"] - 1)
+        METRICS.set_gauge("orvyne_presence_connections_active", _ACTIVE_PRESENCE_CONNECTIONS["count"])
 
 
 def record_sync_job(service: str, job_type: str, outcome: str) -> None:

@@ -518,3 +518,44 @@ def test_furniture_save_gates_unowned_mall_piece(client):
         'position_z': 0, 'rotation_y': 0,
     })
     assert free.status_code == 200, free.text
+
+
+def test_standing_home_grant_allows_access_editing_and_collab(client):
+    host = "host-standing-grant"
+    guest = "guest-standing-grant"
+    other = "other-standing-grant"
+    for user_id in (host, guest, other):
+        assert client.get('/api/social/me/profile', headers=_headers(user_id)).status_code == 200
+    policy = client.put('/api/social/me/profile', headers=_headers(host), json={'home_visit_policy': 'invite'})
+    assert policy.status_code == 200, policy.text
+    assert client.get(f'/api/home/starter/for/{host}', headers=_headers(guest)).status_code == 403
+
+    granted = client.post('/api/social/home-grants', headers=_headers(host), json={
+        'user_id': guest, 'role': 'collaborator', 'note': 'trusted builder',
+    })
+    assert granted.status_code == 201, granted.text
+    grant_id = granted.json()['grant']['grant_id']
+    received = client.get('/api/social/home-grants', headers=_headers(guest)).json()
+    assert received['received'][0]['grant_id'] == grant_id
+    assert received['received'][0]['role'] == 'collaborator'
+    given = client.get('/api/social/home-grants', headers=_headers(host)).json()
+    assert given['given'][0]['guest_user_id'] == guest
+
+    access = client.get(f'/api/social/home-access/{host}', headers=_headers(guest)).json()
+    assert access['allowed'] is True
+    assert access['has_access_grant'] is True
+    assert access['grant_role'] == 'collaborator'
+    assert client.get(f'/api/home/starter/for/{host}', headers=_headers(guest)).status_code == 200
+
+    body = {"furniture": [{"id": "grant-sofa", "kind": "sofa", "room_id": "living", "x": 1, "z": 1, "rotation": 0}]}
+    saved = client.put(f'/api/game/home/build?host_user_id={host}', headers=_headers(guest), json=body)
+    assert saved.status_code == 200, saved.text
+    host_view = client.get('/api/game/home/build', headers=_headers(host)).json()
+    assert any(item.get('id') == 'grant-sofa' for item in host_view.get('furniture') or [])
+    assert client.put(f'/api/game/home/build?host_user_id={host}', headers=_headers(other), json=body).status_code == 403
+    joined = client.post('/api/game/home/build/collab/join', headers=_headers(guest), json={'host_user_id': host})
+    assert joined.status_code == 200, joined.text
+
+    revoked = client.delete(f'/api/social/home-grants/{grant_id}', headers=_headers(guest))
+    assert revoked.status_code == 200, revoked.text
+    assert client.get(f'/api/home/starter/for/{host}', headers=_headers(guest)).status_code == 403

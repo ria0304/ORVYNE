@@ -12,9 +12,9 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (267 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **692 paths / 776 ops**; contract file regenerated |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **694 paths / 779 ops**; contract file regenerated |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
-| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (692 paths / 776 ops) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (694 paths / 779 ops) |
 | Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
@@ -33,6 +33,7 @@
 | Boutique business UI | Green (unit/type/lint) | Shop drawer lists owned/partnered boutiques; owners add/remove partner shares inline; `fashionApi`/gateway methods typed; `boutiqueBusiness.test.ts` 3 passed, runtime tests 34 passed, `tsc --noEmit` passed |
 | Community events and levels | Green | Community progress (XP/level/tier from members, posts, events) plus owner/moderator event creation and member join/leave/cancel with capacity and visibility rules; migration `0026_community_event_owner`; `tests/test_communities.py` 20 passed + migration heads 2 passed |
 | Body measurements UI | Green (unit/type/lint) | Fitting drawer loads/saves the shared body profile, applies presets and edits bust/waist/hip with validation; `bodyMeasurements.test.ts` 3 passed, `tsc --noEmit` passed |
+| Standing home access | Green | Host-managed visitor/collaborator/moderator grants survive sessions and drive home access, build editing and co-build presence; revocable by host or guest (`/api/social/home-grants`, migration `0027_home_access_grants`); `tests/test_home_visit_access.py` 16 passed + home/migration suites 12 passed |
 | Subproject suites | Partially green | WYA 76, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, Luna Stylist 12, shared 7, TryOn 130; VELARIS blocked at the live-ML test (16 passed before the suite stopped) |
 | Luna / AI regressions | Green | Luna/AI subset: 217 passed; Luna/NPC subset: 30 passed |
 | Targeted E2E | Previously recorded | Smoke suite: 10 passed; `sso-home` 9, `account-recovery` 2, `account-security` 1, `creator-lifecycle` 1, `complete-player-journey` 1, `careers` 1, `home-visit` 1 (not rerun in this verification) |

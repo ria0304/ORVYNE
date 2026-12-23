@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (standing home-access grants)
+
+### What changed
+- **Durable shared-property permissions** - new `home_access_grants` table (migration `0027_home_access_grants`) lets a host grant a neighbour `visitor`, `collaborator` or `moderator` access that survives restarts and does not need a fresh invite.
+- **API** - `GET /api/social/home-grants` (given/received), `POST /api/social/home-grants` (host grants or updates), `DELETE /api/social/home-grants/{id}` (host or guest revokes). Grants notify the other side and respect blocks.
+- **Integration** - standing grants feed the shared visit context (strongest of grant/session role), home starter access, home-build read/write permissions, furniture permissions and live co-building presence. Explicit grants outrank policy defaults; blocks still deny access.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_home_visit_access.py -q` -> 16 passed.
+- `python -m pytest ar-vr/tests/test_home_collab.py ar-vr/tests/test_home_build_visits.py ar-vr/tests/test_migration_heads.py -q` -> 12 passed.
+- `ruff check` on changed backend, migration and test files clean.
+- OpenAPI regenerated: 694 paths / 779 operations.
+
+---
+
 ## 2026-12-23 (NPC society in the background sweep)
 
 ### What changed

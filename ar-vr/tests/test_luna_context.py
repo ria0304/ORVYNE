@@ -300,7 +300,7 @@ def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
             database.WorldInstanceMembers(
                 instance_id="inst-ctx-1",
                 user_id="ctx-user",
-                joined_epoch=_time.time(),
+                status="active",
             )
         )
         db.add(
@@ -322,12 +322,12 @@ def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
             )
         )
         db.add(
-            database.InteractiveObjectState(
+            database.InteractiveObjectStates(
                 user_id="shared:central-plaza",
                 object_key="fountain-1",
-                kind="fountain",
-                location="central-plaza",
-                state={"lit": True},
+                kind="streetlight",
+                location_id="central-plaza",
+                state={"on": True},
             )
         )
         db.commit()

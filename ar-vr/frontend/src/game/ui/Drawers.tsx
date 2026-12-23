@@ -23,7 +23,7 @@ import type { LunaVoiceSettings } from '../luna/lunaVoice'
 import type { AudioSettings } from '../../lib/audioEngine'
 import type { GameSettings } from '../settings'
 import { NAV_ITEMS } from './SideBar'
-import { BusinessPanel, FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
+import { BodyMeasurementsPanel, BusinessPanel, FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 import { DESTINATION_SITES } from '../world/destinations'
 import { destinationActivityProgress, loadCompletions } from '../../lib/destinationActivities'
 import { CraftingPanel } from './CraftingPanel'
@@ -634,6 +634,7 @@ export function Drawers(props: Props) {
             avatarBody={props.avatarBody}
           />
         )}
+        {drawer === 'fitting' && <BodyMeasurementsPanel />}
         {drawer === 'jewellery' && (
           <JewelleryPanel
             onTryPiece={piece => onTryPiece?.(piece)}

@@ -111,6 +111,9 @@ export interface GameGateway {
     listMyBoutiques: typeof fashionApi.loadMyBoutiques
     addBoutiquePartner: typeof fashionApi.addBoutiquePartner
     removeBoutiquePartner: typeof fashionApi.removeBoutiquePartner
+    loadBodyProfile: typeof fashionApi.loadBodyProfile
+    updateBodyProfile: typeof fashionApi.updateBodyProfile
+    loadBodyPresets: typeof fashionApi.loadBodyPresets
   }
   /** VELARIS jewellery catalogue + workshop generation. */
   velaris: {
@@ -396,6 +399,9 @@ export function createGameGateway(): GameGateway {
       listMyBoutiques: fashionApi.loadMyBoutiques,
       addBoutiquePartner: fashionApi.addBoutiquePartner,
       removeBoutiquePartner: fashionApi.removeBoutiquePartner,
+      loadBodyProfile: fashionApi.loadBodyProfile,
+      updateBodyProfile: fashionApi.updateBodyProfile,
+      loadBodyPresets: fashionApi.loadBodyPresets,
     },
     velaris: {
       loadCatalogue: fashionApi.loadVelarisCatalogue,

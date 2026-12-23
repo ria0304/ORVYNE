@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FashionBrand, FashionCollection, FitReport, MallProduct, MyBoutiques, PlayerBoutique, RecommendedOutfit, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
+import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FitReport, MallProduct, MyBoutiques, PlayerBoutique, RecommendedOutfit, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
@@ -9,6 +9,7 @@ import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 import { api } from '../../lib/api'
 import { ownerSharePercent, parsePartnerShare, partnerRoleLabel } from '../../lib/boutiqueBusiness'
+import { measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
 
 type Slot = LookItem['slot']
 
@@ -1702,6 +1703,122 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
             </article>
           )
         })}
+      </div>
+    </section>
+  )
+}
+
+export function BodyMeasurementsPanel() {
+  const runtime = useGameRuntime()
+  const [profile, setProfile] = useState<BodyProfile | null>(null)
+  const [presets, setPresets] = useState<BodyPreset[]>([])
+  const [draft, setDraft] = useState({ bust: '', waist: '', hip: '' })
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const applyProfile = (next: BodyProfile) => {
+    setProfile(next)
+    setDraft(measurementDraft(next.measurements_cm))
+  }
+
+  useEffect(() => {
+    let active = true
+    Promise.all([runtime.gateway.fashion.loadBodyProfile(), runtime.gateway.fashion.loadBodyPresets()])
+      .then(([nextProfile, nextPresets]) => {
+        if (!active) return
+        applyProfile(nextProfile)
+        setPresets(nextPresets)
+      })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Your body profile is unavailable right now.') })
+    return () => { active = false }
+  }, [runtime])
+
+  const saveMeasurements = async () => {
+    const patch = measurementPatch(draft)
+    if (!patch) {
+      setError('Enter at least one measurement between 40 and 220 cm.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      const next = await runtime.gateway.fashion.updateBodyProfile({ measurements_cm: patch })
+      applyProfile(next)
+      setNote('Measurements saved. Fitting reports now use them.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Those measurements could not be saved.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const applyPreset = async (name: string) => {
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      const next = await runtime.gateway.fashion.updateBodyProfile({ preset: name })
+      applyProfile(next)
+      setNote(`Applied the ${name} body preset.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That body preset could not be applied.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const measurements = Object.entries(profile?.measurements_cm ?? {})
+
+  return (
+    <section className="ory-shop-panel">
+      <h3>Body measurements</h3>
+      <p className="ory-lead">The same body is used by the wardrobe, fitting room, jewellery preview and home mirror. Adjust bust, waist or hip when a tape measure disagrees with the sliders.</p>
+      {profile && (
+        <p className="ory-note">
+          {profile.shape.replaceAll('_', ' ')} shape · {profile.avatar_type} · preset {profile.preset || 'custom'} · v{profile.version}
+        </p>
+      )}
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {note && <p className="ory-shop-message" role="status">{note}</p>}
+      {!profile && !error && <p className="ory-note">Taking your measurements…</p>}
+      {measurements.length > 0 && (
+        <div className="ory-chip-row">
+          {measurements.map(([zone, value]) => (
+            <span key={zone} className="ory-chip">{zone.replaceAll('_', ' ')} · {value} cm</span>
+          ))}
+        </div>
+      )}
+      {presets.length > 0 && (
+        <div className="ory-chip-row" aria-label="Body presets">
+          {presets.map(preset => (
+            <button
+              key={preset.name} type="button"
+              className={profile?.preset === preset.name ? 'active' : ''}
+              disabled={busy}
+              onClick={() => void applyPreset(preset.name)}
+            >
+              {preset.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ory-row">
+        {(['bust', 'waist', 'hip'] as const).map(zone => (
+          <label key={zone}>
+            <span>{zone} (cm)</span>
+            <input
+              type="number" min={40} max={220} step={0.1}
+              value={draft[zone]}
+              onChange={event => setDraft(current => ({ ...current, [zone]: event.target.value }))}
+              aria-label={`${zone} measurement in centimetres`}
+            />
+          </label>
+        ))}
+        <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => void saveMeasurements()}>
+          {busy ? 'Saving…' : 'Save measurements'}
+        </button>
       </div>
     </section>
   )

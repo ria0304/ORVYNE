@@ -341,7 +341,7 @@ class LunaContextEngine:
                 db.query(database.PresenceSessions)
                 .filter(
                     database.PresenceSessions.user_id == self.user_id,
-                    database.PresenceSessions.closed_at.is_(None),
+                    database.PresenceSessions.closed_epoch.is_(None),
                 )
                 .first()
             )
@@ -353,7 +353,7 @@ class LunaContextEngine:
                     .filter(
                         database.PresenceSessions.scope == own_presence.scope,
                         database.PresenceSessions.user_id != self.user_id,
-                        database.PresenceSessions.closed_at.is_(None),
+                        database.PresenceSessions.closed_epoch.is_(None),
                     )
                     .limit(12)
                     .all()
@@ -443,10 +443,10 @@ class LunaContextEngine:
             scope_or_room = getattr(player, "current_room", None) or presence_scope
             if scope_or_room:
                 objs = (
-                    db.query(database.InteractiveObjectState)
+                    db.query(database.InteractiveObjectStates)
                     .filter(
-                        database.InteractiveObjectState.location == scope_or_room,
-                        database.InteractiveObjectState.user_id.in_([self.user_id, f"shared:{scope_or_room}"]),
+                        database.InteractiveObjectStates.location_id == scope_or_room,
+                        database.InteractiveObjectStates.user_id.in_([self.user_id, f"shared:{scope_or_room}"]),
                     )
                     .limit(10)
                     .all()

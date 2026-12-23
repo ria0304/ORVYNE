@@ -85,14 +85,14 @@ def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient)
         headers=h_alice,
         json={
             "object_key": "plaza:lamp:1",
-            "kind": "light",
-            "location": "central-plaza",
+            "kind": "streetlight",
+            "location_id": "central-plaza",
             "action": "toggle",
             "shared": True,
         },
     )
     assert inter.status_code == 200, inter.text
-    bob_objs = e2e_client.get("/api/world/objects?location=central-plaza", headers=h_bob)
+    bob_objs = e2e_client.get("/api/world/objects?location_id=central-plaza", headers=h_bob)
     assert bob_objs.status_code == 200, bob_objs.text
     assert any(o["object_key"] == "plaza:lamp:1" for o in bob_objs.json().get("objects", []))
 
@@ -110,8 +110,8 @@ def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient)
         )
         db.add(database.PlayerState(user_id=alice_id, current_room="central-plaza", pos_x=1.0, pos_y=0.0, pos_z=2.0))
         db.commit()
-        tick_res = npc_runtime.run_npc_tick(db, gateway_id="e2e-gw", game_hours=2.0, max_npcs=5)
-        assert tick_res["processed"] >= 1
+        tick_res = npc_runtime.run_npc_tick(db, gateway_id="e2e-gw", budget=5)
+        assert tick_res["simulated"] >= 1
     finally:
         db.close()
 

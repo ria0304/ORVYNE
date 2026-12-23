@@ -330,6 +330,45 @@ export async function shareLook(lookId: string, targetUserId: string, note = '')
   })
 }
 
+export interface BodyProfile {
+  proportions: Record<string, number>
+  measurements_cm: Record<string, number>
+  shape: string
+  avatar_type: string
+  preset: string
+  version: number
+  updated_at?: string | null
+}
+
+export interface BodyPreset {
+  name: string
+  proportions: Record<string, number>
+}
+
+/** The shared body profile used by fitting, styling and measurements. */
+export async function loadBodyProfile(): Promise<BodyProfile> {
+  const response = await api<{ body: BodyProfile }>('/api/fashion/body')
+  return response.body
+}
+
+export async function updateBodyProfile(input: {
+  proportions?: Record<string, number>
+  measurements_cm?: Record<string, number>
+  avatar_type?: string
+  preset?: string
+}): Promise<BodyProfile> {
+  const response = await api<{ body: BodyProfile }>('/api/fashion/body', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+  return response.body
+}
+
+export async function loadBodyPresets(): Promise<BodyPreset[]> {
+  const response = await api<{ presets?: BodyPreset[] }>('/api/fashion/body/presets')
+  return Array.isArray(response.presets) ? response.presets : []
+}
+
 export interface BoutiquePartner {
   user_id: string
   share_percent: number

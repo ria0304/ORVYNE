@@ -344,3 +344,21 @@ def test_business_directory_lists_and_filters(isolated_client):
     filtered = isolated_client.get("/api/npc-life/businesses?query=window", headers=headers).json()["businesses"]
     assert [row["npc_id"] for row in filtered] == ["juno"]
     assert isolated_client.get("/api/npc-life/businesses?query=nothing-matches", headers=headers).json()["businesses"] == []
+
+
+def test_social_bonds_summarizes_player_relationships(isolated_client):
+    headers = auth_headers("bond-player")
+    interacted = isolated_client.post(
+        "/api/npc-life/lumi/interact",
+        json={"kind": "help", "note": "Helped with the market stall"},
+        headers=headers,
+    )
+    assert interacted.status_code == 200, interacted.text
+    response = isolated_client.get("/api/npc-life/social-bonds?npc_ids=lumi,orin,lumi", headers=headers)
+    assert response.status_code == 200, response.text
+    bonds = {row["npc_id"]: row for row in response.json()["bonds"]}
+    assert set(bonds) == {"lumi", "orin"}
+    assert bonds["lumi"]["interactions"] == 1
+    assert bonds["lumi"]["kind"] != "stranger"
+    assert bonds["orin"]["kind"] == "stranger"
+    assert isolated_client.get("/api/npc-life/social-bonds?npc_ids=lumi").status_code == 401

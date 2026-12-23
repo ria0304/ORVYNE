@@ -100,6 +100,24 @@ export interface NpcPresentationSummary {
 
 const BASE = '/api/npc-life'
 
+export interface NpcSocialBond {
+  npc_id: string
+  name: string
+  kind: string
+  trust: number
+  affection: number
+  respect: number
+  interactions: number
+  milestones: Array<{ kind: string; day: number; event?: string }>
+}
+
+/** One bounded read for the Lane friends panel (relationship + milestones). */
+export async function loadNpcSocialBonds(npcIds: string[]): Promise<NpcSocialBond[]> {
+  const params = new URLSearchParams({ npc_ids: npcIds.join(',') })
+  const response = await api<{ bonds?: NpcSocialBond[] }>(`${BASE}/social-bonds?${params.toString()}`)
+  return response.bonds ?? []
+}
+
 export interface NpcBusinessRow {
   npc_id: string
   npc_name: string

@@ -8,10 +8,11 @@ import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 import { api } from '../../lib/api'
-import type { NpcBusinessRow } from '../net/npcLifeApi'
+import type { NpcBusinessRow, NpcSocialBond } from '../net/npcLifeApi'
 import { ownerSharePercent, parsePartnerShare, parsePriceMultiplier, parseSupplyQuantity, partnerRoleLabel } from '../../lib/boutiqueBusiness'
 import { measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
 import { npcBusinessSubtitle, parsePatronageAmount } from '../../lib/npcBusiness'
+import { bondHearts, bondLabel, latestMilestoneLabel } from '../../lib/npcBonds'
 
 type Slot = LookItem['slot']
 
@@ -2192,39 +2193,46 @@ export function BodyMeasurementsPanel() {
   )
 }
 
-const BOND_KEY = 'ory-bonds-v1'
-
 export function FriendsPanel({ hour, onSay }: { hour: number; onSay: (line: string) => void }) {
-  const [bonds, setBonds] = useState<Record<string, number>>(() => {
-    try {
-      const raw = globalThis.localStorage?.getItem(BOND_KEY)
-      return raw ? JSON.parse(raw) as Record<string, number> : {}
-    } catch {
-      return {}
-    }
-  })
+  const runtime = useGameRuntime()
+  const [bonds, setBonds] = useState<Record<string, NpcSocialBond>>({})
   const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
 
-  const hangOut = (name: string, line: string) => {
-    setBonds(prev => {
-      const next = { ...prev, [name]: Math.min(5, (prev[name] ?? 0) + 1) }
-      try { globalThis.localStorage?.setItem(BOND_KEY, JSON.stringify(next)) } catch { /* session only */ }
-      return next
-    })
-    const message = `${name}: “${line}”`
-    setNotice(message)
-    onSay(message)
+  const loadBonds = useCallback(() => runtime.gateway.npcLife.socialBonds(LANE_NPCS.map(npc => npc.id))
+    .then(rows => { setBonds(Object.fromEntries(rows.map(row => [row.npc_id, row]))) })
+    .catch(err => { setError(err instanceof Error ? err.message : 'Neighbour bonds are unavailable right now.') }), [runtime])
+
+  useEffect(() => { void loadBonds() }, [loadBonds])
+
+  const hangOut = async (npcId: string, name: string, line: string) => {
+    setBusyId(npcId)
+    setError('')
+    try {
+      await runtime.gateway.npcLife.interact(npcId, { kind: 'chat', note: 'Hanging out on the Lane' })
+      await loadBonds()
+      const message = `${name}: “${line}”`
+      setNotice(message)
+      onSay(message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That neighbour could not talk right now.')
+    } finally {
+      setBusyId(null)
+    }
   }
 
   return (
     <div className="ory-friends-panel">
-      <p className="ory-lead">The Lane is full of people with their own day. Say hello, hear what they are doing, and build a small neighbourhood bond.</p>
+      <p className="ory-lead">The Lane is full of people with their own day. Say hello, hear what they are doing, and build a persistent neighbourhood bond.</p>
+      {error && <p className="ory-error" role="alert">{error}</p>}
       {notice && <p className="ory-shop-message" role="status">{notice}</p>}
       <div className="ory-friend-list">
         {LANE_NPCS.map(npc => {
           const place = placeAt(npc, hour)
           const line = lineAt(npc, hour)
-          const bond = bonds[npc.name] ?? 0
+          const bond = bonds[npc.id]
+          const kind = bond?.kind ?? 'stranger'
           const color = `#${npc.primary.toString(16).padStart(6, '0')}`
           return (
             <article key={npc.id} className="ory-friend">
@@ -2233,16 +2241,26 @@ export function FriendsPanel({ hour, onSay }: { hour: number; onSay: (line: stri
                 <strong>{npc.name}</strong>
                 <small>{npc.role} · {place.label}</small>
                 <p>“{line}”</p>
-                <div className="ory-bonds" aria-label={`${npc.name} bond ${bond} of 5`}>
-                  <span>{'♥'.repeat(bond)}{'♡'.repeat(5 - bond)}</span>
-                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => hangOut(npc.name, line)}>Hang out</button>
+                <div className="ory-bonds" aria-label={`${npc.name} bond ${kind}`}>
+                  <span>{bondHearts(kind)}</span>
+                  <small>
+                    {bondLabel(kind)}
+                    {bond?.milestones?.length ? ` · ${latestMilestoneLabel(bond.milestones)}` : ''}
+                  </small>
+                  <button
+                    type="button" className="ory-btn ory-btn--ghost"
+                    disabled={busyId === npc.id}
+                    onClick={() => void hangOut(npc.id, npc.name, line)}
+                  >
+                    {busyId === npc.id ? 'Talking…' : 'Hang out'}
+                  </button>
                 </div>
               </div>
             </article>
           )
         })}
       </div>
-      <p className="ory-note">Bonds are kept on this device for now. Persistent friendships and visits arrive with the social system; nothing here pretends to be a live multiplayer session.</p>
+      <p className="ory-note">Bonds and milestones are part of your persistent ORVYNE world and follow you across devices.</p>
     </div>
   )
 }

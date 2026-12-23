@@ -15,7 +15,7 @@ approval or invitation cannot silently disappear.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import func
@@ -677,6 +677,139 @@ def cancel_event(db: Session, user_id: str, community_id: str, event_id: str) ->
 
 PROPOSAL_KINDS = ("rule", "project", "hq", "event")
 
+# Where a community's shared marks appear when it has no event location yet.
+COMMUNITY_DEFAULT_LOCATION = "central-plaza"
+MAX_SETTLED_MEMBERS = 50
+
+
+def _community_location(db: Session, community_id: str) -> str:
+    """The place a community visibly inhabits: its latest event venue."""
+    row = (
+        db.query(database.CommunityEvents)
+        .filter(database.CommunityEvents.community_id == community_id)
+        .order_by(database.CommunityEvents.id.desc())
+        .first()
+    )
+    location = str(getattr(row, "location_id", None) or "").strip()
+    return location or COMMUNITY_DEFAULT_LOCATION
+
+
+def _community_members(db: Session, community_id: str) -> list[str]:
+    rows = (
+        db.query(database.CommunityMembers.user_id)
+        .filter_by(community_id=community_id, status="active")
+        .limit(MAX_SETTLED_MEMBERS)
+        .all()
+    )
+    return [str(row.user_id) for row in rows]
+
+
+def _shared_mark(db: Session, community_id: str, location_id: str, mark_key: str, state: Dict[str, Any]) -> str:
+    """Create (once) the shared world object that represents a community mark.
+
+    Shared objects live under ``shared:<location>`` so every player at that
+    destination sees the same object, not a per-user copy.
+    """
+    object_key = f"community:{community_id}:{mark_key}"
+    owner = f"shared:{location_id}"
+    existing = (
+        db.query(database.InteractiveObjectStates)
+        .filter_by(user_id=owner, object_key=object_key)
+        .first()
+    )
+    if existing is None:
+        db.add(database.InteractiveObjectStates(
+            user_id=owner,
+            object_key=object_key,
+            kind="info_display",
+            location_id=location_id,
+            state={"page": 0, **state},
+            interaction_count=0,
+        ))
+    return object_key
+
+
+def _remember_for_members(db: Session, community_id: str, hint: Dict[str, Any], *, actor_id: str, reason: str) -> int:
+    """Record a world mark on every member's world state (durably, via outbox)."""
+    from .world import history as world_history
+
+    now = datetime.now(timezone.utc)
+    touched = 0
+    for member_id in _community_members(db, community_id):
+        world = db.query(database.WorldStates).filter_by(user_id=member_id).first()
+        if world is None:
+            world = database.WorldStates(user_id=member_id)
+            db.add(world)
+        hints = [entry for entry in (world.event_hints or []) if isinstance(entry, dict)]
+        if hint not in hints:
+            hints.append(dict(hint))
+        world.event_hints = hints[-10:]
+        world.total_player_contributions = int(world.total_player_contributions or 0) + 1
+        world.last_contribution_at = now
+        db.flush()
+        world_history.enqueue_world_change(
+            db,
+            member_id,
+            "community",
+            dict(hint),
+            changed_by=actor_id,
+            reason=reason,
+        )
+        touched += 1
+    return touched
+
+
+def settle_project(db: Session, row: database.CommunityProjects) -> Dict[str, Any]:
+    """Complete a project: reward contributors and leave a persistent mark.
+
+    Runs inside the caller's transaction. Contributor XP is awarded once per
+    (project, user) through the progression ledger's dedupe key, and the mark
+    is written to every member's world state through the transactional outbox,
+    so a retry cannot double-pay or duplicate history.
+    """
+    from .services import progression_service
+
+    contributors = {
+        str(user_id): int(points or 0)
+        for user_id, points in dict(row.contributors or {}).items()
+        if int(points or 0) > 0
+    }
+    total = sum(contributors.values()) or 1
+    reward = int(row.reward_xp or 0)
+    awarded: Dict[str, int] = {}
+    for user_id, points in contributors.items():
+        share = max(1, round(reward * points / total))
+        result = progression_service.award_xp(
+            db, user_id, "companion", share, "community_project",
+            detail={"project_id": row.project_id, "community_id": row.community_id},
+            dedupe_key=f"community-project:{row.project_id}:{user_id}",
+        )
+        awarded[user_id] = int(result.get("awarded") or 0)
+    location = _community_location(db, row.community_id)
+    object_key = _shared_mark(
+        db, row.community_id, location, f"project:{row.project_id}",
+        {"title": row.title, "kind": "project", "project_id": row.project_id},
+    )
+    members = _remember_for_members(
+        db,
+        row.community_id,
+        {
+            "kind": "community_project",
+            "community_id": row.community_id,
+            "project_id": row.project_id,
+            "title": row.title,
+            "location_id": location,
+        },
+        actor_id=row.creator_id,
+        reason=f"Community project completed: {row.title}",
+    )
+    return {
+        "contributor_rewards": awarded,
+        "location_id": location,
+        "object_key": object_key,
+        "members_recorded": members,
+    }
+
 
 def _project_payload(row: database.CommunityProjects) -> Dict[str, Any]:
     contributors = dict(row.contributors or {})
@@ -750,7 +883,12 @@ def contribute_project(
     points: int = 10,
 ) -> Dict[str, Any]:
     _require_active(db, community_id, user_id)
-    row = db.query(database.CommunityProjects).filter_by(community_id=community_id, project_id=project_id).first()
+    row = (
+        db.query(database.CommunityProjects)
+        .filter_by(community_id=community_id, project_id=project_id)
+        .with_for_update()
+        .first()
+    )
     if row is None:
         raise CommunityError(404, "Community project not found")
     if row.status == "completed":
@@ -760,12 +898,20 @@ def contribute_project(
     contributors[user_id] = int(contributors.get(user_id, 0)) + delta
     row.contributors = contributors
     row.current_points = int(row.current_points or 0) + delta
+    settlement = None
     if row.current_points >= int(row.goal_points or 100):
         row.status = "completed"
         row.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.flush()
+        # Pay contributors and leave the community's mark in the world in the
+        # same transaction as the completion itself.
+        settlement = settle_project(db, row)
     db.commit()
     db.refresh(row)
-    return _project_payload(row)
+    payload = _project_payload(row)
+    if settlement is not None:
+        payload["world_effect"] = settlement
+    return payload
 
 
 def _proposal_payload(row: database.CommunityProposals, user_vote: Optional[str] = None) -> Dict[str, Any]:
@@ -888,8 +1034,93 @@ def resolve_proposal(
         raise CommunityError(404, "Proposal not found")
     if row.status != "open":
         raise CommunityError(409, "That proposal is already closed")
-    row.status = "passed" if int(row.yes_votes or 0) > int(row.no_votes or 0) else "rejected"
+    passed = int(row.yes_votes or 0) > int(row.no_votes or 0)
+    row.status = "passed" if passed else "rejected"
     row.closed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    enacted = _enact_proposal(db, row) if passed else None
     db.commit()
     db.refresh(row)
-    return _proposal_payload(row)
+    payload = _proposal_payload(row)
+    payload["enacted"] = enacted
+    return payload
+
+
+def _enact_proposal(db: Session, row: database.CommunityProposals) -> Dict[str, Any]:
+    """Turn a passed proposal into a real consequence.
+
+    A vote that changes nothing is theatre: ``project`` opens a collaborative
+    project, ``event`` schedules a community event, ``hq`` establishes a shared
+    headquarters mark in the world, and ``rule`` amends the community charter.
+    """
+    kind = str(row.kind or "rule")
+    community = (
+        db.query(database.Communities)
+        .filter_by(community_id=row.community_id)
+        .first()
+    )
+    if kind == "project":
+        project = database.CommunityProjects(
+            project_id=f"cproj_{uuid.uuid4().hex[:12]}",
+            community_id=row.community_id,
+            creator_id=row.author_id,
+            title=str(row.title or "")[:120],
+            description=str(row.description or "")[:500],
+            goal_points=100,
+            current_points=0,
+            reward_xp=50,
+            status="active",
+            contributors={},
+        )
+        db.add(project)
+        db.flush()
+        return {"kind": "project", "project_id": project.project_id}
+    if kind == "event":
+        now = datetime.now(timezone.utc)
+        event = database.CommunityEvents(
+            event_id=f"cev_{uuid.uuid4().hex[:16]}",
+            community_id=row.community_id,
+            title=str(row.title or "Community gathering")[:120],
+            description=str(row.description or "Approved by community vote")[:500],
+            kind="celebration",
+            start_at=now,
+            end_at=now + timedelta(days=1),
+            location_id=None,
+            status="scheduled",
+            max_participants=None,
+            current_participants=0,
+            community_metadata={
+                "participants": [],
+                "created_by": row.author_id,
+                "proposal_id": row.proposal_id,
+            },
+        )
+        db.add(event)
+        db.flush()
+        return {"kind": "event", "event_id": event.event_id}
+    if kind == "hq":
+        location = _community_location(db, row.community_id)
+        title = f"{community.name} HQ" if community is not None else "Community HQ"
+        object_key = _shared_mark(
+            db, row.community_id, location, "hq",
+            {"title": title, "kind": "hq", "community_id": row.community_id},
+        )
+        members = _remember_for_members(
+            db,
+            row.community_id,
+            {
+                "kind": "community_hq",
+                "community_id": row.community_id,
+                "title": title,
+                "location_id": location,
+            },
+            actor_id=row.author_id,
+            reason=f"Community HQ established: {title}",
+        )
+        return {"kind": "hq", "location_id": location, "object_key": object_key, "members_recorded": members}
+    if community is not None:
+        entry = f"- {row.title}"[:200]
+        rules = str(community.rules or "").strip()
+        if entry not in rules:
+            community.rules = (rules + "\n" + entry).strip()[:1000]
+        return {"kind": "rule", "rules": community.rules}
+    return {"kind": kind}

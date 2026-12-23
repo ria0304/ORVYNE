@@ -266,6 +266,8 @@ export interface GameGateway {
   npcLife: {
     listBusinesses: typeof npcLifeApi.npcBusinesses
     patronizeBusiness: typeof npcLifeApi.patronizeNpcBusiness
+    socialBonds: typeof npcLifeApi.loadNpcSocialBonds
+    interact: typeof npcLifeApi.npcLifeInteract
   }
   events: {
     listInvitations: typeof eventsApi.listInvitations
@@ -602,6 +604,8 @@ export function createGameGateway(): GameGateway {
     npcLife: {
       listBusinesses: npcLifeApi.npcBusinesses,
       patronizeBusiness: npcLifeApi.patronizeNpcBusiness,
+      socialBonds: npcLifeApi.loadNpcSocialBonds,
+      interact: npcLifeApi.npcLifeInteract,
     },
     events: {
       listInvitations: eventsApi.listInvitations,

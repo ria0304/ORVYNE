@@ -69,3 +69,84 @@ def test_community_projects_and_governance_proposals():
     resolved = client.post(f"/api/communities/{cid}/proposals/{prop_id}/resolve", headers=owner)
     assert resolved.status_code == 200
     assert resolved.json()["status"] == "passed"
+
+
+def test_completed_project_marks_the_world_and_rewards_once():
+    from app import communities as community_service, database
+
+    client = TestClient(app)
+    owner = _headers("comm_world_owner")
+    member = _headers("comm_world_member")
+    cid = client.post("/api/communities", headers=owner, json={"name": "World Builders"}).json()["community_id"]
+    assert client.post(f"/api/communities/{cid}/join", headers=member).status_code == 200
+    pid = client.post(
+        f"/api/communities/{cid}/projects", headers=owner,
+        json={"title": "Restore the plaza fountain", "goal_points": 10},
+    ).json()["project_id"]
+
+    done = client.post(f"/api/communities/{cid}/projects/{pid}/contribute", headers=member, json={"points": 10})
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["status"] == "completed"
+    effect = body["world_effect"]
+    assert effect["members_recorded"] >= 2
+    assert effect["contributor_rewards"][member_user_id := "comm_world_member"] > 0
+
+    db = database.get_db_session()
+    try:
+        mark = db.query(database.InteractiveObjectStates).filter_by(
+            user_id=f"shared:{effect['location_id']}", object_key=effect["object_key"],
+        ).one()
+        assert mark.state["project_id"] == pid
+        world = db.query(database.WorldStates).filter_by(user_id=member_user_id).one()
+        assert any(hint.get("project_id") == pid for hint in world.event_hints)
+
+        # A retry of the settlement replays instead of paying twice.
+        row = db.query(database.CommunityProjects).filter_by(project_id=pid).one()
+        replay = community_service.settle_project(db, row)
+        db.commit()
+        assert all(amount == 0 for amount in replay["contributor_rewards"].values())
+    finally:
+        db.close()
+
+
+def test_passed_proposals_are_enacted():
+    client = TestClient(app)
+    owner = _headers("comm_enact_owner")
+    member = _headers("comm_enact_member")
+    cid = client.post("/api/communities", headers=owner, json={"name": "Enactment Guild"}).json()["community_id"]
+    assert client.post(f"/api/communities/{cid}/join", headers=member).status_code == 200
+
+    def pass_proposal(title: str, kind: str) -> dict:
+        prop = client.post(
+            f"/api/communities/{cid}/proposals", headers=member,
+            json={"title": title, "kind": kind},
+        )
+        assert prop.status_code == 201, prop.text
+        proposal_id = prop.json()["proposal_id"]
+        assert client.post(
+            f"/api/communities/{cid}/proposals/{proposal_id}/vote", headers=owner, json={"vote": "yes"},
+        ).status_code == 200
+        resolved = client.post(f"/api/communities/{cid}/proposals/{proposal_id}/resolve", headers=owner)
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["status"] == "passed"
+        return resolved.json()
+
+    rule = pass_proposal("Quiet hours after 10pm", "rule")
+    assert rule["enacted"]["kind"] == "rule"
+    detail = client.get(f"/api/communities/{cid}", headers=owner).json()
+    assert "Quiet hours after 10pm" in detail["rules"]
+
+    project = pass_proposal("Build a community stage", "project")
+    assert project["enacted"]["kind"] == "project"
+    projects = client.get(f"/api/communities/{cid}/projects", headers=owner).json()["projects"]
+    assert project["enacted"]["project_id"] in {row["project_id"] for row in projects}
+
+    event = pass_proposal("Weekly meetup", "event")
+    assert event["enacted"]["kind"] == "event"
+    events = client.get(f"/api/communities/{cid}/events", headers=owner).json()["events"]
+    assert event["enacted"]["event_id"] in {row["event_id"] for row in events}
+
+    hq = pass_proposal("Establish a headquarters", "hq")
+    assert hq["enacted"]["kind"] == "hq"
+    assert hq["enacted"]["object_key"].startswith("community:")

@@ -228,6 +228,41 @@ def npc_life_businesses(
         db.close()
 
 
+@router.get("/api/npc-life/social-bonds", tags=["npc"], summary="Your relationship summary with several NPCs")
+def npc_life_social_bonds(
+    npc_ids: str = Query(default=""),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """One bounded read for the Lane friends panel: kind, warmth and milestones."""
+    ids: list[str] = []
+    for raw in str(npc_ids or "").split(","):
+        cleaned = raw.strip()[:80]
+        if cleaned and cleaned not in ids:
+            ids.append(cleaned)
+    ids = ids[:32]
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.NpcLifeState).filter(database.NpcLifeState.npc_id.in_(ids)).all() if ids else []
+        by_id = {str(row.npc_id): row for row in rows}
+        bonds = []
+        for npc_id in ids:
+            state = by_id.get(npc_id)
+            record = dict(((state.relationships or {}) if state is not None else {}).get(auth_user_id) or {})
+            bonds.append({
+                "npc_id": npc_id,
+                "name": state.name if state is not None else npc_id,
+                "kind": str(record.get("kind") or "stranger"),
+                "trust": round(float(record.get("trust", 0.0)), 3),
+                "affection": round(float(record.get("affection", 0.0)), 3),
+                "respect": round(float(record.get("respect", 0.0)), 3),
+                "interactions": int(record.get("interactions", 0)),
+                "milestones": list(record.get("milestones") or [])[-5:],
+            })
+        return {"success": True, "bonds": bonds}
+    finally:
+        db.close()
+
+
 @router.get("/api/npc-life/{npc_id}", tags=["npc"], summary="World-scoped NPC life state")
 def npc_life_state(npc_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()

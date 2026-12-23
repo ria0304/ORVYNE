@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from .. import database
 from . import goals as npc_goals
 from . import life as npc_life
 from . import society as npc_society
@@ -199,3 +200,93 @@ def expand_business(state: Any, *, cost: float = 100.0, day: float) -> Dict[str,
     return {"expanded": True, "capacity": business["capacity"], "reputation": business["reputation"]}
 
 
+
+
+def _mutual_affinity(first: Any, second: Any) -> float:
+    """Weakest link in the two directional relationship records (0 if absent)."""
+    a_to_b = (first.relationships or {}).get(str(second.npc_id)) or {}
+    b_to_a = (second.relationships or {}).get(str(first.npc_id)) or {}
+    if not isinstance(a_to_b, dict) or not isinstance(b_to_a, dict):
+        return 0.0
+    values = [
+        float(a_to_b.get("trust", 0.0)), float(b_to_a.get("trust", 0.0)),
+        float(a_to_b.get("affection", 0.0)), float(b_to_a.get("affection", 0.0)),
+    ]
+    return min(values)
+
+
+def emergent_partnerships(
+    db: Any,
+    gateway_id: str,
+    *,
+    now: float,
+    limit: int = 2,
+    scan_limit: int = 500,
+    threshold: float = 0.4,
+) -> Dict[str, Any]:
+    """Pair mutually warm NPC business owners into formal partnerships.
+
+    Runs after the population sweep in separate lease-guarded transactions.
+    Both owners must hold a business, not already be partners, and have a
+    mutual trust/affection floor. The relationship engine already records the
+    social history; this turns it into a persistent business consequence.
+    """
+    from . import runtime as npc_runtime
+
+    moment = float(now)
+    states = (
+        db.query(database.NpcLifeState)
+        .order_by(database.NpcLifeState.simulated_until.desc())
+        .limit(max(1, int(scan_limit)))
+        .all()
+    )
+    owners = [state for state in states if (state.career or {}).get("business")]
+    formed = []
+    skipped = []
+    for index, first in enumerate(owners):
+        if len(formed) >= max(0, int(limit)):
+            break
+        for second in owners[index + 1:]:
+            if len(formed) >= max(0, int(limit)):
+                break
+            if str(first.npc_id) == str(second.npc_id):
+                continue
+            first_business = dict((first.career or {}).get("business") or {})
+            second_business = dict((second.career or {}).get("business") or {})
+            if (
+                str(second.npc_id) in (first_business.get("partners") or [])
+                or str(first.npc_id) in (second_business.get("partners") or [])
+            ):
+                continue
+            if _mutual_affinity(first, second) < float(threshold):
+                continue
+
+            first_lease = npc_runtime.acquire_lease(db, str(first.npc_id), gateway_id, now=moment)
+            if not first_lease.get("acquired"):
+                continue
+            second_lease = npc_runtime.acquire_lease(db, str(second.npc_id), gateway_id, now=moment)
+            if not second_lease.get("acquired"):
+                npc_runtime.release_lease(db, str(first.npc_id), gateway_id)
+                db.commit()
+                continue
+            try:
+                db.refresh(first)
+                db.refresh(second)
+                if _mutual_affinity(first, second) < float(threshold):
+                    skipped.append({"first": str(first.npc_id), "second": str(second.npc_id), "reason": "affinity-changed"})
+                    continue
+                outcome = form_partnership(first, second, day=moment)
+                if outcome.get("partnered"):
+                    npc_life.save(db, first)
+                    npc_life.save(db, second)
+                    formed.append({"first": str(first.npc_id), "second": str(second.npc_id)})
+                else:
+                    skipped.append({"first": str(first.npc_id), "second": str(second.npc_id), "reason": outcome.get("reason", "not-partnered")})
+            except Exception as exc:  # noqa: BLE001 - isolate one failed pairing
+                db.rollback()
+                skipped.append({"first": str(first.npc_id), "second": str(second.npc_id), "reason": "error", "detail": str(exc)[:120]})
+            finally:
+                npc_runtime.release_lease(db, str(first.npc_id), gateway_id)
+                npc_runtime.release_lease(db, str(second.npc_id), gateway_id)
+                db.commit()
+    return {"formed": formed, "skipped": skipped}

@@ -394,6 +394,81 @@ def boutique_sale(
     }
 
 
+def npc_purchase(
+    db: Session,
+    buyer_id: str,
+    boutique_id: str,
+    item_id: Any,
+    qty: Any = 1,
+    *,
+    idempotency_token: Any = "",
+    commit: bool = False,
+) -> Dict[str, Any]:
+    """An NPC business buys stock from a player boutique.
+
+    Credits move from the NPC's durable wallet to the owner/partners in one
+    transaction. The NPC does not get a player inventory projection; callers
+    record the goods on the NPC business instead.
+    """
+    row = _boutique_row(db, boutique_id)
+    if row.status != "open":
+        raise FashionSystemError(409, "That boutique is closed.")
+    if row.owner_id == buyer_id or _is_partner(row, buyer_id):
+        raise FashionSystemError(422, "A business cannot buy from itself.")
+    cleaned_item = clean_text(item_id, 80)
+    stock = list(row.stock or [])
+    entry = next((item for item in stock if item.get("item_id") == cleaned_item), None)
+    if entry is None:
+        raise FashionSystemError(404, "That piece is not in stock.")
+    amount = bounded_int(qty, 1, 1, int(entry.get("qty", 0)))
+    if amount < 1:
+        raise FashionSystemError(409, "That piece is sold out.")
+    price = int(round(int(entry.get("price", 0)) * float(row.price_multiplier or 1.0) * amount))
+    payouts = _payout_split(row.owner_id, row.partners, price)
+    buyer_wallet = db.query(database.MallWallets).filter_by(user_id=buyer_id).first()
+    if price > 0 and (buyer_wallet is None or int(buyer_wallet.credits or 0) < price):
+        raise FashionSystemError(409, "The NPC business cannot afford that piece.")
+    for payout in payouts:
+        receiver = db.query(database.MallWallets).filter_by(user_id=payout["user_id"]).first()
+        if receiver is not None and int(receiver.credits or 0) + int(payout["amount"]) > mall.MAX_CREDITS:
+            raise FashionSystemError(409, "A receiver's credit balance limit would be exceeded.")
+
+    token = clean_text(idempotency_token, 60) or uuid.uuid4().hex
+    base_key = f"npc-boutique:{row.boutique_id}:{cleaned_item}:{buyer_id}:{token}"[:96]
+    results = []
+    for payout in payouts:
+        results.append(mall.transfer_credits(
+            db, sender_id=buyer_id, receiver_id=payout["user_id"], amount=int(payout["amount"]),
+            kind="npc_boutique_purchase",
+            description=f"NPC stock purchase at {row.name}: {entry.get('name')}"[:255],
+            idempotency_key=f"{base_key}:{payout['user_id']}", commit=False,
+        ))
+    replayed = [bool(result.get("replayed")) for result in results]
+    if any(replayed):
+        if all(replayed):
+            return {"replayed": True, "boutique": _boutique_payload(row), "paid": price, "payouts": payouts}
+        raise FashionSystemError(409, "NPC purchase replay was inconsistent.")
+
+    remaining_qty = int(entry.get("qty", 0)) - amount
+    row.stock = [
+        {**item, "qty": remaining_qty} if item is entry else dict(item)
+        for item in stock
+        if not (item is entry and remaining_qty <= 0)
+    ]
+    row.revenue = int(row.revenue or 0) + price
+    row.reputation = int(row.reputation or 0) + 1
+    db.add(database.FashionBoutiqueSale(
+        boutique_id=row.boutique_id, buyer_id=buyer_id, item_id=cleaned_item,
+        name=entry.get("name", ""), price=price, qty=amount, payouts=payouts,
+    ))
+    if commit:
+        db.commit()
+        db.refresh(row)
+    else:
+        db.flush()
+    return {"replayed": False, "boutique": _boutique_payload(row), "paid": price, "quantity": amount, "payouts": payouts}
+
+
 def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
     row = _boutique_row(db, boutique_id)
     sales = (

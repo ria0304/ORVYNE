@@ -4,6 +4,33 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (emergent NPC business partnerships)
+
+### What changed
+- **Relationships become business structure** - after the population sweep, NPC business owners with mutual trust/affection at or above the threshold are paired into formal partnerships, persisted in both business records.
+- **Lease-guarded pair changes** - both NPCs must be leased by the acting gateway; existing partners and one-sided relationships are skipped. Each pairing commits separately and failures are isolated.
+- **Bounded** - `ORVYNE_NPC_PARTNERSHIP_LIMIT` (default 2) caps new partnerships per sweep.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_society.py ar-vr/tests/test_npc_player_economy.py ar-vr/tests/test_npc_runtime.py -q` -> 91 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
+## 2026-12-23 (NPC business shopping loop)
+
+### What changed
+- **NPC demand for player boutiques** - after the daily population tick, funded NPC business owners buy one in-stock piece from a player boutique, paying from the ORV wallet players filled through patronage. No credits are minted.
+- **Bounded and lease-guarded** - `ORVYNE_NPC_SHOPPING_LIMIT` (default 5) caps purchases per sweep; each NPC shops at most once per game day and only while holding its simulation lease.
+- **Shared-ownership aware** - the purchase uses the same owner/partner payout split as player sales, records a boutique sale, and updates the NPC business's stock, ORV spend and history.
+- **Atomic settlement** - `boutiques.npc_purchase` validates affordability and receiver limits before moving credits, and callers commit wallet, boutique and NPC state together.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_runtime.py ar-vr/tests/test_npc_player_economy.py ar-vr/tests/test_npc_life_routes.py ar-vr/tests/test_fashion_industry.py -q` -> 74 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
 ## 2026-12-23 (boutique wholesale UI)
 
 ### What changed

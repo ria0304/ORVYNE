@@ -735,3 +735,26 @@ def test_skill_market_and_salary_negotiation(db_session):
     raise_result = npc_school.negotiate_salary(npc, day=1.0)
     assert raise_result["raised"] is True
     assert float(npc.career["salary_per_day"]) > 100.0
+
+
+def test_emergent_partnerships_pair_mutual_business_friends(db_session):
+    first = _npc(db_session, "pair-first")
+    second = _npc(db_session, "pair-second")
+    for owner in (first, second):
+        opened = npc_society.open_business(owner, name=f"{owner.npc_id} shop", kind="shop", day=0.0, capital=10.0)
+        assert opened["opened"] is True
+    for _ in range(2):
+        npc_life.apply_social_event(first, str(second.npc_id), "help", magnitude=5.0, now=1.0)
+        npc_life.apply_social_event(second, str(first.npc_id), "help", magnitude=5.0, now=1.0)
+    db_session.commit()
+
+    formed = npc_enterprise.emergent_partnerships(db_session, "gateway-a", now=2.0, limit=2)
+    assert len(formed["formed"]) == 1
+    db_session.expire_all()
+    first = npc_life.load_or_create(db_session, "pair-first")
+    second = npc_life.load_or_create(db_session, "pair-second")
+    assert "pair-second" in (first.career["business"].get("partners") or [])
+    assert "pair-first" in (second.career["business"].get("partners") or [])
+
+    repeat = npc_enterprise.emergent_partnerships(db_session, "gateway-a", now=2.0, limit=2)
+    assert repeat["formed"] == []

@@ -1,0 +1,94 @@
+"""Continuous world heartbeat: durable simulation jobs driven by the game clock.
+
+The world stays alive without a request loop: the Lane clock advances in real
+time (``game.clock``) and this loop translates that into idempotent outbox jobs
+-- NPC life sweeps and world day sweeps -- at a bounded cadence. Every gateway
+may run the loop; the per-game-bucket idempotency keys collapse concurrent
+submissions into a single job, and the job handlers are themselves lease-guarded
+and idempotent, so a duplicate can never advance an NPC twice.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+from typing import Any, Dict, Optional
+
+from .. import database
+
+logger = logging.getLogger(__name__)
+
+TICK_INTERVAL_SECONDS = float(os.getenv("ORVYNE_WORLD_TICK_INTERVAL_SECONDS", "30"))
+
+
+class WorldTickLoop:
+    """Background thread that submits due simulation jobs on the game clock."""
+
+    def __init__(self, interval: float = TICK_INTERVAL_SECONDS) -> None:
+        self.interval = max(1.0, float(interval))
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.last_outcome: Dict[str, Any] = {}
+
+    def submit_due(self, db: Any) -> Dict[str, Any]:
+        """Submit the NPC sweep and world day sweep for the current game time.
+
+        Keys are bucketed on game time (one NPC sweep per game hour, one world
+        sweep per game day), so two gateways racing here create one job each,
+        not two.
+        """
+        from .. import job_worker as jw
+        from ..npc import runtime as npc_runtime
+        from . import scheduler as world_scheduler
+
+        game_now = npc_runtime.world_game_time(db)
+        game_hour = int(game_now * 24.0)
+        game_day = int(game_now)
+        npc_job = jw.submit_job(
+            db,
+            job_type=npc_runtime.NPC_TICK_JOB,
+            payload={
+                "max_batches": npc_runtime.NPC_TICK_MAX_BATCHES,
+                "max_seconds": npc_runtime.NPC_TICK_MAX_SECONDS,
+            },
+            idempotency_key=f"npc-tick:{game_hour}",
+        )
+        world_job = jw.submit_job(
+            db,
+            job_type=world_scheduler.SWEEP_JOB,
+            payload={},
+            idempotency_key=f"world-sweep:{game_day}",
+        )
+        self.last_outcome = {
+            "game_time": round(game_now, 6),
+            "npc_job": npc_job.get("job_id"),
+            "world_job": world_job.get("job_id"),
+        }
+        return self.last_outcome
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval):
+            db = database.get_db_session()
+            try:
+                self.submit_due(db)
+            except Exception:  # noqa: BLE001 - the heartbeat must survive one bad cycle
+                logger.warning("World tick loop cycle failed", exc_info=True)
+            finally:
+                db.close()
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="world-tick-loop", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=timeout)
+        self._thread = None
+
+
+__all__ = ["TICK_INTERVAL_SECONDS", "WorldTickLoop"]

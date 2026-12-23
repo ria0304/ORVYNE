@@ -87,29 +87,25 @@ async def lifespan(_: FastAPI):
         recovery_db = database.get_db_session()
         try:
             world_history.reconcile_on_startup(recovery_db)
-            # Offline progression for recently-active users, processed by the
-            # durable worker (one sweep per day thanks to the idempotency key).
             from . import job_worker as _jw
 
-            _jw.submit_job(
-                recovery_db,
-                job_type=world_scheduler.SWEEP_JOB,
-                payload={},
-                idempotency_key=f"world-sweep:{time.strftime('%Y-%m-%d')}",
-            )
-            # Background NPC simulation: one bounded, lease-guarded tick per day
-            # (imported here so the job handler is registered before submission).
+            # Inhabit the world: materialise the Lane roster as persistent NPCs
+            # (idempotent; the key changes only when the roster does).
             from .npc import runtime as npc_runtime
 
             _jw.submit_job(
                 recovery_db,
-                job_type=npc_runtime.NPC_TICK_JOB,
-                payload={
-                    "max_batches": npc_runtime.NPC_TICK_MAX_BATCHES,
-                    "max_seconds": npc_runtime.NPC_TICK_MAX_SECONDS,
-                },
-                idempotency_key=f"npc-tick:{time.strftime('%Y-%m-%d')}",
+                job_type=npc_runtime.POPULATION_SEED_JOB,
+                payload={},
+                idempotency_key=npc_runtime.population_seed_key(),
             )
+            # Offline catch-up: submit the NPC sweep and world day sweep for the
+            # current game time. The tick loop below keeps submitting them as
+            # the clock advances.
+            from .world import tick_loop as world_tick_loop
+
+            app.state.tick_loop = world_tick_loop.WorldTickLoop()
+            app.state.tick_loop.submit_due(recovery_db)
         finally:
             recovery_db.close()
     except Exception:
@@ -244,9 +240,17 @@ async def lifespan(_: FastAPI):
         app.state.job_worker = worker
         app.state.job_worker_thread = worker_thread
         logger.info("Durable job worker %s started", worker.worker_id)
+        tick_loop = getattr(app.state, "tick_loop", None)
+        if tick_loop is not None:
+            tick_loop.start()
+            logger.info("World tick loop started (every %.0fs)", tick_loop.interval)
 
     yield
     # Shutdown
+    tick_loop = getattr(app.state, "tick_loop", None)
+    if tick_loop is not None:
+        tick_loop.stop()
+        logger.info("World tick loop stopped")
     worker = getattr(app.state, "job_worker", None)
     worker_thread = getattr(app.state, "job_worker_thread", None)
     if worker is not None:

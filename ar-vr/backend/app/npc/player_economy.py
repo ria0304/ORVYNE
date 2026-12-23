@@ -8,12 +8,14 @@ into player boutiques; this module only owns the inbound side.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from .. import database, mall
 from . import life as npc_life
 
 MAX_PATRONAGE_CREDITS = 500
+MAX_NPC_SHOPPING_CREDITS = 100
+NPC_SHOPPING_SCAN_LIMIT = 500
 
 
 def _business(state: Any) -> Dict[str, Any]:
@@ -115,4 +117,124 @@ def patronize_business(
     }
 
 
-__all__ = ["MAX_PATRONAGE_CREDITS", "patronize_business"]
+def _buy_one(
+    db: Any,
+    state: Any,
+    *,
+    day_index: int,
+    budget: int,
+) -> Dict[str, Any]:
+    from ..fashion.industry import boutiques
+
+    rows = (
+        db.query(database.FashionBoutique)
+        .filter_by(status="open")
+        .order_by(database.FashionBoutique.reputation.desc())
+        .limit(20)
+        .all()
+    )
+    candidates: List[tuple] = []
+    for row in rows:
+        multiplier = float(row.price_multiplier or 1.0)
+        for entry in row.stock or []:
+            if int(entry.get("qty", 0)) < 1:
+                continue
+            price = int(round(int(entry.get("price", 0)) * multiplier))
+            if 0 < price <= budget:
+                candidates.append((price, -int(row.reputation or 0), row.boutique_id, str(entry.get("item_id"))))
+    candidates.sort()
+    for price, _negative_reputation, boutique_id, item_id in candidates:
+        try:
+            result = boutiques.npc_purchase(
+                db, str(state.npc_id), boutique_id, item_id, 1,
+                idempotency_token=f"day-{day_index}", commit=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - one broken shop must not stop the sweep
+            return {"purchased": False, "reason": "purchase-failed", "detail": str(exc)[:120], "price": price}
+        return {"purchased": not result.get("replayed"), "replayed": bool(result.get("replayed")), **result}
+    return {"purchased": False, "reason": "no-affordable-stock"}
+
+
+def shop_local_boutiques(
+    db: Any,
+    gateway_id: str,
+    *,
+    now: float,
+    limit: int = 5,
+    scan_limit: int = NPC_SHOPPING_SCAN_LIMIT,
+) -> Dict[str, Any]:
+    """Let funded NPC business owners buy stock from player boutiques.
+
+    Runs after the population tick in its own transactions, guarded by the
+    same per-NPC gateway lease. One purchase per NPC per game day, capped by
+    the NPC's ORV wallet and a daily budget, so NPC demand cannot outrun the
+    credits players actually put into the NPC economy.
+    """
+    from . import runtime as npc_runtime
+
+    moment = float(now)
+    day_index = int(moment)
+    states = (
+        db.query(database.NpcLifeState)
+        .order_by(database.NpcLifeState.simulated_until.desc())
+        .limit(max(1, int(scan_limit)))
+        .all()
+    )
+    purchased: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+    for state in states:
+        if len(purchased) >= max(0, int(limit)):
+            break
+        business = _business(state)
+        if not business:
+            continue
+        if int(business.get("last_orv_purchase_day", -1)) >= day_index:
+            continue
+        wallet = db.query(database.MallWallets).filter_by(user_id=str(state.npc_id)).first()
+        if wallet is None or int(wallet.credits or 0) <= 0:
+            continue
+        lease = npc_runtime.acquire_lease(db, str(state.npc_id), gateway_id, now=moment)
+        if not lease.get("acquired"):
+            skipped.append({"npc_id": str(state.npc_id), "reason": "lease-held"})
+            continue
+        try:
+            db.refresh(state)
+            business = _business(state)
+            wallet = db.query(database.MallWallets).filter_by(user_id=str(state.npc_id)).first()
+            if not business or wallet is None or int(wallet.credits or 0) <= 0:
+                continue
+            budget = min(int(wallet.credits or 0), MAX_NPC_SHOPPING_CREDITS)
+            outcome = _buy_one(db, state, day_index=day_index, budget=budget)
+            business = dict(business)
+            business["last_orv_purchase_day"] = day_index
+            if outcome.get("purchased"):
+                paid = int(outcome.get("paid") or 0)
+                business["stock"] = int(business.get("stock", 0)) + int(outcome.get("quantity") or 1)
+                business["orv_spent_total"] = round(float(business.get("orv_spent_total", 0.0)) + paid, 2)
+                history = list(business.get("history") or [])
+                history.append({
+                    "day": day_index, "kind": "orv_purchase", "amount": paid,
+                    "boutique_id": outcome.get("boutique", {}).get("boutique_id"),
+                })
+                business["history"] = history[-20:]
+                purchased.append({
+                    "npc_id": str(state.npc_id), "paid": paid,
+                    "boutique_id": outcome.get("boutique", {}).get("boutique_id"),
+                })
+            else:
+                skipped.append({"npc_id": str(state.npc_id), "reason": outcome.get("reason", "no-purchase")})
+            career = dict(state.career or {})
+            career["business"] = business
+            state.career = career
+            npc_life.save(db, state)
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 - isolate one NPC's failed shopping
+            db.rollback()
+            skipped.append({"npc_id": str(state.npc_id), "reason": "error", "detail": str(exc)[:120]})
+        finally:
+            npc_runtime.release_lease(db, str(state.npc_id), gateway_id)
+            db.commit()
+    return {"purchased": purchased, "skipped": skipped, "count": len(purchased)}
+
+
+__all__ = ["MAX_NPC_SHOPPING_CREDITS", "MAX_PATRONAGE_CREDITS", "patronize_business", "shop_local_boutiques"]

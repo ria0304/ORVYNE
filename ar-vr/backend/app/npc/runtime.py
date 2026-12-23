@@ -22,9 +22,10 @@ import heapq
 import os
 import socket
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from .. import database
 from ..job_worker import register_handler
@@ -36,12 +37,39 @@ NPC_TICK_JOB = "npc_tick_sweep"
 NPC_TICK_SCAN_LIMIT = 200
 NPC_TICK_MAX_BATCHES = int(os.getenv("ORVYNE_NPC_TICK_MAX_BATCHES", "32"))
 NPC_TICK_MAX_SECONDS = float(os.getenv("ORVYNE_NPC_TICK_MAX_SECONDS", "10"))
+# Hourly steps per NPC per sweep; older time is fast-forwarded in aggregate so
+# one sweep can never spend unbounded work on a single inhabitant.
+NPC_TICK_MAX_STEPS_PER_NPC = int(os.getenv("ORVYNE_NPC_TICK_MAX_STEPS", "72"))
+NPC_SHOPPING_LIMIT = int(os.getenv("ORVYNE_NPC_SHOPPING_LIMIT", "5"))
+NPC_PARTNERSHIP_LIMIT = int(os.getenv("ORVYNE_NPC_PARTNERSHIP_LIMIT", "2"))
 
 
 # ── Ownership leases ───────────────────────────────────────────────────
 
 def _epoch(now: Optional[float]) -> float:
     return float(now) if now is not None else time.time()
+
+
+def world_game_time(db: Any, *, real_now: Optional[float] = None) -> float:
+    """Canonical NPC game time in days (fractional), shared by every gateway.
+
+    ORVYNE's Lane clock runs ``DAY_SECONDS`` real seconds per game day from the
+    moment a player's world was anchored (``game.clock``). NPC life state is
+    world-scoped, so the shared clock is derived from the oldest anchor. With
+    no anchored player the world has not started yet and time is 0.
+    """
+    from ..game import clock as game_clock
+
+    if real_now is None:
+        moment = datetime.now(timezone.utc)
+    else:
+        moment = datetime.fromtimestamp(float(real_now), tz=timezone.utc)
+    anchor = db.query(func.min(database.WorldStates.game_clock_anchor_at)).scalar()
+    anchor_dt = game_clock._as_utc(anchor)
+    if anchor_dt is None:
+        return 0.0
+    elapsed = (moment - anchor_dt).total_seconds() + float(game_clock.START_ELAPSED_SECONDS)
+    return max(0.0, elapsed / float(game_clock.DAY_SECONDS))
 
 
 def acquire_lease(
@@ -248,12 +276,14 @@ def simulate_with_lease(
     daily_hook: Optional[Callable[[Any, float], None]] = None,
     ttl: float = DEFAULT_LEASE_SECONDS,
     state: Optional[Any] = None,
+    max_steps: int = 336,
 ) -> Dict[str, Any]:
     """Lease-guarded simulation: exactly one gateway advances an NPC at a time.
 
     The lease is acquired with a DB compare-and-set, the simulation runs and is
     persisted, and the lease is released in ``finally`` so a crash inside the
-    step cannot strand the NPC (the TTL expires it otherwise).
+    step cannot strand the NPC (the TTL expires it otherwise). ``max_steps``
+    bounds the hourly detail; the remainder of a long gap is fast-forwarded.
     """
     lease = acquire_lease(db, npc_id, gateway_id, now=now, ttl=ttl)
     if not lease["acquired"]:
@@ -261,7 +291,9 @@ def simulate_with_lease(
     try:
         if state is None or str(getattr(state, "npc_id", "")) != str(npc_id):
             state = npc_life.load_or_create(db, npc_id)
-        outcome = npc_life.simulate(state, now=game_time, weather=weather, daily_hook=daily_hook)
+        outcome = npc_life.simulate(
+            state, now=game_time, weather=weather, daily_hook=daily_hook, max_steps=max_steps,
+        )
         version = npc_life.save(db, state)
         db.commit()
         return {
@@ -288,11 +320,13 @@ def run_npc_tick(
     gateway_id: str,
     *,
     now: Optional[float] = None,
+    lease_now: Optional[float] = None,
     budget: int = 8,
     weather: str = "clear",
     scan_limit: int = NPC_TICK_SCAN_LIMIT,
     max_batches: int = 1,
     max_seconds: Optional[float] = None,
+    max_steps: int = NPC_TICK_MAX_STEPS_PER_NPC,
 ) -> Dict[str, Any]:
     """Advance a bounded, importance-ranked sweep of the NPC population.
 
@@ -304,8 +338,19 @@ def run_npc_tick(
     bounds one transaction burst; ``max_batches`` / ``max_seconds`` bound the
     whole sweep (the daily job requests multiple batches so a population
     larger than one scan window still advances in a single sweep).
+
+    ``now`` is NPC game time in days. When omitted it is derived from the
+    shared world clock (``world_game_time``). ``lease_now`` is the real clock
+    used for lease expiry: it follows an explicit ``now`` (simulation/tests)
+    and otherwise uses real time, because game days and wall-clock seconds are
+    different scales and must never be compared as lease timestamps.
     """
-    moment = _epoch(now)
+    moment = float(now) if now is not None else world_game_time(db)
+    lease_moment = (
+        float(lease_now)
+        if lease_now is not None
+        else (float(now) if now is not None else time.time())
+    )
     started = time.perf_counter()
     batch_limit = max(1, int(max_batches))
     results: List[Dict[str, Any]] = []
@@ -338,10 +383,11 @@ def run_npc_tick(
                 npc_id,
                 gateway_id,
                 game_time=moment,
-                now=moment,
+                now=lease_moment,
                 weather=weather,
                 daily_hook=_society_daily_hook,
                 state=by_id.get(npc_id),
+                max_steps=max_steps,
             )
             results.append({"npc_id": npc_id, **outcome})
         if max_seconds is not None and (time.perf_counter() - started) >= max(0.0, float(max_seconds)):
@@ -369,15 +415,78 @@ def run_npc_tick(
 def handle_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Worker entry point for the background NPC simulation tick."""
     payload = payload or {}
-    return run_npc_tick(
+    gateway = str(payload.get("gateway_id") or gateway_identity())
+    outcome = run_npc_tick(
         db,
-        str(payload.get("gateway_id") or gateway_identity()),
+        gateway,
         now=payload.get("now"),
         budget=int(payload.get("budget") or 8),
         weather=str(payload.get("weather") or "clear"),
         max_batches=int(payload.get("max_batches") or 1),
         max_seconds=payload.get("max_seconds"),
+        max_steps=int(payload.get("max_steps") or NPC_TICK_MAX_STEPS_PER_NPC),
     )
+    try:
+        from . import player_economy as npc_player_economy
+        outcome["shopping"] = npc_player_economy.shop_local_boutiques(
+            db, gateway, now=outcome["now"], limit=NPC_SHOPPING_LIMIT,
+        )
+    except Exception as exc:  # noqa: BLE001 - shopping must not fail the simulation tick
+        outcome["shopping"] = {"error": str(exc)[:160]}
+    try:
+        from . import enterprise as npc_enterprise
+        outcome["partnerships"] = npc_enterprise.emergent_partnerships(
+            db, gateway, now=outcome["now"], limit=NPC_PARTNERSHIP_LIMIT,
+        )
+    except Exception as exc:  # noqa: BLE001 - partnerships must not fail the simulation tick
+        outcome["partnerships"] = {"error": str(exc)[:160]}
+    return outcome
+
+
+POPULATION_SEED_JOB = "npc_population_seed"
+
+
+def population_roster() -> List[Dict[str, Any]]:
+    from . import depth as npc_depth
+
+    return npc_depth.personas()
+
+
+def seed_population(db: Any) -> Dict[str, Any]:
+    """Materialise the Lane roster as persistent world NPCs.
+
+    Without this a fresh world has no ``npc_life_states`` rows and the
+    background sweep has nothing to simulate until a player happens to visit
+    each inhabitant. Idempotent: existing rows are left untouched.
+    """
+    existing = {str(row.npc_id) for row in db.query(database.NpcLifeState.npc_id).all()}
+    created: List[str] = []
+    for persona in population_roster():
+        npc_id = str(persona.get("id") or "")
+        if not npc_id or npc_id in existing:
+            continue
+        npc_life.load_or_create(
+            db,
+            npc_id,
+            name=str(persona.get("name") or npc_id),
+            archetype=str(persona.get("archetype") or "resident"),
+            home_place=str(persona.get("home_place") or "plaza"),
+        )
+        created.append(npc_id)
+    db.commit()
+    return {"created": created, "total": len(existing) + len(created)}
+
+
+@register_handler(POPULATION_SEED_JOB)
+def handle_population_seed(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return seed_population(db)
+
+
+def population_seed_key() -> str:
+    """Idempotency key that changes only when the roster does."""
+    roster = ",".join(sorted(str(persona.get("id")) for persona in population_roster()))
+    digest = hashlib.sha256(roster.encode("utf-8")).hexdigest()[:12]
+    return f"npc-population-seed:{digest}"
 
 
 NPC_SINGLE_TICK_JOB = "npc_tick"
@@ -392,7 +501,11 @@ def handle_single_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         raise RuntimeError("npc_tick requires npc_id")
     hours = max(0.0, float(payload.get("duration_hours") or 24.0))
     state = npc_life.load_or_create(db, npc_id)
-    target = float(state.simulated_until or 0.0) + hours / 24.0
+    # Advance from whichever is later: the NPC's own progress or the shared
+    # world clock. A never-simulated NPC otherwise starts at day 0 and has to
+    # catch up through the whole world history.
+    base = max(float(state.simulated_until or 0.0), world_game_time(db))
+    target = base + hours / 24.0
     outcome = simulate_with_lease(
         db,
         npc_id,

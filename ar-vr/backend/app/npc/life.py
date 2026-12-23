@@ -85,6 +85,12 @@ class NpcLifeConflict(RuntimeError):
 
 MAX_LIFE_HISTORY = 60
 
+# Fast-forward bounds: beyond the hourly step budget a long absence is applied
+# in aggregate, so a decade offline costs the same as a week. The daily hook
+# (career, money, businesses) still runs for the most recent days so the NPC
+# arrives in a coherent present state rather than an untouched past one.
+MAX_FAST_FORWARD_DAILY_HOOKS = 30
+
 NEEDS: Tuple[str, ...] = ("energy", "hunger", "social", "hygiene", "fun")
 
 # ── Activity catalogue ────────────────────────────────────────────────────
@@ -679,11 +685,17 @@ def simulate(
         hours = (now - t) * 24.0
         apply_activity_effects(state, "idle", hours)
         decay_emotions(state, hours)
-        for _ in range(int((now - t) // 1.0)):
-            decay_relationships(state, t, days_since=1.0)
+        whole_days = int((now - t) // 1.0)
+        if whole_days > 0:
+            # One aggregate decay instead of one call per missed day: the
+            # drift is linear in ``days_since`` and this bounds the work for
+            # arbitrarily long absences.
+            decay_relationships(state, t, days_since=float(whole_days))
             if daily_hook is not None:
-                daily_hook(state, t + 1.0)
-            t += 1.0
+                hook_days = min(whole_days, MAX_FAST_FORWARD_DAILY_HOOKS)
+                for offset in range(whole_days - hook_days, whole_days):
+                    daily_hook(state, t + offset + 1.0)
+        t = now
 
     decay_memories(state, now)
     summaries = summarize_memories(state, now)

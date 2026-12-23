@@ -138,6 +138,7 @@ __all__ = [
     "list_wishlist",
     "marketplace_commission",
     "model_portfolio",
+    "npc_purchase",
     "offer_contract",
     "open_agency",
     "open_boutique",

@@ -141,7 +141,7 @@ export async function grantHomeAccess(
 ): Promise<{ grant: HomeAccessGrantRow }> {
   return api('/api/social/home-grants', {
     method: 'POST',
-    body: JSON.stringify({ guest_user_id: guestUserId, role, note }),
+    body: JSON.stringify({ user_id: guestUserId, role, note }),
   })
 }
 

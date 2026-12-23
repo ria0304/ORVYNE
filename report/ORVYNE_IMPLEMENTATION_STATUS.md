@@ -12,9 +12,9 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (267 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **687 paths / 770 ops**; contract file regenerated |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **692 paths / 776 ops**; contract file regenerated |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
-| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (687 paths / 770 ops) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (692 paths / 776 ops) |
 | Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
@@ -30,6 +30,7 @@
 | Economy health audit | Green | Admin `GET /api/economy/health` reports money supply, concentration, ledger flows, marketplace/boutique volume, wash-transfer pairs, price outliers and alerts; economic-event dedupe is now keyed by natural tokens/details; `tests/test_economy_health.py` 3 passed |
 | Luna business awareness | Green | `GET /api/fashion/boutiques/mine` plus read-only `get_reputation` and `get_my_businesses` Luna tools; chat routes reputation/business questions; targeted Luna + fashion API suites 42 passed, Luna tool/chat suites 26 passed |
 | Boutique business UI | Green (unit/type/lint) | Shop drawer lists owned/partnered boutiques; owners add/remove partner shares inline; `fashionApi`/gateway methods typed; `boutiqueBusiness.test.ts` 3 passed, runtime tests 34 passed, `tsc --noEmit` passed |
+| Community events and levels | Green | Community progress (XP/level/tier from members, posts, events) plus owner/moderator event creation and member join/leave/cancel with capacity and visibility rules; migration `0026_community_event_owner`; `tests/test_communities.py` 21 passed + migration heads 2 passed |
 | Subproject suites | Partially green | WYA 76, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, Luna Stylist 12, shared 7, TryOn 130; VELARIS blocked at the live-ML test (16 passed before the suite stopped) |
 | Luna / AI regressions | Green | Luna/AI subset: 217 passed; Luna/NPC subset: 30 passed |
 | Targeted E2E | Previously recorded | Smoke suite: 10 passed; `sso-home` 9, `account-recovery` 2, `account-security` 1, `creator-lifecycle` 1, `complete-player-journey` 1, `careers` 1, `home-visit` 1 (not rerun in this verification) |

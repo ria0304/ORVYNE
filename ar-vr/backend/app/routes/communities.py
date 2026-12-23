@@ -11,6 +11,7 @@ from ..gateway_helpers import _advance_story_for_activity
 from ..schemas import (
     CareerStartBody,
     CommunityCreateBody,
+    CommunityEventCreateBody,
     CommunityInviteBody,
     CommunityMemberDecisionBody,
     CommunityPostBody,
@@ -168,6 +169,65 @@ def communities_delete_post(community_id: str, post_id: str, auth_user_id: str =
     db = database.get_db_session()
     try:
         return communities.delete_post(db, auth_user_id, community_id, post_id)
+    finally:
+        db.close()
+
+
+@router.get("/api/communities/{community_id}/progress", tags=["communities"], summary="Community level and activity progress")
+def communities_progress(community_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.community_progress(db, community_id, auth_user_id)
+    finally:
+        db.close()
+
+
+@router.get("/api/communities/{community_id}/events", tags=["communities"], summary="List community events (members)")
+def communities_events(community_id: str, limit: int = 50, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.list_events(db, auth_user_id, community_id, limit)
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/events", status_code=201, tags=["communities"], summary="Create a community event (owner/moderator)")
+def communities_create_event(community_id: str, body: CommunityEventCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.create_event(
+            db, auth_user_id, community_id,
+            title=body.title, description=body.description, kind=body.kind,
+            start_at=body.start_at, end_at=body.end_at,
+            location_id=body.location_id, max_participants=body.max_participants,
+        )
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/events/{event_id}/join", tags=["communities"], summary="Join a community event")
+def communities_join_event(community_id: str, event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.join_event(db, auth_user_id, community_id, event_id)
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/events/{event_id}/leave", tags=["communities"], summary="Leave a community event")
+def communities_leave_event(community_id: str, event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.leave_event(db, auth_user_id, community_id, event_id)
+    finally:
+        db.close()
+
+
+@router.delete("/api/communities/{community_id}/events/{event_id}", tags=["communities"], summary="Cancel a community event (owner/moderator)")
+def communities_cancel_event(community_id: str, event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.cancel_event(db, auth_user_id, community_id, event_id)
     finally:
         db.close()
 

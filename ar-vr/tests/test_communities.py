@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 import sqlalchemy
 from app import auth, database
@@ -209,3 +211,86 @@ def test_communities_are_isolated_between_owners(isolated_client):
     mine = isolated_client.get("/api/communities", headers=headers("iso-alice")).json()["mine"]
     assert [c["community_id"] for c in mine] == [alice["community_id"]]
     assert bob["community_id"] not in {c["community_id"] for c in mine}
+
+
+def test_community_events_governance_progress_and_participation(isolated_client):
+    owner, member, other, outsider = "event-owner", "event-member", "event-other", "event-outsider"
+    community = create_community(isolated_client, owner, name="Event Circle")
+    community_id = community["community_id"]
+    assert join(isolated_client, member, community_id).status_code == 200
+    assert join(isolated_client, other, community_id).status_code == 200
+
+    start = datetime.now(timezone.utc) + timedelta(hours=1)
+    payload = {
+        "title": "Open studio night", "description": "Bring a look.",
+        "kind": "festival", "start_at": start.isoformat(),
+        "end_at": (start + timedelta(hours=3)).isoformat(),
+        "max_participants": 1,
+    }
+    assert isolated_client.post(f"/api/communities/{community_id}/events", headers=headers(outsider), json=payload).status_code == 403
+    assert isolated_client.post(f"/api/communities/{community_id}/events", headers=headers(member), json=payload).status_code == 403
+    created = isolated_client.post(f"/api/communities/{community_id}/events", headers=headers(owner), json=payload)
+    assert created.status_code == 201, created.text
+    event = created.json()
+    event_id = event["event_id"]
+    assert event["status"] == "scheduled"
+    assert event["created_by"] == owner
+
+    assert isolated_client.get(f"/api/communities/{community_id}/events", headers=headers(outsider)).status_code == 403
+    listed = isolated_client.get(f"/api/communities/{community_id}/events", headers=headers(member)).json()
+    assert [row["event_id"] for row in listed["events"]] == [event_id]
+
+    joined = isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/join", headers=headers(member)).json()
+    assert joined["joined"] is True
+    assert joined["current_participants"] == 1
+    replayed = isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/join", headers=headers(member)).json()
+    assert replayed["replayed"] is True
+    assert replayed["current_participants"] == 1
+    assert isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/join", headers=headers(other)).status_code == 409
+
+    progress = isolated_client.get(f"/api/communities/{community_id}/progress", headers=headers(member)).json()
+    assert progress["event_count"] == 1
+    assert progress["member_count"] == 3
+    assert progress["xp"] == 45
+    assert progress["tier"] == "seed"
+    assert progress["next_level_xp"] == 50
+
+    assert isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/leave", headers=headers(other)).status_code == 409
+    assert isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/leave", headers=headers(member)).status_code == 200
+    assert isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/join", headers=headers(other)).status_code == 200
+    assert isolated_client.delete(f"/api/communities/{community_id}/events/{event_id}", headers=headers(member)).status_code == 403
+    cancelled = isolated_client.delete(f"/api/communities/{community_id}/events/{event_id}", headers=headers(owner)).json()
+    assert cancelled["status"] == "cancelled"
+    assert isolated_client.post(f"/api/communities/{community_id}/events/{event_id}/join", headers=headers(member)).status_code == 409
+
+
+def test_community_event_validation_isolation_and_visibility(isolated_client):
+    owner = "event-val-owner"
+    first = create_community(isolated_client, owner, name="First events")
+    second = create_community(isolated_client, owner, name="Second events")
+    private = create_community(isolated_client, owner, name="Private events", visibility="private")
+    start = datetime.now(timezone.utc)
+    base = {"title": "Valid event", "start_at": start.isoformat()}
+    assert isolated_client.post(
+        f"/api/communities/{first['community_id']}/events", headers=headers(owner),
+        json={**base, "end_at": (start - timedelta(hours=1)).isoformat()},
+    ).status_code == 422
+    assert isolated_client.post(
+        f"/api/communities/{first['community_id']}/events", headers=headers(owner),
+        json={**base, "kind": "not-a-kind"},
+    ).status_code == 422
+    created = isolated_client.post(
+        f"/api/communities/{first['community_id']}/events", headers=headers(owner), json=base,
+    )
+    assert created.status_code == 201, created.text
+    event_id = created.json()["event_id"]
+    assert isolated_client.post(
+        f"/api/communities/{second['community_id']}/events/{event_id}/join", headers=headers(owner),
+    ).status_code == 404
+
+    assert isolated_client.get(
+        f"/api/communities/{first['community_id']}/progress", headers=headers("event-stranger"),
+    ).status_code == 200
+    assert isolated_client.get(
+        f"/api/communities/{private['community_id']}/progress", headers=headers("event-stranger"),
+    ).status_code == 404

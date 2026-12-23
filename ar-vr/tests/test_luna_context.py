@@ -297,12 +297,10 @@ def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
             )
         )
         db.add(
-            database.WorldInstanceParticipants(
+            database.WorldInstanceMembers(
                 instance_id="inst-ctx-1",
                 user_id="ctx-user",
-                status="active",
                 joined_epoch=_time.time(),
-                last_seen_epoch=_time.time(),
             )
         )
         db.add(
@@ -324,10 +322,11 @@ def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
             )
         )
         db.add(
-            database.WorldObjects(
-                object_id="fountain-1",
-                scope="mall",
+            database.InteractiveObjectState(
+                user_id="shared:central-plaza",
+                object_key="fountain-1",
                 kind="fountain",
+                location="central-plaza",
                 state={"lit": True},
             )
         )
@@ -343,7 +342,8 @@ def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
         assert world["active_vehicle"]["role"] == "driver"
         assert world["movement_state"] == "driver"
         assert [n["name"] for n in world["nearby_npcs"]] == ["Elena"]
-        assert [o["object_id"] for o in world["shared_objects"]] == ["fountain-1"]
+        assert [o["object_key"] for o in world["shared_objects"]] == ["fountain-1"]
+        assert world["shared_objects"][0]["shared"] is True
         assert ctx.service_status["world"] == "available"
     finally:
         db.close()

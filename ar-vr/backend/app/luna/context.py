@@ -371,8 +371,8 @@ class LunaContextEngine:
 
         try:
             participant = (
-                db.query(database.WorldInstanceParticipants)
-                .filter_by(user_id=self.user_id, status="active")
+                db.query(database.WorldInstanceMembers)
+                .filter_by(user_id=self.user_id)
                 .first()
             )
             if participant is not None:
@@ -440,19 +440,23 @@ class LunaContextEngine:
             logger.warning("unexpected error reading nearby NPCs in _fetch_world", exc_info=True)
 
         try:
-            scope_or_room = presence_scope or getattr(player, "current_room", None)
+            scope_or_room = getattr(player, "current_room", None) or presence_scope
             if scope_or_room:
                 objs = (
-                    db.query(database.WorldObjects)
-                    .filter_by(scope=scope_or_room)
+                    db.query(database.InteractiveObjectState)
+                    .filter(
+                        database.InteractiveObjectState.location == scope_or_room,
+                        database.InteractiveObjectState.user_id.in_([self.user_id, f"shared:{scope_or_room}"]),
+                    )
                     .limit(10)
                     .all()
                 )
                 for obj in objs:
                     shared_objects.append({
-                        "object_id": obj.object_id,
+                        "object_key": obj.object_key,
                         "kind": obj.kind,
                         "state": obj.state,
+                        "shared": str(obj.user_id or "").startswith("shared:"),
                     })
         except Exception:
             logger.warning("unexpected error reading shared objects in _fetch_world", exc_info=True)

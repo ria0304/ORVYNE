@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (community events and levels)
+
+### What changed
+- **Community progression** - `GET /api/communities/{id}/progress` derives XP and a level/tier from active members, wall posts and hosted events, returning the next threshold. No client-supplied XP is trusted.
+- **Community events** - owners/moderators can create events (`POST /api/communities/{id}/events`), members can list, join and leave them, and moderators can cancel. Events carry kind, start/end times, location, capacity and participant records; visibility, membership, capacity and time windows are enforced server-side.
+- **Persistent link** - `community_events` gains an indexed `community_id` (migration `0026_community_event_owner`) so events are scoped to one community instead of relying on metadata scans.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_communities.py ar-vr/tests/test_migration_heads.py -q` -> 22 passed.
+- `ruff check` on changed backend, migration and test files clean.
+- OpenAPI regenerated: 692 paths / 776 operations.
+
+---
+
 ## 2026-12-23 (boutique business UI)
 
 ### What changed

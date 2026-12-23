@@ -1404,48 +1404,6 @@
         "title": "CommunityCreateBody",
         "type": "object"
       },
-      "CommunityEventCreateBody": {
-        "properties": {
-          "description": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Description",
-            "type": "string"
-          },
-          "end_at": {
-            "default": "",
-            "maxLength": 32,
-            "title": "End At",
-            "type": "string"
-          },
-          "kind": {
-            "default": "event",
-            "maxLength": 32,
-            "title": "Kind",
-            "type": "string"
-          },
-          "location_id": {
-            "default": "",
-            "maxLength": 120,
-            "title": "Location Id",
-            "type": "string"
-          },
-          "start_at": {
-            "default": "",
-            "maxLength": 32,
-            "title": "Start At",
-            "type": "string"
-          },
-          "title": {
-            "default": "",
-            "maxLength": 120,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "title": "CommunityEventCreateBody",
-        "type": "object"
-      },
       "CommunityInviteBody": {
         "additionalProperties": false,
         "properties": {
@@ -7761,6 +7719,48 @@
         "title": "WorldVehicleStateBody",
         "type": "object"
       },
+      "app__game__social__CommunityEventCreateBody": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "end_at": {
+            "default": "",
+            "maxLength": 32,
+            "title": "End At",
+            "type": "string"
+          },
+          "kind": {
+            "default": "event",
+            "maxLength": 32,
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_id": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Location Id",
+            "type": "string"
+          },
+          "start_at": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Start At",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "CommunityEventCreateBody",
+        "type": "object"
+      },
       "app__routes__npc_life__StoryAdvanceBody": {
         "properties": {
           "day": {
@@ -7787,6 +7787,82 @@
           }
         },
         "title": "StoryAdvanceBody",
+        "type": "object"
+      },
+      "app__schemas__CommunityEventCreateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "kind": {
+            "default": "celebration",
+            "enum": [
+              "festival",
+              "competition",
+              "celebration",
+              "challenge"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          },
+          "max_participants": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Participants"
+          },
+          "start_at": {
+            "format": "date-time",
+            "title": "Start At",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "start_at"
+        ],
+        "title": "CommunityEventCreateBody",
         "type": "object"
       },
       "app__schemas__StoryAdvanceBody": {
@@ -11264,6 +11340,296 @@
         ]
       }
     },
+    "/api/communities/{community_id}/events": {
+      "get": {
+        "operationId": "communities_events_api_communities__community_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Events Api Communities  Community Id  Events Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List community events (members)",
+        "tags": [
+          "communities"
+        ]
+      },
+      "post": {
+        "operationId": "communities_create_event_api_communities__community_id__events_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__schemas__CommunityEventCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Create Event Api Communities  Community Id  Events Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create a community event (owner/moderator)",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/events/{event_id}": {
+      "delete": {
+        "operationId": "communities_cancel_event_api_communities__community_id__events__event_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Cancel Event Api Communities  Community Id  Events  Event Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Cancel a community event (owner/moderator)",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/events/{event_id}/join": {
+      "post": {
+        "operationId": "communities_join_event_api_communities__community_id__events__event_id__join_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Join Event Api Communities  Community Id  Events  Event Id  Join Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Join a community event",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/events/{event_id}/leave": {
+      "post": {
+        "operationId": "communities_leave_event_api_communities__community_id__events__event_id__leave_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Leave Event Api Communities  Community Id  Events  Event Id  Leave Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Leave a community event",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
     "/api/communities/{community_id}/invite": {
       "post": {
         "operationId": "communities_invite_api_communities__community_id__invite_post",
@@ -11833,6 +12199,55 @@
           }
         ],
         "summary": "Delete a post (author or moderator)",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/progress": {
+      "get": {
+        "operationId": "communities_progress_api_communities__community_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Progress Api Communities  Community Id  Progress Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Community level and activity progress",
         "tags": [
           "communities"
         ]
@@ -29786,7 +30201,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommunityEventCreateBody"
+                "$ref": "#/components/schemas/app__game__social__CommunityEventCreateBody"
               }
             }
           },

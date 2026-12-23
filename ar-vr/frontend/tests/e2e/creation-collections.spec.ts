@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
-import { enterWorld as sharedEnterWorld, enterWorldWithPlan } from './helpers'
+import { enterWorld as sharedEnterWorld, enterWorldWithPlan, seedSessionCookie } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
@@ -27,7 +27,7 @@ test.beforeAll(async ({ browser, request }) => {
   })
   page = await browser.newPage()
   page.on('pageerror', e => pageErrors.push(e.message))
-  await page.addInitScript((t: string) => localStorage.setItem('orvyne_token', t), token)
+  await seedSessionCookie(page, token)
 })
 
 test.afterAll(async () => {

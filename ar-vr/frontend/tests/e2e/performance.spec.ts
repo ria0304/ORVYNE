@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { enterWorldWithPlan, sampleWorldStats, waitForWorldStats } from './helpers'
+import { enterWorldWithPlan, sampleWorldStats, seedSessionCookie, waitForWorldStats } from './helpers'
 
 /**
  * Measured performance baseline for the 3D world.
@@ -22,7 +22,7 @@ test('world renders at a usable frame rate and stays bounded in memory', async (
 
   const context = await browser.newContext()
   const page = await context.newPage()
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
+  await seedSessionCookie(page, token)
   try {
     const startedAt = Date.now()
     await page.goto('/')

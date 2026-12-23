@@ -9,10 +9,14 @@ import { expect, type Page } from '@playwright/test'
  * token use this instead of the pre-redesign `/batisse` wizard entry
  * ('Walk inside'), which no longer exists.
  */
-export async function openSignedIn(page: Page, token: string): Promise<void> {
-  // Browser sessions live in the gateway's httpOnly cookie (the legacy
-  // localStorage token is no longer sent by api.ts). The cookie value is the
-  // access JWT, so seed the cookie for the gateway host in this context.
+/**
+ * Seed the gateway session cookie for this browser context (no navigation).
+ *
+ * Browser sessions live in the gateway's httpOnly cookie; the legacy
+ * localStorage token is no longer sent by api.ts. The cookie value is the
+ * access JWT.
+ */
+export async function seedSessionCookie(page: Page, token: string): Promise<void> {
   const gateway = new URL(process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001')
   await page.context().addCookies([{
     name: process.env.ORVYNE_AUTH_COOKIE_NAME || 'orvyne_session',
@@ -22,6 +26,10 @@ export async function openSignedIn(page: Page, token: string): Promise<void> {
     httpOnly: true,
     sameSite: 'Lax',
   }])
+}
+
+export async function openSignedIn(page: Page, token: string): Promise<void> {
+  await seedSessionCookie(page, token)
   await page.goto('/')
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   personId, personName,
-  type PetRow, type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeInviteRow, type HomeVisitRole, type PublicPerson,
+  type PetRow, type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeAccessGrantRow, type HomeInviteRow, type HomeVisitRole, type PublicPerson,
 } from '../net/socialApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { Look } from '../state/types'
@@ -152,6 +152,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
   const [requests, setRequests] = useState<FriendRequestRow[]>([])
   const [suggestions, setSuggestions] = useState<PublicPerson[]>([])
   const [invites, setInvites] = useState<HomeInviteRow[]>([])
+  const [homeGrants, setHomeGrants] = useState<{ given: HomeAccessGrantRow[]; received: HomeAccessGrantRow[] }>({ given: [], received: [] })
   const [swaps, setSwaps] = useState<ClosetSwap[]>([])
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -164,6 +165,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
     gw.social.listFriendRequests().then(r => setRequests(r.incoming ?? [])).catch(() => undefined)
     gw.social.listSuggestions().then(setSuggestions).catch(() => undefined)
     gw.social.listHomeInvites().then(r => setInvites(r.incoming ?? [])).catch(() => undefined)
+    gw.social.listHomeGrants().then(r => setHomeGrants({ given: r.given ?? [], received: r.received ?? [] })).catch(() => undefined)
     gw.social.listSwaps(dayIndex).then(setSwaps).catch(() => undefined)
   }
   useEffect(load, [dayIndex])
@@ -240,6 +242,10 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
                 Invite home
               </button>
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                onClick={() => void run(() => gw.social.grantHomeAccess(id, inviteRole, 'Standing key'), `Standing ${inviteRole} access granted to ${personName(friend)}.`)}>
+                Grant key
+              </button>
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
                 onClick={() => void run(() => gw.social.muteUser(id), `${personName(friend)} muted in chat.`)}>
                 Mute
               </button>
@@ -288,6 +294,34 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
                   }, 'Visit started — welcome in.')
                 }}>
                 Visit
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+
+      {(homeGrants.given.some(g => g.status === 'active') || homeGrants.received.some(g => g.status === 'active')) && (
+        <>
+          <h4>Standing home keys</h4>
+          {homeGrants.given.filter(g => g.status === 'active').map(grant => (
+            <div key={grant.grant_id} className="ory-friend-row">
+              <strong>Key for {grant.guest_user_id}</strong>
+              <small>{grant.role}{grant.note ? ` · ${grant.note}` : ''}</small>
+              <button
+                type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                onClick={() => void run(() => gw.social.revokeHomeAccess(grant.grant_id), 'Standing access revoked.')}>
+                Revoke
+              </button>
+            </div>
+          ))}
+          {homeGrants.received.filter(g => g.status === 'active').map(grant => (
+            <div key={grant.grant_id} className="ory-friend-row">
+              <strong>Key to {grant.host_user_id}'s home</strong>
+              <small>{grant.role}{grant.note ? ` · ${grant.note}` : ''}</small>
+              <button
+                type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                onClick={() => void run(() => gw.social.revokeHomeAccess(grant.grant_id), 'Standing access left.')}>
+                Leave
               </button>
             </div>
           ))}

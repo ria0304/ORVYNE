@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { enterWorld } from './helpers'
+import { enterWorld, seedSessionCookie } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
@@ -30,7 +30,7 @@ test.beforeAll(async ({ browser, request }) => {
   token = (await reg.json()).access_token
   page = await browser.newPage()
   page.on('pageerror', e => pageErrors.push(e.message))
-  await page.addInitScript((t: string) => localStorage.setItem('orvyne_token', t), token)
+  await seedSessionCookie(page, token)
 })
 
 test.afterAll(async () => {

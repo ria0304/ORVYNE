@@ -213,3 +213,56 @@ export function extractRooms(payload: unknown): HomeBuildStateData['rooms'] {
     wallColor: '#5b4c63',
   })).slice(0, 12)
 }
+
+export interface HomeBuildHistoryRow {
+  revision: number
+  editor_user_id: string
+  summary: string
+  created_at?: string | null
+}
+
+export interface HomeTemplateRow {
+  template_id: string
+  name: string
+  description: string
+  creator_user_id: string
+  is_public: boolean
+  builtin?: boolean
+  floors: HomeBuildStateData['floors']
+  rooms: HomeBuildStateData['rooms']
+  vertical_links: HomeBuildStateData['verticalLinks']
+  wall_colors: Record<string, string>
+  floor_style: string
+  lighting: string
+}
+
+export async function loadBuildHistory(hostUserId?: string): Promise<{ owner_user_id: string; history: HomeBuildHistoryRow[] }> {
+  const q = hostUserId ? `?host_user_id=${encodeURIComponent(hostUserId)}` : ''
+  return api(`/api/game/home/build/history${q}`)
+}
+
+export async function restoreBuildRevision(revision: number, hostUserId?: string): Promise<HomeBuildResponse> {
+  const q = hostUserId ? `?host_user_id=${encodeURIComponent(hostUserId)}` : ''
+  return api(`/api/game/home/build/restore/${revision}${q}`, { method: 'POST' })
+}
+
+export async function listHomeTemplates(): Promise<{ templates: HomeTemplateRow[] }> {
+  return api('/api/game/home/templates')
+}
+
+export async function saveHomeTemplate(input: {
+  name: string
+  description?: string
+  is_public?: boolean
+}): Promise<{ template: HomeTemplateRow }> {
+  return api('/api/game/home/templates', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function applyHomeTemplate(templateId: string): Promise<HomeBuildResponse> {
+  return api(`/api/game/home/templates/${encodeURIComponent(templateId)}/apply`, {
+    method: 'POST',
+  })
+}

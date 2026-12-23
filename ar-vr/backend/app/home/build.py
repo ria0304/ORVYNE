@@ -379,6 +379,98 @@ class HousewarmingBody(BaseModel):
     day_index: int = 0
 
 
+class HomeTemplateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(..., min_length=2, max_length=80)
+    description: str = Field(default="", max_length=240)
+    is_public: bool = Field(default=True)
+
+
+BUILTIN_TEMPLATES: List[Dict[str, Any]] = [
+    {
+        "template_id": "tpl-studio-loft",
+        "name": "Open Studio Loft",
+        "description": "Airy single-floor atelier with a wide living/studio core and compact bath.",
+        "creator_user_id": "orvyne-architect",
+        "is_public": True,
+        "builtin": True,
+        "floors": [{"id": "floor-0", "label": "Ground floor", "elevation": 0.0, "height": 3.4}],
+        "vertical_links": [],
+        "rooms": [
+            {"id": "studio", "label": "Main Loft", "x": 0, "z": 0, "w": 10, "d": 5.5, "function": "studio", "wallColor": "#d7c9c1", "floor_id": "floor-0"},
+            {"id": "sleep", "label": "Sleep Alcove", "x": 0, "z": 5.5, "w": 6, "d": 2.5, "function": "bedroom", "wallColor": "#b8a8be", "floor_id": "floor-0"},
+            {"id": "bath", "label": "Bath", "x": 6, "z": 5.5, "w": 4, "d": 2.5, "function": "bathroom", "wallColor": "#7fb4a8", "floor_id": "floor-0"},
+        ],
+        "wall_colors": {"studio": "#d7c9c1", "sleep": "#b8a8be", "bath": "#7fb4a8"},
+        "floor_style": "wood",
+        "lighting": "studio",
+    },
+    {
+        "template_id": "tpl-two-story-atelier",
+        "name": "Two-Story Atelier",
+        "description": "Ground-floor lounge & kitchen with an upstairs bedroom and dressing studio.",
+        "creator_user_id": "orvyne-architect",
+        "is_public": True,
+        "builtin": True,
+        "floors": [
+            {"id": "floor-0", "label": "Ground floor", "elevation": 0.0, "height": 3.0},
+            {"id": "floor-1", "label": "Upper studio", "elevation": 3.0, "height": 3.0},
+        ],
+        "vertical_links": [
+            {"id": "main-stairs", "kind": "stairs", "from_floor": "floor-0", "to_floor": "floor-1", "x": 8.5, "z": 1.2},
+        ],
+        "rooms": [
+            {"id": "lounge", "label": "Lounge", "x": 0, "z": 0, "w": 6, "d": 8, "function": "lounge", "wallColor": "#5b4c63", "floor_id": "floor-0"},
+            {"id": "kitchen", "label": "Kitchen", "x": 6, "z": 0, "w": 4, "d": 8, "function": "kitchen", "wallColor": "#33524f", "floor_id": "floor-0"},
+            {"id": "bedroom", "label": "Upper Bedroom", "x": 0, "z": 0, "w": 5, "d": 8, "function": "bedroom", "wallColor": "#4a4157", "floor_id": "floor-1"},
+            {"id": "wardrobe", "label": "Dressing Studio", "x": 5, "z": 0, "w": 5, "d": 8, "function": "wardrobe", "wallColor": "#8b6f7a", "floor_id": "floor-1"},
+        ],
+        "wall_colors": {"lounge": "#5b4c63", "kitchen": "#33524f", "bedroom": "#4a4157", "wardrobe": "#8b6f7a"},
+        "floor_style": "wood",
+        "lighting": "warm",
+    },
+]
+
+
+def _summarize_build_change(body: BuildPutBody, row: Any) -> str:
+    parts: List[str] = []
+    if body.floors is not None:
+        parts.append(f"{len(_plan_floors(row))} floor(s)")
+    if body.rooms is not None:
+        parts.append(f"{len(row.rooms or [])} room(s)")
+    if body.furniture is not None:
+        parts.append(f"{len(row.furniture or [])} furniture item(s)")
+    if body.wall_colors is not None:
+        parts.append("wall paint")
+    if body.floor_style is not None:
+        parts.append(f"{row.floor_style} floor")
+    if body.lighting is not None or body.room_lighting is not None:
+        parts.append("lighting")
+    if body.palette is not None:
+        parts.append("palette")
+    return "Updated " + ", ".join(parts) if parts else "Saved home layout"
+
+
+def _record_history(db: Any, owner_id: str, editor_id: str, row: Any, summary: str) -> None:
+    snap = _payload(row)
+    existing = (
+        db.query(database.HomeBuildHistory)
+        .filter_by(owner_user_id=owner_id, revision=int(row.revision or 1))
+        .first()
+    )
+    if existing is None:
+        db.add(
+            database.HomeBuildHistory(
+                owner_user_id=owner_id,
+                editor_user_id=editor_id,
+                revision=int(row.revision or 1),
+                summary=summary[:240],
+                snapshot=snap,
+            )
+        )
+
+
 def _state_row(db: Any, user_id: str):
     row = db.query(database.HomeBuildState).filter_by(user_id=user_id).first()
     if row is None:
@@ -895,6 +987,7 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
         # cross-floor corruption above is refused with 422.
         payload["placementIssues"] = placement_issues(
             row.furniture or [], row.rooms or [], floors)
+        _record_history(db, owner_id, auth_user_id, row, _summarize_build_change(body, row))
         try:
             db.commit()
         except Exception as exc:
@@ -931,6 +1024,9 @@ def apply_plan(body: PlanBody, auth_user_id: str = Depends(get_current_user)) ->
         for room in rooms:
             row.wall_colors = {**(row.wall_colors or {}), room["id"]: room.get("wallColor", "#5b4c63")}
         payload = _payload(row)
+        row.revision = int(row.revision or 1) + 1
+        payload["revision"] = int(row.revision)
+        _record_history(db, auth_user_id, auth_user_id, row, f"Applied floor plan ({len(rooms)} rooms)")
         db.commit()
         return payload
     except HTTPException:
@@ -983,5 +1079,174 @@ def housewarming(body: HousewarmingBody, auth_user_id: str = Depends(get_current
             "xp_awarded": int(xp_result.get("awarded") or 0),
             "replayed": int(xp_result.get("awarded") or 0) == 0,
         }
+    finally:
+        db.close()
+
+
+@router.get("/build/history", summary="List persistent construction history for a home")
+def get_build_history(
+    host_user_id: Optional[str] = None,
+    limit: int = 25,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        owner_id = (host_user_id or "").strip() or auth_user_id
+        if owner_id != auth_user_id and not visit_allowed(db, owner_id, auth_user_id):
+            raise HTTPException(status_code=403, detail="You do not have permission to view this home's history")
+        rows = (
+            db.query(database.HomeBuildHistory)
+            .filter_by(owner_user_id=owner_id)
+            .order_by(database.HomeBuildHistory.revision.desc(), database.HomeBuildHistory.id.desc())
+            .limit(max(1, min(limit, 50)))
+            .all()
+        )
+        return {
+            "owner_user_id": owner_id,
+            "history": [
+                {
+                    "revision": int(r.revision),
+                    "editor_user_id": r.editor_user_id,
+                    "summary": r.summary or "",
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
+                }
+                for r in rows
+            ],
+        }
+    finally:
+        db.close()
+
+
+@router.post("/build/restore/{revision}", summary="Restore a home build to a recorded revision")
+def restore_build_revision(
+    revision: int,
+    host_user_id: Optional[str] = None,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        owner_id = (host_user_id or "").strip() or auth_user_id
+        if owner_id != auth_user_id:
+            sess = _active_visit_session(db, owner_id, auth_user_id)
+            session_role = str(getattr(sess, "role", "") or "") if sess is not None else None
+            if not home_access.can_edit(db, owner_id, auth_user_id, session_role) or _blocked_between(db, owner_id, auth_user_id):
+                raise HTTPException(status_code=403, detail="Only the host or a collaborator can restore this home")
+        hist = db.query(database.HomeBuildHistory).filter_by(owner_user_id=owner_id, revision=revision).first()
+        if hist is None:
+            raise HTTPException(status_code=404, detail="Build revision not found")
+        snap = dict(hist.snapshot or {})
+        row = _state_row(db, owner_id)
+        floors = validate_floors(snap.get("floors"))
+        links = validate_vertical_links(snap.get("verticalLinks") or snap.get("vertical_links"), floors)
+        rooms = validate_plan(snap.get("rooms") or DEFAULT_ROOMS, floors)
+        row.plan = {"source": "restored", "floors": floors, "verticalLinks": links}
+        row.rooms = rooms
+        row.wall_colors = dict(snap.get("wallColors") or snap.get("wall_colors") or {})
+        row.floor_style = snap.get("floorStyle") or snap.get("floor_style") or "wood"
+        row.lighting = snap.get("lighting") or "warm"
+        row.room_functions = dict(snap.get("roomFunctions") or snap.get("room_functions") or {})
+        row.room_lighting = dict(snap.get("roomLighting") or snap.get("room_lighting") or {})
+        row.palette = list(snap.get("palette") or [])
+        row.revision = int(row.revision or 1) + 1
+        _record_history(db, owner_id, auth_user_id, row, f"Restored layout from revision {revision}")
+        payload = _payload(row)
+        db.commit()
+        return payload
+    finally:
+        db.close()
+
+
+def _serialize_template(row: database.HomeTemplate) -> Dict[str, Any]:
+    return {
+        "template_id": row.template_id,
+        "name": row.name,
+        "description": row.description or "",
+        "creator_user_id": row.creator_user_id,
+        "is_public": bool(row.is_public),
+        "builtin": False,
+        "floors": list(row.floors or []),
+        "rooms": list(row.rooms or []),
+        "vertical_links": list(row.vertical_links or []),
+        "wall_colors": dict(row.wall_colors or {}),
+        "floor_style": row.floor_style or "wood",
+        "lighting": row.lighting or "warm",
+    }
+
+
+@router.get("/templates", summary="List reusable home building templates")
+def list_templates(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = (
+            db.query(database.HomeTemplate)
+            .filter(
+                (database.HomeTemplate.is_public.is_(True))
+                | (database.HomeTemplate.creator_user_id == auth_user_id)
+            )
+            .order_by(database.HomeTemplate.id.desc())
+            .limit(40)
+            .all()
+        )
+        return {"templates": list(BUILTIN_TEMPLATES) + [_serialize_template(r) for r in rows]}
+    finally:
+        db.close()
+
+
+@router.post("/templates", status_code=201, summary="Save current home layout as a reusable template")
+def save_template(body: HomeTemplateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, auth_user_id)
+        tpl = database.HomeTemplate(
+            template_id=f"tpl_{uuid.uuid4().hex[:12]}",
+            creator_user_id=auth_user_id,
+            name=" ".join(body.name.split())[:80],
+            description=" ".join(body.description.split())[:240],
+            is_public=bool(body.is_public),
+            floors=_plan_floors(row),
+            rooms=list(row.rooms or []),
+            vertical_links=list((row.plan or {}).get("verticalLinks") or []),
+            wall_colors=dict(row.wall_colors or {}),
+            floor_style=row.floor_style or "wood",
+            lighting=row.lighting or "warm",
+        )
+        db.add(tpl)
+        db.commit()
+        db.refresh(tpl)
+        return {"template": _serialize_template(tpl)}
+    finally:
+        db.close()
+
+
+@router.post("/templates/{template_id}/apply", summary="Apply a reusable template to your home")
+def apply_template(template_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        tpl_data: Optional[Dict[str, Any]] = next(
+            (t for t in BUILTIN_TEMPLATES if t["template_id"] == template_id), None
+        )
+        if tpl_data is None:
+            tpl_row = db.query(database.HomeTemplate).filter_by(template_id=template_id).first()
+            if tpl_row is None or (not tpl_row.is_public and tpl_row.creator_user_id != auth_user_id):
+                raise HTTPException(status_code=404, detail="Template not found")
+            tpl_data = _serialize_template(tpl_row)
+
+        floors = validate_floors(tpl_data["floors"])
+        links = validate_vertical_links(tpl_data["vertical_links"], floors)
+        rooms = validate_plan(tpl_data["rooms"], floors)
+
+        row = _state_row(db, auth_user_id)
+        row.plan = {"source": f"template:{template_id}", "floors": floors, "verticalLinks": links}
+        row.rooms = rooms
+        row.wall_colors = dict(tpl_data["wall_colors"])
+        row.floor_style = tpl_data["floor_style"] if tpl_data["floor_style"] in FLOOR_STYLES else "wood"
+        row.lighting = tpl_data["lighting"] if tpl_data["lighting"] in LIGHTING_PRESETS else "warm"
+        row.room_functions = {r["id"]: r["function"] for r in rooms}
+        _sync_room_assignments(db, auth_user_id, row.room_functions)
+        row.revision = int(row.revision or 1) + 1
+        _record_history(db, auth_user_id, auth_user_id, row, f"Applied template '{tpl_data['name']}'")
+        payload = _payload(row)
+        db.commit()
+        return payload
     finally:
         db.close()

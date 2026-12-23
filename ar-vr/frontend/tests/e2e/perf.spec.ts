@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { enterWorld, openSignedIn } from './helpers'
+import { enterWorld, openSignedIn, seedSessionCookie } from './helpers'
 
 /** Agent 2 (A5): constrained-device simulation + multi-client load.
  *  Headless software GL is far slower than a real GPU; fps floors here are
@@ -54,10 +54,10 @@ test('low-end preset under 4x CPU throttle + mobile touch viewport stays bounded
   const cdp = await context.newCDPSession((await context.pages())[0] ?? await context.newPage())
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   const page = context.pages()[0]
-  await page.addInitScript((value: string) => {
-    localStorage.setItem('orvyne_token', value)
+  await seedSessionCookie(page, token)
+  await page.addInitScript(() => {
     localStorage.setItem('ory-quality-tier', 'low')
-  }, token)
+  })
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
   await page.goto('/')

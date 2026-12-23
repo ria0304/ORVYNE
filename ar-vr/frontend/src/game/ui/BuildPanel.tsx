@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { MoodboardProposal } from '../net/homeApi'
+import type { HomeBuildHistoryRow, HomeTemplateRow, MoodboardProposal } from '../net/homeApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 import {
@@ -74,6 +74,23 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     return () => { active = false }
   }, [hostName, runtime])
   const [partyBusy, setPartyBusy] = useState(false)
+  const [buildHistory, setBuildHistory] = useState<HomeBuildHistoryRow[]>([])
+  const [templates, setTemplates] = useState<HomeTemplateRow[]>([])
+  const [tplName, setTplName] = useState('')
+  const [tplBusy, setTplBusy] = useState(false)
+  const hostId = build?.host_user_id
+  useEffect(() => {
+    let active = true
+    runtime.gateway.home.loadBuildHistory(hostId)
+      .then(res => { if (active) setBuildHistory(res.history ?? []) })
+      .catch(() => undefined)
+    if (!readOnly) {
+      runtime.gateway.home.listTemplates()
+        .then(res => { if (active) setTemplates(res.templates ?? []) })
+        .catch(() => undefined)
+    }
+    return () => { active = false }
+  }, [hostId, readOnly, build?.revision, runtime])
   // Time-of-day preview: changes the live lighting only, never the saved draft.
   const [timeOfDay, setTimeOfDay] = useState<'day' | 'dusk' | 'night' | 'live'>('live')
   const svgRef = useRef<SVGSVGElement>(null)
@@ -789,6 +806,95 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       {guests.map(guest => (
         <p key={guest.name} className="ory-note"><strong>{guest.name}:</strong> “{guest.line}”</p>
       ))}
+
+      {!readOnly && (
+        <>
+          <h3 className="ory-mission-season">Building templates</h3>
+          <div className="ory-row">
+            <input
+              type="text"
+              value={tplName}
+              onChange={event => setTplName(event.target.value)}
+              placeholder="Save current layout as…"
+              aria-label="Template name"
+            />
+            <button
+              type="button"
+              className="ory-btn ory-btn--ghost"
+              disabled={tplBusy || tplName.trim().length < 2}
+              onClick={() => {
+                setTplBusy(true)
+                void runtime.gateway.home.saveTemplate({ name: tplName.trim() })
+                  .then(res => {
+                    setTemplates(prev => [res.template, ...prev])
+                    setTplName('')
+                    setNote(`Template "${res.template.name}" saved.`)
+                  })
+                  .catch(err => setNote(err instanceof Error ? err.message : 'Could not save template.'))
+                  .finally(() => setTplBusy(false))
+              }}
+            >
+              Save template
+            </button>
+          </div>
+          {templates.map(tpl => (
+            <div key={tpl.template_id} className="ory-row">
+              <span><strong>{tpl.name}</strong>{tpl.builtin ? ' (Starter)' : ''} — {tpl.description || `${tpl.rooms.length} rooms`}</span>
+              <button
+                type="button"
+                className="ory-btn ory-btn--ghost"
+                disabled={tplBusy}
+                onClick={() => {
+                  setTplBusy(true)
+                  void runtime.gateway.home.applyTemplate(tpl.template_id)
+                    .then(updated => {
+                      setDraft(toDraft(updated))
+                      onChanged?.(updated)
+                      setNote(`Applied template "${tpl.name}".`)
+                    })
+                    .catch(err => setNote(err instanceof Error ? err.message : 'Could not apply template.'))
+                    .finally(() => setTplBusy(false))
+                }}
+              >
+                Apply
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+
+      {buildHistory.length > 0 && (
+        <>
+          <h3 className="ory-mission-season">Construction history</h3>
+          {buildHistory.slice(0, 6).map(entry => (
+            <div key={entry.revision} className="ory-row">
+              <span className="ory-note">
+                <strong>rev {entry.revision}</strong> · {entry.summary} ({entry.editor_user_id})
+              </span>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="ory-btn ory-btn--ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    setSaving(true)
+                    void runtime.gateway.home.restoreBuildRevision(entry.revision, hostId)
+                      .then(updated => {
+                        setDraft(toDraft(updated))
+                        onChanged?.(updated)
+                        setNote(`Restored home layout from revision ${entry.revision}.`)
+                      })
+                      .catch(err => setNote(err instanceof Error ? err.message : 'Could not restore revision.'))
+                      .finally(() => setSaving(false))
+                  }}
+                >
+                  Restore
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
 
       {note && <p className="ory-note" role="status">{note}</p>}
       <div className="ory-drawer-actions">

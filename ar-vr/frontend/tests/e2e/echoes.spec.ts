@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { enterWorld } from './helpers'
+import { enterWorld, seedSessionCookie } from './helpers'
 
 /**
  * ECHOES two-account journey: A leaves a real echo (server-resolved outfit),
@@ -63,7 +63,7 @@ test('an echo left by A is discovered, inspected and forgotten for B', async ({ 
 
   const context = await browser.newContext()
   const page = await context.newPage()
-  await page.addInitScript(value => localStorage.setItem('orvyne_token', value), viewer.token)
+  await seedSessionCookie(page, viewer.token)
   await page.addInitScript(() => {
     localStorage.setItem('ory-save-v1', JSON.stringify({
       version: 2, x: -6, z: -1, yaw: 0, missionId: null, savedAt: Date.now(),

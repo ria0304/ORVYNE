@@ -314,6 +314,7 @@ def test_business_patronage_moves_orv_and_replays(isolated_client):
     finally:
         db.close()
 
+    assert isolated_client.get("/api/npc-life/lumi", headers=headers).status_code == 200
     no_business = isolated_client.post(
         "/api/npc-life/lumi/business/patronize",
         json={"amount": 10, "idempotency_key": "patronage-none"},

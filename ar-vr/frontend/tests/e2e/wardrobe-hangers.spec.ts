@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { enterWorld, enterWorldWithPlan, openSignedIn } from './helpers'
+import { enterWorld, enterWorldWithPlan, openSignedIn, seedSessionCookie } from './helpers'
 
 /**
  * Wardrobe (current shell): every garment in the user's WYA wardrobe is
@@ -135,7 +135,7 @@ test.beforeAll(async ({ browser, request }) => {
 
   page = await browser.newPage()
   page.on('pageerror', e => pageErrors.push(e.message))
-  await page.addInitScript((t: string) => localStorage.setItem('orvyne_token', t), token)
+  await seedSessionCookie(page, token)
 })
 test.afterAll(async () => {
   await page?.close()

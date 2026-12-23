@@ -42,9 +42,7 @@ def patronize_business(
     idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Move ORV patronage from a player to one NPC business owner."""
-    state = db.query(database.NpcLifeState).filter_by(npc_id=str(npc_id)).first()
-    if state is None:
-        return {"patronized": False, "reason": "npc-not-found", "status_code": 404, "detail": "NPC not found"}
+    state = npc_life.load_or_create(db, str(npc_id))
     business = _business(state)
     if not business:
         return {"patronized": False, "reason": "no-business", "status_code": 409, "detail": "That NPC does not operate a business."}

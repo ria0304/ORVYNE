@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { enterWorldWithPlan, sampleWorldStats, waitForWorldStats } from './helpers'
+import { enterWorldWithPlan, sampleWorldStats, seedSessionCookie, waitForWorldStats } from './helpers'
 import {
   DEFAULT_WORLD_BUDGET,
   evaluateWorldPerformance,
@@ -44,7 +44,7 @@ test('whole city sustains a frame rate and bounded memory', async ({ browser, re
   const page = await context.newPage()
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
+  await seedSessionCookie(page, token)
 
   try {
     await page.goto('/')

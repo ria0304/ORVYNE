@@ -136,6 +136,11 @@ export interface GameGateway {
     proposeMoodboard: typeof homeApi.proposeMoodboard
     hostHousewarming: typeof homeApi.hostHousewarming
     uploadFloorPlan: typeof homeApi.uploadFloorPlan
+    loadBuildHistory: typeof homeApi.loadBuildHistory
+    restoreBuildRevision: typeof homeApi.restoreBuildRevision
+    listTemplates: typeof homeApi.listHomeTemplates
+    saveTemplate: typeof homeApi.saveHomeTemplate
+    applyTemplate: typeof homeApi.applyHomeTemplate
   }
   /** Headless world runtime port (sessions, objects, journey, activities). */
   world: WorldGateway
@@ -179,6 +184,9 @@ export interface GameGateway {
     inviteHomeVisit: typeof socialApi.inviteHomeVisit
     acceptHomeInvite: typeof socialApi.acceptHomeInvite
     revokeHomeVisit: typeof socialApi.revokeHomeVisit
+    listHomeGrants: typeof socialApi.listHomeGrants
+    grantHomeAccess: typeof socialApi.grantHomeAccess
+    revokeHomeAccess: typeof socialApi.revokeHomeAccess
     createSwap: typeof socialApi.createSwap
     listSwaps: typeof socialApi.listSwaps
     returnSwap: typeof socialApi.returnSwap
@@ -425,6 +433,11 @@ export function createGameGateway(): GameGateway {
       proposeMoodboard: homeApi.proposeMoodboard,
       hostHousewarming: homeApi.hostHousewarming,
       uploadFloorPlan: homeApi.uploadFloorPlan,
+      loadBuildHistory: homeApi.loadBuildHistory,
+      restoreBuildRevision: homeApi.restoreBuildRevision,
+      listTemplates: homeApi.listHomeTemplates,
+      saveTemplate: homeApi.saveHomeTemplate,
+      applyTemplate: homeApi.applyHomeTemplate,
     },
     world: createWorldGateway(),
     worldObjects: {
@@ -475,6 +488,9 @@ export function createGameGateway(): GameGateway {
       inviteHomeVisit: socialApi.inviteHomeVisit,
       acceptHomeInvite: socialApi.acceptHomeInvite,
       revokeHomeVisit: socialApi.revokeHomeVisit,
+      listHomeGrants: socialApi.listHomeGrants,
+      grantHomeAccess: socialApi.grantHomeAccess,
+      revokeHomeAccess: socialApi.revokeHomeAccess,
       createSwap: socialApi.createSwap,
       listSwaps: socialApi.listSwaps,
       returnSwap: socialApi.returnSwap,

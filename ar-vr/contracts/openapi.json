@@ -896,6 +896,53 @@
         "title": "BusinessBody",
         "type": "object"
       },
+      "BusinessPatronageBody": {
+        "properties": {
+          "amount": {
+            "default": 25,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "hour": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hour"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "title": "BusinessPatronageBody",
+        "type": "object"
+      },
       "CapsuleBody": {
         "properties": {
           "items": {
@@ -3404,6 +3451,32 @@
           }
         },
         "title": "HomeNavigationBody",
+        "type": "object"
+      },
+      "HomeTemplateBody": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Description",
+            "type": "string"
+          },
+          "is_public": {
+            "default": true,
+            "title": "Is Public",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "HomeTemplateBody",
         "type": "object"
       },
       "HomeVisitRevokeAllBody": {
@@ -29755,6 +29828,139 @@
         ]
       }
     },
+    "/api/game/home/build/history": {
+      "get": {
+        "operationId": "get_build_history_api_game_home_build_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "host_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Build History Api Game Home Build History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List persistent construction history for a home",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/build/restore/{revision}": {
+      "post": {
+        "operationId": "restore_build_revision_api_game_home_build_restore__revision__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "host_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Restore Build Revision Api Game Home Build Restore  Revision  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Restore a home build to a recorded revision",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
     "/api/game/home/housewarming": {
       "post": {
         "operationId": "housewarming_api_game_home_housewarming_post",
@@ -29896,6 +30102,132 @@
           }
         ],
         "summary": "Apply a floor plan (validated room rectangles)",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/templates": {
+      "get": {
+        "operationId": "list_templates_api_game_home_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Templates Api Game Home Templates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List reusable home building templates",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      },
+      "post": {
+        "operationId": "save_template_api_game_home_templates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeTemplateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Template Api Game Home Templates Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Save current home layout as a reusable template",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/templates/{template_id}/apply": {
+      "post": {
+        "operationId": "apply_template_api_game_home_templates__template_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Apply Template Api Game Home Templates  Template Id  Apply Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Apply a reusable template to your home",
         "tags": [
           "game",
           "home-build"
@@ -35860,6 +36192,65 @@
           }
         ],
         "summary": "World-scoped NPC life state",
+        "tags": [
+          "npc"
+        ]
+      }
+    },
+    "/api/npc-life/{npc_id}/business/patronize": {
+      "post": {
+        "operationId": "npc_life_business_patronize_api_npc_life__npc_id__business_patronize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "npc_id",
+            "required": true,
+            "schema": {
+              "title": "Npc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessPatronageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Npc Life Business Patronize Api Npc Life  Npc Id  Business Patronize Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Spend ORV at an NPC-owned business",
         "tags": [
           "npc"
         ]
@@ -42466,7 +42857,7 @@
     },
     "/api/tryon/fit": {
       "post": {
-        "description": "Size/ease/fabric-behaviour report (Priority 3).\n\nDeterministic and body-neutral: estimates from the avatar spec's build\nsignals and the garment size chart. The live drape itself is simulated\non the shared avatar in 3D; this endpoint never claims photoreal cloth.",
+        "description": "Size/ease/fabric-behaviour report (Priority 3).\n\nDeterministic and body-neutral: estimates from the avatar spec's build\nsignals and the garment size chart. The live drape itself is simulated\non the shared avatar in 3D; this endpoint never claims photoreal cloth.\nSaved body measurements fill in when the request carries none, so the\nfitting room and the body-measurements panel judge the same body.",
         "operationId": "tryon_fit_api_tryon_fit_post",
         "requestBody": {
           "content": {
@@ -45747,7 +46138,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Can this gateway serve traffic right now?\n\nOnly the coordination database is part of readiness: downstream services\nare optional per feature and are reported by /api/health instead, so a\nmissing wardrobe service must not take the whole gateway out of rotation.",
+        "description": "Can this gateway serve traffic right now?\n\nThe coordination database is always required for readiness. Redis is\nchecked when REDIS_URL is configured; if ORVYNE_REQUIRE_REDIS=true, a\nRedis outage also fails readiness (503) instead of degrading to DB fallback.",
         "operationId": "readiness_readyz_get",
         "responses": {
           "200": {
@@ -45759,7 +46150,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Readiness probe (database only)",
+        "summary": "Readiness probe (database and required dependencies)",
         "tags": [
           "meta"
         ]

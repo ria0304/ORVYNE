@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { submitRegistrationAndWaitForTitle } from './helpers'
+import { seedSessionCookie, submitRegistrationAndWaitForTitle } from './helpers'
 
 /**
  * Photo-replica avatar and residential-home journey against the live gateway.
@@ -23,7 +23,7 @@ async function createAccount(request: APIRequestContext): Promise<{ token: strin
 }
 
 async function openSignedIn(page: Page, token: string, path: string) {
-  await page.addInitScript((t: string) => localStorage.setItem('orvyne_token', t), token)
+  await seedSessionCookie(page, token)
   await page.goto(path)
 }
 

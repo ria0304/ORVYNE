@@ -119,6 +119,38 @@ export async function revokeHomeVisit(sessionId: string): Promise<unknown> {
   })
 }
 
+export interface HomeAccessGrantRow {
+  grant_id: string
+  host_user_id: string
+  guest_user_id: string
+  role: HomeVisitRole
+  status: string
+  note?: string
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export async function listHomeGrants(): Promise<{ given: HomeAccessGrantRow[]; received: HomeAccessGrantRow[] }> {
+  return api('/api/social/home-grants')
+}
+
+export async function grantHomeAccess(
+  guestUserId: string,
+  role: HomeVisitRole = 'visitor',
+  note = '',
+): Promise<{ grant: HomeAccessGrantRow }> {
+  return api('/api/social/home-grants', {
+    method: 'POST',
+    body: JSON.stringify({ guest_user_id: guestUserId, role, note }),
+  })
+}
+
+export async function revokeHomeAccess(grantId: string): Promise<{ grant: HomeAccessGrantRow }> {
+  return api(`/api/social/home-grants/${encodeURIComponent(grantId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export interface ClosetSwap {
   swap_id: string
   owner_id: string

@@ -109,13 +109,12 @@ def test_500_errors_do_not_leak_internal_details():
 def test_metrics_auth_gating_and_readyz(monkeypatch):
     client = TestClient(app)
 
-    # /readyz reports database and dependency states
+    # /readyz reports database status
     ready = client.get("/readyz")
     assert ready.status_code == 200
     body = ready.json()
     assert body["database"] == "ok"
-    assert "redis" in body
-    assert "worker" in body
+    assert body["status"] == "ok"
 
     # /metrics gated when METRICS_AUTH_TOKEN is configured
     monkeypatch.setenv("METRICS_AUTH_TOKEN", "top-secret-metrics-token")

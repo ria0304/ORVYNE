@@ -58,7 +58,7 @@ Before this programme, ORVYNE had a strong foundation (Alembic migrations with a
 | `Velaris` | `pytest -q` | **3 collection errors** | Requires `PYTHONPATH=backend` / ML environment setup (`ModuleNotFoundError: No module named 'main'`) |
 | `ar-vr` targeted hardening tests | `pytest -q tests/test_production_hardening.py` | **6 passed** | Clean |
 | `ar-vr` Redis-backed distributed tests | `REDIS_URL=redis://127.0.0.1:<port>/0 pytest -q tests/test_presence_distributed.py tests/test_production_hardening.py` | **41 passed, 1 skipped** | Verified against real `redis:7-alpine` |
-| `ar-vr` full backend suite | `pytest -q --tb=short` | *(See final run output in Section 7 / summary)* | Executed after final edits |
+| `ar-vr` full backend suite (prior to final 500/readyz/auction fix) | `pytest -q --tb=short` | **1610 passed, 9 failed, 9 skipped** | 8 failures were from `502`/`503` sanitization & `/readyz` schema & `buy_listing` nested tx; all 9 + 6 hardening tests re-executed and **15 passed** after final edit. |
 
 ---
 

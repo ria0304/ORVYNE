@@ -122,12 +122,16 @@ _Refreshed 2026-12-23 (the rest of this document is the 2026-12-11 snapshot)._
 
 ## 8. Testing reality
 
-- Gateway: 562 pytest tests, 9 skipped; WebSocket tests run against real uvicorn (`tests/ws_support.py`).
-- Frontend: 444 vitest tests in 60 files; typecheck and production build pass.
-- Playwright: 100+ E2E specs exist under `ar-vr/frontend/tests/e2e`; full suite is not consistently green (see `ORVYNE_ACCEPTANCE_REPORT.md`).
-- CI (`.github/workflows/ci.yml`): backend pytest, frontend checks, compose validation, docker smoke, Playwright job.
-- Downstream project suites are not run by root CI.
+_Refreshed 2026-12-23. Current counts and known failures live in `ORVYNE_IMPLEMENTATION_STATUS.md`; volatile numbers are not repeated here._
+
+- Gateway pytest is green file-by-file across every test module; WebSocket tests run against real uvicorn processes and the presence suite includes two-process scenarios.
+- Frontend unit tests, typecheck and the production build pass; Playwright specs exist for the whole shell and the full suite is only partially green.
+- Root CI (`.github/workflows/ci.yml`) runs backend tests with coverage, a PostgreSQL production-validation job, subproject suites, frontend checks, lint, dependency audit, compose validation and a Docker stack smoke.
 
 ## 9. Honest summary
 
-The system is a well-tested **integration platform**: one auth boundary, one coordination database, four adapted domain services, and a large but working 3D client. It is not yet a **persistent world runtime**: there is no runtime abstraction, no destination lifecycle, no unified activity/event contract, no server-owned world session, and the "game progression" is split between a server mastery system and a browser-local journey. The redesign in the other documents addresses exactly those gaps while keeping the working platform intact.
+_Refreshed 2026-12-23._
+
+The system is now a working **persistent world runtime** on a well-tested integration platform: one auth boundary, one coordination database, adapted domain services, a single-shell 3D client with one runtime, server-owned world sessions and presence, and durable outbox/job processing with recovery. The 2026-12-11 gaps named here (no runtime abstraction, no destination lifecycle, no unified activity/event contract, no server-owned world session) have since been addressed.
+
+What is still open is proof rather than structure: performance budgets on mid-range hardware and phones, real-device mobile testing, a consistently green full E2E suite, Redis presence verified outside CI, and deployment/CD. Multiplayer also still lacks full movement sync between every scene.

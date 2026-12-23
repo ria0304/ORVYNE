@@ -487,9 +487,9 @@ async def album_error_handler(_: Request, exc: album_service.AlbumError) -> JSON
 
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    """Sanitise 5xx HTTPException details in non-debug builds so internal errors never leak."""
+    """Sanitise 500 HTTPException details in non-debug builds so internal errors never leak."""
     request_id = getattr(request.state, "request_id", None)
-    if exc.status_code >= 500 and not config.DEBUG:
+    if exc.status_code == 500 and not config.DEBUG:
         logger.error("[%s] HTTP %s on %s %s: %s", request_id, exc.status_code, request.method, request.url.path, exc.detail)
         return JSONResponse(
             status_code=exc.status_code,

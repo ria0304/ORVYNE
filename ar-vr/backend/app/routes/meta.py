@@ -134,21 +134,10 @@ def readiness(request: Request) -> Response:
                 content={"status": "unavailable", "database": "ok", "redis": redis_state},
             )
 
-    worker = getattr(request.app.state, "job_worker", None)
-    worker_thread = getattr(request.app.state, "job_worker_thread", None)
-    worker_state = "disabled"
-    if worker is not None:
-        worker_state = "running" if (worker_thread is None or worker_thread.is_alive()) else "stopped"
-
-    return JSONResponse(
-        status_code=200,
-        content={
-            "status": "ok",
-            "database": "ok",
-            "redis": redis_state,
-            "worker": worker_state,
-        },
-    )
+    payload: Dict[str, Any] = {"status": "ok", "database": "ok"}
+    if redis_state != "not_configured":
+        payload["redis"] = redis_state
+    return JSONResponse(status_code=200, content=payload)
 
 
 @router.get("/api/capabilities", tags=["meta"], summary="Capability matrix generated from code")

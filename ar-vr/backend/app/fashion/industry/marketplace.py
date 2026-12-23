@@ -202,10 +202,13 @@ def place_market_bid(
 
 def buy_listing(db: Session, buyer_id: str, listing_id: str, *, _begin_tx: bool = True) -> Dict[str, Any]:
     peek = _listing_row(db, listing_id)
-    if _begin_tx:
+    if _begin_tx and not db.in_transaction():
         _ensure_wallet_row(db, buyer_id)
         _ensure_wallet_row(db, peek.seller_id)
         mall._begin_write_transaction(db)
+    else:
+        _ensure_wallet_row(db, buyer_id)
+        _ensure_wallet_row(db, peek.seller_id)
     row = (
         db.query(database.FashionMarketListing)
         .filter_by(listing_id=clean_text(listing_id, 64))

@@ -4,6 +4,17 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (migration chain application test)
+
+### What changed
+- **Migrations are executed, not just resolved** - `tests/test_migration_heads.py` now upgrades a fresh temporary SQLite database to `head` through Alembic and inspects the result. It asserts tables from the persistent world, fashion supply, community events, home-access grants and NPC life state are present.
+- This complements the single-head test and the PostgreSQL `production-validation` CI job by catching a broken revision locally before deployment.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_migration_heads.py -q` -> 3 passed.
+
+---
+
 ## 2026-12-23 (NPC relationship milestones)
 
 ### What changed

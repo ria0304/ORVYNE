@@ -43,6 +43,7 @@
 | Redis presence transport | Unverified locally | Database outbox is the verified transport; the Redis adapter is selected only while its broker answers a ping, and a working broker is wrapped in a fallback that degrades to the database on outage and recovers afterwards |
 | Mobile / physical devices | Not tested | No device-lab or phone runs recorded |
 | Performance budgets | Specified, not proven | Budget specs exist, but no mid-range-hardware frame-rate, draw-call or asset-size baseline is recorded |
+| Migration chain | Green | Full Alembic upgrade from an empty database succeeds and creates the expected world/fashion/community/home/NPC tables; `tests/test_migration_heads.py` 3 passed |
 | Deployment / CD | Not implemented | No image publishing or staged deploy exists |
 
 The durable history behind this table lives in [`CHANGELOG.md`](./CHANGELOG.md) (dated entries, newest first).

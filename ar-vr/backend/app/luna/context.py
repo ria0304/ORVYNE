@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, Optional
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from .. import database
@@ -428,13 +429,25 @@ class LunaContextEngine:
             room = getattr(player, "current_room", None)
             npc_query = db.query(database.NpcLifeState)
             if room:
-                npc_query = npc_query.filter_by(home_place=room)
+                # "Nearby" means where the NPC is right now, not where they
+                # live: an NPC who wandered to the plaza is not in their home.
+                # Rows that were never simulated have no current place yet, so
+                # they count as being at home.
+                npc_query = npc_query.filter(or_(
+                    database.NpcLifeState.current_place == room,
+                    and_(
+                        database.NpcLifeState.simulated_until == 0,
+                        database.NpcLifeState.home_place == room,
+                    ),
+                ))
             for npc in npc_query.limit(8).all():
                 nearby_npcs.append({
                     "npc_id": npc.npc_id,
                     "name": npc.name,
                     "archetype": npc.archetype,
                     "home_place": npc.home_place,
+                    "current_place": npc.current_place,
+                    "activity": npc.current_activity,
                 })
         except Exception:
             logger.warning("unexpected error reading nearby NPCs in _fetch_world", exc_info=True)

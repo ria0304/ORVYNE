@@ -373,3 +373,25 @@ def test_get_pets_and_reminders_are_user_scoped(monkeypatch, tmp_path):
         assert asyncio.run(execute_tool("get_reminders", "other-user", db, {})).data["reminders"] == []
     finally:
         db.close()
+
+
+def test_wrong_argument_type_is_rejected_before_the_handler(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        res = asyncio.run(execute_tool("get_memory", "tools-user", db, {"limit": "many"}, wya_token=None))
+        assert res.ok is False
+        assert "limit must be a integer" in (res.error or "")
+    finally:
+        db.close()
+
+
+def test_out_of_range_argument_is_rejected(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        res = asyncio.run(execute_tool("get_memory", "tools-user", db, {"limit": 10_000}, wya_token=None))
+        assert res.ok is False
+        assert "limit must be at most 50" in (res.error or "")
+    finally:
+        db.close()

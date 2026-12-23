@@ -1448,6 +1448,74 @@ for name, spec, handler in _read_only_tools + _state_changing_tools:
     register_tool(name, spec, handler)
 
 
+def _type_ok(expected: str, value: Any) -> bool:
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "null":
+        return value is None
+    return True
+
+
+def validate_tool_args(schema: dict[str, Any], args: Any) -> list[str]:
+    """Validate arguments against a tool's JSON-schema subset.
+
+    Enforces required fields, declared types, enums and the length/bounds
+    limits the schemas declare, and rejects undeclared fields when the schema
+    is closed. Handlers must never receive unchecked shapes.
+    """
+    if not isinstance(args, dict):
+        return ["Tool input must be an object"]
+    errors: list[str] = []
+    properties = schema.get("properties") or {}
+    for field_name in schema.get("required", []):
+        if field_name not in args:
+            errors.append(f"Missing required input: {field_name}")
+    if schema.get("additionalProperties") is False:
+        for field_name in args:
+            if field_name not in properties:
+                errors.append(f"Unknown input: {field_name}")
+    for field_name, value in args.items():
+        rule = properties.get(field_name)
+        if not isinstance(rule, dict):
+            continue
+        expected = rule.get("type")
+        if isinstance(expected, str) and not _type_ok(expected, value):
+            errors.append(f"{field_name} must be a {expected}")
+            continue
+        if "enum" in rule and value not in (rule.get("enum") or []):
+            errors.append(f"{field_name} must be one of: {', '.join(map(str, rule['enum']))}")
+        if isinstance(value, str):
+            if "minLength" in rule and len(value) < int(rule["minLength"]):
+                errors.append(f"{field_name} is too short")
+            if "maxLength" in rule and len(value) > int(rule["maxLength"]):
+                errors.append(f"{field_name} is too long")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if "minimum" in rule and value < rule["minimum"]:
+                errors.append(f"{field_name} must be at least {rule['minimum']}")
+            if "maximum" in rule and value > rule["maximum"]:
+                errors.append(f"{field_name} must be at most {rule['maximum']}")
+        if isinstance(value, list):
+            if "minItems" in rule and len(value) < int(rule["minItems"]):
+                errors.append(f"{field_name} needs at least {rule['minItems']} item(s)")
+            if "maxItems" in rule and len(value) > int(rule["maxItems"]):
+                errors.append(f"{field_name} has too many items")
+        if isinstance(value, dict) and isinstance(rule.get("properties"), dict):
+            errors.extend(
+                f"{field_name}.{nested}" for nested in validate_tool_args(rule, value)
+            )
+    return errors
+
+
 async def execute_tool(
     name: str,
     user_id: str,
@@ -1492,14 +1560,9 @@ async def execute_tool(
             )
 
     # Validate input schema on the (possibly confirmed) resolved args.
-    try:
-        # Light validation: required fields present and types sane.
-        for field_name in spec.input_schema.get("required", []):
-            if field_name not in args:
-                return ToolResult(ok=False, tool=name, error=f"Missing required input: {field_name}")
-    except Exception as exc:  # pragma: no cover - defensive
-        logger.warning("unexpected error in %s", "execute_tool", exc_info=True)
-        return ToolResult(ok=False, tool=name, error=str(exc)[:160])
+    errors = validate_tool_args(spec.input_schema, args)
+    if errors:
+        return ToolResult(ok=False, tool=name, error=errors[0])
 
     try:
         result = await entry.handler(user_id, db, args, wya_token)

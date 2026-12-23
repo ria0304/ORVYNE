@@ -1864,6 +1864,74 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
                     ))}
                   </div>
                 )}
+                <div>
+                  <h5>Pricing &amp; hours</h5>
+                  <div className="ory-row">
+                    <input
+                      type="number" min={0.5} max={3} step={0.01}
+                      value={pricingFor(boutique).multiplier}
+                      onChange={event => setPricingDraft(boutique.boutique_id, { multiplier: event.target.value })}
+                      aria-label={`Price multiplier for ${boutique.name}`}
+                    />
+                    <input
+                      type="number" min={0} max={23}
+                      value={pricingFor(boutique).open}
+                      onChange={event => setPricingDraft(boutique.boutique_id, { open: event.target.value })}
+                      aria-label={`Opening hour for ${boutique.name}`}
+                    />
+                    <input
+                      type="number" min={1} max={24}
+                      value={pricingFor(boutique).close}
+                      onChange={event => setPricingDraft(boutique.boutique_id, { close: event.target.value })}
+                      aria-label={`Closing hour for ${boutique.name}`}
+                    />
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={busyId === boutique.boutique_id}
+                      onClick={() => void savePricing(boutique)}
+                    >
+                      Save pricing
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <h5>Staff</h5>
+                  {(boutique.employees ?? []).map(employee => (
+                    <p key={employee.employee_id} className="ory-note">
+                      {employee.name} · {employee.role} · ⛁{employee.salary}/day
+                    </p>
+                  ))}
+                  <div className="ory-row">
+                    <input
+                      value={staffFor(boutique.boutique_id).name}
+                      onChange={event => setStaffDraft(boutique.boutique_id, { name: event.target.value })}
+                      placeholder="Staff name" maxLength={80}
+                      aria-label={`Staff name for ${boutique.name}`}
+                    />
+                    <select
+                      value={staffFor(boutique.boutique_id).role}
+                      onChange={event => setStaffDraft(boutique.boutique_id, { role: event.target.value })}
+                      aria-label={`Staff role for ${boutique.name}`}
+                    >
+                      {['assistant', 'stylist', 'manager', 'tailor', 'security'].map(role => (
+                        <option key={role} value={role}>{role}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number" min={0} max={100000}
+                      value={staffFor(boutique.boutique_id).salary}
+                      onChange={event => setStaffDraft(boutique.boutique_id, { salary: event.target.value })}
+                      aria-label={`Staff salary for ${boutique.name}`}
+                    />
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={busyId === boutique.boutique_id}
+                      onClick={() => void hireStaff(boutique)}
+                    >
+                      Hire
+                    </button>
+                  </div>
+                </div>
               </div>
             </article>
           )

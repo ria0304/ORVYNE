@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (boutique pricing and staff UI)
+
+### What changed
+- **Pricing and hours** - boutique owners and partners can set the price multiplier (0.5x-3x) and opening/closing hours from the business panel.
+- **Staff roster** - the panel lists employees and can hire an assistant, stylist, manager, tailor or security member at a chosen daily salary.
+- **Typed client surface** - `fashionApi`/`GameGateway` expose `setBoutiquePricing` and `hireBoutiqueStaff`; `lib/boutiqueBusiness.ts` validates the multiplier.
+
+### Verification
+- `npx tsc --noEmit` passed.
+- `npx vitest run src/lib/boutiqueBusiness.test.ts src/lib/npcBusiness.test.ts src/game/runtime/gameRuntime.test.ts` -> 41 passed.
+- `npx eslint` on changed files clean apart from one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (NPC business directory UI)
 
 ### What changed

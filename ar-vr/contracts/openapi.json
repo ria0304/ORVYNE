@@ -3342,6 +3342,62 @@
         "title": "HeartbeatBody",
         "type": "object"
       },
+      "HomeCollabBody": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "host_user_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host User Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          }
+        },
+        "title": "HomeCollabBody",
+        "type": "object"
+      },
       "HomeNavigationBody": {
         "description": "Body for Luna 'come home' navigation with room specification.",
         "properties": {
@@ -16799,6 +16855,112 @@
         ]
       }
     },
+    "/api/fashion/boutiques/{boutique_id}/supply-orders": {
+      "get": {
+        "operationId": "list_supply_orders_api_fashion_boutiques__boutique_id__supply_orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "boutique_id",
+            "required": true,
+            "schema": {
+              "title": "Boutique Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Supply Orders Api Fashion Boutiques  Boutique Id  Supply Orders Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List a boutique's supply orders",
+        "tags": [
+          "fashion-system"
+        ]
+      },
+      "post": {
+        "operationId": "place_supply_order_api_fashion_boutiques__boutique_id__supply_orders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "boutique_id",
+            "required": true,
+            "schema": {
+              "title": "Boutique Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FashionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Place Supply Order Api Fashion Boutiques  Boutique Id  Supply Orders Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Order wholesale stock for a boutique",
+        "tags": [
+          "fashion-system"
+        ]
+      }
+    },
     "/api/fashion/boutiques/{boutique_id}/transfer": {
       "post": {
         "operationId": "boutique_transfer_api_fashion_boutiques__boutique_id__transfer_post",
@@ -26936,6 +27098,29 @@
         ]
       }
     },
+    "/api/fashion/supply-catalogue": {
+      "get": {
+        "operationId": "supply_catalogue_api_fashion_supply_catalogue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Supply Catalogue Api Fashion Supply Catalogue Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Wholesale supply catalogue for player boutiques",
+        "tags": [
+          "fashion-system"
+        ]
+      }
+    },
     "/api/fashion/trends": {
       "get": {
         "operationId": "trends_api_fashion_trends_get",
@@ -28710,6 +28895,218 @@
           }
         ],
         "summary": "Save home-build state (plan, furniture, paint, lighting)",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/build/collab": {
+      "delete": {
+        "operationId": "home_collab_leave_api_game_home_build_collab_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "host_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Home Collab Leave Api Game Home Build Collab Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Leave a home co-building session",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/build/collab/editors": {
+      "get": {
+        "operationId": "home_collab_editors_api_game_home_build_collab_editors_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "host_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Home Collab Editors Api Game Home Build Collab Editors Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Active editors in a home co-building session",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/build/collab/heartbeat": {
+      "post": {
+        "operationId": "home_collab_heartbeat_api_game_home_build_collab_heartbeat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeCollabBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Home Collab Heartbeat Api Game Home Build Collab Heartbeat Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Publish cursor and selection to a home co-building session",
+        "tags": [
+          "game",
+          "home-build"
+        ]
+      }
+    },
+    "/api/game/home/build/collab/join": {
+      "post": {
+        "operationId": "home_collab_join_api_game_home_build_collab_join_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeCollabBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Home Collab Join Api Game Home Build Collab Join Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Join live co-building presence for a home",
         "tags": [
           "game",
           "home-build"

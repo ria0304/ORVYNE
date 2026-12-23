@@ -13,6 +13,7 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 - **Observability docs** - `report/OPERATIONS.md` lists the new gauges (`orvyne_job_queue_pending`, `orvyne_presence_outbox_backlog`, `orvyne_presence_dead_letter_events`), probes and load-smoke usage.
 - **World history API** - authenticated `GET /api/world/history` (optional `change_type`/`limit`), `GET /api/world/offline-summary` and `GET /api/world/snapshots/{state_key}` expose the durable history, offline digest and latest checksummed snapshot, scoped to the signed-in user. Covered by `ar-vr/tests/test_world_history_routes.py`.
 - **Luna world actions** - new `get_destinations`, `travel_to` and `interact_with_object` tools and chat routing. Travel validates against the destination registry, records the destination session + visit + journey stages, and object interactions use the same locked state machine as the world API (including history outbox). Covered by `ar-vr/tests/test_luna_world_actions.py`.
+- **Live home co-building presence** - host and invited `collaborator` guests join a shared home-builder session, exchange cursor/selection heartbeats, list active editors and leave; access is tied to the active home-visit session and revoked sessions are refused. Backed by `/api/game/home/build/collab/*` and covered by `ar-vr/tests/test_home_collab.py`.
 
 ---
 

@@ -733,6 +733,24 @@ def stock_boutique(boutique_id: str, body: FashionBody, auth_user_id: str = Depe
     )}
 
 
+@router.get("/supply-catalogue", summary="Wholesale supply catalogue for player boutiques")
+def supply_catalogue() -> Dict[str, Any]:
+    return {"success": True, "catalogue": fashion_industry.list_supply_catalogue()}
+
+
+@router.post("/boutiques/{boutique_id}/supply-orders", summary="Order wholesale stock for a boutique")
+def place_supply_order(boutique_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, **fashion_industry.place_supply_order(
+        db, auth_user_id, boutique_id, sku=data.get("sku"), qty=data.get("qty", 1),
+    )}
+
+
+@router.get("/boutiques/{boutique_id}/supply-orders", summary="List a boutique's supply orders")
+def list_supply_orders(boutique_id: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "orders": fashion_industry.list_supply_orders(db, auth_user_id, boutique_id)}
+
+
 @router.patch("/boutiques/{boutique_id}/pricing", summary="Set pricing multiplier and hours")
 def boutique_pricing(boutique_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     data = _data(body)

@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .. import database, mall
 from ..auth import get_current_user, get_wya_token
 from ..home import build as _home_build_module
+from ..home import collab as _home_collab_module
 from ..npc import friendship as npc_friendship
 from ..services import inventory_service, progression_service, story_service
 from . import clock as game_clock
@@ -862,5 +863,6 @@ def reputation_ranks() -> Dict[str, Any]:
 
 # Home build (Pack 6) routes live in home_build.py under /api/game/home.
 router.include_router(_home_build_module.router)
+router.include_router(_home_collab_module.router)
 router.include_router(_game_events_module.router)
 router.include_router(_game_social_module.router)

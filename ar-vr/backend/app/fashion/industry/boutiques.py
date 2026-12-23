@@ -21,6 +21,45 @@ from .support import _iso, _new_id, _settle_credits
 
 BOUTIQUE_KINDS = ("clothing", "luxury", "shoes", "accessories", "designer_outlet")
 
+INVENTORY_PREFIXES = (
+    "mall:", "thrift:", "creation:", "cosmetic:", "blueprint:", "reward:", "atelier:", "supply:",
+)
+
+SUPPLY_CATALOG: Dict[str, Dict[str, Any]] = {
+    "silk-top": {
+        "item_id": "supply:silk-top", "name": "Wholesale silk top", "category": "top",
+        "supplier_id": "velaris-textiles", "unit_cost": 38, "suggested_price": 95,
+        "appearance": {"category": "top", "fabric": "silk"},
+    },
+    "linen-shirt": {
+        "item_id": "supply:linen-shirt", "name": "Wholesale linen shirt", "category": "top",
+        "supplier_id": "velaris-textiles", "unit_cost": 30, "suggested_price": 78,
+        "appearance": {"category": "top", "fabric": "linen"},
+    },
+    "tailored-trousers": {
+        "item_id": "supply:tailored-trousers", "name": "Wholesale tailored trousers", "category": "bottom",
+        "supplier_id": "lane-atelier", "unit_cost": 42, "suggested_price": 110,
+        "appearance": {"category": "bottom", "fit": "tailored"},
+    },
+    "leather-bag": {
+        "item_id": "supply:leather-bag", "name": "Wholesale leather bag", "category": "bag",
+        "supplier_id": "lane-leatherworks", "unit_cost": 68, "suggested_price": 175,
+        "appearance": {"category": "bag", "material": "leather"},
+    },
+    "cashmere-scarf": {
+        "item_id": "supply:cashmere-scarf", "name": "Wholesale cashmere scarf", "category": "accessory",
+        "supplier_id": "velaris-textiles", "unit_cost": 24, "suggested_price": 62,
+        "appearance": {"category": "accessory", "material": "cashmere"},
+    },
+}
+
+
+def list_supply_catalogue() -> List[Dict[str, Any]]:
+    return [
+        {"sku": sku, **dict(entry)}
+        for sku, entry in SUPPLY_CATALOG.items()
+    ]
+
 
 def _boutique_payload(row: database.FashionBoutique) -> Dict[str, Any]:
     stock = list(row.stock or [])
@@ -109,17 +148,25 @@ def stock_boutique(
     cleaned_item = clean_text(item_id, 80)
     if not cleaned_item:
         raise FashionSystemError(422, "Choose an item to stock.")
-    if cleaned_item.startswith(("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:", "reward:", "atelier:")):
+    amount = bounded_int(qty, 1, 1, 99)
+    if cleaned_item.startswith(INVENTORY_PREFIXES):
+        if cleaned_item.startswith("supply:"):
+            raise FashionSystemError(422, "Wholesale supply items arrive through a supply order.")
         if not inventory_service.owns(db, user_id, cleaned_item):
             raise FashionSystemError(409, "You must own an item before you can sell it.")
+        # Move the pieces into boutique escrow at stocking time so the shelf
+        # can never advertise more units than the owner actually holds.
+        if not inventory_service.debit(db, user_id, cleaned_item, amount):
+            db.rollback()
+            raise FashionSystemError(409, "You do not own enough of that piece to stock it.")
     stock = list(row.stock or [])
     existing = next((entry for entry in stock if entry.get("item_id") == cleaned_item), None)
-    amount = bounded_int(qty, 1, 1, 99)
     if existing is not None:
         existing["qty"] = int(existing.get("qty", 0)) + amount
         existing["price"] = bounded_int(price, existing.get("price", 0), 0, 10_000_000)
     else:
         if len(stock) >= 200:
+            db.rollback()
             raise FashionSystemError(409, "The boutique stock list is full.")
         stock.append({
             "item_id": cleaned_item,
@@ -203,13 +250,13 @@ def boutique_sale(
     price = int(round(int(entry.get("price", 0)) * float(row.price_multiplier or 1.0) * amount))
     if price > 0:
         _settle_credits(db, buyer_id, row.owner_id, price, f"Bought {entry.get('name')} at {row.name}", f"fashion-boutique:{row.boutique_id}:{cleaned_item}:{buyer_id}:{uuid.uuid4().hex}")
-    if cleaned_item.startswith(("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:", "reward:", "atelier:")):
-        if not inventory_service.debit(db, row.owner_id, cleaned_item, amount):
-            db.rollback()
-            raise FashionSystemError(409, "The boutique no longer holds that piece.")
+    if cleaned_item.startswith(INVENTORY_PREFIXES):
+        supply = next((value for value in SUPPLY_CATALOG.values() if value["item_id"] == cleaned_item), None)
         inventory_service.grant(
             db, buyer_id, item_id=cleaned_item, source="trade", kind="garment",
             name=entry.get("name", ""), quantity=amount,
+            appearance=dict(supply["appearance"]) if supply else None,
+            details={"boutique_id": row.boutique_id, "supplier_id": entry.get("supplier_id", "")} if supply else None,
             transaction_id=f"boutique:{row.boutique_id}:{uuid.uuid4().hex}", commit=False,
         )
     entry["qty"] = int(entry.get("qty", 0)) - amount
@@ -236,6 +283,10 @@ def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
     top: Dict[str, int] = {}
     for sale in sales:
         top[sale.item_id] = top.get(sale.item_id, 0) + int(sale.qty or 1)
+    supply_spend = sum(
+        int(order.total_cost or 0)
+        for order in db.query(database.FashionSupplyOrder).filter_by(boutique_id=row.boutique_id).all()
+    )
     return {
         "boutique": _boutique_payload(row),
         "sales": [
@@ -245,8 +296,93 @@ def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
         "units_sold": sum(int(sale.qty or 1) for sale in sales),
         "revenue": sum(int(sale.price or 0) for sale in sales),
         "best_sellers": sorted(top.items(), key=lambda pair: -pair[1])[:5],
-        "profit_estimate": sum(int(sale.price or 0) for sale in sales) - int(row.rent_due or 0),
+        "supply_spend": supply_spend,
+        "profit_estimate": sum(int(sale.price or 0) for sale in sales) - int(row.rent_due or 0) - supply_spend,
     }
+
+
+def _supply_order_payload(row: database.FashionSupplyOrder) -> Dict[str, Any]:
+    return {
+        "order_id": row.order_id, "boutique_id": row.boutique_id, "owner_id": row.owner_id,
+        "supplier_id": row.supplier_id, "item_id": row.item_id, "name": row.name,
+        "sku": row.sku, "qty": int(row.qty or 1), "unit_cost": int(row.unit_cost or 0),
+        "total_cost": int(row.total_cost or 0), "status": row.status,
+        "created_at": _iso(row.created_at),
+    }
+
+
+def place_supply_order(
+    db: Session,
+    user_id: str,
+    boutique_id: str,
+    *,
+    sku: Any,
+    qty: Any = 1,
+) -> Dict[str, Any]:
+    row = _boutique_row(db, boutique_id)
+    if row.owner_id != user_id:
+        raise FashionSystemError(403, "Only the owner can order stock for this boutique.")
+    if row.status != "open":
+        raise FashionSystemError(409, "Reopen the boutique before ordering stock.")
+    key = str(sku or "").strip().lower()
+    entry = SUPPLY_CATALOG.get(key)
+    if entry is None:
+        raise FashionSystemError(422, f"Unknown supply sku. Choose one of: {', '.join(SUPPLY_CATALOG)}")
+    amount = bounded_int(qty, 1, 1, 50)
+    total_cost = int(entry["unit_cost"]) * amount
+    stock = list(row.stock or [])
+    existing = next((item for item in stock if item.get("item_id") == entry["item_id"]), None)
+    if existing is None and len(stock) >= 200:
+        raise FashionSystemError(409, "The boutique stock list is full.")
+    try:
+        mall.apply_credit_delta(
+            db, user_id, amount=-total_cost, kind="fashion_wholesale",
+            description=f"Wholesale stock for {row.name}: {amount} x {entry['name']}",
+            idempotency_key=f"fashion-supply:{boutique_id}:{uuid.uuid4().hex}",
+            commit=False,
+        )
+    except mall.MallError as exc:
+        db.rollback()
+        raise FashionSystemError(exc.status_code, exc.detail) from exc
+    if existing is not None:
+        existing["qty"] = int(existing.get("qty", 0)) + amount
+        existing["unit_cost"] = int(entry["unit_cost"])
+        existing["supplier_id"] = entry["supplier_id"]
+    else:
+        stock.append({
+            "item_id": entry["item_id"], "name": entry["name"],
+            "price": int(entry["suggested_price"]), "qty": amount,
+            "unit_cost": int(entry["unit_cost"]), "supplier_id": entry["supplier_id"],
+        })
+    row.stock = stock
+    order = database.FashionSupplyOrder(
+        order_id=_new_id("sup"), boutique_id=row.boutique_id, owner_id=user_id,
+        supplier_id=entry["supplier_id"], item_id=entry["item_id"], name=entry["name"],
+        sku=key, qty=amount, unit_cost=int(entry["unit_cost"]), total_cost=total_cost,
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    db.refresh(row)
+    return {
+        "order": _supply_order_payload(order),
+        "boutique": _boutique_payload(row),
+        "paid": total_cost,
+    }
+
+
+def list_supply_orders(db: Session, user_id: str, boutique_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+    row = _boutique_row(db, boutique_id)
+    if row.owner_id != user_id:
+        raise FashionSystemError(403, "Only the owner can view supply orders.")
+    rows = (
+        db.query(database.FashionSupplyOrder)
+        .filter_by(boutique_id=row.boutique_id)
+        .order_by(database.FashionSupplyOrder.created_at.desc())
+        .limit(max(1, min(int(limit or 50), 100)))
+        .all()
+    )
+    return [_supply_order_payload(item) for item in rows]
 
 
 def upgrade_boutique(db: Session, user_id: str, boutique_id: str) -> Dict[str, Any]:

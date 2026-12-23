@@ -510,6 +510,25 @@ class FashionBoutiqueSale(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class FashionSupplyOrder(BaseModelMixin, Base):
+    """A wholesale restock order delivered to a player boutique."""
+
+    __tablename__ = "fashion_supply_orders"
+
+    order_id = Column(String(64), nullable=False, unique=True, index=True)
+    boutique_id = Column(String(64), nullable=False, index=True)
+    owner_id = Column(String(64), nullable=False, index=True)
+    supplier_id = Column(String(64), nullable=False, default="")
+    item_id = Column(String(80), nullable=False)
+    name = Column(String(120), nullable=False, default="")
+    sku = Column(String(64), nullable=False, default="")
+    qty = Column(Integer, nullable=False, default=1)
+    unit_cost = Column(Integer, nullable=False, default=0)
+    total_cost = Column(Integer, nullable=False, default=0)
+    status = Column(String(16), nullable=False, default="delivered")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class FashionMarketListing(BaseModelMixin, Base):
     """A resale or custom-design listing with provenance and permissions."""
 
@@ -720,6 +739,7 @@ __all__ = [
     "FashionSession",
     "FashionShowSession",
     "FashionStudio",
+    "FashionSupplyOrder",
     "FashionTrend",
     "FashionWishlist",
     "NpcFashionProfile",

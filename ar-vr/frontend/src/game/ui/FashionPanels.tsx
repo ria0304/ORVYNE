@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FitReport, MallProduct, MyBoutiques, PlayerBoutique, RecommendedOutfit, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
+import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FitReport, MallProduct, MyBoutiques, PlayerBoutique, RecommendedOutfit, SupplyCatalogueEntry, SupplyOrder, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
@@ -8,7 +8,7 @@ import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 import { api } from '../../lib/api'
-import { ownerSharePercent, parsePartnerShare, partnerRoleLabel } from '../../lib/boutiqueBusiness'
+import { ownerSharePercent, parsePartnerShare, parseSupplyQuantity, partnerRoleLabel } from '../../lib/boutiqueBusiness'
 import { measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
 
 type Slot = LookItem['slot']
@@ -1573,6 +1573,9 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
   const [note, setNote] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, { userId: string; share: string }>>({})
+  const [supplyCatalogue, setSupplyCatalogue] = useState<SupplyCatalogueEntry[]>([])
+  const [supplyDrafts, setSupplyDrafts] = useState<Record<string, { sku: string; qty: string }>>({})
+  const [supplyOrders, setSupplyOrders] = useState<Record<string, SupplyOrder[]>>({})
 
   const refresh = () => runtime.gateway.fashion.listMyBoutiques().then(setData)
 
@@ -1581,8 +1584,21 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
     runtime.gateway.fashion.listMyBoutiques()
       .then(next => { if (active) setData(next) })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Your boutiques are unavailable right now.') })
+    runtime.gateway.fashion.loadSupplyCatalogue()
+      .then(rows => { if (active) setSupplyCatalogue(rows) })
+      .catch(() => { if (active) setSupplyCatalogue([]) })
     return () => { active = false }
   }, [reloadKey, runtime])
+
+  useEffect(() => {
+    if (!data) return
+    let active = true
+    Promise.all(data.owned.map(boutique => runtime.gateway.fashion.loadSupplyOrders(boutique.boutique_id)
+      .then(rows => [boutique.boutique_id, rows] as const)
+      .catch(() => [boutique.boutique_id, [] as SupplyOrder[]] as const)))
+      .then(entries => { if (active) setSupplyOrders(Object.fromEntries(entries)) })
+    return () => { active = false }
+  }, [data, runtime])
 
   const draftFor = (boutiqueId: string) => drafts[boutiqueId] ?? { userId: '', share: '10' }
   const setDraft = (boutiqueId: string, patch: Partial<{ userId: string; share: string }>) => {
@@ -1624,6 +1640,39 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
       onChanged?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That partner could not be removed.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const supplyDraftFor = (boutiqueId: string) => supplyDrafts[boutiqueId]
+    ?? { sku: supplyCatalogue[0]?.sku ?? '', qty: '1' }
+  const setSupplyDraft = (boutiqueId: string, patch: Partial<{ sku: string; qty: string }>) => {
+    setSupplyDrafts(prev => ({
+      ...prev,
+      [boutiqueId]: { ...(prev[boutiqueId] ?? { sku: supplyCatalogue[0]?.sku ?? '', qty: '1' }), ...patch },
+    }))
+  }
+
+  const orderSupply = async (boutique: PlayerBoutique) => {
+    const draft = supplyDraftFor(boutique.boutique_id)
+    const qty = parseSupplyQuantity(draft.qty)
+    if (!draft.sku || qty === null) {
+      setError('Choose a supply SKU and a quantity between 1 and 50.')
+      return
+    }
+    setBusyId(boutique.boutique_id)
+    setError('')
+    setNote('')
+    try {
+      const result = await runtime.gateway.fashion.placeSupplyOrder(boutique.boutique_id, draft.sku, qty)
+      setNote(`${boutique.name}: ${qty} × ${result.order.name} delivered for ⛁${result.paid}${result.discount_percent ? ` (${result.discount_percent}% tier discount)` : ''}.`)
+      setSupplyOrders(prev => ({ ...prev, [boutique.boutique_id]: [result.order, ...(prev[boutique.boutique_id] ?? [])] }))
+      setSupplyDrafts(prev => ({ ...prev, [boutique.boutique_id]: { ...draft, qty: '1' } }))
+      await refresh()
+      onChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That supply order could not be placed.')
     } finally {
       setBusyId(null)
     }

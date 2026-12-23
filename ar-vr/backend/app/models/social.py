@@ -71,6 +71,57 @@ class CommunityPosts(Base):
     )
 
 
+class CommunityProjects(BaseModelMixin, Base):
+    """Collaborative project owned by a community (Phase D)."""
+
+    __tablename__ = "community_projects"
+
+    project_id = Column(String(64), nullable=False, unique=True, index=True)
+    community_id = Column(String(64), nullable=False, index=True)
+    creator_id = Column(String(64), nullable=False, index=True)
+    title = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=False, default="")
+    goal_points = Column(Integer, nullable=False, default=100)
+    current_points = Column(Integer, nullable=False, default=0)
+    reward_xp = Column(Integer, nullable=False, default=40)
+    status = Column(String(16), nullable=False, default="active")  # active | completed
+    contributors = Column(JSON, nullable=False, default=dict)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class CommunityProposals(BaseModelMixin, Base):
+    """Member-submitted governance proposal in a community (Phase D)."""
+
+    __tablename__ = "community_proposals"
+
+    proposal_id = Column(String(64), nullable=False, unique=True, index=True)
+    community_id = Column(String(64), nullable=False, index=True)
+    author_id = Column(String(64), nullable=False, index=True)
+    title = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=False, default="")
+    kind = Column(String(24), nullable=False, default="rule")  # rule | project | hq | event
+    status = Column(String(16), nullable=False, default="open")  # open | passed | rejected
+    yes_votes = Column(Integer, nullable=False, default=0)
+    no_votes = Column(Integer, nullable=False, default=0)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class CommunityProposalVotes(Base):
+    """One member's vote on a community governance proposal."""
+
+    __tablename__ = "community_proposal_votes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    proposal_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    vote = Column(String(8), nullable=False)  # yes | no
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_community_proposal_vote", "proposal_id", "user_id", unique=True),
+    )
+
+
 class CareerProfiles(BaseModelMixin, Base):
     """One user's progress in one career track.
 

@@ -5,7 +5,7 @@ import {
   applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
   studioPeerList, type StudioCollabState,
 } from '../../lib/studioCollab'
-import type { CareerProjectRow, CareerRow, CommissionRow, CommunityDetail, CommunityEventRow, CommunityPostRow, CommunityProgress, CommunityRow } from '../net/socialApi'
+import type { CareerProjectRow, CareerRow, CommissionRow, CommunityDetail, CommunityEventRow, CommunityPostRow, CommunityProgress, CommunityProjectRow, CommunityProposalRow, CommunityRow } from '../net/socialApi'
 import {
   CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, creationSceneToFurniture,
   type CreationRow, type CreationSceneData, type DiscoveryRow, type ListingRow, type OwnedRow,
@@ -349,6 +349,10 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [communityPostBody, setCommunityPostBody] = useState('')
   const [communityProgress, setCommunityProgress] = useState<CommunityProgress | null>(null)
   const [communityEvents, setCommunityEvents] = useState<CommunityEventRow[]>([])
+  const [communityProjects, setCommunityProjects] = useState<CommunityProjectRow[]>([])
+  const [communityProposals, setCommunityProposals] = useState<CommunityProposalRow[]>([])
+  const [projectTitle, setProjectTitle] = useState('')
+  const [proposalTitle, setProposalTitle] = useState('')
   const [eventTitle, setEventTitle] = useState('')
   const [eventKind, setEventKind] = useState('celebration')
   const [eventStart, setEventStart] = useState('')
@@ -431,6 +435,8 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     gw.social.listCommunityPosts(id).then(setCommunityPosts).catch(() => setCommunityPosts([]))
     gw.social.getCommunityProgress(id).then(setCommunityProgress).catch(() => setCommunityProgress(null))
     gw.social.listCommunityEvents(id).then(setCommunityEvents).catch(() => setCommunityEvents([]))
+    gw.social.listCommunityProjects(id).then(setCommunityProjects).catch(() => setCommunityProjects([]))
+    gw.social.listCommunityProposals(id).then(setCommunityProposals).catch(() => setCommunityProposals([]))
   }
 
   const load = () => {
@@ -1083,6 +1089,81 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
               </div>
             )
           }) : <p className="ory-note">No events yet. Owners and moderators can start one.</p>}
+
+          <h5>Shared projects</h5>
+          {(communityDetail.my_role === 'owner' || communityDetail.my_role === 'moderator') && (
+            <div className="ory-row">
+              <input type="text" value={projectTitle} onChange={e => setProjectTitle(e.target.value)} placeholder="New shared project…" aria-label="Community project title" />
+              <button
+                type="button" className="ory-btn ory-btn--ghost" disabled={busy || projectTitle.trim().length < 2}
+                onClick={() => void run(async () => {
+                  await gw.social.createCommunityProject(selectedCommunityId, { title: projectTitle.trim(), goal_points: 100 })
+                  setProjectTitle('')
+                  openCommunity(selectedCommunityId)
+                }, 'Community project started.')}
+              >
+                Start project
+              </button>
+            </div>
+          )}
+          {communityProjects.length > 0 ? communityProjects.map(proj => (
+            <div key={proj.project_id} className="ory-row">
+              <span><strong>{proj.title}</strong> · {proj.current_points}/{proj.goal_points} pts · {proj.status}</span>
+              {proj.status === 'active' && (
+                <button
+                  type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => void run(() => gw.social.contributeCommunityProject(selectedCommunityId, proj.project_id, 25).then(() => openCommunity(selectedCommunityId)), 'Contributed +25 pts!')}
+                >
+                  Contribute +25
+                </button>
+              )}
+            </div>
+          )) : <p className="ory-note">No shared projects yet.</p>}
+
+          <h5>Governance proposals</h5>
+          <div className="ory-row">
+            <input type="text" value={proposalTitle} onChange={e => setProposalTitle(e.target.value)} placeholder="Propose a rule or initiative…" aria-label="Community proposal title" />
+            <button
+              type="button" className="ory-btn ory-btn--ghost" disabled={busy || proposalTitle.trim().length < 2}
+              onClick={() => void run(async () => {
+                await gw.social.createCommunityProposal(selectedCommunityId, { title: proposalTitle.trim() })
+                setProposalTitle('')
+                openCommunity(selectedCommunityId)
+              }, 'Proposal submitted for vote.')}
+            >
+              Propose
+            </button>
+          </div>
+          {communityProposals.length > 0 ? communityProposals.map(prop => (
+            <div key={prop.proposal_id} className="ory-row">
+              <span><strong>{prop.title}</strong> · {prop.status} ({prop.yes_votes} yes / {prop.no_votes} no)</span>
+              {prop.status === 'open' && (
+                <>
+                  <button
+                    type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                    onClick={() => void run(() => gw.social.voteCommunityProposal(selectedCommunityId, prop.proposal_id, 'yes').then(() => openCommunity(selectedCommunityId)), 'Voted Yes.')}
+                  >
+                    Yes{prop.my_vote === 'yes' ? ' ✓' : ''}
+                  </button>
+                  <button
+                    type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                    onClick={() => void run(() => gw.social.voteCommunityProposal(selectedCommunityId, prop.proposal_id, 'no').then(() => openCommunity(selectedCommunityId)), 'Voted No.')}
+                  >
+                    No{prop.my_vote === 'no' ? ' ✓' : ''}
+                  </button>
+                  {(communityDetail.my_role === 'owner' || communityDetail.my_role === 'moderator') && (
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                      onClick={() => void run(() => gw.social.resolveCommunityProposal(selectedCommunityId, prop.proposal_id).then(() => openCommunity(selectedCommunityId)), 'Proposal resolved.')}
+                    >
+                      Close vote
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )) : <p className="ory-note">No governance proposals yet.</p>}
+
           <h5>Members</h5>
           {(communityDetail.members ?? []).map(member => (
             <div key={member.user_id} className="ory-row">

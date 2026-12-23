@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
 from .. import careers, communities, database
 from ..auth import get_current_user
@@ -228,6 +229,105 @@ def communities_cancel_event(community_id: str, event_id: str, auth_user_id: str
     db = database.get_db_session()
     try:
         return communities.cancel_event(db, auth_user_id, community_id, event_id)
+    finally:
+        db.close()
+
+
+class CommunityProjectCreateBody(BaseModel):
+    title: str = Field(..., min_length=2, max_length=120)
+    description: str = Field(default="", max_length=500)
+    goal_points: int = Field(default=100, ge=10, le=10000)
+
+
+class CommunityProjectContributeBody(BaseModel):
+    points: int = Field(default=10, ge=1, le=250)
+
+
+class CommunityProposalCreateBody(BaseModel):
+    title: str = Field(..., min_length=2, max_length=120)
+    description: str = Field(default="", max_length=500)
+    kind: str = Field(default="rule")
+
+
+class CommunityProposalVoteBody(BaseModel):
+    vote: str
+
+
+@router.get("/api/communities/{community_id}/projects", tags=["communities"], summary="List collaborative community projects")
+def communities_projects(community_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.list_projects(db, auth_user_id, community_id)
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/projects", status_code=201, tags=["communities"], summary="Start a collaborative community project")
+def communities_create_project(community_id: str, body: CommunityProjectCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.create_project(
+            db, auth_user_id, community_id,
+            title=body.title, description=body.description, goal_points=body.goal_points,
+        )
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/projects/{project_id}/contribute", tags=["communities"], summary="Contribute to a community project")
+def communities_contribute_project(
+    community_id: str,
+    project_id: str,
+    body: CommunityProjectContributeBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.contribute_project(db, auth_user_id, community_id, project_id, points=body.points)
+    finally:
+        db.close()
+
+
+@router.get("/api/communities/{community_id}/proposals", tags=["communities"], summary="List community governance proposals")
+def communities_proposals(community_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.list_proposals(db, auth_user_id, community_id)
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/proposals", status_code=201, tags=["communities"], summary="Create a governance proposal")
+def communities_create_proposal(community_id: str, body: CommunityProposalCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.create_proposal(
+            db, auth_user_id, community_id,
+            title=body.title, description=body.description, kind=body.kind,
+        )
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/proposals/{proposal_id}/vote", tags=["communities"], summary="Vote on a governance proposal")
+def communities_vote_proposal(
+    community_id: str,
+    proposal_id: str,
+    body: CommunityProposalVoteBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.vote_proposal(db, auth_user_id, community_id, proposal_id, vote=body.vote)
+    finally:
+        db.close()
+
+
+@router.post("/api/communities/{community_id}/proposals/{proposal_id}/resolve", tags=["communities"], summary="Resolve a governance proposal (owner/moderator)")
+def communities_resolve_proposal(community_id: str, proposal_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return communities.resolve_proposal(db, auth_user_id, community_id, proposal_id)
     finally:
         db.close()
 

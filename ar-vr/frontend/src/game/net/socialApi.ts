@@ -437,6 +437,85 @@ export async function cancelCommunityEvent(id: string, eventId: string): Promise
   })
 }
 
+export interface CommunityProjectRow {
+  project_id: string
+  community_id: string
+  creator_id: string
+  title: string
+  description: string
+  goal_points: number
+  current_points: number
+  reward_xp: number
+  status: string
+  contributor_count: number
+}
+
+export interface CommunityProposalRow {
+  proposal_id: string
+  community_id: string
+  author_id: string
+  title: string
+  description: string
+  kind: string
+  status: string
+  yes_votes: number
+  no_votes: number
+  my_vote: string | null
+}
+
+export async function listCommunityProjects(id: string): Promise<CommunityProjectRow[]> {
+  const res = await api<{ projects?: CommunityProjectRow[] }>(`/api/communities/${encodeURIComponent(id)}/projects`)
+  return res.projects ?? []
+}
+
+export async function createCommunityProject(id: string, input: {
+  title: string
+  description?: string
+  goal_points?: number
+}): Promise<CommunityProjectRow> {
+  return api(`/api/communities/${encodeURIComponent(id)}/projects`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function contributeCommunityProject(id: string, projectId: string, points = 10): Promise<CommunityProjectRow> {
+  return api(`/api/communities/${encodeURIComponent(id)}/projects/${encodeURIComponent(projectId)}/contribute`, {
+    method: 'POST',
+    body: JSON.stringify({ points }),
+  })
+}
+
+export async function listCommunityProposals(id: string): Promise<CommunityProposalRow[]> {
+  const res = await api<{ proposals?: CommunityProposalRow[] }>(`/api/communities/${encodeURIComponent(id)}/proposals`)
+  return res.proposals ?? []
+}
+
+export async function createCommunityProposal(id: string, input: {
+  title: string
+  description?: string
+  kind?: string
+}): Promise<CommunityProposalRow> {
+  return api(`/api/communities/${encodeURIComponent(id)}/proposals`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function voteCommunityProposal(id: string, proposalId: string, vote: 'yes' | 'no'): Promise<CommunityProposalRow> {
+  return api(`/api/communities/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ vote }),
+  })
+}
+
+export async function resolveCommunityProposal(id: string, proposalId: string): Promise<CommunityProposalRow> {
+  return api(`/api/communities/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/resolve`, {
+    method: 'POST',
+    body: '{}',
+  })
+}
+
 export interface PetRow {
   pet_id: string
   species: string

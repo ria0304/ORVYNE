@@ -20,3 +20,11 @@ export function parsePartnerShare(raw: string): number | null {
 export function partnerRoleLabel(role: string): string {
   return role === 'owner' ? 'Owner' : role === 'partner' ? 'Partner' : 'Member'
 }
+
+
+/** Wholesale order quantity accepted by the backend (1-50 units). */
+export function parseSupplyQuantity(raw: string): number | null {
+  const value = Math.trunc(Number(raw))
+  if (!Number.isFinite(value) || value < 1 || value > 50) return null
+  return value
+}

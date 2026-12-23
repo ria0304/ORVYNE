@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ownerSharePercent, parsePartnerShare, partnerRoleLabel } from './boutiqueBusiness'
+import { ownerSharePercent, parsePartnerShare, parseSupplyQuantity, partnerRoleLabel } from './boutiqueBusiness'
 
 describe('boutique business helpers', () => {
   it('keeps the owner remainder after partner shares', () => {
@@ -16,6 +16,14 @@ describe('boutique business helpers', () => {
     expect(parsePartnerShare('91')).toBeNull()
     expect(parsePartnerShare('nope')).toBeNull()
     expect(parsePartnerShare('12.9')).toBe(12)
+  })
+
+  it('bounds wholesale order quantities', () => {
+    expect(parseSupplyQuantity('1')).toBe(1)
+    expect(parseSupplyQuantity('50')).toBe(50)
+    expect(parseSupplyQuantity('0')).toBeNull()
+    expect(parseSupplyQuantity('51')).toBeNull()
+    expect(parseSupplyQuantity('many')).toBeNull()
   })
 
   it('labels ownership roles', () => {

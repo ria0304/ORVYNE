@@ -491,7 +491,11 @@ def community_progress(db: Session, community_id: str, user_id: str) -> Dict[str
         database.CommunityEvents.community_id == community_id,
         database.CommunityEvents.status != "cancelled",
     ).count()
-    xp = members * 10 + posts * 2 + events * 15
+    completed_projects = db.query(database.CommunityProjects).filter_by(
+        community_id=community_id, status="completed",
+    ).all()
+    project_xp = sum(int(p.reward_xp or 40) for p in completed_projects)
+    xp = members * 10 + posts * 2 + events * 15 + project_xp
     level, floor, tier = PROGRESS_TIERS[0]
     for candidate_level, candidate_floor, candidate_tier in PROGRESS_TIERS:
         if xp >= candidate_floor:
@@ -667,3 +671,225 @@ def cancel_event(db: Session, user_id: str, community_id: str, event_id: str) ->
     db.commit()
     db.refresh(row)
     return _event_payload(row, user_id)
+
+
+# ── Collaborative community projects & governance proposals ───────────────────
+
+PROPOSAL_KINDS = ("rule", "project", "hq", "event")
+
+
+def _project_payload(row: database.CommunityProjects) -> Dict[str, Any]:
+    contributors = dict(row.contributors or {})
+    return {
+        "project_id": row.project_id,
+        "community_id": row.community_id,
+        "creator_id": row.creator_id,
+        "title": row.title,
+        "description": row.description or "",
+        "goal_points": int(row.goal_points or 100),
+        "current_points": int(row.current_points or 0),
+        "reward_xp": int(row.reward_xp or 40),
+        "status": row.status,
+        "contributor_count": len(contributors),
+        "contributors": contributors,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
+    }
+
+
+def create_project(
+    db: Session,
+    user_id: str,
+    community_id: str,
+    *,
+    title: str,
+    description: str = "",
+    goal_points: int = 100,
+) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id, roles=("owner", "moderator"))
+    clean_title = _clean(title, 120)
+    if len(clean_title) < 2:
+        raise CommunityError(422, "Project title must be at least 2 characters")
+    goal = max(10, min(int(goal_points or 100), 10000))
+    row = database.CommunityProjects(
+        project_id=f"cproj_{uuid.uuid4().hex[:12]}",
+        community_id=community_id,
+        creator_id=user_id,
+        title=clean_title,
+        description=_clean(description, 500),
+        goal_points=goal,
+        current_points=0,
+        reward_xp=max(20, min(200, goal // 2)),
+        status="active",
+        contributors={},
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _project_payload(row)
+
+
+def list_projects(db: Session, user_id: str, community_id: str) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    rows = (
+        db.query(database.CommunityProjects)
+        .filter_by(community_id=community_id)
+        .order_by(database.CommunityProjects.id.desc())
+        .limit(40)
+        .all()
+    )
+    return {"community_id": community_id, "projects": [_project_payload(r) for r in rows]}
+
+
+def contribute_project(
+    db: Session,
+    user_id: str,
+    community_id: str,
+    project_id: str,
+    *,
+    points: int = 10,
+) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    row = db.query(database.CommunityProjects).filter_by(community_id=community_id, project_id=project_id).first()
+    if row is None:
+        raise CommunityError(404, "Community project not found")
+    if row.status == "completed":
+        raise CommunityError(409, "That community project is already completed")
+    delta = max(1, min(int(points or 10), 250))
+    contributors = dict(row.contributors or {})
+    contributors[user_id] = int(contributors.get(user_id, 0)) + delta
+    row.contributors = contributors
+    row.current_points = int(row.current_points or 0) + delta
+    if row.current_points >= int(row.goal_points or 100):
+        row.status = "completed"
+        row.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    db.refresh(row)
+    return _project_payload(row)
+
+
+def _proposal_payload(row: database.CommunityProposals, user_vote: Optional[str] = None) -> Dict[str, Any]:
+    return {
+        "proposal_id": row.proposal_id,
+        "community_id": row.community_id,
+        "author_id": row.author_id,
+        "title": row.title,
+        "description": row.description or "",
+        "kind": row.kind,
+        "status": row.status,
+        "yes_votes": int(row.yes_votes or 0),
+        "no_votes": int(row.no_votes or 0),
+        "my_vote": user_vote,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "closed_at": row.closed_at.isoformat() if row.closed_at else None,
+    }
+
+
+def create_proposal(
+    db: Session,
+    user_id: str,
+    community_id: str,
+    *,
+    title: str,
+    description: str = "",
+    kind: str = "rule",
+) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    clean_title = _clean(title, 120)
+    if len(clean_title) < 2:
+        raise CommunityError(422, "Proposal title must be at least 2 characters")
+    clean_kind = _clean(kind, 24).lower()
+    if clean_kind not in PROPOSAL_KINDS:
+        raise CommunityError(422, f"kind must be one of: {', '.join(PROPOSAL_KINDS)}")
+    row = database.CommunityProposals(
+        proposal_id=f"cprop_{uuid.uuid4().hex[:12]}",
+        community_id=community_id,
+        author_id=user_id,
+        title=clean_title,
+        description=_clean(description, 500),
+        kind=clean_kind,
+        status="open",
+        yes_votes=0,
+        no_votes=0,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _proposal_payload(row)
+
+
+def list_proposals(db: Session, user_id: str, community_id: str) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    rows = (
+        db.query(database.CommunityProposals)
+        .filter_by(community_id=community_id)
+        .order_by(database.CommunityProposals.id.desc())
+        .limit(40)
+        .all()
+    )
+    ids = [r.proposal_id for r in rows]
+    my_votes: Dict[str, str] = {}
+    if ids:
+        votes = (
+            db.query(database.CommunityProposalVotes)
+            .filter(
+                database.CommunityProposalVotes.proposal_id.in_(ids),
+                database.CommunityProposalVotes.user_id == user_id,
+            )
+            .all()
+        )
+        my_votes = {v.proposal_id: v.vote for v in votes}
+    return {
+        "community_id": community_id,
+        "proposals": [_proposal_payload(r, my_votes.get(r.proposal_id)) for r in rows],
+    }
+
+
+def vote_proposal(
+    db: Session,
+    user_id: str,
+    community_id: str,
+    proposal_id: str,
+    *,
+    vote: str,
+) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    row = db.query(database.CommunityProposals).filter_by(community_id=community_id, proposal_id=proposal_id).first()
+    if row is None:
+        raise CommunityError(404, "Proposal not found")
+    if row.status != "open":
+        raise CommunityError(409, "That proposal is already closed")
+    choice = _clean(vote, 8).lower()
+    if choice not in ("yes", "no"):
+        raise CommunityError(422, "vote must be 'yes' or 'no'")
+    existing = db.query(database.CommunityProposalVotes).filter_by(proposal_id=proposal_id, user_id=user_id).first()
+    if existing is None:
+        db.add(database.CommunityProposalVotes(proposal_id=proposal_id, user_id=user_id, vote=choice))
+    else:
+        existing.vote = choice
+    db.flush()
+    all_votes = db.query(database.CommunityProposalVotes).filter_by(proposal_id=proposal_id).all()
+    row.yes_votes = sum(1 for v in all_votes if v.vote == "yes")
+    row.no_votes = sum(1 for v in all_votes if v.vote == "no")
+    db.commit()
+    db.refresh(row)
+    return _proposal_payload(row, choice)
+
+
+def resolve_proposal(
+    db: Session,
+    user_id: str,
+    community_id: str,
+    proposal_id: str,
+) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id, roles=("owner", "moderator"))
+    row = db.query(database.CommunityProposals).filter_by(community_id=community_id, proposal_id=proposal_id).first()
+    if row is None:
+        raise CommunityError(404, "Proposal not found")
+    if row.status != "open":
+        raise CommunityError(409, "That proposal is already closed")
+    row.status = "passed" if int(row.yes_votes or 0) > int(row.no_votes or 0) else "rejected"
+    row.closed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    db.refresh(row)
+    return _proposal_payload(row)

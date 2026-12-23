@@ -114,6 +114,15 @@ export interface GameGateway {
     loadBodyProfile: typeof fashionApi.loadBodyProfile
     updateBodyProfile: typeof fashionApi.updateBodyProfile
     loadBodyPresets: typeof fashionApi.loadBodyPresets
+    loadSupplyCatalogue: typeof fashionApi.loadSupplyCatalogue
+    placeSupplyOrder: typeof fashionApi.placeSupplyOrder
+    loadFashionStudio: typeof fashionApi.loadFashionStudio
+    upgradeFashionStudio: typeof fashionApi.upgradeFashionStudio
+    buyStudioMaterial: typeof fashionApi.buyStudioMaterial
+    listProductionOrders: typeof fashionApi.listProductionOrders
+    startProduction: typeof fashionApi.startProduction
+    advanceProduction: typeof fashionApi.advanceProduction
+    loadSupplyOrders: typeof fashionApi.loadSupplyOrders
   }
   /** VELARIS jewellery catalogue + workshop generation. */
   velaris: {
@@ -212,6 +221,13 @@ export interface GameGateway {
     joinCommunityEvent: typeof socialApi.joinCommunityEvent
     leaveCommunityEvent: typeof socialApi.leaveCommunityEvent
     cancelCommunityEvent: typeof socialApi.cancelCommunityEvent
+    listCommunityProjects: typeof socialApi.listCommunityProjects
+    createCommunityProject: typeof socialApi.createCommunityProject
+    contributeCommunityProject: typeof socialApi.contributeCommunityProject
+    listCommunityProposals: typeof socialApi.listCommunityProposals
+    createCommunityProposal: typeof socialApi.createCommunityProposal
+    voteCommunityProposal: typeof socialApi.voteCommunityProposal
+    resolveCommunityProposal: typeof socialApi.resolveCommunityProposal
     listPets: typeof socialApi.listPets
     adoptPet: typeof socialApi.adoptPet
     carePet: typeof socialApi.carePet
@@ -416,6 +432,15 @@ export function createGameGateway(): GameGateway {
       loadBodyProfile: fashionApi.loadBodyProfile,
       updateBodyProfile: fashionApi.updateBodyProfile,
       loadBodyPresets: fashionApi.loadBodyPresets,
+      loadSupplyCatalogue: fashionApi.loadSupplyCatalogue,
+      placeSupplyOrder: fashionApi.placeSupplyOrder,
+      loadFashionStudio: fashionApi.loadFashionStudio,
+      upgradeFashionStudio: fashionApi.upgradeFashionStudio,
+      buyStudioMaterial: fashionApi.buyStudioMaterial,
+      listProductionOrders: fashionApi.listProductionOrders,
+      startProduction: fashionApi.startProduction,
+      advanceProduction: fashionApi.advanceProduction,
+      loadSupplyOrders: fashionApi.loadSupplyOrders,
     },
     velaris: {
       loadCatalogue: fashionApi.loadVelarisCatalogue,
@@ -516,6 +541,13 @@ export function createGameGateway(): GameGateway {
       joinCommunityEvent: socialApi.joinCommunityEvent,
       leaveCommunityEvent: socialApi.leaveCommunityEvent,
       cancelCommunityEvent: socialApi.cancelCommunityEvent,
+      listCommunityProjects: socialApi.listCommunityProjects,
+      createCommunityProject: socialApi.createCommunityProject,
+      contributeCommunityProject: socialApi.contributeCommunityProject,
+      listCommunityProposals: socialApi.listCommunityProposals,
+      createCommunityProposal: socialApi.createCommunityProposal,
+      voteCommunityProposal: socialApi.voteCommunityProposal,
+      resolveCommunityProposal: socialApi.resolveCommunityProposal,
       listPets: socialApi.listPets,
       adoptPet: socialApi.adoptPet,
       carePet: socialApi.carePet,

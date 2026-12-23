@@ -389,6 +389,60 @@ export interface PlayerBoutique {
   share_percent: number
 }
 
+export interface SupplyCatalogueEntry {
+  sku: string
+  item_id: string
+  name: string
+  category: string
+  supplier_id: string
+  unit_cost: number
+  suggested_price: number
+  min_tier?: string
+  appearance?: Record<string, unknown>
+}
+
+export interface SupplyOrder {
+  order_id: string
+  boutique_id: string
+  owner_id: string
+  supplier_id: string
+  item_id: string
+  name: string
+  sku: string
+  qty: number
+  unit_cost: number
+  total_cost: number
+  status: string
+  created_at?: string
+}
+
+export interface SupplyOrderResult {
+  order: SupplyOrder
+  boutique: PlayerBoutique
+  paid: number
+  list_cost: number
+  discount_percent: number
+  reputation_tier: string
+}
+
+/** Wholesale catalogue for player boutiques (tier-gated SKUs are marked). */
+export async function loadSupplyCatalogue(): Promise<SupplyCatalogueEntry[]> {
+  const response = await api<{ catalogue?: SupplyCatalogueEntry[] }>('/api/fashion/supply-catalogue')
+  return Array.isArray(response.catalogue) ? response.catalogue : []
+}
+
+export async function placeSupplyOrder(boutiqueId: string, sku: string, qty: number): Promise<SupplyOrderResult> {
+  return api<SupplyOrderResult>(`/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/supply-orders`, {
+    method: 'POST',
+    body: JSON.stringify({ sku, qty }),
+  })
+}
+
+export async function loadSupplyOrders(boutiqueId: string): Promise<SupplyOrder[]> {
+  const response = await api<{ orders?: SupplyOrder[] }>(`/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/supply-orders`)
+  return Array.isArray(response.orders) ? response.orders : []
+}
+
 export interface MyBoutiques {
   user_id: string
   owned: PlayerBoutique[]
@@ -419,6 +473,67 @@ export async function addBoutiquePartner(boutiqueId: string, userId: string, sha
     { method: 'POST', body: JSON.stringify({ user_id: userId, share_percent: sharePercent }) },
   )
   return response.boutique
+}
+
+export interface FashionStudioState {
+  studio_id: string
+  user_id: string
+  level: number
+  capacity: number
+  materials: Record<string, number>
+  employees: { name: string; role: string; salary: number }[]
+}
+
+export interface ProductionOrder {
+  order_id: string
+  item_name: string
+  category: string
+  quantity: number
+  days_required: number
+  days_elapsed: number
+  status: string
+}
+
+export async function loadFashionStudio(): Promise<FashionStudioState> {
+  const res = await api<{ studio: FashionStudioState }>('/api/fashion/studio')
+  return res.studio
+}
+
+export async function upgradeFashionStudio(): Promise<FashionStudioState> {
+  const res = await api<{ studio: FashionStudioState }>('/api/fashion/studio/upgrade', { method: 'POST', body: '{}' })
+  return res.studio
+}
+
+export async function buyStudioMaterial(material: string, quantity = 5): Promise<unknown> {
+  return api('/api/fashion/studio/materials', {
+    method: 'POST',
+    body: JSON.stringify({ material, quantity }),
+  })
+}
+
+export async function listProductionOrders(): Promise<ProductionOrder[]> {
+  const res = await api<{ orders?: ProductionOrder[] }>('/api/fashion/studio/production')
+  return Array.isArray(res.orders) ? res.orders : []
+}
+
+export async function startProduction(input: {
+  item_name: string
+  category?: string
+  quantity?: number
+}): Promise<ProductionOrder> {
+  const res = await api<{ order: ProductionOrder }>('/api/fashion/studio/production', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return res.order
+}
+
+export async function advanceProduction(orderId: string, days = 1): Promise<ProductionOrder> {
+  const res = await api<{ order: ProductionOrder }>(`/api/fashion/studio/production/${encodeURIComponent(orderId)}/advance`, {
+    method: 'POST',
+    body: JSON.stringify({ days }),
+  })
+  return res.order
 }
 
 /** Remove a partner from a boutique (owner only). */

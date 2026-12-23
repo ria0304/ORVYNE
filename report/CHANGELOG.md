@@ -4,6 +4,19 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (NPC society in the background sweep)
+
+### What changed
+- **Daily society hook** - `run_npc_tick` now passes `npc_society.society_day` into leased simulation. Background NPCs advance career shifts, wages and living costs, savings/debt, study, family, home upkeep, local market conditions and NPC-owned business operations, not just needs, goals and habits.
+- **Idempotent per day** - society settlement keeps its existing `last_society_day` guard, so a retried or overlapping tick does not double-pay wages or expenses.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_runtime.py -q` -> 33 passed.
+- `python -m pytest ar-vr/tests/test_npc_society.py ar-vr/tests/test_npc_life.py -q` -> 117 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
 ## 2026-12-23 (body measurements UI)
 
 ### What changed

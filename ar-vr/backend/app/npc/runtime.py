@@ -231,6 +231,12 @@ def simulate_batch(
     return {"now": now, "budget": budget, "selected": selected, "results": results, "total_steps": total_steps}
 
 
+def _society_daily_hook(state: Any, now: float) -> None:
+    """Advance career, money, family, study and NPC-owned business each day."""
+    from . import society as npc_society
+    npc_society.society_day(state, now)
+
+
 def simulate_with_lease(
     db: Any,
     npc_id: str,
@@ -334,6 +340,7 @@ def run_npc_tick(
                 game_time=moment,
                 now=moment,
                 weather=weather,
+                daily_hook=_society_daily_hook,
                 state=by_id.get(npc_id),
             )
             results.append({"npc_id": npc_id, **outcome})

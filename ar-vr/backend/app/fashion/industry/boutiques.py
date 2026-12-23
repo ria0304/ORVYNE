@@ -1,6 +1,7 @@
 """Physical boutiques: stocking, pricing, staff and sales."""
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -332,10 +333,11 @@ def boutique_sale(
     sale_ref = uuid.uuid4().hex
     payouts = _payout_split(row.owner_id, row.partners, price)
     for payout in payouts:
+        receiver_tag = hashlib.sha256(str(payout["user_id"]).encode("utf-8")).hexdigest()[:12]
         _settle_credits(
             db, buyer_id, payout["user_id"], int(payout["amount"]),
             f"Bought {entry.get('name')} at {row.name}",
-            f"fashion-boutique:{row.boutique_id}:{cleaned_item}:{buyer_id}:{sale_ref}:{payout['user_id']}",
+            f"btq-sale:{sale_ref}:{receiver_tag}",
         )
     if cleaned_item.startswith(INVENTORY_PREFIXES):
         supply = next((value for value in SUPPLY_CATALOG.values() if value["item_id"] == cleaned_item), None)

@@ -432,3 +432,22 @@ def test_single_npc_tick_job_advances_by_requested_hours(db_session):
     )
     assert outcome["simulated"] is True
     assert npc_life.load_or_create(db_session, "lumi").simulated_until == 1.0
+
+
+def test_background_tick_advances_npc_society_and_business(db_session):
+    from app.npc import society as npc_society
+
+    npc = _npc(db_session, "society-runner")
+    npc_society.ensure_society(npc)
+    opened = npc_society.open_business(npc, name="Runner Tea", kind="cafe", day=0.0, capital=40.0)
+    assert opened["opened"] is True
+    db_session.commit()
+
+    outcome = npc_runtime.run_npc_tick(db_session, "gateway-a", now=4.0, budget=2)
+    assert outcome["simulated"] == 1
+    db_session.expire_all()
+    advanced = npc_life.load_or_create(db_session, "society-runner")
+    assert int((advanced.finances or {}).get("last_society_day", 0)) >= 4
+    business = (advanced.career or {}).get("business") or {}
+    assert business
+    assert float(business.get("revenue_total", 0.0)) > 0.0

@@ -20,6 +20,7 @@
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
 | Multiplayer lease failover | Green | Heartbeats/state renew gateway leases; orphaned instance leases are recovered by CAS on enter/startup; `tests/test_multiplayer_instances.py` 22 passed |
 | NPC population sweep | Green | Bounded multi-batch daily tick pages through due NPCs with leases, heap ranking and time caps; `tests/test_npc_runtime.py` 32 passed |
+| NPC society in background tick | Green | Daily hook now advances career, money, family, study, home and NPC-owned businesses under the population lease; `tests/test_npc_runtime.py` 33 passed, NPC society/life suites 117 passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); leaderboard uses bounded grouped queries; tiers expose economic perks; `tests/test_reputation.py` 5 passed |
 | Reputation economy perks | Green | Boutique wholesale catalogue gates premium SKUs by reputation tier and applies tier wholesale discounts; `tests/test_fashion_industry.py` 21 passed |

@@ -126,12 +126,14 @@ def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient)
         json={"sku": "silk-top", "quantity": 2},
     )
     assert supply_resp.status_code in (200, 201), supply_resp.text
+    stocked_items = supply_resp.json().get("boutique", {}).get("stock") or []
+    item_id = stocked_items[0]["item_id"]
 
     bob_wallet_before = e2e_client.get("/api/mall/wallet", headers=h_bob).json()["wallet"]["credits"]
     buy_resp = e2e_client.post(
-        f"/api/fashion/boutiques/{boutique_id}/buy",
+        f"/api/fashion/boutiques/{boutique_id}/sales",
         headers=h_bob,
-        json={"piece_index": 0, "quantity": 1},
+        json={"item_id": item_id, "qty": 1},
     )
     assert buy_resp.status_code == 200, buy_resp.text
     bob_wallet_after = e2e_client.get("/api/mall/wallet", headers=h_bob).json()["wallet"]["credits"]

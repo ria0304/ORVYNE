@@ -964,3 +964,24 @@ def test_restart_after_outbox_pruning_does_not_skip_reused_event_ids(db_session)
         assert any(m.get("text") == "new" for m in ws.drain())
 
     asyncio.run(scenario())
+
+
+def test_slow_consumer_is_dropped_on_cross_worker_chat(db_session):
+    class SlowSocket(FakeSocket):
+        async def send_json(self, message):
+            await asyncio.sleep(3600)
+
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store, send_timeout=0.05)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        await hub_a.join("slow", SlowSocket(), scope="mall")
+        await hub_b.join("sender", FakeSocket(), scope="mall")
+        bridge_a = make_bridge(hub_a, store)
+
+        await hub_b.publish({"type": "chat", "user_id": "sender", "text": "hi"}, scope="mall", kind="chat")
+        await bridge_a.pump(now=0)
+
+        assert "slow" not in hub_a._sockets, "a peer that cannot accept a chat message is dropped, not waited on"
+
+    asyncio.run(scenario())

@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (Luna business awareness)
+
+### What changed
+- **My boutiques API** - authenticated `GET /api/fashion/boutiques/mine` returns every boutique the player owns or partners in, with `role`, effective `share_percent` (owner gets the remainder), stock/sales payloads and the player's reputation tier/perks.
+- **Luna tools** - read-only `get_reputation` (score, tier progression, full breakdown, perks, leaderboard rank) and `get_my_businesses` (owned/partnered shops plus reputation summary) are registered in the controlled tool registry.
+- **Chat routing** - clear reputation and "my business/boutique" requests resolve to those tools, so Luna answers from real gateway state instead of narrating.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_luna_world_actions.py ar-vr/tests/test_fashion_system_api.py -q` -> 42 passed.
+- `python -m pytest ar-vr/tests/test_luna_tools.py ar-vr/tests/test_luna_chat_actions.py -q` -> 26 passed.
+- `ruff check` on changed backend and test files clean.
+- OpenAPI regenerated: 687 paths / 770 operations.
+
+---
+
 ## 2026-12-23 (economy health and event-ledger dedupe)
 
 ### What changed

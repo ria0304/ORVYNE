@@ -404,3 +404,103 @@ def test_restore_world_state_restores_active_event(db_session):
     db_session.expire_all()
     restored = db_session.query(database.WorldStates).filter_by(user_id="event-restore-user").one()
     assert restored.active_event["active"] is False
+
+
+def test_concurrent_world_history_writes_converge_without_lost_versions(db_session, monkeypatch):
+    """Concurrent history writes (including initial WorldStates creation) must
+    all survive via CAS retries without losing a version or crashing on flush."""
+    import threading
+    from sqlalchemy.orm import sessionmaker
+
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=db_session.get_bind(), future=True)
+    user_id = f"concurrent-hist-{uuid.uuid4().hex[:8]}"
+    errors: list[Exception] = []
+    results: list[dict] = []
+    lock = threading.Lock()
+    barrier = threading.Barrier(4)
+
+    def worker(idx: int) -> None:
+        session = factory()
+        try:
+            barrier.wait(timeout=5)
+            res = history.handle_world_history_write(
+                session,
+                {
+                    "user_id": user_id,
+                    "change_type": "environment",
+                    "new_state": {"weather": f"w-{idx}", "wind": float(idx)},
+                    "changed_by": f"worker-{idx}",
+                    "dedupe_key": f"history:{user_id}:env:{idx}",
+                },
+            )
+            with lock:
+                results.append(res)
+        except Exception as exc:  # noqa: BLE001
+            with lock:
+                errors.append(exc)
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+
+    assert not errors, f"concurrent history writes raised: {errors}"
+    assert len(results) == 4
+    db_session.expire_all()
+    world = db_session.query(database.WorldStates).filter_by(user_id=user_id).one()
+    assert int(world.world_state_version or 0) == 4
+    versions = db_session.query(database.WorldStateVersions).filter_by(user_id=user_id).count()
+    assert versions == 4
+
+
+def test_restore_world_state_recomputes_replay_on_cas_conflict(db_session, monkeypatch):
+    """If another writer commits a new history event while restore_world_state is
+    in flight, the CAS conflict retry must recompute replay and preserve it."""
+    now = datetime.now(timezone.utc)
+    user_id = "restore-cas-user"
+    db_session.add(database.WorldStates(user_id=user_id, weather="stale", season="spring", world_state_version=1))
+    base = {"weather": "sunny", "season": "spring"}
+    db_session.add(
+        database.WorldSnapshots(
+            user_id=user_id,
+            snapshot_type="periodic",
+            state_key="environment",
+            state_data=base,
+            generated_at=now - timedelta(minutes=5),
+            checksum=history._digest(base),
+        )
+    )
+    db_session.commit()
+
+    real_replay = history.replay_snapshot_state
+    calls = {"n": 0}
+
+    def racing_replay(db, uid, state_key="environment"):
+        calls["n"] += 1
+        res = real_replay(db, uid, state_key)
+        if calls["n"] == 1:
+            # Simulate a concurrent gateway bumping version 1 -> 2 and recording
+            # a newer weather change right before our CAS update executes.
+            db.query(database.WorldStates).filter_by(user_id=uid).update({"world_state_version": 2, "weather": "stormy"})
+            db.add(
+                database.WorldStateHistory(
+                    user_id=uid,
+                    change_type="environment",
+                    new_state={"weather": "stormy"},
+                    changed_at=now,
+                    dedupe_key=f"race-{uid}",
+                )
+            )
+            db.commit()
+        return res
+
+    monkeypatch.setattr(history, "replay_snapshot_state", racing_replay)
+    result = history.restore_world_state(db_session, user_id, "environment")
+    assert result["restored"] is True
+    assert result["version"] == 3
+    db_session.expire_all()
+    restored = db_session.query(database.WorldStates).filter_by(user_id=user_id).one()
+    assert restored.weather == "stormy"

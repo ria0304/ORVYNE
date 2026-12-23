@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -45,7 +46,7 @@ MAX_INSTANCES_PER_DESTINATION = 64
 SESSION_TTL_SECONDS = 120
 RECONNECT_GRACE_SECONDS = 300
 EMPTY_INSTANCE_GRACE_SECONDS = 60
-INSTANCE_LEASE_SECONDS = 30
+INSTANCE_LEASE_SECONDS = max(2, int(os.getenv("ORVYNE_INSTANCE_LEASE_SECONDS", "30")))
 
 INSTANCE_KINDS = ("public", "private", "friends", "group", "player")
 

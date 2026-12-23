@@ -802,7 +802,14 @@ class PresenceHub(ActivityMixin):
                         logger.warning("unexpected error in %s", "PresenceHub.deliver_remote", exc_info=True)
                         continue
                     try:
-                        await socket.send_json(message)
+                        await asyncio.wait_for(socket.send_json(message), timeout=self._send_timeout)
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "Dropping slow websocket for user %s after %.1fs send timeout",
+                            uid,
+                            self._send_timeout,
+                        )
+                        dead.append(uid)
                     except Exception:
                         logger.warning("unexpected error in %s", "PresenceHub.deliver_remote", exc_info=True)
                         dead.append(uid)

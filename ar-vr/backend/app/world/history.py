@@ -152,6 +152,26 @@ def enqueue_snapshot(
 # ── Workers ────────────────────────────────────────────────────────────────
 
 
+def _ensure_world_state(db: Any, user_id: str) -> database.WorldStates:
+    """Return the WorldStates row for ``user_id``, creating it safely under concurrency."""
+    from sqlalchemy.exc import IntegrityError
+
+    row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    if row is not None:
+        return row
+    try:
+        with db.begin_nested():
+            row = database.WorldStates(user_id=user_id)
+            db.add(row)
+            db.flush()
+        return row
+    except IntegrityError:
+        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if row is not None:
+            return row
+        raise
+
+
 def _bump_version(
     db: Any,
     user_id: str,
@@ -162,13 +182,7 @@ def _bump_version(
 ) -> int:
     """CAS-increment ``world_states.world_state_version``; record the version."""
     for _ in range(attempts):
-        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-        if row is None:
-            # The world row may not exist yet (history recorded before first
-            # visit); create it so versioning starts from a stable baseline.
-            row = database.WorldStates(user_id=user_id)
-            db.add(row)
-            db.flush()
+        row = _ensure_world_state(db, user_id)
         expected = int(row.world_state_version or 0)
         result = db.execute(
             update(database.WorldStates)
@@ -508,18 +522,15 @@ def restore_world_state(
 
     The restore uses the same compare-and-swap version as normal writes, so a
     concurrent gateway cannot have its newer state silently overwritten.
+    On CAS conflict, replay is recomputed so newly committed history is folded in.
     """
-    replay = replay_snapshot_state(db, user_id, state_key)
-    if replay["snapshot_row"] is None:
-        raise LookupError(f"No valid snapshot recorded for {state_key}")
-    values = _restore_values(replay["reconstructed_state"])
-    state_hash = _digest(replay["reconstructed_state"])
     for _ in range(8):
-        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-        if row is None:
-            row = database.WorldStates(user_id=user_id)
-            db.add(row)
-            db.flush()
+        replay = replay_snapshot_state(db, user_id, state_key)
+        if replay["snapshot_row"] is None:
+            raise LookupError(f"No valid snapshot recorded for {state_key}")
+        values = _restore_values(replay["reconstructed_state"])
+        state_hash = _digest(replay["reconstructed_state"])
+        row = _ensure_world_state(db, user_id)
         expected = int(row.world_state_version or 0)
         result = db.execute(
             update(database.WorldStates)

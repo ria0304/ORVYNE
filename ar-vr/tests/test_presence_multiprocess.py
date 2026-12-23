@@ -137,12 +137,14 @@ def test_presence_crosses_two_real_gateway_processes():
         assert update_one["player"]["position"]["x"] == -2
         assert update_one["player"]["companion"] is None
 
-        # Both processes update at the same moment: each side still sees the
-        # other's write, so concurrent shared-store writes converge.
-        ws_one.send_json({"type": "update", "position": {"x": 21, "y": 0, "z": 0}, "yaw": 0, "room": "mall", "display_name": "Process One"})
-        ws_two.send_json({"type": "update", "position": {"x": -21, "y": 0, "z": 0}, "yaw": 0, "room": "mall", "display_name": "Process Two"})
-        simultaneous_two = _receive_until(ws_two, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_one and m["player"]["position"]["x"] == 21)
-        simultaneous_one = _receive_until(ws_one, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_two and m["player"]["position"]["x"] == -21)
+        # Both processes update at the same moment (within the speed guard's
+        # single-step slack and within ACTIVITY_JOIN_RADIUS so the later
+        # shared-activity join still has both players nearby): each side still
+        # sees the other's write, so concurrent shared-store writes converge.
+        ws_one.send_json({"type": "update", "position": {"x": 1, "y": 0, "z": 2}, "yaw": 0, "room": "mall", "display_name": "Process One"})
+        ws_two.send_json({"type": "update", "position": {"x": -1, "y": 0, "z": 1}, "yaw": 0, "room": "mall", "display_name": "Process Two"})
+        simultaneous_two = _receive_until(ws_two, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_one and m["player"]["position"]["x"] == 1)
+        simultaneous_one = _receive_until(ws_one, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_two and m["player"]["position"]["x"] == -1)
         assert simultaneous_two["player"]["user_id"] == user_one
         assert simultaneous_one["player"]["user_id"] == user_two
 
@@ -267,3 +269,99 @@ def test_studio_collaboration_crosses_two_real_gateway_processes():
             socket.close()
         for process in processes:
             _stop(process)
+
+
+def test_gateway_crash_and_multiplayer_failover_recovery():
+    """Kill one live gateway process and verify the surviving gateway recovers
+    the orphaned multiplayer instance lease and resumes the displaced player."""
+    ports = [_free_port(), _free_port()]
+    while ports[1] == ports[0]:
+        ports[1] = _free_port()
+    bases = [f"http://127.0.0.1:{port}" for port in ports]
+    env_a = {
+        **os.environ,
+        "PYTHONPATH": str(BACKEND),
+        "INTEGRATION_JWT_SECRET": SHARED_SECRET,
+        "ORVYNE_ENV": "test",
+        "ORVYNE_INSTANCE_ID": "gw-failover-a",
+        "ORVYNE_INSTANCE_LEASE_SECONDS": "2",
+    }
+    env_b = {
+        **os.environ,
+        "PYTHONPATH": str(BACKEND),
+        "INTEGRATION_JWT_SECRET": SHARED_SECRET,
+        "ORVYNE_ENV": "test",
+        "ORVYNE_INSTANCE_ID": "gw-failover-b",
+        "ORVYNE_INSTANCE_LEASE_SECONDS": "2",
+    }
+    proc_a = _start_gateway(ports[0], env_a)
+    proc_b = _start_gateway(ports[1], env_b)
+    sockets: list = []
+    try:
+        for base in bases:
+            _wait_healthy(base)
+        http_a = httpx.Client(base_url=bases[0], timeout=30)
+        http_b = httpx.Client(base_url=bases[1], timeout=30)
+
+        def register(client: httpx.Client, name: str) -> str:
+            email = f"failover-{uuid.uuid4().hex[:10]}@example.com"
+            response = client.post("/api/auth/register", json={"email": email, "password": "correct-horse-1", "full_name": name})
+            assert response.status_code == 201, response.text
+            return response.json()["access_token"]
+
+        token_one = register(http_a, "Failover One")
+        token_two = register(http_b, "Failover Two")
+        h_one = {"Authorization": f"Bearer {token_one}"}
+        h_two = {"Authorization": f"Bearer {token_two}"}
+
+        # Player 1 enters a destination instance on Gateway A (claiming gw-failover-a lease).
+        enter_one = http_a.post(
+            "/api/world/multiplayer/sessions/enter",
+            headers=h_one,
+            json={"destination_id": "central-plaza", "kind": "public", "idempotency_key": f"enter-{uuid.uuid4().hex}"},
+        )
+        assert enter_one.status_code == 200, enter_one.text
+        instance_id = enter_one.json()["instance"]["instance_id"]
+        assert enter_one.json()["instance"]["gateway_id"] == "gw-failover-a"
+
+        ws_one = open_socket(bases[0], f"/api/world/presence?token={token_one}&scope=mall")
+        sockets.append(ws_one)
+        assert ws_one.receive_json()["type"] == "welcome"
+        ws_one.send_json({"type": "update", "position": {"x": 4, "y": 0, "z": 3}, "yaw": 0.4, "room": "mall", "display_name": "Failover One"})
+
+        ws_two = open_socket(bases[1], f"/api/world/presence?token={token_two}&scope=mall")
+        sockets.append(ws_two)
+        assert ws_two.receive_json()["type"] == "welcome"
+        _receive_until(ws_two, lambda m: m.get("type") == "update" and m.get("player", {}).get("position", {}).get("x") == 4)
+
+        # Simulate Gateway A crashing hard.
+        _stop(proc_a)
+        proc_a = None  # type: ignore[assignment]
+        ws_one.close()
+        sockets.remove(ws_one)
+
+        # Wait for the short 2s instance lease to expire, then Player 2 enters
+        # the same destination via Gateway B — Gateway B must recover the
+        # orphaned instance lease rather than leaving it stuck on dead gw-failover-a.
+        time.sleep(2.4)
+        enter_two = http_b.post(
+            "/api/world/multiplayer/sessions/enter",
+            headers=h_two,
+            json={"destination_id": "central-plaza", "kind": "public", "idempotency_key": f"enter-{uuid.uuid4().hex}"},
+        )
+        assert enter_two.status_code == 200, enter_two.text
+        assert enter_two.json()["instance"]["instance_id"] == instance_id
+        assert enter_two.json()["instance"]["gateway_id"] == "gw-failover-b"
+
+        # Player 1 reconnects to Gateway B and resumes cleanly.
+        ws_one_resumed = open_socket(bases[1], f"/api/world/presence?token={token_one}&scope=mall")
+        sockets.append(ws_one_resumed)
+        welcome_resumed = ws_one_resumed.receive_json()
+        assert welcome_resumed["type"] == "welcome"
+        assert any(p["user_id"] == _user_id(token_two) for p in welcome_resumed["players"])
+    finally:
+        for socket in sockets:
+            socket.close()
+        if proc_a is not None:
+            _stop(proc_a)
+        _stop(proc_b)

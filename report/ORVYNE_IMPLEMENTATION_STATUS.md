@@ -12,10 +12,11 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (265 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **679 paths / 762 ops**; `git diff --exit-code contracts/openapi.json` clean |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **683 paths / 766 ops**; `git diff --exit-code contracts/openapi.json` clean |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
 | Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (679 paths / 762 ops) |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
+| Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; corrupt snapshots skipped/pruned; `tests/test_world_history.py` + `test_world_history_routes.py` 20 passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); `tests/test_reputation.py` 3 passed |
 | Relationship progression | Green | Durable player-to-player tiers and breakdown (`/api/social/relationships/me`, `/{user_id}`), surfaced on friends/public profiles and in the Friends drawer; `tests/test_relationships.py` 3 passed |

@@ -117,7 +117,7 @@ def test_world_recovery_audits_and_restores_snapshot_state(isolated_client):
     assert restored.status_code == 200, restored.text
     payload = restored.json()
     assert payload["restored"] is True
-    assert payload["version"] == 1
+    assert payload["version"] == 2
     assert payload["restored_fields"] == ["season"]
     assert payload["matches_world_state"] is True
 

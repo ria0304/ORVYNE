@@ -153,7 +153,8 @@ def sweep_active_users(db: Any, *, limit: int = SWEEP_USER_LIMIT) -> Dict[str, A
     try:
         rows = (
             db.query(database.PresenceSessions.user_id)
-            .order_by(database.PresenceSessions.updated_at.desc())
+            .filter(database.PresenceSessions.closed_epoch.is_(None))
+            .order_by(database.PresenceSessions.heartbeat_epoch.desc())
             .limit(limit)
             .all()
         )

@@ -96,6 +96,16 @@ async def lifespan(_: FastAPI):
                 payload={},
                 idempotency_key=f"world-sweep:{time.strftime('%Y-%m-%d')}",
             )
+            # Background NPC simulation: one bounded, lease-guarded tick per day
+            # (imported here so the job handler is registered before submission).
+            from .npc import runtime as npc_runtime
+
+            _jw.submit_job(
+                recovery_db,
+                job_type=npc_runtime.NPC_TICK_JOB,
+                payload={},
+                idempotency_key=f"npc-tick:{time.strftime('%Y-%m-%d')}",
+            )
         finally:
             recovery_db.close()
     except Exception:

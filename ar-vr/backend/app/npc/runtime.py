@@ -18,16 +18,21 @@ No wall-clock dependency leaks into the simulation: leases take an explicit
 from __future__ import annotations
 
 import hashlib
+import os
+import socket
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from sqlalchemy import or_
 
 from .. import database
+from ..job_worker import register_handler
 from . import life as npc_life
 
 DEFAULT_LEASE_SECONDS = 30.0
 MAX_IDEMPOTENT_KEYS = 50
+NPC_TICK_JOB = "npc_tick_sweep"
+NPC_TICK_SCAN_LIMIT = 200
 
 
 # ── Ownership leases ───────────────────────────────────────────────────
@@ -248,6 +253,70 @@ def simulate_with_lease(
     finally:
         release_lease(db, npc_id, gateway_id)
         db.commit()
+
+
+# ── Background simulation tick ─────────────────────────────────────────
+
+def gateway_identity() -> str:
+    """Stable owner name for leases held by this gateway process."""
+    configured = os.environ.get("ORVYNE_INSTANCE_ID", "").strip()
+    if configured:
+        return configured
+    return socket.gethostname() or "gateway"
+
+
+def run_npc_tick(
+    db: Any,
+    gateway_id: str,
+    *,
+    now: Optional[float] = None,
+    budget: int = 8,
+    weather: str = "clear",
+    scan_limit: int = NPC_TICK_SCAN_LIMIT,
+) -> Dict[str, Any]:
+    """Advance a bounded, importance-ranked slice of the NPC population.
+
+    Every selected NPC is simulated under its gateway lease, so several
+    gateways can run this tick concurrently without ever double-advancing one
+    NPC. Stalest NPCs are scanned first and the per-tick budget keeps the cost
+    bounded as the population grows.
+    """
+    moment = _epoch(now)
+    states = (
+        db.query(database.NpcLifeState)
+        .order_by(database.NpcLifeState.simulated_until.asc())
+        .limit(max(1, int(scan_limit)))
+        .all()
+    )
+    selected = plan_tick(states, now=moment, budget=budget)
+    results: List[Dict[str, Any]] = []
+    for npc_id in selected:
+        outcome = simulate_with_lease(
+            db, npc_id, gateway_id, game_time=moment, now=moment, weather=weather,
+        )
+        results.append({"npc_id": npc_id, **outcome})
+    simulated = sum(1 for row in results if row.get("simulated"))
+    return {
+        "now": moment,
+        "gateway": gateway_id,
+        "selected": selected,
+        "simulated": simulated,
+        "skipped": len(results) - simulated,
+        "results": results,
+    }
+
+
+@register_handler(NPC_TICK_JOB)
+def handle_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Worker entry point for the background NPC simulation tick."""
+    payload = payload or {}
+    return run_npc_tick(
+        db,
+        str(payload.get("gateway_id") or gateway_identity()),
+        now=payload.get("now"),
+        budget=int(payload.get("budget") or 8),
+        weather=str(payload.get("weather") or "clear"),
+    )
 
 
 # ── Metrics and developer tools ────────────────────────────────────────

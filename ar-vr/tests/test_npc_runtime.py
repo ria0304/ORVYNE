@@ -340,3 +340,37 @@ def test_metrics_and_load_test(db_session):
     assert load["steps"] > 0
     assert load["npcs"] == 1
     assert len(load["rounds"]) == 2
+
+
+# ── Background simulation tick ───────────────────────────────────────
+
+def test_background_tick_advances_npcs_under_leases(db_session):
+    _npc(db_session, "lumi")
+    _npc(db_session, "ines")
+
+    outcome = npc_runtime.run_npc_tick(db_session, "gateway-a", now=100.0, budget=8)
+    assert set(outcome["selected"]) == {"lumi", "ines"}
+    assert outcome["simulated"] == 2
+    for npc_id in ("lumi", "ines"):
+        assert npc_life.load_or_create(db_session, npc_id).simulated_until == 100.0
+
+    # Another gateway holds lumi's lease: this gateway must skip it and still
+    # advance everyone else.
+    npc_runtime.acquire_lease(db_session, "lumi", "gateway-b", now=101.0, ttl=60)
+    again = npc_runtime.run_npc_tick(db_session, "gateway-a", now=102.0, budget=8)
+    skipped = {row["npc_id"] for row in again["results"] if not row.get("simulated")}
+    assert skipped == {"lumi"}
+    assert npc_life.load_or_create(db_session, "ines").simulated_until == 102.0
+
+
+def test_background_tick_job_is_registered_and_budgeted(db_session):
+    from app import job_worker
+
+    assert npc_runtime.NPC_TICK_JOB in job_worker._HANDLERS
+    for index in range(5):
+        _npc(db_session, f"npc-{index}")
+    outcome = npc_runtime.handle_npc_tick(
+        db_session, {"gateway_id": "gateway-a", "now": 50.0, "budget": 2},
+    )
+    assert len(outcome["selected"]) == 2
+    assert outcome["simulated"] == 2

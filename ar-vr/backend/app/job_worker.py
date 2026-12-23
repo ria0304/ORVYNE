@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import database
+from .npc.life import simulate as npc_simulate, load_or_create as npc_load_or_create, save as npc_save
 
 logger = logging.getLogger(__name__)
 
@@ -536,6 +537,44 @@ def _audit(event_type: str, resource_id: str, outcome: str, **details: Any) -> N
         )
     except Exception:
         logger.warning("job audit failed", exc_info=True)
+
+
+@register_handler("npc_tick")
+def _npc_tick(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """ Advance an NPC's life simulation by a given duration.
+
+    Payload should contain:
+      - npc_id: str   (the NPC identifier)
+      - duration_hours: float  (game hours to advance; defaults to 24.0)
+    Returns the updated NPC state snapshot.
+    """
+    npc_id: str = payload.get("npc_id", "")
+    duration_hours: float = float(payload.get("duration_hours", 24.0))
+
+    if not npc_id:
+        raise ValueError("npc_id is required for npc_tick job")
+
+    row = db.query(database.NpcLifeState).filter_by(npc_id=npc_id).first()
+    if row is None:
+        row = npc_load_or_create(db, npc_id=npc_id)
+
+    result = npc_simulate(
+        row,
+        now=_now().timestamp(),
+        weather=str(getattr(row, "_weather", "clear") or "clear"),
+        max_steps=int(duration_hours * 24.0),
+    )
+
+    npc_save(db, row, expected_version=int(row.version or 0), commit=True)
+
+    return {
+        "npc_id": row.npc_id,
+        "simulated_until": float(row.simulated_until or 0.0),
+        "steps": result["steps"],
+        "events": result["events"][-10:],
+        "fast_forwarded": result["fast_forwarded"],
+        "mood": float(row.mood or 0.0),
+    }
 
 
 __all__ = [

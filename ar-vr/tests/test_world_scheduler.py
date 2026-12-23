@@ -121,3 +121,16 @@ def test_offline_summary_after_replayed_days(db_session):
     summary = history.offline_summary(db_session, "alice")
     assert summary["count"] == 3
     assert {h["change_type"] for h in summary["highlights"]} == {"day_tick"}
+
+def test_sweep_active_users_reads_presence_sessions(db_session):
+    from app.presence.store import DatabasePresenceStore
+
+    store = DatabasePresenceStore()
+    store.upsert_session(user_id="present-user", scope="mall", instance_id="i1", display_name="P", state={})
+
+    result = scheduler.sweep_active_users(db_session, limit=10)
+
+    assert result["users"] == 1
+    jobs = _tick_jobs(db_session)
+    assert jobs
+    assert {job["payload"]["user_id"] for job in jobs} == {"present-user"}

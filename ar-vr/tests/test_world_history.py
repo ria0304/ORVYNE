@@ -146,3 +146,20 @@ def test_object_interaction_enqueues_history(db_session):
     assert jobs
     payloads = [dict(job)["payload"] for job in jobs]
     assert any(p["change_type"] == "object" for p in payloads)
+
+def test_object_interaction_and_history_outbox_commit_together(db_session, monkeypatch):
+    import pytest
+
+    opened = objects.interact(db_session, "alice", "home:kitchen:door", "door", "open")
+
+    def outbox_unavailable(*args, **kwargs):
+        raise RuntimeError("outbox unavailable")
+
+    monkeypatch.setattr(history, "enqueue_world_change", outbox_unavailable)
+    with pytest.raises(RuntimeError):
+        objects.interact(db_session, "alice", "home:kitchen:door", "door", "close")
+    db_session.rollback()
+
+    after = objects.inspect(db_session, "alice", "home:kitchen:door", "door", "home")
+    assert after["state"] == opened["state"], "a failed outbox write must roll back the interaction"
+    assert after["version"] == opened["version"]

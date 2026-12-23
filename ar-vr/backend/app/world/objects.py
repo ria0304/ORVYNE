@@ -374,24 +374,24 @@ def interact(
                 )
             )
             if int(result.rowcount or 0) == 1:
-                db.commit()
-                db.refresh(row)
                 from . import history
 
-                # Outbox row joined to this session, then committed: the
-                # interaction itself is already durable at this point.
+                # The history outbox row commits in the same transaction as the
+                # state change, so a crash can never leave an applied
+                # interaction without its durable history event.
                 history.enqueue_world_change(
                     db, owner, "object",
                     {
                         "object_key": row.object_key,
                         "kind": row.kind,
-                        "state": dict(row.state or {}),
-                        "version": int(row.interaction_count or 0),
+                        "state": state,
+                        "version": expected_version + 1,
                     },
                     changed_by=user_id,
                     reason=f"action:{action}",
                 )
                 db.commit()
+                db.refresh(row)
                 return {**_row_payload(row), "action": action, "available_actions": list(definition["actions"]), **extra}
             db.rollback()
         raise WorldObjectError(409, "The object changed concurrently; please retry")

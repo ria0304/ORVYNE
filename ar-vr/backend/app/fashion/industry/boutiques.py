@@ -83,6 +83,7 @@ def _boutique_payload(row: database.FashionBoutique) -> Dict[str, Any]:
         "price_multiplier": round(float(row.price_multiplier or 1.0), 2),
         "hours": dict(row.hours or {}), "reputation": int(row.reputation or 0),
         "loyalty": dict(row.loyalty or {}), "employees": list(row.employees or []),
+        "partners": list(row.partners or []),
         "reviews": list(row.reviews or []), "revenue": int(row.revenue or 0),
         "rent_due": int(row.rent_due or 0), "status": row.status,
         "branch_of": row.branch_of,
@@ -94,6 +95,32 @@ def _boutique_row(db: Session, boutique_id: str) -> database.FashionBoutique:
     if row is None:
         raise FashionSystemError(404, "Boutique not found")
     return row
+
+
+def _is_partner(row: database.FashionBoutique, user_id: str) -> bool:
+    return any(str(entry.get("user_id")) == str(user_id) for entry in (row.partners or []))
+
+
+def _require_operator(row: database.FashionBoutique, user_id: str, action: str) -> None:
+    if row.owner_id != user_id and not _is_partner(row, user_id):
+        raise FashionSystemError(403, f"Only the owner or a partner can {action} this boutique.")
+
+
+def _payout_split(owner_id: str, partners: Any, price: int) -> List[Dict[str, Any]]:
+    if price <= 0:
+        return []
+    payouts: List[Dict[str, Any]] = []
+    allocated = 0
+    for partner in partners or []:
+        share = int(partner.get("share_percent") or 0)
+        amount = (price * share) // 100
+        if amount > 0:
+            payouts.append({"user_id": str(partner.get("user_id")), "amount": amount})
+            allocated += amount
+    owner_amount = price - allocated
+    if owner_amount > 0:
+        payouts.insert(0, {"user_id": owner_id, "amount": owner_amount})
+    return payouts
 
 
 def open_boutique(
@@ -155,8 +182,7 @@ def stock_boutique(
     qty: Any = 1,
 ) -> Dict[str, Any]:
     row = _boutique_row(db, boutique_id)
-    if row.owner_id != user_id:
-        raise FashionSystemError(403, "Only the owner can stock this boutique.")
+    _require_operator(row, user_id, "stock")
     cleaned_item = clean_text(item_id, 80)
     if not cleaned_item:
         raise FashionSystemError(422, "Choose an item to stock.")
@@ -208,8 +234,7 @@ def set_boutique_pricing(
     hours: Any = None,
 ) -> Dict[str, Any]:
     row = _boutique_row(db, boutique_id)
-    if row.owner_id != user_id:
-        raise FashionSystemError(403, "Only the owner can set prices.")
+    _require_operator(row, user_id, "set prices for")
     row.price_multiplier = bounded_float(multiplier, float(row.price_multiplier or 1.0), 0.5, 3.0)
     if isinstance(hours, dict):
         row.hours = {
@@ -231,8 +256,7 @@ def hire_boutique_staff(
     salary: Any = 0,
 ) -> Dict[str, Any]:
     row = _boutique_row(db, boutique_id)
-    if row.owner_id != user_id:
-        raise FashionSystemError(403, "Only the owner can hire staff.")
+    _require_operator(row, user_id, "hire staff at")
     employees = list(row.employees or [])
     if len(employees) >= 10:
         raise FashionSystemError(409, "The staff roster is full.")
@@ -268,8 +292,14 @@ def boutique_sale(
     if amount < 1:
         raise FashionSystemError(409, "That piece is sold out.")
     price = int(round(int(entry.get("price", 0)) * float(row.price_multiplier or 1.0) * amount))
-    if price > 0:
-        _settle_credits(db, buyer_id, row.owner_id, price, f"Bought {entry.get('name')} at {row.name}", f"fashion-boutique:{row.boutique_id}:{cleaned_item}:{buyer_id}:{uuid.uuid4().hex}")
+    sale_ref = uuid.uuid4().hex
+    payouts = _payout_split(row.owner_id, row.partners, price)
+    for payout in payouts:
+        _settle_credits(
+            db, buyer_id, payout["user_id"], int(payout["amount"]),
+            f"Bought {entry.get('name')} at {row.name}",
+            f"fashion-boutique:{row.boutique_id}:{cleaned_item}:{buyer_id}:{sale_ref}:{payout['user_id']}",
+        )
     if cleaned_item.startswith(INVENTORY_PREFIXES):
         supply = next((value for value in SUPPLY_CATALOG.values() if value["item_id"] == cleaned_item), None)
         inventory_service.grant(
@@ -289,10 +319,13 @@ def boutique_sale(
     row.reputation = int(row.reputation or 0) + 1
     db.add(database.FashionBoutiqueSale(
         boutique_id=row.boutique_id, buyer_id=buyer_id, item_id=cleaned_item,
-        name=entry.get("name", ""), price=price, qty=amount,
+        name=entry.get("name", ""), price=price, qty=amount, payouts=payouts,
     ))
     db.commit()
-    return {"boutique": _boutique_payload(row), "paid": price, "quantity": amount}
+    return {
+        "boutique": _boutique_payload(row), "paid": price, "quantity": amount,
+        "payouts": payouts,
+    }
 
 
 def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
@@ -311,16 +344,26 @@ def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
         int(order.total_cost or 0)
         for order in db.query(database.FashionSupplyOrder).filter_by(boutique_id=row.boutique_id).all()
     )
+    partner_payouts: Dict[str, int] = {}
+    for sale in sales:
+        for payout in (sale.payouts or []):
+            receiver = str(payout.get("user_id") or "")
+            if receiver and receiver != row.owner_id:
+                partner_payouts[receiver] = partner_payouts.get(receiver, 0) + int(payout.get("amount") or 0)
     return {
         "boutique": _boutique_payload(row),
         "sales": [
-            {"item_id": sale.item_id, "name": sale.name, "price": int(sale.price), "qty": int(sale.qty), "at": _iso(sale.created_at)}
+            {
+                "item_id": sale.item_id, "name": sale.name, "price": int(sale.price),
+                "qty": int(sale.qty), "payouts": list(sale.payouts or []), "at": _iso(sale.created_at),
+            }
             for sale in sales
         ],
         "units_sold": sum(int(sale.qty or 1) for sale in sales),
         "revenue": sum(int(sale.price or 0) for sale in sales),
         "best_sellers": sorted(top.items(), key=lambda pair: -pair[1])[:5],
         "supply_spend": supply_spend,
+        "partner_payouts": partner_payouts,
         "profit_estimate": sum(int(sale.price or 0) for sale in sales) - int(row.rent_due or 0) - supply_spend,
     }
 
@@ -419,8 +462,7 @@ def place_supply_order(
 
 def list_supply_orders(db: Session, user_id: str, boutique_id: str, limit: int = 50) -> List[Dict[str, Any]]:
     row = _boutique_row(db, boutique_id)
-    if row.owner_id != user_id:
-        raise FashionSystemError(403, "Only the owner can view supply orders.")
+    _require_operator(row, user_id, "view supply orders for")
     rows = (
         db.query(database.FashionSupplyOrder)
         .filter_by(boutique_id=row.boutique_id)
@@ -429,6 +471,76 @@ def list_supply_orders(db: Session, user_id: str, boutique_id: str, limit: int =
         .all()
     )
     return [_supply_order_payload(item) for item in rows]
+
+
+def _normalise_partners(db: Session, owner_id: str, partners: Any) -> List[Dict[str, Any]]:
+    if not isinstance(partners, list):
+        raise FashionSystemError(422, "partners must be a list of user_id and share_percent entries.")
+    if len(partners) > 5:
+        raise FashionSystemError(409, "A boutique can have at most 5 partners.")
+    cleaned: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    total_share = 0
+    for entry in partners:
+        if not isinstance(entry, dict):
+            raise FashionSystemError(422, "Each partner needs a user_id and share_percent.")
+        partner_id = clean_text(entry.get("user_id"), 64)
+        if not partner_id:
+            raise FashionSystemError(422, "Each partner needs a user_id.")
+        if partner_id == owner_id:
+            raise FashionSystemError(422, "The owner already owns the boutique.")
+        if partner_id in seen:
+            raise FashionSystemError(422, "Each partner can only appear once.")
+        if db.query(database.Account).filter_by(id=partner_id).first() is None:
+            raise FashionSystemError(404, "That player does not exist.")
+        share = bounded_int(entry.get("share_percent"), 0, 1, 90)
+        total_share += share
+        if total_share > 90:
+            raise FashionSystemError(422, "Partner shares cannot exceed 90% in total.")
+        seen.add(partner_id)
+        cleaned.append({"user_id": partner_id, "share_percent": share, "added_at": _iso(utcnow())})
+    return cleaned
+
+
+def add_boutique_partner(
+    db: Session,
+    user_id: str,
+    boutique_id: str,
+    *,
+    partner_id: Any,
+    share_percent: Any,
+) -> Dict[str, Any]:
+    row = _boutique_row(db, boutique_id)
+    if row.owner_id != user_id:
+        raise FashionSystemError(403, "Only the owner can add partners.")
+    cleaned_id = clean_text(partner_id, 64)
+    existing = [
+        {"user_id": entry.get("user_id"), "share_percent": entry.get("share_percent")}
+        for entry in (row.partners or [])
+        if str(entry.get("user_id")) != cleaned_id
+    ]
+    existing.append({"user_id": cleaned_id, "share_percent": share_percent})
+    row.partners = _normalise_partners(db, user_id, existing)
+    db.commit()
+    db.refresh(row)
+    return _boutique_payload(row)
+
+
+def remove_boutique_partner(db: Session, user_id: str, boutique_id: str, partner_id: str) -> Dict[str, Any]:
+    row = _boutique_row(db, boutique_id)
+    if row.owner_id != user_id:
+        raise FashionSystemError(403, "Only the owner can remove partners.")
+    cleaned_id = clean_text(partner_id, 64)
+    remaining = [
+        entry for entry in (row.partners or [])
+        if str(entry.get("user_id")) != cleaned_id
+    ]
+    if len(remaining) == len(row.partners or []):
+        raise FashionSystemError(404, "That player is not a partner in this boutique.")
+    row.partners = remaining
+    db.commit()
+    db.refresh(row)
+    return _boutique_payload(row)
 
 
 def upgrade_boutique(db: Session, user_id: str, boutique_id: str) -> Dict[str, Any]:
@@ -479,5 +591,9 @@ def transfer_boutique(db: Session, user_id: str, boutique_id: str, recipient_id:
     if db.query(database.Account).filter_by(id=recipient).first() is None:
         raise FashionSystemError(404, "That player does not exist.")
     row.owner_id = recipient
+    row.partners = [
+        entry for entry in (row.partners or [])
+        if str(entry.get("user_id")) != recipient
+    ]
     db.commit()
     return _boutique_payload(row)

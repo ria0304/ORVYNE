@@ -797,6 +797,20 @@ def boutique_transfer(boutique_id: str, body: FashionBody, auth_user_id: str = D
     return {"success": True, "boutique": fashion_industry.transfer_boutique(db, auth_user_id, boutique_id, data.get("recipient_id", ""))}
 
 
+@router.post("/boutiques/{boutique_id}/partners", summary="Add or update a boutique partner and revenue share")
+def boutique_add_partner(boutique_id: str, body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    data = _data(body)
+    return {"success": True, "boutique": fashion_industry.add_boutique_partner(
+        db, auth_user_id, boutique_id,
+        partner_id=data.get("user_id", ""), share_percent=data.get("share_percent", 0),
+    )}
+
+
+@router.delete("/boutiques/{boutique_id}/partners/{partner_id}", summary="Remove a boutique partner")
+def boutique_remove_partner(boutique_id: str, partner_id: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "boutique": fashion_industry.remove_boutique_partner(db, auth_user_id, boutique_id, partner_id)}
+
+
 # ── Marketplace ─────────────────────────────────────────────────
 
 

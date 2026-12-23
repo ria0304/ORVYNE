@@ -488,6 +488,7 @@ class FashionBoutique(BaseModelMixin, Base):
     reputation = Column(Integer, nullable=False, default=0)
     loyalty = Column(JSON, nullable=False, default=dict)
     employees = Column(JSON, nullable=False, default=list)
+    partners = Column(JSON, nullable=False, default=list)
     reviews = Column(JSON, nullable=False, default=list)
     revenue = Column(Integer, nullable=False, default=0)
     rent_due = Column(Integer, nullable=False, default=0)
@@ -507,6 +508,7 @@ class FashionBoutiqueSale(Base):
     name = Column(String(120), nullable=False, default="")
     price = Column(Integer, nullable=False, default=0)
     qty = Column(Integer, nullable=False, default=1)
+    payouts = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

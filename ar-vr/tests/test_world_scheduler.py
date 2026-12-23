@@ -144,5 +144,8 @@ def test_season_boundary_snapshot_stores_restorable_weather(db_session):
     snap = db_session.query(database.WorldSnapshots).filter_by(user_id="alice", state_key="environment").one()
     assert isinstance(snap.state_data["weather"], str)
     assert snap.state_data["weather"] in payload["weather"]
-    restored = history.restore_world_state(db_session, "alice", "environment")
-    assert restored["weather"] in payload["weather"]
+    result = history.restore_world_state(db_session, "alice", "environment")
+    assert result["restored"] is True
+    db_session.expire_all()
+    world = db_session.query(database.WorldStates).filter_by(user_id="alice").one()
+    assert world.weather in payload["weather"]

@@ -128,7 +128,7 @@ const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
     destinationId: 'jewellery-district',
     name: 'Jewellery District',
     style: 'gallery',
-    description: 'Vitrines of light and velvet, a gem counter and the VELARIS exhibition wall.',
+    description: 'The Velaris boutique: vitrines of light and velvet, a gem counter and the VELARIS exhibition wall.',
     size: { width: 16, depth: 20, height: 5 },
     palette: { floor: 0x4a4038, wall: 0x6b5a4a, ceiling: 0x3c332b, accent: 0xd8b98a, light: 0xffe6b8 },
     props: [
@@ -145,6 +145,9 @@ const BASE_VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'jewellery:consult-chair', kind: 'furniture', action: 'sit', label: 'Consultation chair', position: { x: 0, y: 0, z: 3 }, assetId: 'armchair-linen' },
       { key: 'jewellery:vitrine-light', kind: 'streetlight', action: 'toggle', label: 'Vitrine lighting', position: { x: -6, y: 0, z: 2 }, assetId: 'lamp-floor' },
       { key: 'jewellery:velaris-atelier', kind: 'service', action: 'enter', label: 'VELARIS atelier', position: { x: 6, y: 0, z: 4 }, assetId: 'display-vitrine', service: 'velaris' },
+      { key: 'jewellery:vitrine-rings', kind: 'service', action: 'enter', label: 'Velaris display case · rings', position: { x: -5, y: 0, z: -6 }, assetId: 'display-vitrine', service: 'velaris' },
+      { key: 'jewellery:vitrine-necklaces', kind: 'service', action: 'enter', label: 'Velaris display case · necklaces', position: { x: 0, y: 0, z: -6 }, assetId: 'display-vitrine', service: 'velaris' },
+      { key: 'jewellery:vitrine-bracelets', kind: 'service', action: 'enter', label: 'Velaris display case · bracelets', position: { x: 5, y: 0, z: -6 }, assetId: 'display-vitrine', service: 'velaris' },
     ],
     spawn: { x: 0, y: 1.6, z: 9 },
   },

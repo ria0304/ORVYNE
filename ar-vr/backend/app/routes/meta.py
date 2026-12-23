@@ -6,12 +6,14 @@ import logging
 import os
 from typing import Any, Dict
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
 from .. import capabilities as capabilities_mod
-from .. import config, database
+from .. import config, database, job_worker
+from ..auth import get_current_user
+from ..gateway_helpers import _require_admin
 from .. import metrics as metrics_mod
 from ..schemas import IntegrationHealth
 from ..services.batisse_service import get_batisse_service
@@ -170,3 +172,41 @@ def metrics_endpoint(request: Request) -> Response:
     )
 
 
+
+
+# ── Dead-letter operations ────────────────────────────────────────────────────
+
+@router.get(
+    "/api/admin/jobs/dead-letters",
+    tags=["meta"],
+    summary="List dead-lettered background jobs (admin)",
+)
+def admin_dead_letters(
+    limit: int = Query(default=50, ge=1, le=200),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        return {"dead_letters": job_worker.list_dead_letters(db, limit=limit)}
+    finally:
+        db.close()
+
+
+@router.post(
+    "/api/admin/jobs/dead-letters/{job_id}/retry",
+    tags=["meta"],
+    summary="Requeue a dead-lettered background job (admin)",
+)
+def admin_retry_dead_letter(
+    job_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        if not job_worker.retry_dead_letter(db, job_id, auth_user_id):
+            raise HTTPException(status_code=404, detail="Dead-lettered job not found")
+        return {"success": True, "job_id": job_id, "status": "pending"}
+    finally:
+        db.close()

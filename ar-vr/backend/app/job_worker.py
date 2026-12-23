@@ -426,6 +426,28 @@ def schedule_startup_reconciliation(db: Session) -> int:
     return scheduled
 
 
+def list_dead_letters(db: Session, limit: int = 50) -> list[dict[str, Any]]:
+    """Dead-lettered jobs, newest first, for operator inspection."""
+    rows = db.execute(
+        select(database.JOBS_TABLE)
+        .where(database.JOBS_TABLE.c.status == "dead_letter")
+        .order_by(database.JOBS_TABLE.c.updated_at.desc())
+        .limit(max(1, min(int(limit), 200)))
+    ).mappings().all()
+    return [
+        {
+            "job_id": row["job_id"],
+            "job_type": row["job_type"],
+            "retry_count": int(row["retry_count"] or 0),
+            "max_retries": int(row["max_retries"] or 0),
+            "idempotency_key": row["idempotency_key"],
+            "error_info": row["error_info"],
+            "updated_at": str(row["updated_at"] or ""),
+        }
+        for row in rows
+    ]
+
+
 def retry_dead_letter(db: Session, job_id: str, user_id: str | None = None) -> bool:
     """Manually requeue a dead-letter job. Authorization is enforced by caller."""
     result = db.execute(

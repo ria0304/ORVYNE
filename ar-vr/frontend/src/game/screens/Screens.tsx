@@ -104,7 +104,7 @@ export interface AvatarSaveInput {
 
 export function AvatarScreen({
   initialName, initialType, initialPrimary, initialSecondary, onSave, onBack,
-  initialHeight = 1, initialBuild = 1, initialSpec = null, onScaleChange, onPreviewLook, onPreviewAvatar,
+  initialHeight = 1, initialBuild = 1, initialSpec = null, onPreviewLook, onPreviewAvatar,
 }: {
   initialName: string
   initialType: AvatarType
@@ -126,13 +126,17 @@ export function AvatarScreen({
   // on first save (initialHeight/initialBuild only seed a spec-less start).
   const [spec, setSpec] = useState<AvatarModelSpec>(() => withManualAvatarSpec(
     initialSpec,
-    initialSpec ? {} : { height_m: 1.72 * initialHeight, build: initialBuild },
+    initialSpec ? {} : {
+      height_m: 1.72 * initialHeight, build: initialBuild,
+      top: initialPrimary, accent: initialSecondary,
+    },
   ))
   const [primary, setPrimary] = useState(() => spec.palette.top)
   const [secondary, setSecondary] = useState(() => spec.palette.accent)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [starterId, setStarterId] = useState<string | null>(null)
+  const [tape, setTape] = useState<Partial<Record<TapeZone, string>>>({})
   const face = spec.face ?? DEFAULT_AVATAR_FACE
   // Live 3D preview: every edit also updates the world avatar turntable.
   const preview = (patch: { type: AvatarType; primary: number; secondary: number; modelSpec?: AvatarModelSpec | null }) =>
@@ -144,6 +148,23 @@ export function AvatarScreen({
     preview({ type, primary: hex(next.palette.top), secondary: hex(next.palette.accent), modelSpec: next })
   }
   const patchSpec = (patch: ManualAvatarPatch) => applySpec(withManualAvatarSpec(spec, patch))
+  const applyTape = () => {
+    const measurements = tapeMeasurementPatch(tape)
+    if (!measurements) {
+      setError('Enter at least one tape measurement in its allowed range.')
+      return
+    }
+    const patch = bodySpecPatchFromMeasurements({
+      height_cm: spec.body.height_m * 100,
+      ...measurements,
+    })
+    if (!Object.keys(patch).length) {
+      setError('Those measurements did not change the body.')
+      return
+    }
+    patchSpec(patch)
+    setError('')
+  }
   const pickType = (next: AvatarType) => {
     setType(next)
     preview({ type: next, primary: hex(primary), secondary: hex(secondary), modelSpec: spec })
@@ -266,6 +287,26 @@ export function AvatarScreen({
         {slider('Shoulders', spec.body.shoulder_width, 0.8, 1.25, 0.01, v => patchSpec({ shoulderWidth: v }))}
         {slider('Head', spec.body.head_scale, 0.85, 1.2, 0.01, v => patchSpec({ headScale: v }))}
         {slider('Legs', spec.body.leg_length, 0.85, 1.2, 0.01, v => patchSpec({ legLength: v }))}
+        <fieldset>
+          <legend>Tape measurements</legend>
+          <p className="ory-note">Optional: type what a tape says and fold it into the body controls above. Blanks are ignored.</p>
+          <div className="ory-row">
+            {TAPE_ZONES.map(zone => (
+              <label key={zone.key}>
+                <span>{zone.label} (cm)</span>
+                <input
+                  type="number" min={zone.min} max={zone.max} step={0.1}
+                  value={tape[zone.key] ?? ''}
+                  onChange={event => setTape(current => ({ ...current, [zone.key]: event.target.value }))}
+                  aria-label={`${zone.label} measurement in centimetres`}
+                />
+              </label>
+            ))}
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={applyTape}>
+              Use measurements
+            </button>
+          </div>
+        </fieldset>
         <p className="ory-note">Body, skin, hair and face save to your ORVYNE identity — the same body in the Lane, wardrobe, fitting room, jewellery and visits.</p>
         <PhotoAvatarFlow
           initialSpec={initialSpec}

@@ -90,6 +90,14 @@ describe('venue blueprints', () => {
     expect(getVenueBlueprint('orvyne-museum')?.name).toContain('Museum')
     expect(getVenueBlueprint('missing')).toBeUndefined()
   })
+
+  it('gives the Velaris boutique interactive display cases', () => {
+    const boutique = getVenueBlueprint('jewellery-district')!
+    const cases = boutique.interactives.filter(item => item.service === 'velaris')
+    expect(cases.length).toBeGreaterThanOrEqual(3)
+    expect(new Set(cases.map(item => item.label)).size).toBe(cases.length)
+    expect(boutique.description).toContain('Velaris')
+  })
 })
 
 describe('venue cell placement at street entrances', () => {

@@ -12,9 +12,9 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (267 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **694 paths / 779 ops**; contract file regenerated |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **699 paths / 785 ops**; contract file regenerated |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
-| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (694 paths / 779 ops) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (699 paths / 785 ops) |
 | Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
@@ -22,6 +22,7 @@
 | NPC population sweep | Green | Bounded multi-batch daily tick pages through due NPCs with leases, heap ranking and time caps; `tests/test_npc_runtime.py` 32 passed |
 | NPC society in background tick | Green | Daily hook now advances career, money, family, study, home and NPC-owned businesses under the population lease; `tests/test_npc_runtime.py` 33 passed, NPC society/life suites 117 passed |
 | NPC relationship milestones | Green | Durable kind transitions (friend/close friend/rival/enemy) recorded once per change, capped and exposed in the social network; `tests/test_npc_life.py` 62 passed |
+| NPC business patronage | Green | Players spend ORV at NPC-owned businesses; credits move to the NPC mall wallet, business reputation/patronage and owner relationship update, idempotent replay; `tests/test_npc_life_routes.py` 18 passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); leaderboard uses bounded grouped queries; tiers expose economic perks; `tests/test_reputation.py` 5 passed |
 | Reputation economy perks | Green | Boutique wholesale catalogue gates premium SKUs by reputation tier and applies tier wholesale discounts; `tests/test_fashion_industry.py` 21 passed |

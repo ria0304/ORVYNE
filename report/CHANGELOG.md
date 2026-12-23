@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (NPC business patronage)
+
+### What changed
+- **Player ORV enters NPC businesses** - `POST /api/npc-life/{npc_id}/business/patronize` transfers 1-500 credits from the player to the NPC owner's durable mall wallet. No credits are minted; the NPC wallet is created at zero rather than with the usual 300-credit allocation.
+- **Business and relationship effects** - the NPC business records ORV revenue, cumulative patronage and higher reputation; the owner gains a positive relationship event and a memory naming the patron.
+- **Replay-safe** - a client idempotency key (or the game day by default) scopes the ledger key, so retries replay the original transfer without double-charging or double-counting business revenue.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_life_routes.py -q` -> 18 passed.
+- `ruff check` on the new module, route and test file clean.
+- OpenAPI regenerated: 699 paths / 785 operations.
+
+---
+
 ## 2026-12-23 (migration chain application test)
 
 ### What changed

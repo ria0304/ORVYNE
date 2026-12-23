@@ -381,6 +381,70 @@ def test_boutique_stock_sale_report_and_upgrade(db_session):
     assert transferred["owner_id"] == "buyer"
 
 
+def test_boutique_stock_escrows_owned_units_and_blocks_overstocking(db_session):
+    db = db_session
+    grant_item(db, "owner", "mall:escrow-top", category="top", quantity=1)
+    boutique = industry.open_boutique(db, "owner", name="Escrow")
+    boutique_id = boutique["boutique_id"]
+
+    with pytest.raises(FashionSystemError):
+        industry.stock_boutique(db, "owner", boutique_id, item_id="mall:escrow-top", price=80, qty=2)
+    assert industry.get_boutique(db, boutique_id)["stock_units"] == 0
+    assert inventory_service.owns(db, "owner", "mall:escrow-top")
+
+    stocked = industry.stock_boutique(db, "owner", boutique_id, item_id="mall:escrow-top", price=80, qty=1)
+    assert stocked["stock_units"] == 1
+    assert not inventory_service.owns(db, "owner", "mall:escrow-top")
+
+    with pytest.raises(FashionSystemError):
+        industry.stock_boutique(db, "owner", boutique_id, item_id="mall:escrow-top", price=80, qty=1)
+
+
+def test_boutique_wholesale_supply_orders_charge_credits_and_fill_stock(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    seed_wallet(db, "owner", 500)
+    seed_wallet(db, "buyer", 500)
+    boutique = industry.open_boutique(db, "owner", name="Supply House")
+    boutique_id = boutique["boutique_id"]
+
+    catalogue = industry.list_supply_catalogue()
+    silk = next(entry for entry in catalogue if entry["sku"] == "silk-top")
+    assert silk["item_id"] == "supply:silk-top"
+
+    owner_before = mall.get_wallet(db, "owner")["credits"]
+    with pytest.raises(FashionSystemError):
+        industry.place_supply_order(db, "buyer", boutique_id, sku="silk-top", qty=1)
+    with pytest.raises(FashionSystemError):
+        industry.place_supply_order(db, "owner", boutique_id, sku="not-a-sku", qty=1)
+
+    placed = industry.place_supply_order(db, "owner", boutique_id, sku="silk-top", qty=2)
+    assert placed["order"]["status"] == "delivered"
+    assert placed["paid"] == silk["unit_cost"] * 2
+    assert mall.get_wallet(db, "owner")["credits"] == owner_before - placed["paid"]
+    assert placed["boutique"]["stock_units"] == 2
+    shelf = next(item for item in placed["boutique"]["stock"] if item["item_id"] == "supply:silk-top")
+    assert shelf["price"] == silk["suggested_price"]
+    assert shelf["supplier_id"] == silk["supplier_id"]
+
+    orders = industry.list_supply_orders(db, "owner", boutique_id)
+    assert [order["order_id"] for order in orders] == [placed["order"]["order_id"]]
+    with pytest.raises(FashionSystemError):
+        industry.list_supply_orders(db, "buyer", boutique_id)
+
+    buyer_before = mall.get_wallet(db, "buyer")["credits"]
+    sale = industry.boutique_sale(db, "buyer", boutique_id, "supply:silk-top", qty=1)
+    assert sale["paid"] == silk["suggested_price"]
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before - silk["suggested_price"]
+    assert inventory_service.owns(db, "buyer", "supply:silk-top")
+    assert not inventory_service.owns(db, "owner", "supply:silk-top")
+    assert industry.get_boutique(db, boutique_id)["stock_units"] == 1
+
+    report = industry.boutique_report(db, boutique_id)
+    assert report["supply_spend"] == placed["paid"]
+    assert report["profit_estimate"] == silk["suggested_price"] - report["boutique"]["rent_due"] - placed["paid"]
+
+
 # ── Marketplace ─────────────────────────────────────────────────────
 
 

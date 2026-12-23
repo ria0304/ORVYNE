@@ -160,21 +160,29 @@ def stock_boutique(
             db.rollback()
             raise FashionSystemError(409, "You do not own enough of that piece to stock it.")
     stock = list(row.stock or [])
-    existing = next((entry for entry in stock if entry.get("item_id") == cleaned_item), None)
-    if existing is not None:
-        existing["qty"] = int(existing.get("qty", 0)) + amount
-        existing["price"] = bounded_int(price, existing.get("price", 0), 0, 10_000_000)
-    else:
+    updated_stock: List[Dict[str, Any]] = []
+    found = False
+    for item in stock:
+        if item.get("item_id") == cleaned_item:
+            found = True
+            updated_stock.append({
+                **item,
+                "qty": int(item.get("qty", 0)) + amount,
+                "price": bounded_int(price, item.get("price", 0), 0, 10_000_000),
+            })
+        else:
+            updated_stock.append(dict(item))
+    if not found:
         if len(stock) >= 200:
             db.rollback()
             raise FashionSystemError(409, "The boutique stock list is full.")
-        stock.append({
+        updated_stock.append({
             "item_id": cleaned_item,
             "name": clean_text(name, 120) or cleaned_item,
             "price": bounded_int(price, 0, 0, 10_000_000),
             "qty": amount,
         })
-    row.stock = stock
+    row.stock = updated_stock
     db.commit()
     db.refresh(row)
     return _boutique_payload(row)
@@ -259,8 +267,12 @@ def boutique_sale(
             details={"boutique_id": row.boutique_id, "supplier_id": entry.get("supplier_id", "")} if supply else None,
             transaction_id=f"boutique:{row.boutique_id}:{uuid.uuid4().hex}", commit=False,
         )
-    entry["qty"] = int(entry.get("qty", 0)) - amount
-    row.stock = [item for item in stock if int(item.get("qty", 0)) > 0]
+    remaining_qty = int(entry.get("qty", 0)) - amount
+    row.stock = [
+        {**item, "qty": remaining_qty} if item is entry else dict(item)
+        for item in stock
+        if not (item is entry and remaining_qty <= 0)
+    ]
     row.revenue = int(row.revenue or 0) + price
     row.reputation = int(row.reputation or 0) + 1
     db.add(database.FashionBoutiqueSale(
@@ -344,17 +356,26 @@ def place_supply_order(
     except mall.MallError as exc:
         db.rollback()
         raise FashionSystemError(exc.status_code, exc.detail) from exc
-    if existing is not None:
-        existing["qty"] = int(existing.get("qty", 0)) + amount
-        existing["unit_cost"] = int(entry["unit_cost"])
-        existing["supplier_id"] = entry["supplier_id"]
-    else:
-        stock.append({
+    updated_stock: List[Dict[str, Any]] = []
+    found = False
+    for item in stock:
+        if item.get("item_id") == entry["item_id"]:
+            found = True
+            updated_stock.append({
+                **item,
+                "qty": int(item.get("qty", 0)) + amount,
+                "unit_cost": int(entry["unit_cost"]),
+                "supplier_id": entry["supplier_id"],
+            })
+        else:
+            updated_stock.append(dict(item))
+    if not found:
+        updated_stock.append({
             "item_id": entry["item_id"], "name": entry["name"],
             "price": int(entry["suggested_price"]), "qty": amount,
             "unit_cost": int(entry["unit_cost"]), "supplier_id": entry["supplier_id"],
         })
-    row.stock = stock
+    row.stock = updated_stock
     order = database.FashionSupplyOrder(
         order_id=_new_id("sup"), boutique_id=row.boutique_id, owner_id=user_id,
         supplier_id=entry["supplier_id"], item_id=entry["item_id"], name=entry["name"],

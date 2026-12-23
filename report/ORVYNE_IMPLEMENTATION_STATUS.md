@@ -8,15 +8,17 @@
 
 | Area | State | Evidence |
 |---|---|---|
-| Gateway API | Green | Gateway pytest: **1525 passed, 9 skipped** (1534 total) in 260.88s |
+| Gateway API | Green | Gateway pytest: **1565 passed, 9 skipped** (1574 total) in 310.57s |
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
-| Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (262 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **674 paths / 756 ops**; `git diff --exit-code contracts/openapi.json` clean |
+| Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (265 source files) |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **679 paths / 762 ops**; `git diff --exit-code contracts/openapi.json` clean |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
-| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (674 paths / 756 ops) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (679 paths / 762 ops) |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
+| Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); `tests/test_reputation.py` 3 passed |
+| Fashion industry stock escrow | Green | Boutique stock now escrows owned units before stocking and removes zero-qty rows on sale; `tests/test_fashion_industry.py` 20 passed |
 | Subproject suites | Partially green | WYA 76, BATISSE backend 49 (+1 skipped), BATISSE frontend 11, Luna Stylist 12, shared 7, TryOn 130; VELARIS blocked at the live-ML test (16 passed before the suite stopped) |
 | Luna / AI regressions | Green | Luna/AI subset: 217 passed; Luna/NPC subset: 30 passed |
 | Targeted E2E | Previously recorded | Smoke suite: 10 passed; `sso-home` 9, `account-recovery` 2, `account-security` 1, `creator-lifecycle` 1, `complete-player-journey` 1, `careers` 1, `home-visit` 1 (not rerun in this verification) |

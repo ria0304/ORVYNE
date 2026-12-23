@@ -357,11 +357,13 @@ from .routes import crafting as routes_crafting
 from .routes import inventory_state as routes_inventory_state
 from .routes import mall as routes_mall
 from .routes import reconciliation as routes_reconciliation
+from .routes import reputation as routes_reputation
 
 app.include_router(routes_inventory_state.router)
 app.include_router(routes_mall.router)
 app.include_router(routes_crafting.router)
 app.include_router(routes_reconciliation.router)
+app.include_router(routes_reputation.router)
 
 from .routes import avatar as routes_avatar
 from .routes import batisse as routes_batisse

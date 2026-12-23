@@ -34,6 +34,9 @@ router = APIRouter(prefix="/api/luna", tags=["Luna AI Orchestrator"])
 _ALLOWED_CONTEXT_KEYS = {
     "room", "zone", "weather", "time_of_day", "season",
     "inventory", "equipped", "crafting", "recent_activity", "saved_looks",
+    # Compact ORVYNE world-awareness snapshot forwarded by the gateway
+    # (available context slices plus retrieved memories for this turn).
+    "orvyne_world",
 }
 
 

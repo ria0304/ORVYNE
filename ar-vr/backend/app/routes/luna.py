@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from httpx import AsyncClient
@@ -36,6 +36,26 @@ def _saved_look_summaries_for_luna(db: Any, user_id: str) -> list[Dict[str, Any]
     except Exception:
         logger.warning("unexpected error in %s", "_saved_look_summaries_for_luna", exc_info=True)
         return []
+
+
+def _compact_world_awareness(ctx_dict: Dict[str, Any], memories: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Available context slices in a compact, provider-facing shape.
+
+    Only slices that were actually retrieved are forwarded, so Luna can tell
+    "no data" from "could not reach the service" and never invents either.
+    """
+    compact: Dict[str, Any] = {}
+    for key in ("user", "world", "activity", "home", "wardrobe", "tryon", "jewellery", "core", "memory"):
+        slice_data = ctx_dict.get(key) or {}
+        if slice_data.get("status") == "available" and slice_data.get("value") is not None:
+            compact[key] = slice_data["value"]
+    if memories:
+        compact["remembered"] = [
+            {"content": str(entry.get("content") or "")[:160], "category": entry.get("category")}
+            for entry in memories[:8]
+            if entry.get("content")
+        ]
+    return compact
 
 
 def _luna_world_context(user_id: str) -> Dict[str, Any]:
@@ -472,7 +492,14 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     wya_payload = {
         "message": body.message,
         "intent": resolved_intent,
-        "context": _luna_world_context(auth_user_id),
+        "context": {
+            **_luna_world_context(auth_user_id),
+            # The versioned context snapshot and retrieved memories reach the
+            # model, not just the client response.
+            "orvyne_world": _compact_world_awareness(
+                payload.get("context") or {}, payload.get("memory", {}).get("memories") or []
+            ),
+        },
         "history": history,
     }
     if body.zone:

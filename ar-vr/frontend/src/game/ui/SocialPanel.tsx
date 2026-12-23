@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   personId, personName,
-  type PetRow, type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeInviteRow, type PublicPerson,
+  type PetRow, type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeInviteRow, type HomeVisitRole, type PublicPerson,
 } from '../net/socialApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { Look } from '../state/types'
@@ -156,6 +156,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [swapLabel, setSwapLabel] = useState('')
+  const [inviteRole, setInviteRole] = useState<HomeVisitRole>('visitor')
   const [busy, setBusy] = useState(false)
 
   const load = () => {
@@ -195,6 +196,14 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
     <section className="ory-social">
       <h3 className="ory-mission-season">Friends on the Lane</h3>
       <p className="ory-note">Real friends, not NPCs. Home visits are friends-only by default; blocking removes the friendship straight away.</p>
+      <label className="ory-row">
+        Invite friends home as
+        <select value={inviteRole} onChange={event => setInviteRole(event.target.value as HomeVisitRole)} aria-label="Home visit role">
+          <option value="visitor">Visitor — can look around</option>
+          <option value="collaborator">Collaborator — can build with you</option>
+          <option value="moderator">Moderator — can manage guests</option>
+        </select>
+      </label>
       {error && <p className="ory-error" role="alert">{error}</p>}
       {note && <p className="ory-note" role="status">{note}</p>}
 
@@ -221,7 +230,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
             <strong>{personName(friend)}</strong>
             <span className="ory-row">
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => gw.social.inviteHomeVisit(id), `Home invite sent to ${personName(friend)}.`)}>
+                onClick={() => void run(() => gw.social.inviteHomeVisit(id, inviteRole), `Home invite sent to ${personName(friend)} as ${inviteRole}.`)}>
                 Invite home
               </button>
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
@@ -263,7 +272,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
           {invites.map(invite => (
             <div key={invite.invite_id} className="ory-friend-row">
               <strong>{invite.host ? personName(invite.host) : 'A neighbour'}</strong>
-              <small>invited you home</small>
+              <small>invited you home{invite.role ? ` as ${invite.role}` : ''}</small>
               <button
                 type="button" className="ory-btn ory-btn--primary" disabled={busy}
                 onClick={() => {

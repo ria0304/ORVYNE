@@ -73,11 +73,14 @@ export async function reportUser(userId: string, reason = ''): Promise<unknown> 
   })
 }
 
+export type HomeVisitRole = 'visitor' | 'collaborator' | 'moderator'
+
 export interface HomeInviteRow {
   invite_id: string
   host_user_id: string
   invitee_user_id: string
   status: string
+  role?: HomeVisitRole
   expires_at?: string | null
   host?: PublicPerson | null
   invitee?: PublicPerson | null
@@ -87,10 +90,10 @@ export async function listHomeInvites(): Promise<{ incoming: HomeInviteRow[]; ou
   return api('/api/social/home-invites')
 }
 
-export async function inviteHomeVisit(friendId: string): Promise<unknown> {
+export async function inviteHomeVisit(friendId: string, role: HomeVisitRole = 'visitor'): Promise<unknown> {
   return api('/api/social/home-invites', {
     method: 'POST',
-    body: JSON.stringify({ invitee_user_id: friendId }),
+    body: JSON.stringify({ invitee_user_id: friendId, role }),
   })
 }
 

@@ -13,7 +13,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from .. import database
+from .. import database, reputation
 from ..auth import get_current_user
 from ..gateway_helpers import _advance_story_for_activity, _is_admin_user, _require_admin
 from ..presence import core as presence
@@ -247,6 +247,7 @@ def social_my_profile(auth_user_id: str = Depends(get_current_user)) -> Dict[str
             "home_visit_policy": prof.home_visit_policy,
             "interests": prof.interests or [],
         }
+        payload["reputation"] = reputation.reputation_summary(db, auth_user_id)
         return payload
     finally:
         db.close()
@@ -335,6 +336,7 @@ def social_get_user(user_id: str, auth_user_id: str = Depends(get_current_user))
         ).order_by(database.FriendRequest.id.desc()).first()
         pub["friend_request_status"] = fr.status if fr else None
         pub["friend_request_direction"] = ("outgoing" if fr and fr.sender_id == auth_user_id else "incoming") if fr else None
+        pub["reputation"] = reputation.reputation_summary(db, user_id)
         return pub
     finally:
         db.close()

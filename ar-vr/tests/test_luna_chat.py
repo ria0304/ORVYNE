@@ -211,6 +211,7 @@ def test_live_chat_forwards_world_context_and_labels_llm_source(isolated_client,
     assert captured["token"] == "test-token"
     assert captured["payload"]["context"]["room"] == "atelier"
     assert captured["payload"]["context"]["weather"] == "rain"
+    assert "orvyne_world" in captured["payload"]["context"], "the versioned context reaches the model"
 
 
 def test_live_history_proxies_wya_conversation(isolated_client, monkeypatch):
@@ -344,3 +345,18 @@ def test_live_chat_with_existing_memory_does_not_crash_and_sends_real_history(is
         {"role": "user", "content": "earlier question"},
         {"role": "assistant", "content": "earlier answer"},
     ]
+
+
+def test_compact_world_awareness_keeps_only_available_slices():
+    from app.routes.luna import _compact_world_awareness
+
+    ctx = {
+        "world": {"value": {"season": "summer"}, "status": "available"},
+        "wardrobe": {"value": None, "status": "unavailable"},
+        "memory": {"value": {"recent": []}, "status": "empty"},
+    }
+    compact = _compact_world_awareness(ctx, [{"content": "Loves linen", "category": "long_term"}])
+    assert compact == {
+        "world": {"season": "summer"},
+        "remembered": [{"content": "Loves linen", "category": "long_term"}],
+    }

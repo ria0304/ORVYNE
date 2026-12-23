@@ -137,3 +137,26 @@ def test_luna_rejects_unsupported_intent(client, auth_headers):
     })
     assert response.status_code == 400
     assert "conversation" in response.json()["detail"]
+
+
+def test_orvyne_world_context_is_forwarded_to_the_provider(client, auth_headers, monkeypatch):
+    import routers.luna_router as luna_router
+
+    captured = {}
+
+    async def fake_reply(message, wardrobe_items=None, history=None, context=None, strict=False):
+        captured["context"] = context
+        return "ok"
+
+    monkeypatch.setattr(luna_router, "get_llm_reply", fake_reply)
+    response = client.post("/api/luna/chat", headers=auth_headers, json={
+        "message": "hello",
+        "intent": "conversation",
+        "context": {
+            "orvyne_world": {"world": {"season": "summer"}, "remembered": [{"content": "Loves linen"}]},
+            "unknown_key": "dropped",
+        },
+    })
+    assert response.status_code == 200, response.text
+    assert set(captured["context"]) == {"orvyne_world"}
+    assert captured["context"]["orvyne_world"]["world"]["season"] == "summer"

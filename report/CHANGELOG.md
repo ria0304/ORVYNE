@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (boutique business UI)
+
+### What changed
+- **My Boutiques panel** - the Shop drawer now renders a business panel from `GET /api/fashion/boutiques/mine`: owned and partnered boutiques with role, effective revenue share, stock units, revenue, reputation, status and tier perks.
+- **Partner controls** - owners can add/update a partner by user id and share (1-90%) or remove one inline; partners see their share but cannot edit the roster. Share inputs reuse backend validation and refresh the panel after each change.
+- **Typed client surface** - `fashionApi` and `GameGateway` expose `loadMyBoutiques`, `addBoutiquePartner` and `removeBoutiquePartner`; pure share maths lives in `lib/boutiqueBusiness.ts`.
+
+### Verification
+- `npx vitest run src/lib/boutiqueBusiness.test.ts` -> 3 passed.
+- `npx vitest run src/game/runtime/gameRuntime.test.ts` -> 34 passed.
+- `npx tsc --noEmit` passed.
+- `npx eslint` on changed files clean apart from one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (Luna business awareness)
 
 ### What changed

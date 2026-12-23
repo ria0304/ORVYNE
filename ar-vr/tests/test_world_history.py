@@ -410,6 +410,7 @@ def test_concurrent_world_history_writes_converge_without_lost_versions(db_sessi
     """Concurrent history writes (including initial WorldStates creation) must
     all survive via CAS retries without losing a version or crashing on flush."""
     import threading
+    import uuid
     from sqlalchemy.orm import sessionmaker
 
     factory = sessionmaker(autocommit=False, autoflush=False, bind=db_session.get_bind(), future=True)
@@ -475,29 +476,38 @@ def test_restore_world_state_recomputes_replay_on_cas_conflict(db_session, monke
     )
     db_session.commit()
 
-    real_replay = history.replay_snapshot_state
+    from sqlalchemy.orm import sessionmaker
+
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=db_session.get_bind(), future=True)
+    real_ensure = history._ensure_world_state
     calls = {"n": 0}
 
-    def racing_replay(db, uid, state_key="environment"):
+    def racing_ensure(db, uid):
+        row = real_ensure(db, uid)
         calls["n"] += 1
-        res = real_replay(db, uid, state_key)
         if calls["n"] == 1:
-            # Simulate a concurrent gateway bumping version 1 -> 2 and recording
-            # a newer weather change right before our CAS update executes.
-            db.query(database.WorldStates).filter_by(user_id=uid).update({"world_state_version": 2, "weather": "stormy"})
-            db.add(
-                database.WorldStateHistory(
-                    user_id=uid,
-                    change_type="environment",
-                    new_state={"weather": "stormy"},
-                    changed_at=now,
-                    dedupe_key=f"race-{uid}",
+            # Force a CAS conflict in a separate session after `row` (v1) is
+            # loaded, and record a newer history change that must be replayed.
+            other = factory()
+            try:
+                other.query(database.WorldStates).filter_by(user_id=uid).update(
+                    {"world_state_version": 2, "weather": "stormy"}
                 )
-            )
-            db.commit()
-        return res
+                other.add(
+                    database.WorldStateHistory(
+                        user_id=uid,
+                        change_type="environment",
+                        new_state={"weather": "stormy"},
+                        changed_at=now + timedelta(seconds=1),
+                        dedupe_key=f"race-{uid}",
+                    )
+                )
+                other.commit()
+            finally:
+                other.close()
+        return row
 
-    monkeypatch.setattr(history, "replay_snapshot_state", racing_replay)
+    monkeypatch.setattr(history, "_ensure_world_state", racing_ensure)
     result = history.restore_world_state(db_session, user_id, "environment")
     assert result["restored"] is True
     assert result["version"] == 3

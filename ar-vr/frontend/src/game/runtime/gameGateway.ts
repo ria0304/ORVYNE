@@ -108,6 +108,9 @@ export interface GameGateway {
     submitShowLook: typeof fashionApi.submitRunwayLook
     voteShow: typeof fashionApi.voteRunwayShow
     closeShow: typeof fashionApi.closeRunwayShow
+    listMyBoutiques: typeof fashionApi.loadMyBoutiques
+    addBoutiquePartner: typeof fashionApi.addBoutiquePartner
+    removeBoutiquePartner: typeof fashionApi.removeBoutiquePartner
   }
   /** VELARIS jewellery catalogue + workshop generation. */
   velaris: {
@@ -390,6 +393,9 @@ export function createGameGateway(): GameGateway {
       submitShowLook: fashionApi.submitRunwayLook,
       voteShow: fashionApi.voteRunwayShow,
       closeShow: fashionApi.closeRunwayShow,
+      listMyBoutiques: fashionApi.loadMyBoutiques,
+      addBoutiquePartner: fashionApi.addBoutiquePartner,
+      removeBoutiquePartner: fashionApi.removeBoutiquePartner,
     },
     velaris: {
       loadCatalogue: fashionApi.loadVelarisCatalogue,

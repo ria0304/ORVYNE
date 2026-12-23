@@ -330,6 +330,67 @@ export async function shareLook(lookId: string, targetUserId: string, note = '')
   })
 }
 
+export interface BoutiquePartner {
+  user_id: string
+  share_percent: number
+  added_at?: string
+}
+
+/** One player-owned boutique as returned by the business APIs. */
+export interface PlayerBoutique {
+  boutique_id: string
+  owner_id: string
+  name: string
+  status: string
+  stock_units: number
+  revenue: number
+  reputation: number
+  partners: BoutiquePartner[]
+  role: 'owner' | 'partner'
+  share_percent: number
+}
+
+export interface MyBoutiques {
+  user_id: string
+  owned: PlayerBoutique[]
+  partnered: PlayerBoutique[]
+  total: number
+  reputation: {
+    score: number
+    tier: string
+    tier_name: string
+    perks: {
+      wholesale_discount_percent: number
+      premium_supply_access: boolean
+      export_market_access: boolean
+    }
+  }
+}
+
+/** Boutiques you own or partner in, with your effective revenue share. */
+export async function loadMyBoutiques(): Promise<MyBoutiques> {
+  const response = await api<MyBoutiques & { success?: boolean }>('/api/fashion/boutiques/mine')
+  return response
+}
+
+/** Add or update one partner's revenue share (owner only). */
+export async function addBoutiquePartner(boutiqueId: string, userId: string, sharePercent: number): Promise<PlayerBoutique> {
+  const response = await api<{ boutique: PlayerBoutique }>(
+    `/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/partners`,
+    { method: 'POST', body: JSON.stringify({ user_id: userId, share_percent: sharePercent }) },
+  )
+  return response.boutique
+}
+
+/** Remove a partner from a boutique (owner only). */
+export async function removeBoutiquePartner(boutiqueId: string, partnerId: string): Promise<PlayerBoutique> {
+  const response = await api<{ boutique: PlayerBoutique }>(
+    `/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/partners/${encodeURIComponent(partnerId)}`,
+    { method: 'DELETE' },
+  )
+  return response.boutique
+}
+
 export async function loadMallCatalog(): Promise<MallProduct[]> {
   const response = await api<{ items?: MallProduct[] }>('/api/mall/catalog')
   return Array.isArray(response.items) ? response.items : []

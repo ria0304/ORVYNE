@@ -23,7 +23,7 @@ import type { LunaVoiceSettings } from '../luna/lunaVoice'
 import type { AudioSettings } from '../../lib/audioEngine'
 import type { GameSettings } from '../settings'
 import { NAV_ITEMS } from './SideBar'
-import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
+import { BusinessPanel, FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 import { DESTINATION_SITES } from '../world/destinations'
 import { destinationActivityProgress, loadCompletions } from '../../lib/destinationActivities'
 import { CraftingPanel } from './CraftingPanel'
@@ -543,6 +543,7 @@ export function Drawers(props: Props) {
               onBought={() => onFashionChanged?.()}
               onOpenWardrobe={() => onOpen('wardrobe')}
             />
+            <BusinessPanel reloadKey={wardrobeVersion} onChanged={() => onFashionChanged?.()} />
             <InventoryPanel
               onPlaceItem={props.onPlaceInventoryItem}
               ownedItems={props.ownedItems}

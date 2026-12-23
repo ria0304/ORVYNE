@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FashionBrand, FashionCollection, FitReport, MallProduct, RecommendedOutfit, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
+import type { FashionBrand, FashionCollection, FitReport, MallProduct, MyBoutiques, PlayerBoutique, RecommendedOutfit, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
@@ -8,6 +8,7 @@ import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 import { api } from '../../lib/api'
+import { ownerSharePercent, parsePartnerShare, partnerRoleLabel } from '../../lib/boutiqueBusiness'
 
 type Slot = LookItem['slot']
 
@@ -1561,6 +1562,148 @@ export function ShopPanel({
       </div>
       <p className="ory-note">Authored catalogue only — including the priced VELARIS jewellery pieces. Clothing buys land in your WYA wardrobe; jewellery buys land in your wardrobe inventory, ready to wear.</p>
     </div>
+  )
+}
+
+export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onChanged?: () => void }) {
+  const runtime = useGameRuntime()
+  const [data, setData] = useState<MyBoutiques | null>(null)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, { userId: string; share: string }>>({})
+
+  const refresh = () => runtime.gateway.fashion.listMyBoutiques().then(setData)
+
+  useEffect(() => {
+    let active = true
+    runtime.gateway.fashion.listMyBoutiques()
+      .then(next => { if (active) setData(next) })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Your boutiques are unavailable right now.') })
+    return () => { active = false }
+  }, [reloadKey, runtime])
+
+  const draftFor = (boutiqueId: string) => drafts[boutiqueId] ?? { userId: '', share: '10' }
+  const setDraft = (boutiqueId: string, patch: Partial<{ userId: string; share: string }>) => {
+    setDrafts(prev => ({ ...prev, [boutiqueId]: { ...(prev[boutiqueId] ?? { userId: '', share: '10' }), ...patch } }))
+  }
+
+  const addPartner = async (boutique: PlayerBoutique) => {
+    const draft = draftFor(boutique.boutique_id)
+    const userId = draft.userId.trim()
+    const share = parsePartnerShare(draft.share)
+    if (!userId || share === null) {
+      setError('Enter a partner user id and a share between 1 and 90%.')
+      return
+    }
+    setBusyId(boutique.boutique_id)
+    setError('')
+    setNote('')
+    try {
+      await runtime.gateway.fashion.addBoutiquePartner(boutique.boutique_id, userId, share)
+      setNote(`${userId} now earns ${share}% of ${boutique.name}.`)
+      setDrafts(prev => ({ ...prev, [boutique.boutique_id]: { userId: '', share: '10' } }))
+      await refresh()
+      onChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That partner could not be added.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const removePartner = async (boutique: PlayerBoutique, partnerId: string) => {
+    setBusyId(boutique.boutique_id)
+    setError('')
+    setNote('')
+    try {
+      await runtime.gateway.fashion.removeBoutiquePartner(boutique.boutique_id, partnerId)
+      setNote(`${partnerId} no longer shares ${boutique.name}.`)
+      await refresh()
+      onChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That partner could not be removed.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const rows = [...(data?.owned ?? []), ...(data?.partnered ?? [])]
+
+  return (
+    <section className="ory-shop-panel">
+      <h3>My boutiques</h3>
+      <p className="ory-lead">Every rail you own or share. Partners earn their revenue share on each sale; owners keep the remainder and control who joins.</p>
+      {data && (
+        <p className="ory-note">
+          {data.reputation.tier_name} · {data.reputation.score} reputation · {data.reputation.perks.wholesale_discount_percent}% wholesale discount
+          {data.reputation.perks.premium_supply_access ? ' · premium supply unlocked' : ''}
+        </p>
+      )}
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {note && <p className="ory-shop-message" role="status">{note}</p>}
+      {!data && !error && <p className="ory-note">Opening the books…</p>}
+      {data && rows.length === 0 && <p className="ory-note">You do not own or partner in a boutique yet. Open one at a boutique counter to start trading.</p>}
+      <div className="ory-friend-list">
+        {rows.map(boutique => {
+          const partners = boutique.partners ?? []
+          const share = boutique.role === 'owner' ? ownerSharePercent(partners) : boutique.share_percent
+          const draft = draftFor(boutique.boutique_id)
+          return (
+            <article key={boutique.boutique_id} className="ory-friend">
+              <div className="ory-friend-copy">
+                <strong>{boutique.name}</strong>
+                <small>
+                  {partnerRoleLabel(boutique.role)} · {share}% revenue share · {boutique.stock_units} units in stock · ⛁ {boutique.revenue}
+                </small>
+                <p>{boutique.status === 'open' ? 'Open for trading' : 'Closed'} · boutique reputation {boutique.reputation} · {partners.length} partner{partners.length === 1 ? '' : 's'}</p>
+                {partners.length > 0 && (
+                  <div className="ory-chip-row">
+                    {partners.map(partner => (
+                      <span key={partner.user_id} className="ory-chip">
+                        {partner.user_id} · {partner.share_percent}%
+                        {boutique.role === 'owner' && (
+                          <button
+                            type="button" className="ory-btn ory-btn--ghost"
+                            disabled={busyId === boutique.boutique_id}
+                            onClick={() => void removePartner(boutique, partner.user_id)}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {boutique.role === 'owner' && (
+                  <div className="ory-row">
+                    <input
+                      value={draft.userId}
+                      onChange={event => setDraft(boutique.boutique_id, { userId: event.target.value })}
+                      placeholder="Partner user id" maxLength={64}
+                      aria-label={`Partner user id for ${boutique.name}`}
+                    />
+                    <input
+                      value={draft.share}
+                      onChange={event => setDraft(boutique.boutique_id, { share: event.target.value })}
+                      type="number" min={1} max={90}
+                      aria-label={`Partner share percent for ${boutique.name}`}
+                    />
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={busyId === boutique.boutique_id}
+                      onClick={() => void addPartner(boutique)}
+                    >
+                      {busyId === boutique.boutique_id ? 'Saving…' : 'Add partner'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 

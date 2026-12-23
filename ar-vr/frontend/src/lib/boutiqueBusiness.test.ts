@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import { ownerSharePercent, parsePartnerShare, partnerRoleLabel } from './boutiqueBusiness'
+
+describe('boutique business helpers', () => {
+  it('keeps the owner remainder after partner shares', () => {
+    expect(ownerSharePercent([])).toBe(100)
+    expect(ownerSharePercent([{ share_percent: 25 }, { share_percent: 15 }])).toBe(60)
+    expect(ownerSharePercent([{ share_percent: 90 }, { share_percent: 30 }])).toBe(0)
+  })
+
+  it('accepts only partner shares the backend allows', () => {
+    expect(parsePartnerShare('25')).toBe(25)
+    expect(parsePartnerShare('1')).toBe(1)
+    expect(parsePartnerShare('90')).toBe(90)
+    expect(parsePartnerShare('0')).toBeNull()
+    expect(parsePartnerShare('91')).toBeNull()
+    expect(parsePartnerShare('nope')).toBeNull()
+    expect(parsePartnerShare('12.9')).toBe(12)
+  })
+
+  it('labels ownership roles', () => {
+    expect(partnerRoleLabel('owner')).toBe('Owner')
+    expect(partnerRoleLabel('partner')).toBe('Partner')
+    expect(partnerRoleLabel('member')).toBe('Member')
+  })
+})

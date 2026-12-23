@@ -13,6 +13,7 @@ import sqlalchemy
 from app import auth, config, database
 from app.luna.context import build_luna_context
 from app.main import app
+from app.npc import life as npc_life
 from app.npc import runtime as npc_runtime
 from app.presence.core import core as presence
 from fastapi.testclient import TestClient
@@ -96,21 +97,16 @@ def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient)
     assert bob_objs.status_code == 200, bob_objs.text
     assert any(o["object_key"] == "plaza:lamp:1" for o in bob_objs.json().get("objects", []))
 
-    # 3. NPCs: Seed an NPC in central-plaza, run background tick, and interact.
+    # 3. NPCs: Create an NPC at central-plaza, run background tick, and interact.
+    npc_id = f"npc-e2e-{uuid.uuid4().hex[:6]}"
     db = database.get_db_session()
     try:
-        npc_id = f"npc-e2e-{uuid.uuid4().hex[:6]}"
-        db.add(
-            database.NpcLifeState(
-                npc_id=npc_id,
-                name="Sora",
-                archetype="stylist",
-                home_place="central-plaza",
-            )
-        )
+        state = npc_life.load_or_create(db, npc_id, name="Sora", archetype="stylist", home_place="central-plaza")
+        state.simulated_until = 0.0
+        npc_life.save(db, state, commit=True)
         db.add(database.PlayerState(user_id=alice_id, current_room="central-plaza", pos_x=1.0, pos_y=0.0, pos_z=2.0))
         db.commit()
-        tick_res = npc_runtime.run_npc_tick(db, gateway_id="e2e-gw", budget=5)
+        tick_res = npc_runtime.run_npc_tick(db, gateway_id="e2e-gw", now=24.0, budget=5)
         assert tick_res["simulated"] >= 1
     finally:
         db.close()
@@ -127,7 +123,7 @@ def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient)
     supply_resp = e2e_client.post(
         f"/api/fashion/boutiques/{boutique_id}/supply-orders",
         headers=h_alice,
-        json={"sku": "silk-scarf", "quantity": 2},
+        json={"sku": "silk-top", "quantity": 2},
     )
     assert supply_resp.status_code in (200, 201), supply_resp.text
 

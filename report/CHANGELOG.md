@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (body measurements UI)
+
+### What changed
+- **Measurements panel** - the fitting drawer now shows the shared body profile (shape, avatar type, preset, version and every derived measurement) and lets players edit bust, waist and hip in centimetres.
+- **Presets and persistence** - backend body presets can be applied in one tap; edits save through `PUT /api/fashion/body`, so fitting, styling and other body-aware systems read the same profile.
+- **Typed client surface** - `fashionApi`/`GameGateway` expose `loadBodyProfile`, `updateBodyProfile` and `loadBodyPresets`; `lib/bodyMeasurements.ts` validates 40-220 cm inputs and builds sparse patches.
+
+### Verification
+- `npx vitest run src/lib/bodyMeasurements.test.ts` -> 3 passed.
+- `npx tsc --noEmit` passed.
+- `npx eslint` on changed files clean apart from one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (community events and levels)
 
 ### What changed

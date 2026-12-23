@@ -15,11 +15,16 @@ export function SharedRidesSection({ playerPos }: { playerPos?: { x: number; z: 
   const [busyId, setBusyId] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [garage, setGarage] = useState<{ vehicle_id: string; nickname: string; model_type: string; primary_color: string; trim_color: string; is_active: boolean }[]>([])
 
   const refresh = useCallback(async () => {
     try {
-      const rows = await gw.vehicles.listShared()
+      const [rows, myGarage] = await Promise.all([
+        gw.vehicles.listShared(),
+        gw.vehicles.getGarage().catch(() => []),
+      ])
       setVehicles(rows)
+      setGarage(myGarage)
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Shared rides could not be loaded.')
@@ -133,6 +138,38 @@ export function SharedRidesSection({ playerPos }: { playerPos?: { x: number; z: 
           </div>
         )
       })}
+
+      {garage.length > 0 && (
+        <>
+          <h4 className="ory-mission-season">My garage</h4>
+          {garage.map(item => (
+            <div key={item.vehicle_id} className="ory-row">
+              <span>
+                <strong>{item.nickname}</strong> ({item.model_type})
+                {item.is_active ? ' · Active' : ''}
+              </span>
+              <input
+                type="color"
+                value={item.primary_color}
+                aria-label={`Paint colour for ${item.nickname}`}
+                onChange={e => {
+                  const color = e.target.value
+                  void gw.vehicles.customiseVehicle(item.vehicle_id, { primary_color: color }).then(() => refresh())
+                }}
+              />
+              {!item.is_active && (
+                <button
+                  type="button"
+                  className="ory-btn ory-btn--ghost"
+                  onClick={() => void gw.vehicles.customiseVehicle(item.vehicle_id, { is_active: true }).then(() => refresh())}
+                >
+                  Set active
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
     </section>
   )
 }

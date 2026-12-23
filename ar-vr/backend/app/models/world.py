@@ -249,6 +249,27 @@ class UserVehicleSessions(Base):
     )
 
 
+class VehicleGarageItem(Base):
+    """Player-owned vehicle and its customisation in their garage (Phase H)."""
+
+    __tablename__ = "vehicle_garage"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    vehicle_id = Column(String(64), nullable=False, index=True)
+    nickname = Column(String(64), nullable=False, default="Personal Cruiser")
+    model_type = Column(String(32), nullable=False, default="cruiser")
+    primary_color = Column(String(16), nullable=False, default="#38bdf8")
+    trim_color = Column(String(16), nullable=False, default="#0f172a")
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "vehicle_id", name="ux_vehicle_garage_user_vid"),
+    )
+
+
 class DesignCollections(Base):
     """A named, restorable snapshot of one user's personal space."""
 

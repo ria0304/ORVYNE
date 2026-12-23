@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from .. import database, vehicle_rules, vehicle_sessions
 from ..auth import get_current_user
@@ -141,6 +142,125 @@ def shared_vehicles_list(active_only: bool = False, auth_user_id: str = Depends(
     db = database.get_db_session()
     try:
         return vehicle_sessions.list_shared(db, auth_user_id, active_only=active_only)
+    finally:
+        db.close()
+
+
+VEHICLE_MODELS = ("cruiser", "coupe", "scooter", "shuttle")
+
+
+class GarageAcquireBody(BaseModel):
+    vehicle_id: str = Field(..., min_length=2, max_length=64)
+    nickname: str = Field(default="", max_length=64)
+    model_type: str = Field(default="coupe", max_length=32)
+    primary_color: str = Field(default="#38bdf8", max_length=16)
+    trim_color: str = Field(default="#0f172a", max_length=16)
+
+
+class VehicleCustomiseBody(BaseModel):
+    nickname: Optional[str] = Field(default=None, max_length=64)
+    primary_color: Optional[str] = Field(default=None, max_length=16)
+    trim_color: Optional[str] = Field(default=None, max_length=16)
+    is_active: Optional[bool] = None
+
+
+def _garage_payload(row: database.VehicleGarageItem) -> Dict[str, Any]:
+    return {
+        "vehicle_id": row.vehicle_id,
+        "nickname": row.nickname,
+        "model_type": row.model_type,
+        "primary_color": row.primary_color,
+        "trim_color": row.trim_color,
+        "is_active": bool(row.is_active),
+    }
+
+
+def _ensure_default_garage(db: Any, user_id: str) -> None:
+    existing = db.query(database.VehicleGarageItem).filter_by(user_id=user_id, vehicle_id="personal-cruiser").first()
+    if existing is None:
+        db.add(
+            database.VehicleGarageItem(
+                user_id=user_id,
+                vehicle_id="personal-cruiser",
+                nickname="Personal Cruiser",
+                model_type="cruiser",
+                primary_color="#38bdf8",
+                trim_color="#0f172a",
+                is_active=True,
+            )
+        )
+        db.commit()
+
+
+@router.get("/api/vehicles/garage", tags=["world"], summary="List player-owned vehicles and customisations")
+def vehicle_garage_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        _ensure_default_garage(db, auth_user_id)
+        rows = db.query(database.VehicleGarageItem).filter_by(user_id=auth_user_id).order_by(database.VehicleGarageItem.id.asc()).all()
+        return {"vehicles": [_garage_payload(r) for r in rows]}
+    finally:
+        db.close()
+
+
+@router.post("/api/vehicles/garage", status_code=201, tags=["world"], summary="Add a vehicle to your garage")
+def vehicle_garage_acquire(body: GarageAcquireBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        _ensure_default_garage(db, auth_user_id)
+        vid = vehicle_sessions.normalize_vehicle_id(body.vehicle_id)
+        model = (body.model_type or "coupe").strip().lower()
+        if model not in VEHICLE_MODELS:
+            raise HTTPException(status_code=422, detail=f"model_type must be one of: {', '.join(VEHICLE_MODELS)}")
+        existing = db.query(database.VehicleGarageItem).filter_by(user_id=auth_user_id, vehicle_id=vid).first()
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="Vehicle already in your garage")
+        row = database.VehicleGarageItem(
+            user_id=auth_user_id,
+            vehicle_id=vid,
+            nickname=(" ".join(body.nickname.split())[:64]) or vid.replace("-", " ").title(),
+            model_type=model,
+            primary_color=(body.primary_color or "#38bdf8").strip()[:16],
+            trim_color=(body.trim_color or "#0f172a").strip()[:16],
+            is_active=False,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return {"vehicle": _garage_payload(row)}
+    except vehicle_sessions.VehicleError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+    finally:
+        db.close()
+
+
+@router.put("/api/vehicles/{vehicle_id}/customise", tags=["world"], summary="Customise an owned vehicle")
+def vehicle_customise(vehicle_id: str, body: VehicleCustomiseBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        _ensure_default_garage(db, auth_user_id)
+        vid = vehicle_sessions.normalize_vehicle_id(vehicle_id)
+        row = db.query(database.VehicleGarageItem).filter_by(user_id=auth_user_id, vehicle_id=vid).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Vehicle not found in your garage")
+        if body.nickname is not None:
+            clean = " ".join(body.nickname.split())[:64]
+            if clean:
+                row.nickname = clean
+        if body.primary_color is not None:
+            row.primary_color = body.primary_color.strip()[:16] or row.primary_color
+        if body.trim_color is not None:
+            row.trim_color = body.trim_color.strip()[:16] or row.trim_color
+        if body.is_active is True:
+            db.query(database.VehicleGarageItem).filter_by(user_id=auth_user_id).update({"is_active": False})
+            row.is_active = True
+        elif body.is_active is False:
+            row.is_active = False
+        db.commit()
+        db.refresh(row)
+        return {"vehicle": _garage_payload(row)}
+    except vehicle_sessions.VehicleError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
     finally:
         db.close()
 

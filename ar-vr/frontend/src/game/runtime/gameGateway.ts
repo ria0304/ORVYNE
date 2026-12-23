@@ -170,7 +170,7 @@ export interface GameGateway {
     trends: typeof echoesApi.loadEchoTrends
     report: typeof echoesApi.reportEcho
   }
-  /** Personal cruiser driver session + shared world fleet seating. */
+  /** Personal cruiser driver session + shared world fleet seating + garage. */
   vehicles: {
     listShared(activeOnly?: boolean): Promise<VehicleSessionInfo[]>
     getSession(vehicleId?: string): Promise<VehicleSessionInfo | null>
@@ -178,6 +178,11 @@ export interface GameGateway {
       action: 'enter' | 'exit' | 'heartbeat' | 'release',
       snap: { x: number; z: number; yaw: number },
       vehicleId?: string,
+    ): Promise<unknown>
+    getGarage(): Promise<{ vehicle_id: string; nickname: string; model_type: string; primary_color: string; trim_color: string; is_active: boolean }[]>
+    customiseVehicle(
+      vehicleId: string,
+      patch: { nickname?: string; primary_color?: string; trim_color?: string; is_active?: boolean },
     ): Promise<unknown>
   }
   social: {
@@ -497,6 +502,16 @@ export function createGameGateway(): GameGateway {
         return api(`/api/vehicles/${encodeURIComponent(vehicleId)}/session`, {
           method: 'POST',
           body: JSON.stringify({ action, position: [snap.x, 0, snap.z], yaw: snap.yaw }),
+        })
+      },
+      async getGarage() {
+        const raw = await api<{ vehicles?: { vehicle_id: string; nickname: string; model_type: string; primary_color: string; trim_color: string; is_active: boolean }[] }>('/api/vehicles/garage')
+        return raw.vehicles ?? []
+      },
+      customiseVehicle(vehicleId, patch) {
+        return api(`/api/vehicles/${encodeURIComponent(vehicleId)}/customise`, {
+          method: 'PUT',
+          body: JSON.stringify(patch),
         })
       },
     },

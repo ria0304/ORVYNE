@@ -4,6 +4,19 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (boutique wholesale UI)
+
+### What changed
+- **Wholesale in the business panel** - owned boutiques now show the live supply catalogue (cost and tier gate per SKU), a quantity field and recent supply orders. Ordering delivers stock and reports the paid total and reputation discount.
+- **Typed client surface** - `fashionApi`/`GameGateway` expose `loadSupplyCatalogue`, `placeSupplyOrder` and `loadSupplyOrders`; `lib/boutiqueBusiness.ts` validates 1-50 unit quantities.
+
+### Verification
+- `npx tsc --noEmit` passed.
+- `npx vitest run src/lib/boutiqueBusiness.test.ts` -> 4 passed.
+- `npx eslint` on changed files clean apart from one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (NPC business patronage)
 
 ### What changed

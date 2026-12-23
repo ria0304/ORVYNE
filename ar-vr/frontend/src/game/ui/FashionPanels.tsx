@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FitReport, MallProduct, MyBoutiques, PlayerBoutique, RecommendedOutfit, SupplyCatalogueEntry, SupplyOrder, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
+import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FashionStudioState, FitReport, MallProduct, MyBoutiques, PlayerBoutique, ProductionOrder, RecommendedOutfit, SupplyCatalogueEntry, SupplyOrder, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
@@ -1576,14 +1576,28 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
   const [supplyCatalogue, setSupplyCatalogue] = useState<SupplyCatalogueEntry[]>([])
   const [supplyDrafts, setSupplyDrafts] = useState<Record<string, { sku: string; qty: string }>>({})
   const [supplyOrders, setSupplyOrders] = useState<Record<string, SupplyOrder[]>>({})
+  const [studio, setStudio] = useState<FashionStudioState | null>(null)
+  const [orders, setOrders] = useState<ProductionOrder[]>([])
+  const [prodName, setProdName] = useState('')
+  const [studioBusy, setStudioBusy] = useState(false)
 
-  const refresh = () => runtime.gateway.fashion.listMyBoutiques().then(setData)
+  const refresh = () => {
+    void runtime.gateway.fashion.listMyBoutiques().then(setData)
+    void runtime.gateway.fashion.loadFashionStudio().then(setStudio).catch(() => undefined)
+    void runtime.gateway.fashion.listProductionOrders().then(setOrders).catch(() => undefined)
+  }
 
   useEffect(() => {
     let active = true
     runtime.gateway.fashion.listMyBoutiques()
       .then(next => { if (active) setData(next) })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Your boutiques are unavailable right now.') })
+    runtime.gateway.fashion.loadFashionStudio()
+      .then(s => { if (active) setStudio(s) })
+      .catch(() => undefined)
+    runtime.gateway.fashion.listProductionOrders()
+      .then(o => { if (active) setOrders(o) })
+      .catch(() => undefined)
     runtime.gateway.fashion.loadSupplyCatalogue()
       .then(rows => { if (active) setSupplyCatalogue(rows) })
       .catch(() => { if (active) setSupplyCatalogue([]) })
@@ -1748,11 +1762,106 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
                     </button>
                   </div>
                 )}
+                {boutique.role === 'owner' && (
+                  <div>
+                    <h5>Wholesale</h5>
+                    <div className="ory-row">
+                      <select
+                        value={supplyDraftFor(boutique.boutique_id).sku}
+                        onChange={event => setSupplyDraft(boutique.boutique_id, { sku: event.target.value })}
+                        aria-label={`Supply SKU for ${boutique.name}`}
+                      >
+                        {supplyCatalogue.map(entry => (
+                          <option key={entry.sku} value={entry.sku}>
+                            {entry.name} · ⛁{entry.unit_cost}{entry.min_tier ? ` · ${entry.min_tier}+` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        value={supplyDraftFor(boutique.boutique_id).qty}
+                        onChange={event => setSupplyDraft(boutique.boutique_id, { qty: event.target.value })}
+                        type="number" min={1} max={50}
+                        aria-label={`Supply quantity for ${boutique.name}`}
+                      />
+                      <button
+                        type="button" className="ory-btn ory-btn--ghost"
+                        disabled={busyId === boutique.boutique_id || supplyCatalogue.length === 0}
+                        onClick={() => void orderSupply(boutique)}
+                      >
+                        {busyId === boutique.boutique_id ? 'Ordering…' : 'Order stock'}
+                      </button>
+                    </div>
+                    {(supplyOrders[boutique.boutique_id] ?? []).slice(0, 3).map(order => (
+                      <p key={order.order_id} className="ory-note">
+                        {order.name} ×{order.qty} · ⛁{order.total_cost} · {order.status}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             </article>
           )
         })}
       </div>
+
+      {studio && (
+        <div className="ory-studio-box">
+          <h4>Design studio &amp; manufacturing</h4>
+          <p className="ory-note">
+            Level {studio.level} · Capacity {studio.capacity} · Materials:{' '}
+            {Object.entries(studio.materials ?? {}).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}
+          </p>
+          <div className="ory-row">
+            <button
+              type="button" className="ory-btn ory-btn--ghost" disabled={studioBusy}
+              onClick={() => {
+                setStudioBusy(true)
+                void runtime.gateway.fashion.buyStudioMaterial('silk', 5)
+                  .then(() => { setNote('Bought 5 silk bolts.'); refresh(); onChanged?.() })
+                  .catch(err => setError(err instanceof Error ? err.message : 'Could not buy silk.'))
+                  .finally(() => setStudioBusy(false))
+              }}
+            >
+              Buy 5 silk
+            </button>
+            <input
+              type="text" value={prodName} onChange={e => setProdName(e.target.value)}
+              placeholder="New garment run…" aria-label="Production garment name"
+            />
+            <button
+              type="button" className="ory-btn ory-btn--ghost" disabled={studioBusy || prodName.trim().length < 2}
+              onClick={() => {
+                setStudioBusy(true)
+                void runtime.gateway.fashion.startProduction({ item_name: prodName.trim(), category: 'top', quantity: 2 })
+                  .then(ord => { setProdName(''); setNote(`Started production: ${ord.item_name}.`); refresh() })
+                  .catch(err => setError(err instanceof Error ? err.message : 'Could not start production.'))
+                  .finally(() => setStudioBusy(false))
+              }}
+            >
+              Manufacture 2
+            </button>
+          </div>
+          {orders.map(ord => (
+            <div key={ord.order_id} className="ory-row">
+              <span><strong>{ord.item_name}</strong> ×{ord.quantity} · {ord.days_elapsed}/{ord.days_required}d · {ord.status}</span>
+              {ord.status !== 'completed' && (
+                <button
+                  type="button" className="ory-btn ory-btn--ghost" disabled={studioBusy}
+                  onClick={() => {
+                    setStudioBusy(true)
+                    void runtime.gateway.fashion.advanceProduction(ord.order_id, 1)
+                      .then(() => { setNote(`Advanced ${ord.item_name}.`); refresh() })
+                      .catch(err => setError(err instanceof Error ? err.message : 'Could not advance order.'))
+                      .finally(() => setStudioBusy(false))
+                  }}
+                >
+                  Advance 1d
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

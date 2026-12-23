@@ -66,13 +66,14 @@ def _are_friends(db: Session, a: str, b: str) -> bool:
 
 def _shared_activity_ids(db: Session, a: str, b: str) -> Set[str]:
     rows = db.query(database.ActivityEvents).filter(
-        database.ActivityEvents.user_id.in_((a, b)),
+        or_(database.ActivityEvents.user_id == a, database.ActivityEvents.user_id == b),
         database.ActivityEvents.kind == "shared_activity_completed",
     ).all()
     ids: Set[str] = set()
     for row in rows:
         detail = row.detail if isinstance(row.detail, dict) else {}
-        participants = detail.get("participants") if isinstance(detail.get("participants"), list) else []
+        raw_participants = detail.get("participants")
+        participants = raw_participants if isinstance(raw_participants, list) else []
         other = b if row.user_id == a else a
         if other in participants:
             ids.add(str(detail.get("activity_id") or row.event_id))
@@ -170,7 +171,8 @@ def _candidate_ids(db: Session, user_id: str) -> Set[str]:
     ).all()
     for row in activities:
         detail = row.detail if isinstance(row.detail, dict) else {}
-        participants = detail.get("participants") if isinstance(detail.get("participants"), list) else []
+        raw_participants = detail.get("participants")
+        participants = raw_participants if isinstance(raw_participants, list) else []
         for other in participants:
             if isinstance(other, str) and other and other != user_id:
                 ids.add(other)

@@ -213,24 +213,57 @@ class PresenceHub(ActivityMixin):
             return
         self._last_shared_write[player.user_id] = (now, player.scope)
         try:
-            store.update_session(
+            owned = store.update_session(
                 user_id=player.user_id,
                 instance_id=self.instance_id,
                 state=player.payload(),
                 scope=player.scope,
             )
+            if owned is False:
+                # Another gateway took the session over (failover or a second
+                # connection): this process must stop pretending to own it.
+                logger.warning(
+                    "Presence session for %s is owned by another gateway; local state is no longer authoritative",
+                    player.user_id,
+                )
         except Exception:
             logger.warning("Presence update could not be shared", exc_info=True)
 
+    def _prune_remote(self, now: Optional[float] = None) -> None:
+        """Drop mirrored sessions that have not been refreshed within the TTL.
+
+        Mirrors are refreshed by join/update events and by store reads. Without
+        expiry a crashed gateway or a missed ``leave`` leaves a ghost player
+        visible forever.
+        """
+        from .store import SESSION_TTL_SECONDS
+
+        moment = time.time() if now is None else float(now)
+        stale = [
+            uid for uid, entry in list(self._remote.items())
+            if moment - float(entry.get("seen_at") or 0.0) > SESSION_TTL_SECONDS
+        ]
+        for uid in stale:
+            self._remote.pop(uid, None)
+
+    @staticmethod
+    def _is_player_payload(uid: str, player: Any) -> bool:
+        return (
+            isinstance(player, dict)
+            and player.get("user_id") == uid
+            and isinstance(player.get("position"), dict)
+        )
+
     def remote_players(self, scope: str, exclude: Optional[str] = None) -> List[Dict[str, Any]]:
         """Players in this scope owned by other instances (mirrored or read from the store)."""
+        self._prune_remote()
         seen: set[str] = set()
         out: List[Dict[str, Any]] = []
-        for uid, entry in self._remote.items():
+        for uid, entry in list(self._remote.items()):
             if uid == exclude or entry.get("scope") != scope:
                 continue
             player = entry.get("player")
-            if isinstance(player, dict):
+            if self._is_player_payload(uid, player):
                 out.append(dict(player))
                 seen.add(uid)
         store = self._store
@@ -240,10 +273,16 @@ class PresenceHub(ActivityMixin):
                     uid = row.get("user_id")
                     if not isinstance(uid, str) or uid == exclude or uid in seen:
                         continue
+                    # A session owned by this process is a local player, not a
+                    # remote one; mirroring it here made it a ghost after leave.
+                    if uid in self._sockets or row.get("instance_id") == self.instance_id:
+                        continue
                     state = row.get("state")
-                    if isinstance(state, dict) and state.get("user_id") == uid:
+                    if self._is_player_payload(uid, state):
                         out.append(dict(state))
-                        self._remote[uid] = {"scope": scope, "player": dict(state)}
+                        self._remote[uid] = {
+                            "scope": scope, "player": dict(state), "seen_at": time.time(),
+                        }
                         seen.add(uid)
             except Exception:
                 logger.warning("Shared presence sessions could not be listed", exc_info=True)
@@ -458,6 +497,9 @@ class PresenceHub(ActivityMixin):
             self._sockets.pop(user_id, None)
             self._speed_armed.discard(user_id)
             self._last_shared_write.pop(user_id, None)
+            # Drop any mirror of this user too: a stale mirror outlived the
+            # socket and kept showing departed players as remote.
+            self._remote.pop(user_id, None)
             shared_closed = False
             if player is not None and self._store is not None:
                 try:
@@ -750,27 +792,21 @@ class PresenceHub(ActivityMixin):
                     await socket.close(code=4001)
             return
         if kind == "takeover":
-            # Another instance is taking over a user from an unhealthy instance.
-            # The session moves to the new instance; we should release our local
-            # socket and accept the new session state.
+            # Another instance adopted a session from an unhealthy instance.
+            # Only the instance that actually lost the session may release its
+            # socket: closing it everywhere disowned players on healthy
+            # gateways whenever two instances raced to rebalance.
             user_id = payload.get("user_id")
             if not isinstance(user_id, str):
                 return
-            # If we already have this user, gently close their socket so the
-            # new instance can take over.
+            source = payload.get("from_instance")
+            if source != self.instance_id:
+                return
             async with self._lock:
                 socket = self._sockets.get(user_id)
             if socket is not None:
                 with contextlib.suppress(Exception):
                     await socket.close(code=4001)
-            # Update our remote tracking to reflect the new ownership. The
-            # takeover event is published by the instance that adopted the
-            # session, so its origin is the new owner.
-            owner = event.get("origin")
-            if not isinstance(owner, str):
-                return
-            async with self._lock:
-                self._remote[user_id] = {"scope": scope, "player": {"user_id": user_id, "instance_id": owner}}
             return
         if kind == "force_close":
             message = payload.get("message") if isinstance(payload.get("message"), dict) else {}
@@ -832,7 +868,9 @@ class PresenceHub(ActivityMixin):
             player = message.get("player")
             if isinstance(player, dict) and isinstance(player.get("user_id"), str):
                 async with self._lock:
-                    self._remote[player["user_id"]] = {"scope": scope, "player": dict(player)}
+                    self._remote[player["user_id"]] = {
+                        "scope": scope, "player": dict(player), "seen_at": time.time(),
+                    }
         elif kind == "leave":
             user_id = message.get("user_id")
             if isinstance(user_id, str):
@@ -843,11 +881,12 @@ class PresenceHub(ActivityMixin):
     def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
         if scope is None:
             return []
+        self._prune_remote()
         local = [player.payload() for player in self._players.values() if player.scope == scope]
         seen = {item["user_id"] for item in local}
         remote = [
-            dict(entry["player"]) for uid, entry in self._remote.items()
-            if entry.get("scope") == scope and uid not in seen and isinstance(entry.get("player"), dict)
+            dict(entry["player"]) for uid, entry in list(self._remote.items())
+            if entry.get("scope") == scope and uid not in seen and self._is_player_payload(uid, entry.get("player"))
         ]
         return local + remote
 
@@ -880,6 +919,7 @@ class PresenceHub(ActivityMixin):
         return out
 
     def is_online(self, user_id: str) -> bool:
+        self._prune_remote()
         if user_id in self._sockets or user_id in self._remote:
             return True
         store = self._store

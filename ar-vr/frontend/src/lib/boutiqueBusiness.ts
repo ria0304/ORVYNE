@@ -28,3 +28,11 @@ export function parseSupplyQuantity(raw: string): number | null {
   if (!Number.isFinite(value) || value < 1 || value > 50) return null
   return value
 }
+
+
+/** Boutique price multiplier accepted by the backend (0.5x-3x). */
+export function parsePriceMultiplier(raw: string): number | null {
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0.5 || value > 3) return null
+  return Math.round(value * 100) / 100
+}

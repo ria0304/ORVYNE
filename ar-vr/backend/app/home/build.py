@@ -1147,6 +1147,9 @@ def restore_build_revision(
         row.room_functions = dict(snap.get("roomFunctions") or snap.get("room_functions") or {})
         row.room_lighting = dict(snap.get("roomLighting") or snap.get("room_lighting") or {})
         row.palette = list(snap.get("palette") or [])
+        # The snapshot contains the furniture placement; not restoring it made
+        # "restore" silently strip every object from the home.
+        row.furniture = _clean_furniture(snap.get("furniture"))
         row.revision = int(row.revision or 1) + 1
         _record_history(db, owner_id, auth_user_id, row, f"Restored layout from revision {revision}")
         payload = _payload(row)

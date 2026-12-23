@@ -4,6 +4,21 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (NPC business directory UI)
+
+### What changed
+- **Directory endpoint** - `GET /api/npc-life/businesses` lists NPC-owned businesses (owner, kind, reputation, stock, shop ORV wallet, patronage totals, patron count) with text filtering and a bounded scan.
+- **Shop drawer panel** - players browse NPC businesses and support one with 1-500 ORV. Patronage is idempotent, updates the business/relationship server-side, and the list refreshes after each contribution.
+- **Typed client surface** - `npcLifeApi` and `GameGateway` expose `npcBusinesses`/`patronizeNpcBusiness`; `lib/npcBusiness.ts` validates amounts and formats the summary.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_npc_life_routes.py -q` -> 19 passed.
+- `npx tsc --noEmit` passed.
+- `npx vitest run src/lib/npcBusiness.test.ts src/lib/boutiqueBusiness.test.ts src/game/runtime/gameRuntime.test.ts` -> 40 passed.
+- `ruff check` on changed backend and test files clean; ESLint has only one pre-existing hook warning in `WardrobePanel`.
+
+---
+
 ## 2026-12-23 (emergent NPC business partnerships)
 
 ### What changed

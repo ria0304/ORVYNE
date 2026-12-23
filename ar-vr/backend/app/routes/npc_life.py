@@ -215,6 +215,19 @@ def _load(db: Any, npc_id: str) -> Any:
     return npc_life.load_or_create(db, npc_id)
 
 
+@router.get("/api/npc-life/businesses", tags=["npc"], summary="NPC-owned business directory")
+def npc_life_businesses(
+    query: str = "",
+    limit: int = Query(default=50, ge=1, le=100),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"success": True, **npc_player_economy.list_businesses(db, query=query, limit=limit)}
+    finally:
+        db.close()
+
+
 @router.get("/api/npc-life/{npc_id}", tags=["npc"], summary="World-scoped NPC life state")
 def npc_life_state(npc_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()

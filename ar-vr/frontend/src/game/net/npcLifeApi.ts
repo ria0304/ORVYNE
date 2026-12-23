@@ -100,6 +100,53 @@ export interface NpcPresentationSummary {
 
 const BASE = '/api/npc-life'
 
+export interface NpcBusinessRow {
+  npc_id: string
+  npc_name: string
+  archetype: string
+  business_name: string
+  kind: string
+  reputation: number
+  stock: number
+  patronage_total: number
+  patron_count: number
+  orv_wallet_credits: number
+  current_place: string
+}
+
+export interface NpcPatronageOutcome {
+  patronized: boolean
+  replayed: boolean
+  amount: number
+  npc_id: string
+  business: { name: string; kind: string; reputation: number; patronage_total: number }
+  npc_wallet_credits: number
+  relationship?: string | null
+}
+
+/** NPC-owned businesses players can support with ORV patronage. */
+export async function npcBusinesses(query = '', limit = 50): Promise<NpcBusinessRow[]> {
+  const params = new URLSearchParams({ query, limit: String(limit) })
+  const response = await api<{ businesses?: NpcBusinessRow[] }>(`${BASE}/businesses?${params.toString()}`)
+  return response.businesses ?? []
+}
+
+/** Spend ORV at one NPC business; the ledger key makes retries replay-safe. */
+export async function patronizeNpcBusiness(
+  npcId: string,
+  amount: number,
+  idempotencyKey?: string,
+): Promise<NpcPatronageOutcome> {
+  const key = idempotencyKey || (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `patronage-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const response = await api<{ outcome: NpcPatronageOutcome }>(
+    `${BASE}/${encodeURIComponent(npcId)}/business/patronize`,
+    { method: 'POST', body: JSON.stringify({ amount, idempotency_key: key }) },
+  )
+  return response.outcome
+}
+
 export async function npcLifeState(npcId: string): Promise<{ success: boolean; npc: NpcLifeState }> {
   return api(`${BASE}/${encodeURIComponent(npcId)}`)
 }

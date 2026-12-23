@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FashionStudioState, FitReport, MallProduct, MyBoutiques, PlayerBoutique, ProductionOrder, RecommendedOutfit, SupplyCatalogueEntry, SupplyOrder, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
@@ -8,8 +8,10 @@ import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 import { api } from '../../lib/api'
-import { ownerSharePercent, parsePartnerShare, parseSupplyQuantity, partnerRoleLabel } from '../../lib/boutiqueBusiness'
+import type { NpcBusinessRow } from '../net/npcLifeApi'
+import { ownerSharePercent, parsePartnerShare, parsePriceMultiplier, parseSupplyQuantity, partnerRoleLabel } from '../../lib/boutiqueBusiness'
 import { measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
+import { npcBusinessSubtitle, parsePatronageAmount } from '../../lib/npcBusiness'
 
 type Slot = LookItem['slot']
 
@@ -1576,6 +1578,8 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
   const [supplyCatalogue, setSupplyCatalogue] = useState<SupplyCatalogueEntry[]>([])
   const [supplyDrafts, setSupplyDrafts] = useState<Record<string, { sku: string; qty: string }>>({})
   const [supplyOrders, setSupplyOrders] = useState<Record<string, SupplyOrder[]>>({})
+  const [pricingDrafts, setPricingDrafts] = useState<Record<string, { multiplier: string; open: string; close: string }>>({})
+  const [staffDrafts, setStaffDrafts] = useState<Record<string, { name: string; role: string; salary: string }>>({})
   const [studio, setStudio] = useState<FashionStudioState | null>(null)
   const [orders, setOrders] = useState<ProductionOrder[]>([])
   const [prodName, setProdName] = useState('')
@@ -1687,6 +1691,68 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
       onChanged?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That supply order could not be placed.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const pricingFor = (boutique: PlayerBoutique) => pricingDrafts[boutique.boutique_id]
+    ?? {
+      multiplier: String(boutique.price_multiplier ?? 1),
+      open: String(boutique.hours?.open ?? 9),
+      close: String(boutique.hours?.close ?? 20),
+    }
+  const setPricingDraft = (boutiqueId: string, patch: Partial<{ multiplier: string; open: string; close: string }>) => {
+    setPricingDrafts(prev => ({ ...prev, [boutiqueId]: { ...(prev[boutiqueId] ?? { multiplier: '1', open: '9', close: '20' }), ...patch } }))
+  }
+
+  const savePricing = async (boutique: PlayerBoutique) => {
+    const draft = pricingFor(boutique)
+    const multiplier = parsePriceMultiplier(draft.multiplier)
+    const open = Math.trunc(Number(draft.open))
+    const close = Math.trunc(Number(draft.close))
+    if (multiplier === null || !Number.isFinite(open) || !Number.isFinite(close) || open < 0 || open > 23 || close < 1 || close > 24) {
+      setError('Enter a price multiplier from 0.5 to 3 and opening hours (open 0–23, close 1–24).')
+      return
+    }
+    setBusyId(boutique.boutique_id)
+    setError('')
+    setNote('')
+    try {
+      await runtime.gateway.fashion.setBoutiquePricing(boutique.boutique_id, multiplier, { open, close })
+      setNote(`${boutique.name}: prices ×${multiplier}, open ${open}:00–${close}:00.`)
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Those boutique settings could not be saved.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const staffFor = (boutiqueId: string) => staffDrafts[boutiqueId] ?? { name: '', role: 'assistant', salary: '40' }
+  const setStaffDraft = (boutiqueId: string, patch: Partial<{ name: string; role: string; salary: string }>) => {
+    setStaffDrafts(prev => ({ ...prev, [boutiqueId]: { ...(prev[boutiqueId] ?? { name: '', role: 'assistant', salary: '40' }), ...patch } }))
+  }
+
+  const hireStaff = async (boutique: PlayerBoutique) => {
+    const draft = staffFor(boutique.boutique_id)
+    const salary = Math.max(0, Math.trunc(Number(draft.salary)))
+    if (!draft.name.trim() || !Number.isFinite(salary)) {
+      setError('Enter a staff name and a daily salary.')
+      return
+    }
+    setBusyId(boutique.boutique_id)
+    setError('')
+    setNote('')
+    try {
+      const result = await runtime.gateway.fashion.hireBoutiqueStaff(boutique.boutique_id, {
+        name: draft.name.trim(), role: draft.role, salary,
+      })
+      setNote(`${result.employee.name} joined ${boutique.name} as ${result.employee.role}.`)
+      setStaffDraft(boutique.boutique_id, { name: '' })
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That staff member could not be hired.')
     } finally {
       setBusyId(null)
     }
@@ -1862,6 +1928,82 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
           ))}
         </div>
       )}
+    </section>
+  )
+}
+
+export function NpcBusinessPanel({ onChanged }: { onChanged?: () => void }) {
+  const runtime = useGameRuntime()
+  const [rows, setRows] = useState<NpcBusinessRow[]>([])
+  const [amounts, setAmounts] = useState<Record<string, string>>({})
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+
+  const load = useCallback(() => runtime.gateway.npcLife.listBusinesses()
+    .then(setRows)
+    .catch(err => setError(err instanceof Error ? err.message : 'Neighbour businesses are unavailable right now.')), [runtime])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const support = async (row: NpcBusinessRow) => {
+    const amount = parsePatronageAmount(amounts[row.npc_id] ?? '25')
+    if (amount === null) {
+      setError('Enter 1–500 ORV to support a business.')
+      return
+    }
+    setBusyId(row.npc_id)
+    setError('')
+    setNote('')
+    try {
+      const outcome = await runtime.gateway.npcLife.patronizeBusiness(row.npc_id, amount)
+      setNote(outcome.replayed
+        ? `That ${amount} ORV support was already recorded for ${row.business_name}.`
+        : `Supported ${row.business_name} with ${amount} ORV. ${row.npc_name} will remember it.`)
+      await load()
+      onChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That support could not be completed.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <section className="ory-shop-panel">
+      <h3>Neighbours' businesses</h3>
+      <p className="ory-lead">Support an NPC-run shop with ORV. The credits stay in that shop's wallet, and the owner remembers who helped.</p>
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {note && <p className="ory-shop-message" role="status">{note}</p>}
+      {!rows.length && !error && <p className="ory-note">No NPC businesses are open right now.</p>}
+      <div className="ory-friend-list">
+        {rows.map(row => (
+          <article key={row.npc_id} className="ory-friend">
+            <div className="ory-friend-copy">
+              <strong>{row.business_name}</strong>
+              <small>{npcBusinessSubtitle(row)}</small>
+              <p>⛁ {row.orv_wallet_credits} in the shop wallet · {row.patron_count} patron{row.patron_count === 1 ? '' : 's'} · {row.patronage_total} ORV supported</p>
+              <div className="ory-row">
+                <input
+                  type="number" min={1} max={500}
+                  value={amounts[row.npc_id] ?? '25'}
+                  onChange={event => setAmounts(current => ({ ...current, [row.npc_id]: event.target.value }))}
+                  aria-label={`Support amount for ${row.business_name}`}
+                />
+                <button
+                  type="button" className="ory-btn ory-btn--ghost"
+                  disabled={busyId === row.npc_id}
+                  onClick={() => void support(row)}
+                >
+                  {busyId === row.npc_id ? 'Supporting…' : 'Support shop'}
+                </button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
     </section>
   )
 }

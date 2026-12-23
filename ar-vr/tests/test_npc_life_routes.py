@@ -327,3 +327,20 @@ def test_business_patronage_moves_orv_and_replays(isolated_client):
         headers=headers,
     )
     assert invalid.status_code == 422
+
+
+def test_business_directory_lists_and_filters(isolated_client):
+    headers = auth_headers("directory-player")
+    opened = isolated_client.post(
+        "/api/npc-life/juno/society/business",
+        json={"action": "open", "name": "Juno's Window", "kind": "boutique", "capital": 10.0, "day": 2, "hour": 10},
+        headers=headers,
+    )
+    assert opened.status_code == 200, opened.text
+    listed = isolated_client.get("/api/npc-life/businesses", headers=headers)
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()["businesses"]
+    assert any(row["npc_id"] == "juno" and row["business_name"] == "Juno's Window" for row in rows)
+    filtered = isolated_client.get("/api/npc-life/businesses?query=window", headers=headers).json()["businesses"]
+    assert [row["npc_id"] for row in filtered] == ["juno"]
+    assert isolated_client.get("/api/npc-life/businesses?query=nothing-matches", headers=headers).json()["businesses"] == []

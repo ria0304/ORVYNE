@@ -1502,6 +1502,86 @@
         "title": "CommunityPostBody",
         "type": "object"
       },
+      "CommunityProjectContributeBody": {
+        "properties": {
+          "points": {
+            "default": 10,
+            "maximum": 250.0,
+            "minimum": 1.0,
+            "title": "Points",
+            "type": "integer"
+          }
+        },
+        "title": "CommunityProjectContributeBody",
+        "type": "object"
+      },
+      "CommunityProjectCreateBody": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "goal_points": {
+            "default": 100,
+            "maximum": 10000.0,
+            "minimum": 10.0,
+            "title": "Goal Points",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CommunityProjectCreateBody",
+        "type": "object"
+      },
+      "CommunityProposalCreateBody": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "default": "rule",
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CommunityProposalCreateBody",
+        "type": "object"
+      },
+      "CommunityProposalVoteBody": {
+        "properties": {
+          "vote": {
+            "title": "Vote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vote"
+        ],
+        "title": "CommunityProposalVoteBody",
+        "type": "object"
+      },
       "CommunityRoleBody": {
         "additionalProperties": false,
         "properties": {
@@ -3081,6 +3161,45 @@
           "furniture_type"
         ],
         "title": "FurnitureSaveBody",
+        "type": "object"
+      },
+      "GarageAcquireBody": {
+        "properties": {
+          "model_type": {
+            "default": "coupe",
+            "maxLength": 32,
+            "title": "Model Type",
+            "type": "string"
+          },
+          "nickname": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Nickname",
+            "type": "string"
+          },
+          "primary_color": {
+            "default": "#38bdf8",
+            "maxLength": 16,
+            "title": "Primary Color",
+            "type": "string"
+          },
+          "trim_color": {
+            "default": "#0f172a",
+            "maxLength": 16,
+            "title": "Trim Color",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id"
+        ],
+        "title": "GarageAcquireBody",
         "type": "object"
       },
       "GarmentWearBody": {
@@ -7218,6 +7337,59 @@
           "z"
         ],
         "title": "Vec3",
+        "type": "object"
+      },
+      "VehicleCustomiseBody": {
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "primary_color": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Color"
+          },
+          "trim_color": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trim Color"
+          }
+        },
+        "title": "VehicleCustomiseBody",
         "type": "object"
       },
       "VehicleSessionBody": {
@@ -12353,6 +12525,412 @@
           }
         ],
         "summary": "Community level and activity progress",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/projects": {
+      "get": {
+        "operationId": "communities_projects_api_communities__community_id__projects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Projects Api Communities  Community Id  Projects Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List collaborative community projects",
+        "tags": [
+          "communities"
+        ]
+      },
+      "post": {
+        "operationId": "communities_create_project_api_communities__community_id__projects_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityProjectCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Create Project Api Communities  Community Id  Projects Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Start a collaborative community project",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/projects/{project_id}/contribute": {
+      "post": {
+        "operationId": "communities_contribute_project_api_communities__community_id__projects__project_id__contribute_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityProjectContributeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Contribute Project Api Communities  Community Id  Projects  Project Id  Contribute Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Contribute to a community project",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/proposals": {
+      "get": {
+        "operationId": "communities_proposals_api_communities__community_id__proposals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Proposals Api Communities  Community Id  Proposals Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List community governance proposals",
+        "tags": [
+          "communities"
+        ]
+      },
+      "post": {
+        "operationId": "communities_create_proposal_api_communities__community_id__proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityProposalCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Create Proposal Api Communities  Community Id  Proposals Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create a governance proposal",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/proposals/{proposal_id}/resolve": {
+      "post": {
+        "operationId": "communities_resolve_proposal_api_communities__community_id__proposals__proposal_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Resolve Proposal Api Communities  Community Id  Proposals  Proposal Id  Resolve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Resolve a governance proposal (owner/moderator)",
+        "tags": [
+          "communities"
+        ]
+      }
+    },
+    "/api/communities/{community_id}/proposals/{proposal_id}/vote": {
+      "post": {
+        "operationId": "communities_vote_proposal_api_communities__community_id__proposals__proposal_id__vote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "community_id",
+            "required": true,
+            "schema": {
+              "title": "Community Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityProposalVoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Communities Vote Proposal Api Communities  Community Id  Proposals  Proposal Id  Vote Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Vote on a governance proposal",
         "tags": [
           "communities"
         ]
@@ -36072,6 +36650,68 @@
         ]
       }
     },
+    "/api/npc-life/businesses": {
+      "get": {
+        "operationId": "npc_life_businesses_api_npc_life_businesses_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Npc Life Businesses Api Npc Life Businesses Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "NPC-owned business directory",
+        "tags": [
+          "npc"
+        ]
+      }
+    },
     "/api/npc-life/group-converse": {
       "post": {
         "operationId": "npc_life_group_converse_api_npc_life_group_converse_post",
@@ -43027,6 +43667,139 @@
           }
         ],
         "summary": "List shared world vehicles and their occupants",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/vehicles/garage": {
+      "get": {
+        "operationId": "vehicle_garage_list_api_vehicles_garage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Vehicle Garage List Api Vehicles Garage Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List player-owned vehicles and customisations",
+        "tags": [
+          "world"
+        ]
+      },
+      "post": {
+        "operationId": "vehicle_garage_acquire_api_vehicles_garage_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GarageAcquireBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Vehicle Garage Acquire Api Vehicles Garage Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Add a vehicle to your garage",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/vehicles/{vehicle_id}/customise": {
+      "put": {
+        "operationId": "vehicle_customise_api_vehicles__vehicle_id__customise_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleCustomiseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Vehicle Customise Api Vehicles  Vehicle Id  Customise Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Customise an owned vehicle",
         "tags": [
           "world"
         ]

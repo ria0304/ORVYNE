@@ -658,3 +658,67 @@ def test_revoking_one_device_session_does_not_close_the_other(client):
         _close(ws_one)
         if ws_two is not None:
             _close(ws_two)
+
+
+# ── Remote mirror hygiene (cross-gateway ghosts) ─────────────────────
+
+def _mirror_player(uid: str) -> dict:
+    return {
+        "user_id": uid,
+        "display_name": "Neighbour",
+        "position": {"x": 1.0, "y": 0.0, "z": 2.0},
+        "yaw": 0.0,
+        "room": "plaza",
+    }
+
+
+def test_remote_mirror_entries_expire_after_the_session_ttl():
+    from app.presence.store import SESSION_TTL_SECONDS
+
+    hub = presence.PresenceHub(instance_id="gateway-a")
+    hub._remote["ghost"] = {
+        "scope": "mall",
+        "player": _mirror_player("ghost"),
+        "seen_at": time.time() - SESSION_TTL_SECONDS - 5,
+    }
+    hub._remote["fresh"] = {
+        "scope": "mall",
+        "player": _mirror_player("fresh"),
+        "seen_at": time.time(),
+    }
+    hub._prune_remote()
+    assert "ghost" not in hub._remote
+    assert "fresh" in hub._remote
+
+
+def test_remote_players_never_mirrors_local_sessions():
+    class _Store:
+        def list_sessions(self, scope):
+            return [
+                {"user_id": "alice", "instance_id": "gateway-a", "scope": scope, "state": _mirror_player("alice")},
+                {"user_id": "bob", "instance_id": "gateway-b", "scope": scope, "state": _mirror_player("bob")},
+            ]
+
+    hub = presence.PresenceHub(instance_id="gateway-a", store=_Store())
+    hub._sockets["alice"] = object()
+    players = hub.remote_players("mall")
+    assert [player["user_id"] for player in players] == ["bob"]
+    # The local player must not have been parked in the remote mirror.
+    assert "alice" not in hub._remote
+
+
+def test_leave_drops_the_user_from_the_remote_mirror():
+    import asyncio
+
+    hub = presence.PresenceHub(instance_id="gateway-a")
+    hub._players["alice"] = presence.PresencePlayer(user_id="alice")
+    hub._sockets["alice"] = object()
+    hub._remote["alice"] = {
+        "scope": "mall",
+        "player": _mirror_player("alice"),
+        "seen_at": time.time(),
+    }
+    removed, scope, shared_closed = asyncio.run(hub.leave("alice"))
+    assert removed is True
+    assert shared_closed is False
+    assert "alice" not in hub._remote

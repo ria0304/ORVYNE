@@ -941,8 +941,18 @@ def social_active_home_visits(auth_user_id: str = Depends(get_current_user)) -> 
             database.HomeVisitSession.status == "active",
             (database.HomeVisitSession.host_user_id == auth_user_id) | (database.HomeVisitSession.visitor_user_id == auth_user_id),
         ).order_by(database.HomeVisitSession.id.desc()).limit(50).all()
+        from datetime import datetime, timezone
+
+        now = datetime.now(timezone.utc)
         out = []
         for r in rows:
+            expires_at = getattr(r, "expires_at", None)
+            if expires_at is not None:
+                aware = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=timezone.utc)
+                # Expired rows keep status="active"; listing them as active
+                # visits let stale sessions look live to the UI.
+                if aware < now:
+                    continue
             other_id = r.visitor_user_id if r.host_user_id == auth_user_id else r.host_user_id
             out.append({
                 "session_id": r.session_id, "invite_id": r.invite_id,

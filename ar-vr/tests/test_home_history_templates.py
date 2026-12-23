@@ -72,3 +72,35 @@ def test_home_templates_list_save_and_apply():
 
     listed2 = client.get("/api/game/home/templates", headers=hdrs).json()
     assert any(t["template_id"] == tpl_id for t in listed2["templates"])
+
+
+def test_restore_brings_back_furniture_placement():
+    client = TestClient(app)
+    hdrs = _headers("builder_hist_furniture")
+
+    initial = client.get("/api/game/home/build", headers=hdrs).json()
+    placed = client.put(
+        "/api/game/home/build",
+        headers=hdrs,
+        json={
+            "base_revision": initial["revision"],
+            "furniture": [
+                {"id": "sofa-a", "kind": "sofa", "room_id": "living", "x": 2.0, "z": 1.5, "color": "#8d3f3a"}
+            ],
+        },
+    )
+    assert placed.status_code == 200, placed.text
+    rev_with_sofa = placed.json()["revision"]
+    assert len(placed.json()["furniture"]) == 1
+
+    cleared = client.put(
+        "/api/game/home/build",
+        headers=hdrs,
+        json={"base_revision": rev_with_sofa, "furniture": []},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["furniture"] == []
+
+    restored = client.post(f"/api/game/home/build/restore/{rev_with_sofa}", headers=hdrs)
+    assert restored.status_code == 200, restored.text
+    assert [item["kind"] for item in restored.json()["furniture"]] == ["sofa"]

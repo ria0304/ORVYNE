@@ -225,16 +225,19 @@ def stock_boutique(
     if not cleaned_item:
         raise FashionSystemError(422, "Choose an item to stock.")
     amount = bounded_int(qty, 1, 1, 99)
-    if cleaned_item.startswith(INVENTORY_PREFIXES):
-        if cleaned_item.startswith("supply:"):
-            raise FashionSystemError(422, "Wholesale supply items arrive through a supply order.")
-        if not inventory_service.owns(db, user_id, cleaned_item):
-            raise FashionSystemError(409, "You must own an item before you can sell it.")
-        # Move the pieces into boutique escrow at stocking time so the shelf
-        # can never advertise more units than the owner actually holds.
-        if not inventory_service.debit(db, user_id, cleaned_item, amount):
-            db.rollback()
-            raise FashionSystemError(409, "You do not own enough of that piece to stock it.")
+    if cleaned_item.startswith("supply:"):
+        raise FashionSystemError(422, "Wholesale supply items arrive through a supply order.")
+    if not cleaned_item.startswith(INVENTORY_PREFIXES):
+        # A sale only delivers inventory for known item ids, so an unknown id
+        # would take the buyer's credits and give nothing back ("ghost" stock).
+        raise FashionSystemError(422, "Only items from your inventory can be stocked for sale.")
+    if not inventory_service.owns(db, user_id, cleaned_item):
+        raise FashionSystemError(409, "You must own an item before you can sell it.")
+    # Move the pieces into boutique escrow at stocking time so the shelf
+    # can never advertise more units than the owner actually holds.
+    if not inventory_service.debit(db, user_id, cleaned_item, amount):
+        db.rollback()
+        raise FashionSystemError(409, "You do not own enough of that piece to stock it.")
     stock = list(row.stock or [])
     updated_stock: List[Dict[str, Any]] = []
     found = False
@@ -342,6 +345,11 @@ def boutique_sale(
     if entry is None:
         db.rollback()
         raise FashionSystemError(404, "That piece is not in stock.")
+    if not cleaned_item.startswith(INVENTORY_PREFIXES):
+        # Legacy shelves may still hold ids that cannot be delivered; never
+        # take credits for them.
+        db.rollback()
+        raise FashionSystemError(409, "That piece is no longer available.")
     amount = bounded_int(qty, 1, 1, int(entry.get("qty", 0)))
     if amount < 1:
         db.rollback()
@@ -410,7 +418,16 @@ def npc_purchase(
     transaction. The NPC does not get a player inventory projection; callers
     record the goods on the NPC business instead.
     """
-    row = _boutique_row(db, boutique_id)
+    # Lock the shelf row so two NPC shoppers cannot sell the same unit twice on
+    # PostgreSQL (SQLite serialises writers at the database level).
+    row = (
+        db.query(database.FashionBoutique)
+        .filter_by(boutique_id=clean_text(boutique_id, 64))
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        raise FashionSystemError(404, "Boutique not found")
     if row.status != "open":
         raise FashionSystemError(409, "That boutique is closed.")
     if row.owner_id == buyer_id or _is_partner(row, buyer_id):
@@ -420,6 +437,8 @@ def npc_purchase(
     entry = next((item for item in stock if item.get("item_id") == cleaned_item), None)
     if entry is None:
         raise FashionSystemError(404, "That piece is not in stock.")
+    if not cleaned_item.startswith(INVENTORY_PREFIXES):
+        raise FashionSystemError(409, "That piece is no longer available.")
     amount = bounded_int(qty, 1, 1, int(entry.get("qty", 0)))
     if amount < 1:
         raise FashionSystemError(409, "That piece is sold out.")
@@ -435,32 +454,42 @@ def npc_purchase(
 
     token = clean_text(idempotency_token, 60) or uuid.uuid4().hex
     base_key = f"npc-boutique:{row.boutique_id}:{cleaned_item}:{buyer_id}:{token}"[:96]
-    results = []
-    for payout in payouts:
-        results.append(mall.transfer_credits(
-            db, sender_id=buyer_id, receiver_id=payout["user_id"], amount=int(payout["amount"]),
-            kind="npc_boutique_purchase",
-            description=f"NPC stock purchase at {row.name}: {entry.get('name')}"[:255],
-            idempotency_key=f"{base_key}:{payout['user_id']}", commit=False,
-        ))
-    replayed = [bool(result.get("replayed")) for result in results]
-    if any(replayed):
-        if all(replayed):
-            return {"replayed": True, "boutique": _boutique_payload(row), "paid": price, "payouts": payouts}
-        raise FashionSystemError(409, "NPC purchase replay was inconsistent.")
+    # Savepoint: a failure part-way through the payouts must not leave credits
+    # moved without the matching stock decrement (the caller commits later).
+    savepoint = db.begin_nested()
+    try:
+        results = []
+        for payout in payouts:
+            results.append(mall.transfer_credits(
+                db, sender_id=buyer_id, receiver_id=payout["user_id"], amount=int(payout["amount"]),
+                kind="npc_boutique_purchase",
+                description=f"NPC stock purchase at {row.name}: {entry.get('name')}"[:255],
+                idempotency_key=f"{base_key}:{payout['user_id']}", commit=False,
+            ))
+        replayed = [bool(result.get("replayed")) for result in results]
+        if any(replayed):
+            if all(replayed):
+                savepoint.rollback()
+                return {"replayed": True, "boutique": _boutique_payload(row), "paid": price, "payouts": payouts}
+            raise FashionSystemError(409, "NPC purchase replay was inconsistent.")
 
-    remaining_qty = int(entry.get("qty", 0)) - amount
-    row.stock = [
-        {**item, "qty": remaining_qty} if item is entry else dict(item)
-        for item in stock
-        if not (item is entry and remaining_qty <= 0)
-    ]
-    row.revenue = int(row.revenue or 0) + price
-    row.reputation = int(row.reputation or 0) + 1
-    db.add(database.FashionBoutiqueSale(
-        boutique_id=row.boutique_id, buyer_id=buyer_id, item_id=cleaned_item,
-        name=entry.get("name", ""), price=price, qty=amount, payouts=payouts,
-    ))
+        remaining_qty = int(entry.get("qty", 0)) - amount
+        row.stock = [
+            {**item, "qty": remaining_qty} if item is entry else dict(item)
+            for item in stock
+            if not (item is entry and remaining_qty <= 0)
+        ]
+        row.revenue = int(row.revenue or 0) + price
+        row.reputation = int(row.reputation or 0) + 1
+        db.add(database.FashionBoutiqueSale(
+            boutique_id=row.boutique_id, buyer_id=buyer_id, item_id=cleaned_item,
+            name=entry.get("name", ""), price=price, qty=amount, payouts=payouts,
+        ))
+    except Exception:
+        savepoint.rollback()
+        raise
+    else:
+        savepoint.commit()
     if commit:
         db.commit()
         db.refresh(row)
@@ -526,6 +555,7 @@ def place_supply_order(
     *,
     sku: Any,
     qty: Any = 1,
+    idempotency_key: Any = "",
 ) -> Dict[str, Any]:
     row = _boutique_row(db, boutique_id)
     if row.owner_id != user_id:
@@ -552,16 +582,22 @@ def place_supply_order(
     existing = next((item for item in stock if item.get("item_id") == entry["item_id"]), None)
     if existing is None and len(stock) >= 200:
         raise FashionSystemError(409, "The boutique stock list is full.")
+    cleaned_key = clean_text(idempotency_key, 96)
     try:
-        mall.apply_credit_delta(
+        charge = mall.apply_credit_delta(
             db, user_id, amount=-total_cost, kind="fashion_wholesale",
             description=f"Wholesale stock for {row.name}: {amount} x {entry['name']}",
-            idempotency_key=f"fashion-supply:{boutique_id}:{uuid.uuid4().hex}",
+            # A client-supplied key makes a retried request replay instead of
+            # charging and delivering the order twice.
+            idempotency_key=f"fashion-supply:{boutique_id}:{cleaned_key or uuid.uuid4().hex}",
             commit=False,
         )
     except mall.MallError as exc:
         db.rollback()
         raise FashionSystemError(exc.status_code, exc.detail) from exc
+    if charge.get("replayed"):
+        db.rollback()
+        return {"replayed": True, "boutique": _boutique_payload(row), "charged": 0}
     updated_stock: List[Dict[str, Any]] = []
     found = False
     for item in stock:

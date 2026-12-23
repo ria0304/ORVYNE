@@ -685,16 +685,22 @@ def simulate(
         hours = (now - t) * 24.0
         apply_activity_effects(state, "idle", hours)
         decay_emotions(state, hours)
-        whole_days = int((now - t) // 1.0)
-        if whole_days > 0:
+        # Days whose daily hook has not run yet. Counted on whole-day
+        # boundaries, because ``t`` lands a hair past an integer after the
+        # hourly steps (72 * 1/24 > 3.0) and a plain ``(now - t) // 1`` would
+        # skip the first missed day.
+        end_day = day_of(now)
+        base_day = day_of(t)
+        missed_days = max(0, end_day - base_day)
+        if missed_days > 0:
             # One aggregate decay instead of one call per missed day: the
             # drift is linear in ``days_since`` and this bounds the work for
             # arbitrarily long absences.
-            decay_relationships(state, t, days_since=float(whole_days))
+            decay_relationships(state, t, days_since=float(missed_days))
             if daily_hook is not None:
-                hook_days = min(whole_days, MAX_FAST_FORWARD_DAILY_HOOKS)
-                for offset in range(whole_days - hook_days, whole_days):
-                    daily_hook(state, t + offset + 1.0)
+                hook_days = min(missed_days, MAX_FAST_FORWARD_DAILY_HOOKS)
+                for day in range(end_day - hook_days + 1, end_day + 1):
+                    daily_hook(state, float(day))
         t = now
 
     decay_memories(state, now)

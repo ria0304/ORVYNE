@@ -527,19 +527,9 @@ export function reducePresence(
     return filtered
   }
   if (mtype === 'reconnect') {
-    // Reconnect recovery: restore the player from the known snapshot.
-    // The message should contain a full player snapshot.
-    const player = normalizePresencePlayer(message.player)
-    if (!player) return players
-    const index = players.findIndex((existing) => existing.userId === player.userId)
-    if (index !== -1) {
-      const next = [...players]
-      next[index] = player
-      return next
-    }
-    if (players.length < MAX_PLAYERS) {
-      return [...players, player]
-    }
+    // The server sends this to the reconnecting client about *itself* (the
+    // resumed self snapshot); the following `welcome` rebuilds the peer list.
+    // Treating it as a remote player made the player see a clone of themself.
     return players
   }
   return players

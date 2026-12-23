@@ -376,6 +376,14 @@ export interface BoutiquePartner {
 }
 
 /** One player-owned boutique as returned by the business APIs. */
+export interface BoutiqueStaff {
+  employee_id: string
+  name: string
+  role: string
+  salary: number
+  hired_at?: string
+}
+
 export interface PlayerBoutique {
   boutique_id: string
   owner_id: string
@@ -387,6 +395,10 @@ export interface PlayerBoutique {
   partners: BoutiquePartner[]
   role: 'owner' | 'partner'
   share_percent: number
+  price_multiplier?: number
+  hours?: Record<string, number>
+  employees?: BoutiqueStaff[]
+  rent_due?: number
 }
 
 export interface SupplyCatalogueEntry {
@@ -426,6 +438,30 @@ export interface SupplyOrderResult {
 }
 
 /** Wholesale catalogue for player boutiques (tier-gated SKUs are marked). */
+/** Update a boutique's price multiplier and opening hours (owner/partner). */
+export async function setBoutiquePricing(
+  boutiqueId: string,
+  multiplier: number,
+  hours?: { open: number; close: number },
+): Promise<PlayerBoutique> {
+  const response = await api<{ boutique: PlayerBoutique }>(
+    `/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/pricing`,
+    { method: 'PATCH', body: JSON.stringify({ multiplier, hours }) },
+  )
+  return response.boutique
+}
+
+/** Hire one staff member for a boutique (owner/partner). */
+export async function hireBoutiqueStaff(
+  boutiqueId: string,
+  input: { name: string; role?: string; salary?: number },
+): Promise<{ boutique: PlayerBoutique; employee: BoutiqueStaff }> {
+  return api<{ boutique: PlayerBoutique; employee: BoutiqueStaff }>(
+    `/api/fashion/boutiques/${encodeURIComponent(boutiqueId)}/staff`,
+    { method: 'POST', body: JSON.stringify(input) },
+  )
+}
+
 export async function loadSupplyCatalogue(): Promise<SupplyCatalogueEntry[]> {
   const response = await api<{ catalogue?: SupplyCatalogueEntry[] }>('/api/fashion/supply-catalogue')
   return Array.isArray(response.catalogue) ? response.catalogue : []

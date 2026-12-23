@@ -12,9 +12,9 @@
 | Frontend unit tests | Green | Vitest: **1199 passed in 151 files** |
 | Frontend types + build | Green | `tsc --noEmit` passed; `npm run build` passed (chunk size warnings) |
 | Python lint + types | Green | `ruff check ..` clean repo-wide; `mypy` clean (267 source files) |
-| OpenAPI contract | Green | `scripts/export_openapi.py` produced **699 paths / 785 ops**; contract file regenerated |
+| OpenAPI contract | Green | `scripts/export_openapi.py` produced **707 paths / 796 ops**; contract file regenerated |
 | Creation likes | Green | New `POST /api/creations/{creation_id}/like`, idempotent per user, self-like rejected (400), unauthorized access (403); tests in `tests/test_creation_studio.py` (16 passed) |
-| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (699 paths / 785 ops) |
+| Gateway liveness/readiness probes | Green | New `/livez` and `/readyz` routes (database-only readiness); OpenAPI updated (707 paths / 796 ops) |
 | Destination-local clock | Green | Destination registry supplies timezone offsets; local time shifts per destination instead of always using the global clock; `tests/test_game_clock.py` 5 passed |
 | World history dedupe | Green | Retry-safe `world_state_history.dedupe_key` (migration `0023_world_history_dedupe`); `tests/test_world_history.py` 11 passed |
 | Snapshot recovery | Green | `GET /api/world/recovery` + `POST /api/world/recovery/restore` replay valid snapshots and history with CAS restore; now also recovers the active world event, not just environment fields; corrupt snapshots skipped/pruned; `tests/test_world_history.py` (17) + `test_world_history_routes.py` (5) = 22 passed |
@@ -25,6 +25,7 @@
 | NPC business patronage | Green | Players spend ORV at NPC-owned businesses; credits move to the NPC mall wallet, business reputation/patronage and owner relationship update, idempotent replay; `tests/test_npc_life_routes.py` 18 passed |
 | NPC business shopping loop | Green | Funded NPC business owners buy stock from player boutiques in the daily sweep, lease-guarded once per day, with owner/partner payouts and business stock/history updates; `tests/test_npc_player_economy.py` + NPC/fashion regression suites 74 passed |
 | NPC emergent partnerships | Green | Mutually warm NPC business owners are paired into formal partnerships during the daily sweep under dual leases; `tests/test_npc_society.py` + NPC player-economy/runtime suites 91 passed |
+| NPC business directory UI | Green (unit/type/lint) | Shop drawer lists NPC businesses with reputation, stock, wallet and patronage totals and supports 1–500 ORV patronage via typed gateway methods; `tests/test_npc_life_routes.py` 19 passed, `npcBusiness.test.ts` 2 passed, `tsc --noEmit` passed |
 | Home co-building presence | Green | Live cursor/selection co-editing for a home build (`/api/game/home/build/collab/*`), host/collaborator permission checks; `tests/test_home_collab.py` 4 passed |
 | Social reputation | Green | New `/api/social/reputation` endpoints (leaderboard, me, by user); leaderboard uses bounded grouped queries; tiers expose economic perks; `tests/test_reputation.py` 5 passed |
 | Reputation economy perks | Green | Boutique wholesale catalogue gates premium SKUs by reputation tier and applies tier wholesale discounts; `tests/test_fashion_industry.py` 21 passed |

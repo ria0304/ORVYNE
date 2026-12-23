@@ -117,6 +117,48 @@ def patronize_business(
     }
 
 
+def list_businesses(
+    db: Any,
+    *,
+    query: str = "",
+    limit: int = 50,
+    scan_limit: int = NPC_SHOPPING_SCAN_LIMIT,
+) -> Dict[str, Any]:
+    """Public directory of NPC-owned businesses for player patronage."""
+    needle = " ".join(str(query or "").lower().split())[:80]
+    states = (
+        db.query(database.NpcLifeState)
+        .order_by(database.NpcLifeState.simulated_until.desc())
+        .limit(max(1, int(scan_limit)))
+        .all()
+    )
+    rows = []
+    for state in states:
+        business = _business(state)
+        if not business:
+            continue
+        text = f"{state.npc_id} {state.name} {business.get('name')} {business.get('kind')}".lower()
+        if needle and needle not in text:
+            continue
+        wallet = db.query(database.MallWallets).filter_by(user_id=str(state.npc_id)).first()
+        rows.append({
+            "npc_id": str(state.npc_id),
+            "npc_name": state.name,
+            "archetype": state.archetype,
+            "business_name": business.get("name"),
+            "kind": business.get("kind"),
+            "reputation": float(business.get("reputation", 0.5)),
+            "stock": int(business.get("stock", 0)),
+            "patronage_total": float(business.get("patronage_total", 0.0)),
+            "patron_count": len(business.get("patrons") or []),
+            "orv_wallet_credits": int(wallet.credits or 0) if wallet is not None else 0,
+            "current_place": state.current_place,
+        })
+    rows.sort(key=lambda row: (-row["reputation"], row["business_name"] or "", row["npc_id"]))
+    bounded = max(1, min(int(limit or 50), 100))
+    return {"businesses": rows[:bounded], "total": len(rows)}
+
+
 def _buy_one(
     db: Any,
     state: Any,
@@ -237,4 +279,7 @@ def shop_local_boutiques(
     return {"purchased": purchased, "skipped": skipped, "count": len(purchased)}
 
 
-__all__ = ["MAX_NPC_SHOPPING_CREDITS", "MAX_PATRONAGE_CREDITS", "patronize_business", "shop_local_boutiques"]
+__all__ = [
+    "MAX_NPC_SHOPPING_CREDITS", "MAX_PATRONAGE_CREDITS", "list_businesses",
+    "patronize_business", "shop_local_boutiques",
+]

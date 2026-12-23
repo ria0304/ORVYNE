@@ -725,7 +725,7 @@ def my_boutiques(auth_user_id: str = Depends(get_current_user), db=Depends(_db))
 
 
 @router.get("/boutiques/{boutique_id}", summary="One boutique")
-def get_boutique(boutique_id: str, db=Depends(_db)) -> Dict[str, Any]:
+def get_boutique(boutique_id: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, "boutique": fashion_industry.get_boutique(db, boutique_id)}
 
 
@@ -748,6 +748,7 @@ def place_supply_order(boutique_id: str, body: FashionBody, auth_user_id: str = 
     data = _data(body)
     return {"success": True, **fashion_industry.place_supply_order(
         db, auth_user_id, boutique_id, sku=data.get("sku"), qty=data.get("qty", 1),
+        idempotency_key=data.get("idempotency_key"),
     )}
 
 
@@ -783,7 +784,7 @@ def boutique_sale(boutique_id: str, body: FashionBody, auth_user_id: str = Depen
 
 
 @router.get("/boutiques/{boutique_id}/report", summary="Sales and profit report")
-def boutique_report(boutique_id: str, db=Depends(_db)) -> Dict[str, Any]:
+def boutique_report(boutique_id: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     return {"success": True, **fashion_industry.boutique_report(db, boutique_id)}
 
 

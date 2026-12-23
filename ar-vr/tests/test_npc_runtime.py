@@ -451,3 +451,37 @@ def test_background_tick_advances_npc_society_and_business(db_session):
     business = (advanced.career or {}).get("business") or {}
     assert business
     assert float(business.get("revenue_total", 0.0)) > 0.0
+
+
+# ── Shared game clock ────────────────────────────────────────────────
+
+def test_world_game_time_follows_the_shared_clock_not_the_epoch(db_session):
+    from datetime import datetime, timedelta, timezone
+
+    from app import database
+
+    assert npc_runtime.world_game_time(db_session) == 0.0
+    row = database.WorldStates(user_id="clock-owner")
+    row.game_clock_anchor_at = datetime.now(timezone.utc) - timedelta(seconds=240 * 5 + 84)
+    db_session.add(row)
+    db_session.commit()
+
+    moment = npc_runtime.world_game_time(db_session)
+    # 5 game days, not ~20,000 (the epoch expressed in days).
+    assert 5.0 <= moment < 6.0
+
+
+def test_background_tick_defaults_to_game_time_for_simulation(db_session):
+    from datetime import datetime, timedelta, timezone
+
+    from app import database
+
+    row = database.WorldStates(user_id="clock-owner")
+    row.game_clock_anchor_at = datetime.now(timezone.utc) - timedelta(seconds=240 * 3 + 84)
+    db_session.add(row)
+    _npc(db_session, "clocked")
+    db_session.commit()
+
+    outcome = npc_runtime.run_npc_tick(db_session, "gateway-a", budget=4)
+    assert 3.0 <= outcome["now"] < 4.0
+    assert npc_life.load_or_create(db_session, "clocked").simulated_until == round(outcome["now"], 5)

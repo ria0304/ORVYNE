@@ -117,3 +117,34 @@ def test_accepted_invite_grants_access(db_session):
     db_session.commit()
     assert validate_presence_access(visitor, f"home:{host}", db_session) is True
     assert validate_presence_access("stranger", f"home:{host}", db_session) is False
+
+def test_takeover_only_releases_the_socket_on_the_source_gateway():
+    import asyncio
+
+    from app.presence.core import PresenceHub
+
+    class _Socket:
+        def __init__(self) -> None:
+            self.closed: list[int] = []
+
+        async def close(self, code: int = 1000) -> None:
+            self.closed.append(code)
+
+    event = {
+        "kind": "takeover",
+        "origin": "gw-c",
+        "scope": SCOPE,
+        "payload": {"from_instance": "gw-a", "user_id": "alice"},
+    }
+
+    async def scenario(instance_id: str) -> list[int]:
+        hub = PresenceHub(instance_id=instance_id)
+        sock = _Socket()
+        hub._sockets["alice"] = sock
+        await hub.deliver_remote(dict(event))
+        return sock.closed
+
+    # The instance that lost the session releases its socket...
+    assert asyncio.run(scenario("gw-a")) == [4001]
+    # ...but a healthy instance holding a live socket must not be disowned.
+    assert asyncio.run(scenario("gw-b")) == []

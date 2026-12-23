@@ -80,6 +80,15 @@ export class VehicleController {
       this.player.pitch = 0
       this.deps.setAvatarVisible(false)
       this.deps.onDrivingChange?.(true)
+    } else if (this.driving) {
+      // The authoritative session says the cruiser is parked (another device
+      // parked it, or the server swept a stale session): step out instead of
+      // trusting the device-local resume save.
+      this.driving = false
+      this.autopilotOn = false
+      this.vehicle.speed = 0
+      this.deps.onDrivingChange?.(false)
+      this.deps.setAvatarVisible(true)
     }
   }
 

@@ -19,6 +19,7 @@ import * as fashionApi from '../net/fashionApi'
 import * as inventoryApi from '../net/inventoryApi'
 import * as homeApi from '../net/homeApi'
 import * as socialApi from '../net/socialApi'
+import * as npcLifeApi from '../net/npcLifeApi'
 import * as eventsApi from '../net/eventsApi'
 import * as styleApi from '../net/styleApi'
 import * as worldObjectsApi from '../net/worldObjectsApi'
@@ -123,6 +124,8 @@ export interface GameGateway {
     startProduction: typeof fashionApi.startProduction
     advanceProduction: typeof fashionApi.advanceProduction
     loadSupplyOrders: typeof fashionApi.loadSupplyOrders
+    setBoutiquePricing: typeof fashionApi.setBoutiquePricing
+    hireBoutiqueStaff: typeof fashionApi.hireBoutiqueStaff
   }
   /** VELARIS jewellery catalogue + workshop generation. */
   velaris: {
@@ -258,6 +261,11 @@ export interface GameGateway {
     claimRooftopSecret: typeof socialApi.claimRooftopSecret
     dailyClaim: typeof socialApi.dailyClaim
     weeklyClaim: typeof socialApi.weeklyClaim
+  }
+  /** Persistent NPC businesses players can visit and support. */
+  npcLife: {
+    listBusinesses: typeof npcLifeApi.npcBusinesses
+    patronizeBusiness: typeof npcLifeApi.patronizeNpcBusiness
   }
   events: {
     listInvitations: typeof eventsApi.listInvitations
@@ -446,6 +454,8 @@ export function createGameGateway(): GameGateway {
       startProduction: fashionApi.startProduction,
       advanceProduction: fashionApi.advanceProduction,
       loadSupplyOrders: fashionApi.loadSupplyOrders,
+      setBoutiquePricing: fashionApi.setBoutiquePricing,
+      hireBoutiqueStaff: fashionApi.hireBoutiqueStaff,
     },
     velaris: {
       loadCatalogue: fashionApi.loadVelarisCatalogue,
@@ -588,6 +598,10 @@ export function createGameGateway(): GameGateway {
       claimRooftopSecret: socialApi.claimRooftopSecret,
       dailyClaim: socialApi.dailyClaim,
       weeklyClaim: socialApi.weeklyClaim,
+    },
+    npcLife: {
+      listBusinesses: npcLifeApi.npcBusinesses,
+      patronizeBusiness: npcLifeApi.patronizeNpcBusiness,
     },
     events: {
       listInvitations: eventsApi.listInvitations,

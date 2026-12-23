@@ -44,6 +44,11 @@ class WorldTickLoop:
         game_now = npc_runtime.world_game_time(db)
         game_hour = int(game_now * 24.0)
         game_day = int(game_now)
+        # Park vehicles whose driver stopped heartbeating (tab closed, gateway
+        # crashed). Idempotent and cheap: only unparked rows are considered.
+        from .. import vehicle_sessions
+
+        parked_vehicles = vehicle_sessions.sweep_stale(db)
         npc_job = jw.submit_job(
             db,
             job_type=npc_runtime.NPC_TICK_JOB,
@@ -63,6 +68,7 @@ class WorldTickLoop:
             "game_time": round(game_now, 6),
             "npc_job": npc_job.get("job_id"),
             "world_job": world_job.get("job_id"),
+            "parked_vehicles": parked_vehicles,
         }
         return self.last_outcome
 

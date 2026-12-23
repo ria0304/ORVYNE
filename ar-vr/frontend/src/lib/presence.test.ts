@@ -194,6 +194,11 @@ describe('reducePresence', () => {
     expect(reducePresence(current, { type: 'leave', user_id: 'missing' })).toBe(current)
     expect(reducePresence(current, { type: 'update', player: null })).toBe(current)
   })
+
+  it('does not clone the player from the reconnect self snapshot', () => {
+    const current = [player('a')]
+    expect(reducePresence(current, { type: 'reconnect', player: player('me') })).toBe(current)
+  })
 })
 
 describe('social presence', () => {

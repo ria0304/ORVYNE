@@ -706,3 +706,49 @@ def test_shared_boutique_ownership_splits_sales_and_allows_partner_operations(db
     transferred = industry.transfer_boutique(db, "owner", boutique_id, "partner")
     assert transferred["owner_id"] == "partner"
     assert all(entry["user_id"] != "partner" for entry in transferred["partners"])
+
+
+def test_boutique_rejects_ghost_stock_that_could_never_be_delivered(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    seed_wallet(db, "buyer", 500)
+    boutique = industry.open_boutique(db, "owner", name="Ghost Rail")
+    boutique_id = boutique["boutique_id"]
+
+    # Unknown ids used to be accepted, took the buyer's credits and delivered
+    # no inventory at all.
+    with pytest.raises(FashionSystemError):
+        industry.stock_boutique(db, "owner", boutique_id, item_id="not-an-inventory-id", price=50)
+    with pytest.raises(FashionSystemError):
+        industry.stock_boutique(db, "owner", boutique_id, item_id="supply:silk-top", price=50)
+    assert industry.get_boutique(db, boutique_id)["stock_units"] == 0
+
+
+def test_boutique_sale_refuses_legacy_ghost_stock(db_session):
+    db = db_session
+    make_account(db, "buyer")
+    seed_wallet(db, "buyer", 500)
+    boutique = industry.open_boutique(db, "owner", name="Legacy Rail")
+    boutique_id = boutique["boutique_id"]
+    row = db.query(database.FashionBoutique).filter_by(boutique_id=boutique_id).one()
+    row.stock = [{"item_id": "legacy-ghost", "name": "Ghost", "price": 10, "qty": 1}]
+    db.commit()
+
+    buyer_before = mall.get_wallet(db, "buyer")["credits"]
+    with pytest.raises(FashionSystemError):
+        industry.boutique_sale(db, "buyer", boutique_id, "legacy-ghost")
+    assert mall.get_wallet(db, "buyer")["credits"] == buyer_before
+
+
+def test_supply_order_idempotency_replays_without_double_charge(db_session):
+    db = db_session
+    seed_wallet(db, "owner", 500)
+    boutique = industry.open_boutique(db, "owner", name="Retry House")
+    boutique_id = boutique["boutique_id"]
+
+    first = industry.place_supply_order(db, "owner", boutique_id, sku="silk-top", qty=1, idempotency_key="retry-1")
+    after_first = mall.get_wallet(db, "owner")["credits"]
+    replay = industry.place_supply_order(db, "owner", boutique_id, sku="silk-top", qty=1, idempotency_key="retry-1")
+    assert replay["replayed"] is True
+    assert mall.get_wallet(db, "owner")["credits"] == after_first
+    assert industry.get_boutique(db, boutique_id)["stock_units"] == first["boutique"]["stock_units"]

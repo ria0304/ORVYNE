@@ -178,3 +178,29 @@ def test_visitor_put_never_writes_host_home(client: TestClient):
     assert "evil" not in {item["id"] for item in host_view["furniture"]}
     own_view = client.get("/api/game/home/build", headers=headers(visitor)).json()
     assert own_view["wallColors"]["living"] == "#000001"
+
+
+def test_expired_visit_sessions_are_not_listed_as_active(client: TestClient):
+    from datetime import datetime, timedelta, timezone
+
+    host, guest = "expiry-host", "expiry-guest"
+    _profile(client, host)
+    _profile(client, guest)
+    _decorate(client, host)
+    _befriend(client, host, guest)
+    inv = client.post("/api/social/home-invites", headers=headers(host), json={"invitee_user_id": guest}).json()
+    invite_id = inv["invite"]["invite_id"] if "invite" in inv else inv["invite_id"]
+    acc = client.post("/api/social/home-invites/accept", headers=headers(guest), json={"invite_id": invite_id})
+    assert acc.status_code == 200, acc.text
+    session_id = acc.json()["session_id"]
+
+    db = database.get_db_session()
+    try:
+        row = db.query(database.HomeVisitSession).filter_by(session_id=session_id).one()
+        row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        db.commit()
+    finally:
+        db.close()
+
+    listed = client.get("/api/social/home-visits/active", headers=headers(host)).json()["sessions"]
+    assert all(session["session_id"] != session_id for session in listed)

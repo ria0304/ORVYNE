@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ownerSharePercent, parsePartnerShare, parseSupplyQuantity, partnerRoleLabel } from './boutiqueBusiness'
+import { ownerSharePercent, parsePartnerShare, parsePriceMultiplier, parseSupplyQuantity, partnerRoleLabel } from './boutiqueBusiness'
 
 describe('boutique business helpers', () => {
   it('keeps the owner remainder after partner shares', () => {
@@ -24,6 +24,16 @@ describe('boutique business helpers', () => {
     expect(parseSupplyQuantity('0')).toBeNull()
     expect(parseSupplyQuantity('51')).toBeNull()
     expect(parseSupplyQuantity('many')).toBeNull()
+  })
+
+  it('bounds boutique price multipliers', () => {
+    expect(parsePriceMultiplier('1')).toBe(1)
+    expect(parsePriceMultiplier('0.5')).toBe(0.5)
+    expect(parsePriceMultiplier('3')).toBe(3)
+    expect(parsePriceMultiplier('1.234')).toBe(1.23)
+    expect(parsePriceMultiplier('0.49')).toBeNull()
+    expect(parsePriceMultiplier('3.01')).toBeNull()
+    expect(parsePriceMultiplier('free')).toBeNull()
   })
 
   it('labels ownership roles', () => {

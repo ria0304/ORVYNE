@@ -642,7 +642,7 @@ def test_boutique_stock_sale_report_and_ownership(client: TestClient):
     assert sale["paid"] == 100
     assert sale["boutique"]["stock_units"] == 0
 
-    report = client.get(f"/api/fashion/boutiques/{boutique_id}/report").json()
+    report = client.get(f"/api/fashion/boutiques/{boutique_id}/report", headers=buyer).json()
     assert report["units_sold"] == 1
     assert report["revenue"] == 100
 
@@ -684,7 +684,7 @@ def test_boutique_partner_api_shares_revenue_and_enforces_owner_controls(client:
         {"user_id": "shared-owner", "amount": 60},
         {"user_id": "shared-partner", "amount": 40},
     ]
-    detail = client.get(f"/api/fashion/boutiques/{boutique_id}").json()["boutique"]
+    detail = client.get(f"/api/fashion/boutiques/{boutique_id}", headers=buyer).json()["boutique"]
     assert detail["partners"][0]["user_id"] == "shared-partner"
 
     removed = client.delete(f"/api/fashion/boutiques/{boutique_id}/partners/shared-partner", headers=owner)

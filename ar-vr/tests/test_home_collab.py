@@ -138,3 +138,34 @@ def test_invalid_cursor_and_selection_are_rejected(client: TestClient):
     bad_selection = client.post("/api/game/home/build/collab/heartbeat", headers=headers(host),
                                 json={"selection": ["ok", ""]})
     assert bad_selection.status_code == 422
+
+
+def test_cursor_presence_is_shared_through_the_store_and_expires(client: TestClient):
+    import time
+
+    from app import database
+
+    host = "collab-shared-host"
+    _profile(client, host)
+    joined = client.post("/api/game/home/build/collab/join", headers=headers(host),
+                         json={"cursor": {"x": 3, "z": 2}, "selection": ["lamp-1"]})
+    assert joined.status_code == 200, joined.text
+
+    # Presence is not process memory: it is a shared activity row that any
+    # gateway can read.
+    db = database.get_db_session()
+    try:
+        row = db.query(database.PresenceActivities).filter_by(kind="home_collab").one()
+        assert row.participants[host]["cursor"] == {"x": 3.0, "z": 2.0}
+        participants = dict(row.participants)
+        participants[host] = {
+            **participants[host],
+            "updated_at": time.time() - home_collab.SESSION_TTL_SECONDS - 1,
+        }
+        row.participants = participants
+        db.commit()
+    finally:
+        db.close()
+
+    editors = client.get(f"/api/game/home/build/collab/editors?host_user_id={host}", headers=headers(host)).json()
+    assert editors["active_editors"] == []

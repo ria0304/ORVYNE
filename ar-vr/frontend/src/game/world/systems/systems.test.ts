@@ -166,6 +166,25 @@ describe('vehicle + player controllers', () => {
     expect(posts.map(p => p.action)).toContain('release')
   })
 
+  it('VehicleController steps out when the server reports the cruiser parked', () => {
+    const scene = new THREE.Scene()
+    const player = createPlayer(new THREE.Vector3(0, 0, 8))
+    const visibility: boolean[] = []
+    const changes: boolean[] = []
+    const vehicle = new VehicleController(scene, new THREE.Vector3(2, 0, 8), player, {
+      setAvatarVisible: v => visibility.push(v),
+      onDrivingChange: d => changes.push(d),
+    })
+    vehicle.hydrateFromServer({ parked: false, position: [7, 0, -3], yaw: 0.7 })
+    expect(vehicle.driving).toBe(true)
+    // Another device parked it (or the server swept a stale session).
+    vehicle.hydrateFromServer({ parked: true, position: [7, 0, -3], yaw: 0.7 })
+    expect(vehicle.driving).toBe(false)
+    expect(changes).toEqual([true, false])
+    expect(visibility.at(-1)).toBe(true)
+    vehicle.dispose()
+  })
+
   it('PlayerController sits, reports, and stands back up offset from the seat', () => {
     const scene = new THREE.Scene()
     const reported: ({ x: number; z: number; label: string } | null)[] = []

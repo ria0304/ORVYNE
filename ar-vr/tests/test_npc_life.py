@@ -731,3 +731,19 @@ def test_relationship_milestones_record_kind_transitions_once(db_session):
     network = npc_life.social_network(npc)
     person = next(row for row in network["people"] if row["id"] == "orin")
     assert person["milestones"][-1]["kind"] == "enemy"
+
+
+def test_decade_long_absence_is_bounded_and_reaches_the_present(db_session):
+    npc = _npc(db_session)
+    hook_days = []
+
+    def hook(state, day):
+        hook_days.append(float(day))
+
+    outcome = npc_life.simulate(npc, now=3650.0, max_steps=10, daily_hook=hook)
+    assert outcome["fast_forwarded"] is True
+    assert npc.simulated_until == 3650.0
+    # One hook per missed day would be thousands of calls; the bound keeps
+    # the work constant while still settling the most recent days.
+    assert 0 < len(hook_days) <= npc_life.MAX_FAST_FORWARD_DAILY_HOOKS
+    assert hook_days[-1] == 3650.0

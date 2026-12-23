@@ -434,9 +434,23 @@ class DatabasePresenceStore(PresenceStore):
             )
             rebalanced: List[Dict[str, Any]] = []
             for row in rows:
-                row.instance_id = target
-                row.heartbeat_epoch = current
-                db.add(row)
+                # Compare-and-set on the source instance: two healthy gateways
+                # racing to rebalance the same dead instance must not both move
+                # the row (the second move would overwrite a live takeover).
+                moved = (
+                    db.query(database.PresenceSessions)
+                    .filter(
+                        database.PresenceSessions.session_id == row.session_id,
+                        database.PresenceSessions.instance_id == source_instance_id,
+                        database.PresenceSessions.closed_epoch.is_(None),
+                    )
+                    .update(
+                        {"instance_id": target, "heartbeat_epoch": current},
+                        synchronize_session=False,
+                    )
+                )
+                if not moved:
+                    continue
                 rebalanced.append({
                     "session_id": row.session_id,
                     "user_id": row.user_id,

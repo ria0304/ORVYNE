@@ -2,9 +2,11 @@
 
 Ephemeral editing presence keyed by the host whose home is being built:
 who is in the session, where their cursor is in the 10x8 plan and which
-room/furniture ids they have selected. Presence is intentionally in-memory
-and short-lived; the home document itself stays in HomeBuildState with its
-base-revision conflict check.
+room/furniture ids they have selected. Presence is short-lived but shared:
+it is published through the same presence store as world presence (database
+by default, Redis when configured), so editors connected to different
+gateway processes see each other. The home document itself stays in
+HomeBuildState with its base-revision conflict check.
 
 Only the host and active ``collaborator`` visit-session guests may join.
 Revoking the visit removes the ability to join or heartbeat.
@@ -12,6 +14,7 @@ Revoking the visit removes the ability to join or heartbeat.
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -23,6 +26,8 @@ from sqlalchemy.orm import Session
 from .. import database, home_access
 from ..auth import get_current_user
 from . import build as home_build
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/home/build", tags=["home-build"])
 
@@ -79,24 +84,41 @@ def _selection(value: Any) -> List[str]:
     return cleaned
 
 
-class _Sessions:
-    def __init__(self) -> None:
-        # host_user_id -> user_id -> presence
-        self.members: Dict[str, Dict[str, Dict[str, Any]]] = {}
+_STORE: Any = None
 
-    def _entry(self, host_user_id: str, user_id: str) -> Dict[str, Any]:
-        members = self.members.setdefault(host_user_id, {})
-        if user_id not in members:
-            members[user_id] = {
-                "user_id": user_id,
-                "label": user_id,
-                "cursor": None,
-                "selection": [],
-                "color": _color(user_id),
-                "joined_at": time.time(),
-                "updated_at": time.time(),
-            }
-        return members[user_id]
+
+def _presence_store() -> Any:
+    """Shared presence transport (database by default, Redis when configured)."""
+    global _STORE
+    if _STORE is None:
+        from ..presence.store import create_presence_store
+
+        _STORE = create_presence_store()
+    return _STORE
+
+
+class _Sessions:
+    """Co-build presence stored in the shared presence store.
+
+    Each editor owns one presence-activity row (scope ``home-collab:<host>``)
+    whose participants map holds their cursor and selection. Because the rows
+    live in the shared store, an editor on gateway A is visible to an editor on
+    gateway B; TTL filtering keeps crashed editors from lingering.
+    """
+
+    KIND = "home_collab"
+
+    @staticmethod
+    def _store() -> Any:
+        return _presence_store()
+
+    @staticmethod
+    def _scope(host_user_id: str) -> str:
+        return f"home-collab:{host_user_id}"
+
+    @classmethod
+    def _activity_id(cls, host_user_id: str, user_id: str) -> str:
+        return f"{cls._scope(host_user_id)}:{user_id}"
 
     def heartbeat(
         self,
@@ -107,7 +129,20 @@ class _Sessions:
         cursor: Optional[Dict[str, Any]] = None,
         selection: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        entry = self._entry(host_user_id, user_id)
+        store = self._store()
+        activity_id = self._activity_id(host_user_id, user_id)
+        previous = store.get_activity(activity_id) or {}
+        participants = dict(previous.get("participants") or {})
+        entry = dict(participants.get(user_id) or {})
+        if not entry:
+            entry = {
+                "user_id": user_id,
+                "label": user_id,
+                "cursor": None,
+                "selection": [],
+                "color": _color(user_id),
+                "joined_at": time.time(),
+            }
         if label is not None:
             entry["label"] = _clean(label, MAX_LABEL) or user_id
         if cursor is not None:
@@ -115,43 +150,74 @@ class _Sessions:
         if selection is not None:
             entry["selection"] = _selection(selection)
         entry["updated_at"] = time.time()
+        participants[user_id] = entry
+        _ISSUED.add(activity_id)
+        store.upsert_activity({
+            "activity_id": activity_id,
+            "kind": self.KIND,
+            "scope": self._scope(host_user_id),
+            "host_user_id": host_user_id,
+            "state": "active",
+            "participants": participants,
+            "created_epoch": float(previous.get("created_epoch") or time.time()),
+        })
         return self.peers(host_user_id, user_id)
 
     def leave(self, host_user_id: str, user_id: str) -> None:
-        members = self.members.get(host_user_id, {})
-        members.pop(user_id, None)
-        if not members:
-            self.members.pop(host_user_id, None)
+        try:
+            self._store().delete_activity(self._activity_id(host_user_id, user_id))
+        except Exception:
+            logger.warning("Home co-build presence could not be removed", exc_info=True)
+
+    def _live(self, host_user_id: str) -> List[Dict[str, Any]]:
+        now = time.time()
+        editors: List[Dict[str, Any]] = []
+        for record in self._store().list_activities(self._scope(host_user_id)):
+            for member in (record.get("participants") or {}).values():
+                if not isinstance(member, dict) or not member.get("user_id"):
+                    continue
+                if now - float(member.get("updated_at") or 0.0) > SESSION_TTL_SECONDS:
+                    continue
+                editors.append(member)
+        return editors
 
     def peers(self, host_user_id: str, user_id: str) -> List[Dict[str, Any]]:
-        self._prune(host_user_id)
-        members = self.members.get(host_user_id, {})
         return [
             {key: value for key, value in member.items() if key != "joined_at"}
-            for member in members.values() if member["user_id"] != user_id
+            for member in self._live(host_user_id) if member["user_id"] != user_id
         ]
 
     def active_editors(self, host_user_id: str) -> List[Dict[str, Any]]:
-        self._prune(host_user_id)
         return [
             {"user_id": member["user_id"], "label": member["label"], "color": member["color"]}
-            for member in self.members.get(host_user_id, {}).values()
+            for member in self._live(host_user_id)
         ]
-
-    def _prune(self, host_user_id: str) -> None:
-        now = time.time()
-        members = self.members.get(host_user_id, {})
-        for stale in [key for key, value in members.items() if now - value["updated_at"] > SESSION_TTL_SECONDS]:
-            members.pop(stale, None)
-        if not members:
-            self.members.pop(host_user_id, None)
 
 
 _SESSIONS = _Sessions()
 
+# Activity ids issued by this process, so a reset removes exactly what we
+# created and never touches another world/gateway's presence rows.
+_ISSUED: set[str] = set()
+
 
 def reset_sessions() -> None:
-    _SESSIONS.members.clear()
+    """Clear co-build presence issued by this process (tests and operator resets)."""
+    issued = sorted(_ISSUED)
+    _ISSUED.clear()
+    if not issued:
+        return
+    try:
+        db = database.get_db_session()
+        try:
+            db.query(database.PresenceActivities).filter(
+                database.PresenceActivities.activity_id.in_(issued)
+            ).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.debug("Home co-build presence reset skipped", exc_info=True)
 
 
 def _target_host(host_user_id: Optional[str], user_id: str) -> str:

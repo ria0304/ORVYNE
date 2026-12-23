@@ -279,6 +279,9 @@ export function usePresence(input: {
     let backoff = 1000
     let lastSent: PresencePosition | null = null
     let lastAvatarSignature: string | null = null
+    let lastPingAt = 0
+    let replacedCloses = 0
+    let openedAt = 0
     let revoked = false
 
     const connect = () => {
@@ -287,6 +290,10 @@ export function usePresence(input: {
       socketRef.current = socket
       socket.onopen = () => {
         if (disposed) return
+        // Only a connection that survived a while counts as replaced-stable;
+        // two open tabs otherwise reset the counter and kick each other forever.
+        if (Date.now() - openedAt > 30_000) replacedCloses = 0
+        openedAt = Date.now()
         backoff = 1000
         setConnected(true)
         setNote('')
@@ -355,6 +362,19 @@ export function usePresence(input: {
           else setNote('Presence unavailable — sign in again to see neighbours here.')
           return
         }
+        if (event.code === 4001) {
+          // Another connection for this account replaced us. A bounded number
+          // of slow retries recovers from a stale socket on a dead gateway,
+          // while two genuinely open tabs stop kicking each other.
+          replacedCloses += 1
+          if (replacedCloses >= 3) {
+            setNote('This account is open in another window. Close it or reload to continue here.')
+            return
+          }
+          backoff = Math.max(5000, backoff)
+        } else {
+          replacedCloses = 0
+        }
         retryTimer = globalThis.setTimeout(connect, backoff)
         backoff = Math.min(MAX_BACKOFF_MS, backoff * 2)
       }
@@ -371,10 +391,19 @@ export function usePresence(input: {
         || Math.abs(pos.yaw - lastSent.yaw) > 0.02
       const signature = JSON.stringify(selfRef.current)
       const appearanceChanged = signature !== lastAvatarSignature
-      if (!moved && !appearanceChanged) return
-      lastSent = { ...pos }
-      lastAvatarSignature = signature
-      send(buildPresenceUpdate(pos, { ...selfRef.current, room }))
+      if (moved || appearanceChanged) {
+        lastSent = { ...pos }
+        lastAvatarSignature = signature
+        send(buildPresenceUpdate(pos, { ...selfRef.current, room }))
+        return
+      }
+      // Keepalive: the server closes sockets idle for ORVYNE_WS_RECEIVE_TIMEOUT
+      // (120s default), so a player standing still must still prove liveness.
+      const now = Date.now()
+      if (now - lastPingAt >= 25_000) {
+        lastPingAt = now
+        send({ type: 'ping' })
+      }
     }
     const updateTimer = globalThis.setInterval(tick, UPDATE_MS)
     connect()

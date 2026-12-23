@@ -90,3 +90,36 @@ export function resolveForContext(
     method: spec?.method ?? 'manual-parametric-v1',
   }
 }
+
+import type { AvatarModelSpec } from '../../lib/avatarModel'
+
+export interface BodyPresetPatch {
+  height_m: number
+  build: number
+  shoulderWidth: number
+  headScale: number
+  legLength: number
+}
+
+/** The five manual body controls that make up one preset. */
+export function presetPatch(preset: BodyPreset): BodyPresetPatch {
+  return {
+    height_m: preset.heightM,
+    build: preset.build,
+    shoulderWidth: preset.shoulderWidth,
+    headScale: preset.headScale,
+    legLength: preset.legLength,
+  }
+}
+
+/** True when every body control already matches the preset. */
+export function presetMatches(preset: BodyPreset, body: AvatarModelSpec['body']): boolean {
+  const patch = presetPatch(preset)
+  return (
+    Math.abs(body.height_m - patch.height_m) < 0.005 &&
+    Math.abs(body.build - patch.build) < 0.005 &&
+    Math.abs(body.shoulder_width - patch.shoulderWidth) < 0.005 &&
+    Math.abs(body.head_scale - patch.headScale) < 0.005 &&
+    Math.abs(body.leg_length - patch.legLength) < 0.005
+  )
+}

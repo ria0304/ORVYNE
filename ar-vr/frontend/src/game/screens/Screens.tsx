@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BODY_PRESETS, presetMatches, presetPatch } from '../avatar/bodyPresets'
 import type { AvatarType } from '../avatar/types'
 import type { EffectiveTier, QualityTier } from '../world/quality'
 import {
@@ -246,6 +247,16 @@ export function AvatarScreen({
           </label>
         </fieldset>
         {slider('Nose', face.nose_scale, 0.8, 1.3, 0.05, v => patchSpec({ face: { nose_scale: v } }))}
+        <fieldset>
+          <legend>Body preset</legend>
+          <div className="ory-chip-row">
+            {BODY_PRESETS.map(preset => (
+              <button key={preset.id} type="button" className={presetMatches(preset, spec.body) ? 'active' : ''} onClick={() => patchSpec(presetPatch(preset))}>
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
         {slider('Height (m)', spec.body.height_m, 1.4, 2.1, 0.01, v => patchSpec({ height_m: v }))}
         {slider('Build', spec.body.build, 0.8, 1.25, 0.01, v => patchSpec({ build: v }))}
         {slider('Shoulders', spec.body.shoulder_width, 0.8, 1.25, 0.01, v => patchSpec({ shoulderWidth: v }))}

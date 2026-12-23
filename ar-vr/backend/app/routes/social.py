@@ -13,7 +13,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from .. import database, reputation
+from .. import database, player_relationships, reputation
 from ..auth import get_current_user
 from ..gateway_helpers import _advance_story_for_activity, _is_admin_user, _require_admin
 from ..presence import core as presence
@@ -337,6 +337,7 @@ def social_get_user(user_id: str, auth_user_id: str = Depends(get_current_user))
         pub["friend_request_status"] = fr.status if fr else None
         pub["friend_request_direction"] = ("outgoing" if fr and fr.sender_id == auth_user_id else "incoming") if fr else None
         pub["reputation"] = reputation.reputation_summary(db, user_id)
+        pub["relationship"] = player_relationships.relationship_summary(db, auth_user_id, user_id)
         return pub
     finally:
         db.close()
@@ -355,6 +356,7 @@ def social_list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[s
             pub = _account_public(db, other)
             if pub:
                 pub["friendship_id"] = r.id
+                pub["relationship"] = player_relationships.relationship_summary(db, auth_user_id, other)
                 friends.append(pub)
         return {"friends": friends}
     finally:

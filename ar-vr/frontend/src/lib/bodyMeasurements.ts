@@ -72,3 +72,29 @@ export function bodySpecPatchFromMeasurements(measurements: Record<string, numbe
   if (inseam) patch.legLength = clampValue(inseam / (78 * scale), 0.85, 1.2)
   return patch
 }
+
+
+export const TAPE_ZONES = [
+  { key: 'bust', label: 'Bust', min: 40, max: 220 },
+  { key: 'waist', label: 'Waist', min: 40, max: 220 },
+  { key: 'hip', label: 'Hip', min: 40, max: 220 },
+  { key: 'shoulder', label: 'Shoulder', min: 25, max: 80 },
+  { key: 'inseam', label: 'Inseam', min: 40, max: 120 },
+] as const
+
+export type TapeZone = typeof TAPE_ZONES[number]['key']
+
+/** Validate a free-form tape draft; blanks are skipped, any bad value rejects it. */
+export function tapeMeasurementPatch(
+  draft: Partial<Record<TapeZone, string>>,
+): Record<string, number> | null {
+  const patch: Record<string, number> = {}
+  for (const zone of TAPE_ZONES) {
+    const raw = draft[zone.key]
+    if (raw === undefined || raw.trim() === '') continue
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value < zone.min || value > zone.max) return null
+    patch[zone.key] = Math.round(value * 10) / 10
+  }
+  return Object.keys(patch).length ? patch : null
+}

@@ -14,6 +14,10 @@ import {
   type AvatarModelSpec, type ManualAvatarPatch,
 } from '../../lib/avatarModel'
 import { PhotoAvatarFlow } from './PhotoAvatarFlow'
+import {
+  bodySpecPatchFromMeasurements, TAPE_ZONES, tapeMeasurementPatch,
+  type TapeZone,
+} from '../../lib/bodyMeasurements'
 
 export type AccountSession = {
   session_id: string

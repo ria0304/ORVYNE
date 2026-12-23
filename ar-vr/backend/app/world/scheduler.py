@@ -128,7 +128,14 @@ def handle_world_day_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         changed_by="scheduler", reason=f"day {day}",
     )
     if day % world_simulation.SIM_DAYS_PER_SEASON == 0:
-        history.enqueue_snapshot(db, user_id, "environment", summary, snapshot_type="periodic")
+        # The day summary carries one weather per 6-hour segment, but the
+        # world state stores a single weather string: a snapshot with the list
+        # could never be restored (the restore path skips non-strings).
+        snapshot_state = dict(summary)
+        if isinstance(snapshot_state.get("weather"), list):
+            segments = [str(entry) for entry in snapshot_state["weather"] if entry]
+            snapshot_state["weather"] = segments[0] if segments else "clear"
+        history.enqueue_snapshot(db, user_id, "environment", snapshot_state, snapshot_type="periodic")
     event_changes = _activate_scheduled_events(db, day)
     # Outbox enqueues no longer commit; the worker owns this session's commit.
     db.commit()

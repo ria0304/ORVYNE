@@ -134,3 +134,15 @@ def test_sweep_active_users_reads_presence_sessions(db_session):
     jobs = _tick_jobs(db_session)
     assert jobs
     assert {job["payload"]["user_id"] for job in jobs} == {"present-user"}
+
+
+def test_season_boundary_snapshot_stores_restorable_weather(db_session):
+    payload = scheduler.day_summary("alice", 7)
+    assert isinstance(payload["weather"], list)
+    scheduler.handle_world_day_tick(db_session, payload)
+    _drain(db_session)
+    snap = db_session.query(database.WorldSnapshots).filter_by(user_id="alice", state_key="environment").one()
+    assert isinstance(snap.state_data["weather"], str)
+    assert snap.state_data["weather"] in payload["weather"]
+    restored = history.restore_world_state(db_session, "alice", "environment")
+    assert restored["weather"] in payload["weather"]

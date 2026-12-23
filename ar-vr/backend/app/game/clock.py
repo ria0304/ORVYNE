@@ -208,11 +208,11 @@ def compute_local_time(
 
         offset_minutes = world_destinations.timezone_offset_minutes(destination_id)
 
-    # Apply offset to get local time
-    total_minutes = global_hour * 60 + global_minute + offset_minutes
-    adjust_hours, final_minute = divmod(total_minutes, 60)
-    final_hour = (global_hour + adjust_hours) % 24
-    final_minute = final_minute  # already in 0-59 from divmod
+    # Apply offset to get local time. The offset is added to the absolute
+    # minute-of-day once: adding the adjusted hours back onto global_hour
+    # double-counted the hour (08:24 came back as 16:24).
+    total_minutes = (global_hour * 60 + global_minute + offset_minutes) % (24 * 60)
+    final_hour, final_minute = divmod(total_minutes, 60)
 
     # Compute season from global day
     season_index = (global_day // SIM_DAYS_PER_SEASON) % len(SEASONS)

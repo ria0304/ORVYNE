@@ -322,7 +322,8 @@ def test_gateway_crash_and_multiplayer_failover_recovery():
         )
         assert enter_one.status_code == 200, enter_one.text
         instance_id = enter_one.json()["instance"]["id"]
-        assert enter_one.json()["instance"]["gateway_id"] == "gw-failover-a"
+        instances_before = http_a.get("/api/world/multiplayer/instances/central-plaza").json()["instances"]
+        assert any(i["id"] == instance_id and i["gateway_id"] == "gw-failover-a" for i in instances_before)
 
         ws_one = open_socket(bases[0], f"/api/world/presence?token={token_one}&scope=mall")
         sockets.append(ws_one)
@@ -351,11 +352,15 @@ def test_gateway_crash_and_multiplayer_failover_recovery():
         )
         assert enter_two.status_code == 200, enter_two.text
         assert enter_two.json()["instance"]["id"] == instance_id
-        assert enter_two.json()["instance"]["gateway_id"] == "gw-failover-b"
+        instances_after = http_b.get("/api/world/multiplayer/instances/central-plaza").json()["instances"]
+        assert any(i["id"] == instance_id and i["gateway_id"] == "gw-failover-b" for i in instances_after)
 
-        # Player 1 reconnects to Gateway B and resumes cleanly.
+        # Player 1 reconnects to Gateway B and resumes cleanly (restoring position).
         ws_one_resumed = open_socket(bases[1], f"/api/world/presence?token={token_one}&scope=mall")
         sockets.append(ws_one_resumed)
+        reconnect_resumed = ws_one_resumed.receive_json()
+        assert reconnect_resumed["type"] == "reconnect"
+        assert reconnect_resumed["player"]["position"]["x"] == 4
         welcome_resumed = ws_one_resumed.receive_json()
         assert welcome_resumed["type"] == "welcome"
         assert any(p["user_id"] == _user_id(token_two) for p in welcome_resumed["players"])

@@ -544,6 +544,7 @@ class CommunityEvents(BaseModelMixin, Base):
 
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(String(120), nullable=False, unique=True, index=True)
+    community_id = Column(String(64), nullable=True, index=True)
     title = Column(String(120), nullable=False)
     description = Column(String(500), nullable=False)
     start_at = Column(DateTime(timezone=True), nullable=False)

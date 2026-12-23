@@ -254,3 +254,96 @@ def test_activity_context_includes_active_missions(monkeypatch, tmp_path):
         assert missions[0]["location_label"]
     finally:
         db.close()
+
+
+def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        import time as _time
+
+        db.add(database.PlayerState(user_id="ctx-user", current_room="central-plaza", pos_x=2.0, pos_y=0.0, pos_z=3.0))
+        db.add(
+            database.PresenceSessions(
+                session_id="sess-ctx-1",
+                user_id="ctx-user",
+                scope="mall",
+                instance_id="gw-1",
+                display_name="Aria",
+                state={"room": "central-plaza"},
+                heartbeat_epoch=_time.time(),
+            )
+        )
+        db.add(
+            database.PresenceSessions(
+                session_id="sess-ctx-2",
+                user_id="peer-user",
+                scope="mall",
+                instance_id="gw-1",
+                display_name="Milo",
+                state={"room": "central-plaza", "vehicle": {"x": 1, "z": 2}},
+                heartbeat_epoch=_time.time(),
+            )
+        )
+        db.add(
+            database.WorldInstances(
+                id="inst-ctx-1",
+                destination_id="central-plaza",
+                kind="public",
+                status="active",
+                capacity=32,
+                population=2,
+                gateway_id="gw-1",
+            )
+        )
+        db.add(
+            database.WorldInstanceParticipants(
+                instance_id="inst-ctx-1",
+                user_id="ctx-user",
+                status="active",
+                joined_epoch=_time.time(),
+                last_seen_epoch=_time.time(),
+            )
+        )
+        db.add(
+            database.VehicleSessions(
+                vehicle_id="shuttle-1",
+                owner_user_id="orvyne-fleet",
+                driver_user_id="ctx-user",
+                parked=False,
+                occupants=["ctx-user", "peer-user"],
+                status="driving",
+            )
+        )
+        db.add(
+            database.NpcLifeState(
+                npc_id="npc-ctx-1",
+                name="Elena",
+                archetype="stylist",
+                home_place="central-plaza",
+            )
+        )
+        db.add(
+            database.WorldObjects(
+                object_id="fountain-1",
+                scope="mall",
+                kind="fountain",
+                state={"lit": True},
+            )
+        )
+        db.commit()
+
+        ctx = asyncio.run(build_luna_context("ctx-user", db, wya_token=None))
+        world = ctx.world.value
+        assert world["presence_scope"] == "mall"
+        assert [p["display_name"] for p in world["nearby_players"]] == ["Milo"]
+        assert world["nearby_players"][0]["in_vehicle"] is True
+        assert world["active_instance"]["destination_id"] == "central-plaza"
+        assert world["active_vehicle"]["vehicle_id"] == "shuttle-1"
+        assert world["active_vehicle"]["role"] == "driver"
+        assert world["movement_state"] == "driver"
+        assert [n["name"] for n in world["nearby_npcs"]] == ["Elena"]
+        assert [o["object_id"] for o in world["shared_objects"]] == ["fountain-1"]
+        assert ctx.service_status["world"] == "available"
+    finally:
+        db.close()

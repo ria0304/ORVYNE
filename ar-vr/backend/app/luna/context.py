@@ -247,19 +247,22 @@ class LunaContextEngine:
             setattr(ctx, name, slice_)
 
         # Surface service availability summary for workflow decisions
-        ctx.service_status = self._compute_service_status(domains)
+        ctx.service_status = self._compute_service_status(ctx, domains)
         # Initialise workflow tracker for multi-service actions
         ctx.workflow = getattr(ctx, "workflow", None) or {"active": None, "history": []}
 
         return ctx
 
     @staticmethod
-    def _compute_service_status(requested_domains: list[str]) -> dict[str, str]:
-        """Map requested domains to their retrieval status for workflow awareness."""
+    def _compute_service_status(ctx: LunaContext, requested_domains: list[str]) -> dict[str, str]:
+        """Map requested domains to their actual retrieval status for workflow awareness."""
         status_map: dict[str, str] = {}
         for domain in requested_domains:
-            # Use the domain's current slice status if available, otherwise default
-            status_map[domain] = "unknown"
+            slice_ = getattr(ctx, domain, None)
+            if slice_ is not None and hasattr(slice_, "status"):
+                status_map[domain] = str(getattr(slice_.status, "value", slice_.status))
+            else:
+                status_map[domain] = "unknown"
         return status_map
 
     # ── domain fetchers ───────────────────────────────────────────────
@@ -324,6 +327,136 @@ class LunaContextEngine:
         except Exception:
             logger.warning("unexpected error in %s", "LunaContextEngine._fetch_world", exc_info=True)
             active_events = []
+
+        presence_scope: Optional[str] = None
+        nearby_players: list[Dict[str, Any]] = []
+        active_instance: Optional[Dict[str, Any]] = None
+        active_vehicle: Optional[Dict[str, Any]] = None
+        nearby_npcs: list[Dict[str, Any]] = []
+        shared_objects: list[Dict[str, Any]] = []
+        movement_state: Optional[str] = None
+
+        try:
+            own_presence = (
+                db.query(database.PresenceSessions)
+                .filter(
+                    database.PresenceSessions.user_id == self.user_id,
+                    database.PresenceSessions.closed_at.is_(None),
+                )
+                .first()
+            )
+            if own_presence is not None:
+                presence_scope = own_presence.scope
+                movement_state = "in_world"
+                peers = (
+                    db.query(database.PresenceSessions)
+                    .filter(
+                        database.PresenceSessions.scope == own_presence.scope,
+                        database.PresenceSessions.user_id != self.user_id,
+                        database.PresenceSessions.closed_at.is_(None),
+                    )
+                    .limit(12)
+                    .all()
+                )
+                for peer in peers:
+                    state = peer.state if isinstance(peer.state, dict) else {}
+                    nearby_players.append({
+                        "user_id": peer.user_id,
+                        "display_name": peer.display_name,
+                        "room": state.get("room"),
+                        "in_vehicle": bool(state.get("vehicle")),
+                    })
+        except Exception:
+            logger.warning("unexpected error reading presence in _fetch_world", exc_info=True)
+
+        try:
+            participant = (
+                db.query(database.WorldInstanceParticipants)
+                .filter_by(user_id=self.user_id, status="active")
+                .first()
+            )
+            if participant is not None:
+                inst = db.query(database.WorldInstances).filter_by(id=participant.instance_id).first()
+                if inst is not None and inst.status == "active":
+                    active_instance = {
+                        "instance_id": inst.id,
+                        "destination_id": inst.destination_id,
+                        "kind": inst.kind,
+                        "population": int(inst.population or 0),
+                        "gateway_id": inst.gateway_id,
+                    }
+        except Exception:
+            logger.warning("unexpected error reading world instance in _fetch_world", exc_info=True)
+
+        try:
+            shared_vehicles = (
+                db.query(database.VehicleSessions)
+                .filter(database.VehicleSessions.parked.is_(False))
+                .limit(20)
+                .all()
+            )
+            for vs in shared_vehicles:
+                occupants = vs.occupants if isinstance(vs.occupants, list) else []
+                if vs.driver_user_id == self.user_id or self.user_id in occupants:
+                    role = "driver" if vs.driver_user_id == self.user_id else "passenger"
+                    active_vehicle = {
+                        "vehicle_id": vs.vehicle_id,
+                        "role": role,
+                        "parked": bool(vs.parked),
+                        "occupant_count": len(occupants),
+                    }
+                    movement_state = role
+                    break
+            if active_vehicle is None:
+                personal = (
+                    db.query(database.UserVehicleSessions)
+                    .filter_by(user_id=self.user_id, parked=False)
+                    .first()
+                )
+                if personal is not None:
+                    active_vehicle = {
+                        "vehicle_id": personal.vehicle_id,
+                        "role": "driver",
+                        "parked": False,
+                        "occupant_count": 1,
+                    }
+                    movement_state = "driving"
+        except Exception:
+            logger.warning("unexpected error reading vehicle session in _fetch_world", exc_info=True)
+
+        try:
+            room = getattr(player, "current_room", None)
+            npc_query = db.query(database.NpcLifeState)
+            if room:
+                npc_query = npc_query.filter_by(home_place=room)
+            for npc in npc_query.limit(8).all():
+                nearby_npcs.append({
+                    "npc_id": npc.npc_id,
+                    "name": npc.name,
+                    "archetype": npc.archetype,
+                    "home_place": npc.home_place,
+                })
+        except Exception:
+            logger.warning("unexpected error reading nearby NPCs in _fetch_world", exc_info=True)
+
+        try:
+            scope_or_room = presence_scope or getattr(player, "current_room", None)
+            if scope_or_room:
+                objs = (
+                    db.query(database.WorldObjects)
+                    .filter_by(scope=scope_or_room)
+                    .limit(10)
+                    .all()
+                )
+                for obj in objs:
+                    shared_objects.append({
+                        "object_id": obj.object_id,
+                        "kind": obj.kind,
+                        "state": obj.state,
+                    })
+        except Exception:
+            logger.warning("unexpected error reading shared objects in _fetch_world", exc_info=True)
+
         value = {
             "location": {
                 "x": getattr(player, "pos_x", None),
@@ -338,9 +471,21 @@ class LunaContextEngine:
             "event_season": event_season,
             "trend": trend_label,
             "active_events": active_events,
-            "movement_state": None,
+            "movement_state": movement_state,
+            "presence_scope": presence_scope,
+            "nearby_players": nearby_players,
+            "active_instance": active_instance,
+            "active_vehicle": active_vehicle,
+            "nearby_npcs": nearby_npcs,
+            "shared_objects": shared_objects,
         }
-        has_data = player is not None or world is not None
+        has_data = (
+            player is not None
+            or world is not None
+            or presence_scope is not None
+            or active_instance is not None
+            or active_vehicle is not None
+        )
         return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
 
     async def _fetch_activity(self) -> ContextSlice:

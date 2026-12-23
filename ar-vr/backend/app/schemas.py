@@ -291,6 +291,18 @@ class CommunityRoleBody(BaseModel):
     role: Literal["moderator", "member"]
 
 
+class CommunityEventCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=3, max_length=120)
+    description: str = Field(default="", max_length=500)
+    kind: Literal["festival", "competition", "celebration", "challenge"] = "celebration"
+    start_at: datetime
+    end_at: Optional[datetime] = None
+    location_id: Optional[str] = Field(default=None, max_length=120)
+    max_participants: Optional[int] = Field(default=None, ge=1, le=200)
+
+
 class CareerStartBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

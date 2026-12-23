@@ -36,6 +36,14 @@ MAX_POST_LENGTH = 1000
 MAX_NAME = 60
 MAX_DESCRIPTION = 500
 MAX_RULES = 1000
+EVENT_KINDS = ("festival", "competition", "celebration", "challenge")
+PROGRESS_TIERS = (
+    (1, 0, "seed"),
+    (2, 50, "circle"),
+    (3, 150, "collective"),
+    (4, 350, "institution"),
+    (5, 700, "beacon"),
+)
 
 
 class CommunityError(Exception):
@@ -467,3 +475,195 @@ def delete_post(db: Session, user_id: str, community_id: str, post_id: str) -> D
     row.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     return {"success": True, "post_id": post_id}
+
+
+# ── Group progression and community events ─────────────────────────────
+
+def community_progress(db: Session, community_id: str, user_id: str) -> Dict[str, Any]:
+    """Level and XP from real community activity (members, wall, events)."""
+    row = _community(db, community_id)
+    membership = _membership(db, community_id, user_id)
+    if not _can_view(row, membership):
+        raise CommunityError(404, "Community not found")
+    members = _member_count(db, community_id)
+    posts = db.query(database.CommunityPosts).filter_by(community_id=community_id, deleted_at=None).count()
+    events = db.query(database.CommunityEvents).filter(
+        database.CommunityEvents.community_id == community_id,
+        database.CommunityEvents.status != "cancelled",
+    ).count()
+    xp = members * 10 + posts * 2 + events * 15
+    level, floor, tier = PROGRESS_TIERS[0]
+    for candidate_level, candidate_floor, candidate_tier in PROGRESS_TIERS:
+        if xp >= candidate_floor:
+            level, floor, tier = candidate_level, candidate_floor, candidate_tier
+    next_row = next((entry for entry in PROGRESS_TIERS if entry[0] == level + 1), None)
+    return {
+        "community_id": community_id,
+        "xp": xp,
+        "level": level,
+        "tier": tier,
+        "level_floor": floor,
+        "next_level_xp": next_row[1] if next_row else None,
+        "next_tier": next_row[2] if next_row else None,
+        "member_count": members,
+        "post_count": posts,
+        "event_count": events,
+    }
+
+
+def _aware(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def _event_status(row: database.CommunityEvents, now: Optional[datetime] = None) -> str:
+    if row.status in ("cancelled", "completed"):
+        return row.status
+    moment = now or datetime.now(timezone.utc)
+    ends = _aware(row.end_at)
+    starts = _aware(row.start_at)
+    if ends is not None and moment >= ends:
+        return "completed"
+    if starts is not None and moment >= starts:
+        return "active"
+    return "scheduled"
+
+
+def _event_payload(row: database.CommunityEvents, user_id: str) -> Dict[str, Any]:
+    meta = dict(row.community_metadata or {})
+    participants = [str(entry) for entry in (meta.get("participants") or [])]
+    max_participants = int(row.max_participants) if row.max_participants else None
+    return {
+        "event_id": row.event_id,
+        "community_id": row.community_id,
+        "title": row.title,
+        "description": row.description,
+        "kind": row.kind,
+        "status": _event_status(row),
+        "start_at": _aware(row.start_at).isoformat() if _aware(row.start_at) else None,
+        "end_at": _aware(row.end_at).isoformat() if _aware(row.end_at) else None,
+        "location_id": row.location_id,
+        "max_participants": max_participants,
+        "current_participants": len(participants),
+        "participants": participants,
+        "joined": str(user_id) in participants,
+        "created_by": meta.get("created_by"),
+    }
+
+
+def _event_row(db: Session, community_id: str, event_id: str) -> database.CommunityEvents:
+    row = db.query(database.CommunityEvents).filter_by(event_id=event_id, community_id=community_id).first()
+    if row is None:
+        raise CommunityError(404, "Community event not found")
+    return row
+
+
+def create_event(
+    db: Session,
+    user_id: str,
+    community_id: str,
+    *,
+    title: str,
+    description: str = "",
+    kind: str = "celebration",
+    start_at: datetime,
+    end_at: Optional[datetime] = None,
+    location_id: Optional[str] = None,
+    max_participants: Optional[int] = None,
+) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id, roles=("owner", "moderator"))
+    cleaned_title = _clean(title, 120)
+    if len(cleaned_title) < 3:
+        raise CommunityError(422, "Event title must be at least 3 characters")
+    if kind not in EVENT_KINDS:
+        raise CommunityError(422, f"Unsupported event kind: {kind}")
+    starts = _aware(start_at)
+    ends = _aware(end_at)
+    if starts is None:
+        raise CommunityError(422, "start_at must be a valid timestamp")
+    if ends is not None and ends <= starts:
+        raise CommunityError(422, "end_at must be after start_at")
+    row = database.CommunityEvents(
+        event_id=f"cev_{uuid.uuid4().hex[:16]}",
+        community_id=community_id,
+        title=cleaned_title,
+        description=_clean(description, 500),
+        kind=kind,
+        start_at=starts,
+        end_at=ends,
+        location_id=_clean(location_id, 120) or None,
+        status="scheduled",
+        max_participants=int(max_participants) if max_participants else None,
+        current_participants=0,
+        community_metadata={"participants": [], "created_by": user_id},
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _event_payload(row, user_id)
+
+
+def list_events(db: Session, user_id: str, community_id: str, limit: int = 50) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    rows = (
+        db.query(database.CommunityEvents)
+        .filter_by(community_id=community_id)
+        .order_by(database.CommunityEvents.start_at.desc())
+        .limit(max(1, min(int(limit or 50), 100)))
+        .all()
+    )
+    return {"community_id": community_id, "events": [_event_payload(row, user_id) for row in rows]}
+
+
+def join_event(db: Session, user_id: str, community_id: str, event_id: str) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    row = _event_row(db, community_id, event_id)
+    status = _event_status(row)
+    if status in ("cancelled", "completed"):
+        raise CommunityError(409, f"That event is {status}")
+    meta = dict(row.community_metadata or {})
+    participants = [str(entry) for entry in (meta.get("participants") or [])]
+    if user_id in participants:
+        return {**_event_payload(row, user_id), "replayed": True}
+    if row.max_participants and len(participants) >= int(row.max_participants):
+        raise CommunityError(409, "That event is full")
+    participants.append(user_id)
+    meta["participants"] = participants
+    row.community_metadata = meta
+    row.current_participants = len(participants)
+    if status == "active":
+        row.status = "active"
+    db.commit()
+    db.refresh(row)
+    return {**_event_payload(row, user_id), "replayed": False}
+
+
+def leave_event(db: Session, user_id: str, community_id: str, event_id: str) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id)
+    row = _event_row(db, community_id, event_id)
+    meta = dict(row.community_metadata or {})
+    participants = [str(entry) for entry in (meta.get("participants") or [])]
+    if user_id not in participants:
+        raise CommunityError(409, "You have not joined that event")
+    meta["participants"] = [entry for entry in participants if entry != user_id]
+    row.community_metadata = meta
+    row.current_participants = len(meta["participants"])
+    db.commit()
+    db.refresh(row)
+    return _event_payload(row, user_id)
+
+
+def cancel_event(db: Session, user_id: str, community_id: str, event_id: str) -> Dict[str, Any]:
+    _require_active(db, community_id, user_id, roles=("owner", "moderator"))
+    row = _event_row(db, community_id, event_id)
+    row.status = "cancelled"
+    db.commit()
+    db.refresh(row)
+    return _event_payload(row, user_id)

@@ -51,6 +51,7 @@ The review's guidance: the next gain should come from proving the systems work t
 
 ## Progress log
 
+- 2026-12-23 · Luna NPC-business chat: natural requests now route to the NPC business tools. “What businesses are open?” resolves to the read-only directory, while “support Juno's shop with 50 ORV” stages a confirmed patronage with the parsed NPC and amount. Covered by `tests/test_luna_world_actions.py`.
 - 2026-12-23 · Production validation: the PostgreSQL/Redis drill now also expires a world-instance gateway lease and verifies a second gateway recovers ownership, alongside migrations, history CAS, scheduler, multi-process allocation and cross-gateway Redis presence. Runs in the CI `production-validation` job via `scripts/validate_production.py`.
 - 2026-12-23 · Multiplayer party co-location: entering a public destination now prefers the instance already holding another member of the player's active party, so friends who arrive separately share a world instance instead of being split by least-populated allocation. The preference is capacity-checked and falls back to normal allocation; covered by `tests/test_multiplayer_instances.py`.
 - 2026-12-23 · NPC relationships UI: the Friends panel now reads real persistent bonds from `GET /api/npc-life/social-bonds` instead of device-local counters, shows relationship tier/hearts and the latest milestone, and writes “Hang out” chats through the NPC interaction endpoint. Added typed `npcLifeApi`/`GameGateway` methods and bond-presentation helpers with Vitest coverage.

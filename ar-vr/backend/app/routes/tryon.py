@@ -161,7 +161,7 @@ def _saved_body_measurements(auth_user_id: str) -> dict[str, float]:
     measurements: dict[str, float] = {}
     for zone in ("bust", "waist", "hip"):
         try:
-            value = float(raw.get(zone))
+            value = float(raw.get(zone) or 0)
         except (TypeError, ValueError):
             continue
         if value > 0:
@@ -180,7 +180,8 @@ def tryon_fit(body: TryOnFitBody, auth_user_id: str = Depends(get_current_user))
     fitting room and the body-measurements panel judge the same body.
     """
     avatar = dict(body.avatar or {})
-    body_spec = avatar.get("body") if isinstance(avatar.get("body"), dict) else {}
+    body_value = avatar.get("body")
+    body_spec: dict[str, Any] = body_value if isinstance(body_value, dict) else {}
     has_explicit = any(
         key in source
         for source in (avatar, body_spec)

@@ -169,7 +169,7 @@ def merge_home_states(
         return base
 
     # Start with base state keys we'll overwrite
- merged: Dict[str, Any] = dict(base)
+    merged: Dict[str, Any] = dict(base)
 
     # Merge rooms
     base_rooms = base.get("rooms") or []

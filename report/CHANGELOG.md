@@ -4,6 +4,19 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (Luna NPC business chat routing)
+
+### What changed
+- **Directory questions** - "what businesses are open?" and similar requests route to the read-only `get_npc_businesses` tool.
+- **Support requests** - "support Juno's shop with 50 ORV" parses the known NPC and amount (1-500, default 25) and stages `patronize_npc_business`, which still requires confirmation before credits move.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_luna_world_actions.py -q` -> 14 passed.
+- `python -m pytest ar-vr/tests/test_luna_chat_actions.py ar-vr/tests/test_luna_tools.py -q` -> 29 passed.
+- `ruff check` on the changed module and test file clean.
+
+---
+
 ## 2026-12-23 (production gateway-recovery drill)
 
 ### What changed

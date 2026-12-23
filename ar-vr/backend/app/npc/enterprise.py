@@ -241,7 +241,7 @@ def emergent_partnerships(
         .all()
     )
     owners = [state for state in states if (state.career or {}).get("business")]
-    formed = []
+    formed: list[dict[str, str]] = []
     skipped = []
     for index, first in enumerate(owners):
         if len(formed) >= max(0, int(limit)):

@@ -260,6 +260,19 @@ def detect_chat_tool(message: str, context: dict[str, Any] | None = None) -> dic
 
     if re.search(r"\b(reputation|standing|leaderboard rank)\b", text):
         return {"tool": "get_reputation"}
+    if re.search(r"\b(businesses?|shops?)\b", text) and re.search(r"\b(open|around|nearby|list|what|which|who)\b", text) and not re.search(r"\b(my|our)\b", text):
+        return {"tool": "get_npc_businesses"}
+    support = re.search(r"\b(support|patronize|patronise|tip|invest in)\b", text)
+    if support:
+        target = next(
+            (npc_id for name, npc_id in KNOWN_NPC_NAMES.items() if re.search(rf"\b{name}\b", text)),
+            None,
+        )
+        if target:
+            amount_match = re.search(r"(\d{1,3})", text[support.end():])
+            amount = max(1, min(500, int(amount_match.group(1)))) if amount_match else 25
+            return {"tool": "patronize_npc_business", "args": {"npc_id": target, "amount": amount}}
+        return {"tool": "get_npc_businesses"}
     if re.search(r"\b(my|our)\s+(boutiques?|businesses?|shops?)\b", text) or re.search(r"\bbusiness (report|overview)\b", text):
         return {"tool": "get_my_businesses"}
     if re.search(r"\b(my|the)\s+(looks|saved looks|saved outfits)\b", text) or re.search(r"\bshow me my looks\b", text):

@@ -24,6 +24,7 @@ from ..game import clock as game_clock
 from ..game.scoring import classify_colour
 from ..npc.friendship import PERSONAS, level_for_points
 from ..services import inventory_service, progression_service
+from .collab_crdt import merge_home_states
 
 router = APIRouter(prefix="/home", tags=["home-build"])  # mounted under /api/game by game.py
 

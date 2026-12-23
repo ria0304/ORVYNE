@@ -283,6 +283,10 @@ def test_chat_routes_reputation_and_business_questions_to_tools():
     assert detect_chat_tool("what is my reputation?")["tool"] == "get_reputation"
     assert detect_chat_tool("show my business report")["tool"] == "get_my_businesses"
     assert detect_chat_tool("open my boutique")["tool"] == "get_my_businesses"
+    assert detect_chat_tool("what businesses are open?")["tool"] == "get_npc_businesses"
+    support = detect_chat_tool("support Juno's shop with 50 ORV")
+    assert support["tool"] == "patronize_npc_business"
+    assert support["args"] == {"npc_id": "juno", "amount": 50}
 
 
 def test_luna_lists_and_patronizes_npc_businesses(monkeypatch, tmp_path):

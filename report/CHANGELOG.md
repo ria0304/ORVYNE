@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (reputation perks and leaderboard scaling)
+
+### What changed
+- **Leaderboard scaling** - `app/reputation.py` now aggregates friendships, communities/posts, creations/likes, marketplace and boutique sales, activities and hosted visits with grouped SQL queries, then computes all leaderboard rows in memory. The number of queries is bounded (covered by a test asserting <=20 SELECTs across 25 accounts) instead of running the full per-user breakdown per account.
+- **Tier perks** - `reputation_for` returns `perks` (`wholesale_discount_percent`, `premium_supply_access`, `export_market_access`) derived from the player's tier. Wholesale discounts are 0/0/5/10/15/20% for Newcomer/Neighbour/Connector/Patron/Luminary/Icon.
+- **Premium wholesale SKUs** - boutique supply catalogue adds `atelier-coat` (requires Connector) and `runway-gown` (requires Patron). `place_supply_order` enforces the tier requirement and charges the discounted total, returning `list_cost`, `discount_percent` and `reputation_tier`.
+- **Coverage** - `tests/test_reputation.py` adds query-budget/score-parity and perk tests; `tests/test_fashion_industry.py` covers tier gating and discounted supply orders.
+
+### Verification
+- `python -m pytest ar-vr/tests/test_reputation.py ar-vr/tests/test_fashion_industry.py -q` -> 26 passed.
+- `ruff check` on changed backend and test files clean.
+
+---
+
 ## 2026-12-23 (world-history retry safety and production validation)
 
 ### What changed
@@ -685,7 +699,7 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 12. **Phase 6 remaining layers**: resolved in Phase 7. The catalogue is bound to 24 real 3D venues, the editor has a Three.js viewport, stories fire 3D triggers, and streaming/LOD policy is wired into the renderer. Marketplace previews remain metadata.
 13. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
 14. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.
-15. **Careers** have two templates per track and small rewards; reputation is displayed but has no economic effect yet.
+15. **Careers** have two templates per track and small rewards; reputation tiers now unlock premium wholesale SKUs and wholesale discounts for player boutiques, but career-specific rewards remain small.
 16. **Luna briefing** is on demand (no push) and has no events section because events are not built.
 17. **NPC dialogue** is persona-composed, not LLM-generated; NPC-to-NPC relationships are static notes.
 18. **Agents** are deterministic read-only advisers; live model orchestration is unverified.

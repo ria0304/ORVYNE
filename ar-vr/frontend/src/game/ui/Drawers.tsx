@@ -129,6 +129,15 @@ interface Props {
   mallProducts?: { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }[]
 }
 
+const MORE_GROUPS: { label: string; ids: Exclude<DrawerId, null>[] }[] = [
+  { label: 'Play', ids: ['missions', 'map', 'mirror', 'challenge'] },
+  { label: 'Style', ids: ['wardrobe', 'fitting', 'jewellery', 'style'] },
+  { label: 'Home & making', ids: ['home', 'shop', 'crafting'] },
+  { label: 'People', ids: ['friends', 'events', 'studio'] },
+  { label: 'You', ids: ['luna', 'agents', 'memories', 'stories'] },
+  { label: 'System', ids: ['phone', 'settings'] },
+]
+
 const TITLES: Record<string, string> = {
   missions: 'Missions',
   map: 'Lane map',
@@ -555,7 +564,22 @@ export function Drawers(props: Props) {
           </>
         )}
         {drawer === 'phone' && <Phone onOpen={onOpen} onOpenPhoto={props.onOpenPhoto} dayIndex={props.laneDayIndex ?? 0} />}
-        {drawer === 'more' && <Phone onOpen={onOpen} onOpenPhoto={props.onOpenPhoto} dayIndex={props.laneDayIndex ?? 0} />}
+        {drawer === 'more' && (
+          <section className="ory-more">
+            <h3>More</h3>
+            <p className="ory-note">Every corner of the Lane in one place.</p>
+            {MORE_GROUPS.map(group => (
+              <div key={group.label}>
+                <h4>{group.label}</h4>
+                <div className="ory-chip-row">
+                  {group.ids.map(id => (
+                    <button key={id} type="button" onClick={() => onOpen(id)}>{TITLES[id] ?? id}</button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
         {drawer === 'settings' && (
           <SettingsPanel
             soundOn={soundOn}

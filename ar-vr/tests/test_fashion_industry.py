@@ -446,19 +446,24 @@ def test_boutique_wholesale_supply_orders_charge_credits_and_fill_stock(db_sessi
 
 
 def _seed_tier_reputation(db, user_id: str, *, tier: str = "connector") -> None:
-    for index in range(3):
-        community_id = f"rep-{user_id}-c{index}"
-        db.add(database.Communities(community_id=community_id, owner_id=user_id, name=f"{user_id} circle {index}"))
-    for index in range(20):
-        db.add(database.CommunityPosts(
-            post_id=f"rep-{user_id}-p{index}", community_id=f"rep-{user_id}-c0",
-            user_id=user_id, body=f"post {index}",
-        ))
+    if db.query(database.Communities).filter_by(owner_id=user_id).first() is None:
+        for index in range(3):
+            community_id = f"rep-{user_id}-c{index}"
+            db.add(database.Communities(community_id=community_id, owner_id=user_id, name=f"{user_id} circle {index}"))
+        for index in range(20):
+            db.add(database.CommunityPosts(
+                post_id=f"rep-{user_id}-p{index}", community_id=f"rep-{user_id}-c0",
+                user_id=user_id, body=f"post {index}",
+            ))
     if tier == "patron":
         for index in range(16):
             db.add(database.Creations(
                 creation_id=f"rep-{user_id}-cr{index}", creator_id=user_id, kind="object",
                 title=f"Creation {index}", visibility="public", moderation_status="approved",
+            ))
+        for index in range(30):
+            db.add(database.WorldActivityCompletions(
+                user_id=user_id, destination_id="orvyne-beach", activity_id=f"rep-{user_id}-act-{index}",
             ))
     db.commit()
 
@@ -479,7 +484,6 @@ def test_boutique_supply_orders_unlock_premium_skus_and_tier_discounts(db_sessio
     assert exc.value.status_code == 403
 
     _seed_tier_reputation(db, "owner", tier="connector")
-    assert industry.place_supply_order(db, "owner", boutique_id, sku="runway-gown", qty=1) if False else True
     with pytest.raises(FashionSystemError) as exc:
         industry.place_supply_order(db, "owner", boutique_id, sku="runway-gown", qty=1)
     assert exc.value.status_code == 403
@@ -492,6 +496,9 @@ def test_boutique_supply_orders_unlock_premium_skus_and_tier_discounts(db_sessio
     assert next(item for item in coat["boutique"]["stock"] if item["item_id"] == "supply:atelier-coat")["qty"] == 1
 
     _seed_tier_reputation(db, "owner", tier="patron")
+    from app import reputation
+    rep = reputation.reputation_for(db, "owner")
+    assert rep["tier"]["key"] == "patron", rep
     gown = industry.place_supply_order(db, "owner", boutique_id, sku="runway-gown", qty=1)
     assert gown["reputation_tier"] == "patron"
     assert gown["discount_percent"] == 10

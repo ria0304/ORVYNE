@@ -207,3 +207,137 @@ def test_history_handler_commits_version_and_record_together(db_session, monkeyp
     result = history.handle_world_history_write(db_session, job["payload"])
     assert result["version"] == 1
     assert db_session.query(database.WorldStateHistory).filter_by(user_id="atomic-user").count() == 1
+
+
+def test_snapshot_plus_history_replays_environment_state(db_session):
+    now = datetime.now(timezone.utc)
+    base = {"weather": "clear", "season": "spring", "time_of_day": 0.1}
+    db_session.add(
+        database.WorldSnapshots(
+            user_id="replay-user",
+            snapshot_type="periodic",
+            state_key="environment",
+            state_data=base,
+            generated_at=now - timedelta(minutes=5),
+            checksum=history._digest(base),
+        )
+    )
+    db_session.add_all(
+        [
+            database.WorldStateHistory(
+                user_id="replay-user",
+                change_type="day_tick",
+                new_state={"season": "summer", "weather": ["rain", "clear"]},
+                changed_at=now - timedelta(minutes=4),
+            ),
+            database.WorldStateHistory(
+                user_id="replay-user",
+                change_type="environment",
+                new_state={"weather": "rain", "season": "summer", "time_of_day": 0.4},
+                changed_at=now - timedelta(minutes=3),
+            ),
+            database.WorldStateHistory(
+                user_id="replay-user",
+                change_type="environment",
+                new_state={"weather": "storm"},
+                changed_at=now - timedelta(minutes=1),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    replay = history.replay_snapshot_state(db_session, "replay-user", "environment")
+    assert replay["snapshot_found"] is True
+    assert replay["replayed_changes"] == 2
+    assert replay["reconstructed_state"]["weather"] == "storm"
+    assert replay["reconstructed_state"]["season"] == "summer"
+    assert replay["reconstructed_state"]["time_of_day"] == 0.4
+
+
+def test_recovery_falls_back_to_older_valid_snapshot(db_session):
+    now = datetime.now(timezone.utc)
+    valid = {"weather": "cloudy", "season": "autumn"}
+    db_session.add_all(
+        [
+            database.WorldSnapshots(
+                user_id="corrupt-user",
+                snapshot_type="periodic",
+                state_key="environment",
+                state_data=valid,
+                generated_at=now - timedelta(minutes=10),
+                checksum=history._digest(valid),
+            ),
+            database.WorldSnapshots(
+                user_id="corrupt-user",
+                snapshot_type="periodic",
+                state_key="environment",
+                state_data={"weather": "clear"},
+                generated_at=now - timedelta(minutes=1),
+                checksum="0" * 64,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    report = history.recovery_report(db_session, "corrupt-user", "environment")
+    assert report["snapshot_found"] is True
+    assert report["corrupt_snapshots"] == 1
+    assert report["reconstructed_state"] == valid
+
+    reconciled = history.reconcile_on_startup(db_session)
+    assert reconciled["snapshots_corrupt"] == 1
+    remaining = db_session.query(database.WorldSnapshots).filter_by(user_id="corrupt-user").all()
+    assert len(remaining) == 1
+    assert remaining[0].checksum == history._digest(valid)
+
+
+def test_restore_world_state_replays_history_and_bumps_version(db_session):
+    now = datetime.now(timezone.utc)
+    row = _user_row(db_session, "restore-user")
+    row.weather = "snow"
+    row.world_state_version = 2
+    base = {"weather": "rain", "season": "autumn", "time_of_day": 0.5}
+    db_session.add(
+        database.WorldSnapshots(
+            user_id="restore-user",
+            snapshot_type="periodic",
+            state_key="environment",
+            state_data=base,
+            generated_at=now - timedelta(minutes=5),
+            checksum=history._digest(base),
+        )
+    )
+    db_session.add(
+        database.WorldStateHistory(
+            user_id="restore-user",
+            change_type="environment",
+            new_state={"weather": "clear"},
+            changed_at=now - timedelta(minutes=1),
+        )
+    )
+    db_session.commit()
+
+    result = history.restore_world_state(db_session, "restore-user", "environment")
+    assert result["restored"] is True
+    assert result["version"] == 3
+    assert result["restored_fields"] == ["season", "time_of_day", "weather"]
+    db_session.expire_all()
+    restored = db_session.query(database.WorldStates).filter_by(user_id="restore-user").one()
+    assert restored.weather == "clear"
+    assert restored.season == "autumn"
+    assert restored.time_of_day == 0.5
+    assert restored.world_state_version == 3
+    assert result["matches_world_state"] is True
+    version_row = (
+        db_session.query(database.WorldStateVersions)
+        .filter_by(user_id="restore-user", source_event="snapshot_restore")
+        .one()
+    )
+    assert version_row.resolution == "restored"
+
+
+def test_restore_without_snapshot_raises_lookup_error(db_session):
+    import pytest
+
+    with pytest.raises(LookupError):
+        history.restore_world_state(db_session, "no-snapshot-user", "environment")

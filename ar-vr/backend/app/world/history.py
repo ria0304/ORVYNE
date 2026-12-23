@@ -329,6 +329,218 @@ def latest_snapshot(db: Any, user_id: str, state_key: str) -> Optional[Dict[str,
 # ── Retention and recovery ────────────────────────────────────────────────
 
 
+RECOVERY_CHANGE_TYPES: Dict[str, tuple[str, ...]] = {
+    "environment": ("environment", "season"),
+}
+WORLD_STATE_RECOVERABLE_FIELDS = (
+    "visited_rooms",
+    "weather",
+    "season",
+    "time_of_day",
+    "wind",
+    "door_states",
+    "window_states",
+    "vehicle_state",
+    "npc_destinations",
+    "venue_npc_state",
+)
+
+
+def _snapshot_valid(row: Any) -> bool:
+    return _digest(row.state_data or {}) == str(row.checksum or "")
+
+
+def latest_valid_snapshot(
+    db: Any, user_id: str, state_key: str
+) -> tuple[Optional[Any], int]:
+    """Return the newest snapshot with a matching checksum and corrupt count.
+
+    A tampered or partially written snapshot is never used as a recovery base;
+    recovery falls back to the most recent older snapshot that still verifies.
+    """
+    rows = (
+        db.query(database.WorldSnapshots)
+        .filter_by(user_id=user_id, state_key=state_key)
+        .order_by(database.WorldSnapshots.id.desc())
+        .all()
+    )
+    corrupt = 0
+    for row in rows:
+        if _snapshot_valid(row):
+            return row, corrupt
+        corrupt += 1
+    return None, corrupt
+
+
+def replay_snapshot_state(
+    db: Any,
+    user_id: str,
+    state_key: str = "environment",
+    *,
+    change_types: Optional[tuple[str, ...]] = None,
+) -> Dict[str, Any]:
+    """Rebuild one state slice from its newest valid snapshot plus history.
+
+    Changes recorded after the snapshot are applied in id order, so replay is
+    deterministic even when two workers processed the outbox out of order.
+    """
+    snapshot_row, corrupt = latest_valid_snapshot(db, user_id, state_key)
+    state: Dict[str, Any] = (
+        dict(snapshot_row.state_data or {}) if snapshot_row is not None else {}
+    )
+    query = db.query(database.WorldStateHistory).filter_by(user_id=user_id)
+    if snapshot_row is not None:
+        query = query.filter(
+            database.WorldStateHistory.changed_at >= snapshot_row.generated_at
+        )
+    selected_types = change_types
+    if selected_types is None:
+        selected_types = RECOVERY_CHANGE_TYPES.get(state_key)
+    if selected_types:
+        query = query.filter(database.WorldStateHistory.change_type.in_(selected_types))
+    rows = query.order_by(database.WorldStateHistory.id.asc()).all()
+    for row in rows:
+        if isinstance(row.new_state, dict):
+            state.update(row.new_state)
+    return {
+        "snapshot_row": snapshot_row,
+        "snapshot_found": snapshot_row is not None,
+        "snapshot": (
+            {
+                "state_key": snapshot_row.state_key,
+                "checksum": snapshot_row.checksum,
+                "generated_at": (
+                    snapshot_row.generated_at.isoformat()
+                    if snapshot_row.generated_at
+                    else None
+                ),
+                "snapshot_type": snapshot_row.snapshot_type,
+            }
+            if snapshot_row is not None
+            else None
+        ),
+        "corrupt_snapshots": corrupt,
+        "replayed_changes": len(rows),
+        "reconstructed_state": state,
+    }
+
+
+def recovery_report(
+    db: Any, user_id: str, state_key: str = "environment"
+) -> Dict[str, Any]:
+    """Non-destructive end-to-end recovery audit for one world-state slice."""
+    replay = replay_snapshot_state(db, user_id, state_key)
+    world = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    reconstructed = replay["reconstructed_state"]
+    comparable = [
+        field
+        for field in WORLD_STATE_RECOVERABLE_FIELDS
+        if field in reconstructed and world is not None
+    ]
+    matches = (
+        all(getattr(world, field, None) == reconstructed[field] for field in comparable)
+        if comparable
+        else None
+    )
+    versions_recorded = (
+        db.query(database.WorldStateVersions).filter_by(user_id=user_id).count()
+    )
+    replay.pop("snapshot_row", None)
+    return {
+        **replay,
+        "world_state_version": int(getattr(world, "world_state_version", 0) or 0),
+        "versions_recorded": versions_recorded,
+        "matches_world_state": matches,
+        "current_state": (
+            {
+                field: getattr(world, field, None)
+                for field in comparable
+            }
+            if world is not None
+            else None
+        ),
+    }
+
+
+def _restore_values(reconstructed: Dict[str, Any]) -> Dict[str, Any]:
+    values: Dict[str, Any] = {}
+    for field in WORLD_STATE_RECOVERABLE_FIELDS:
+        if field not in reconstructed:
+            continue
+        value = reconstructed[field]
+        if field in ("weather", "season") and not isinstance(value, str):
+            continue
+        if field == "time_of_day" and not isinstance(value, (int, float)):
+            continue
+        if field == "wind" and not isinstance(value, (int, float)):
+            continue
+        if field in (
+            "visited_rooms",
+            "door_states",
+            "window_states",
+            "vehicle_state",
+            "npc_destinations",
+            "venue_npc_state",
+        ) and not isinstance(value, (list, dict)):
+            continue
+        values[field] = value
+    return values
+
+
+def restore_world_state(
+    db: Any, user_id: str, state_key: str = "environment"
+) -> Dict[str, Any]:
+    """Restore the world row from a checksummed snapshot plus replayed history.
+
+    The restore uses the same compare-and-swap version as normal writes, so a
+    concurrent gateway cannot have its newer state silently overwritten.
+    """
+    replay = replay_snapshot_state(db, user_id, state_key)
+    if replay["snapshot_row"] is None:
+        raise LookupError(f"No valid snapshot recorded for {state_key}")
+    values = _restore_values(replay["reconstructed_state"])
+    state_hash = _digest(replay["reconstructed_state"])
+    for _ in range(8):
+        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if row is None:
+            row = database.WorldStates(user_id=user_id)
+            db.add(row)
+            db.flush()
+        expected = int(row.world_state_version or 0)
+        result = db.execute(
+            update(database.WorldStates)
+            .where(
+                database.WorldStates.id == row.id,
+                database.WorldStates.world_state_version == expected,
+            )
+            .values(**values, world_state_version=expected + 1)
+        )
+        if int(result.rowcount or 0) == 1:
+            db.add(
+                database.WorldStateVersions(
+                    user_id=user_id,
+                    version=expected + 1,
+                    state_key=state_key,
+                    state_hash=state_hash,
+                    source_event="snapshot_restore",
+                    occurred_at=_now(),
+                    resolved_at=_now(),
+                    resolution="restored",
+                )
+            )
+            db.commit()
+            report = recovery_report(db, user_id, state_key)
+            report.pop("snapshot_row", None)
+            return {
+                **report,
+                "restored": True,
+                "restored_fields": sorted(values),
+                "version": expected + 1,
+            }
+        db.rollback()
+    raise RuntimeError(f"Concurrent world-state restore conflict for {user_id}/{state_key}")
+
+
 def prune_snapshots(db: Any, *, user_id: Optional[str] = None, state_key: Optional[str] = None) -> int:
     """Keep only the newest ``MAX_SNAPSHOTS_PER_KEY`` snapshots per key."""
     query = db.query(database.WorldSnapshots)
@@ -392,12 +604,24 @@ def reconcile_on_startup(db: Any, *, keep_days: Optional[int] = None) -> Dict[st
         db.commit()
         removed_versions = len(stale_ids)
 
+    corrupt_rows = db.query(database.WorldSnapshots).all()
+    corrupt_ids = [
+        row.id for row in corrupt_rows if not _snapshot_valid(row)
+    ]
+    if corrupt_ids:
+        db.execute(
+            delete(database.WorldSnapshots).where(
+                database.WorldSnapshots.id.in_(corrupt_ids)
+            )
+        )
+        db.commit()
     removed_snapshots = prune_snapshots(db)
     result = {
         "history_removed": int(removed_history),
         "versions_closed": len(unresolved_rows),
         "versions_removed": removed_versions,
         "snapshots_removed": removed_snapshots,
+        "snapshots_corrupt": len(corrupt_ids),
         "retention_days": keep_days,
     }
     logger.info("World history reconciliation: %s", result)
@@ -433,8 +657,12 @@ __all__ = [
     "handle_world_history_write",
     "handle_world_snapshot",
     "latest_snapshot",
+    "latest_valid_snapshot",
     "offline_summary",
     "prune_snapshots",
     "query_timeline",
     "reconcile_on_startup",
+    "recovery_report",
+    "replay_snapshot_state",
+    "restore_world_state",
 ]

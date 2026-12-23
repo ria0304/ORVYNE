@@ -157,7 +157,7 @@ METRICS.declare("histogram", "orvyne_http_request_duration_seconds", "HTTP reque
 METRICS.declare("counter", "orvyne_sync_jobs_total", "Synchronization jobs across services (wya, velaris, tryon, batisse)")
 METRICS.declare("counter", "orvyne_sync_jobs_failed_total", "Failed sync jobs before reconciliation")
 METRICS.declare("counter", "orvyne_sync_jobs_succeeded_total", "Sync jobs that succeeded via reconciliation")
-METRICS.declare("counter", "orvyne_luna_provider_mode", "Live vs mock Luna provider mode: 1=live, 0=mock")
+METRICS.declare("gauge", "orvyne_luna_provider_mode", "Live vs mock Luna provider mode: 1=live, 0=mock")
 METRICS.declare("counter", "orvyne_luna_calls_total", "Total Luna provider calls (live+mock)")
 METRICS.declare("counter", "orvyne_luna_calls_failed_total", "Luna provider calls that failed/errored")
 # Presence WebSocket metrics.
@@ -193,6 +193,8 @@ METRICS.declare("counter", "orvyne_audit_events_total", "Audit events by event t
 def record_http_request(method: str, path: str, status: int, duration_seconds: float) -> None:
     labels = {"method": method.upper(), "path": path, "status": str(status)}
     METRICS.inc("orvyne_http_requests_total", labels)
+    if int(status) >= 500:
+        METRICS.inc("orvyne_http_requests_failed_total", labels)
     METRICS.observe("orvyne_http_request_duration_seconds", duration_seconds, {"method": method.upper(), "path": path})
 
 
@@ -224,10 +226,12 @@ def record_presence_connection(event: str) -> None:
 
 def record_sync_job(service: str, job_type: str, outcome: str) -> None:
     with contextlib.suppress(Exception):
-        METRICS.inc(
-            "orvyne_sync_jobs_total",
-            {"service": service, "job_type": job_type, "outcome": outcome},
-        )
+        labels = {"service": service, "job_type": job_type}
+        METRICS.inc("orvyne_sync_jobs_total", {**labels, "outcome": outcome})
+        if outcome == "succeeded":
+            METRICS.inc("orvyne_sync_jobs_succeeded_total", labels)
+        elif outcome == "failed":
+            METRICS.inc("orvyne_sync_jobs_failed_total", labels)
 
 
 def record_sync_reconciliation(service: str, job_type: str, outcome: str) -> None:
@@ -241,6 +245,9 @@ def record_sync_reconciliation(service: str, job_type: str, outcome: str) -> Non
 def record_luna_call(mode: str, outcome: str) -> None:
     with contextlib.suppress(Exception):
         METRICS.inc("orvyne_luna_calls_total", {"mode": mode, "outcome": outcome})
+        METRICS.set_gauge("orvyne_luna_provider_mode", 1 if mode == "live" else 0)
+        if outcome not in ("success", "ok"):
+            METRICS.inc("orvyne_luna_calls_failed_total", {"mode": mode})
 
 
 class Timer:

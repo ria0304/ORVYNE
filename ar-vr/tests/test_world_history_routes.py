@@ -54,6 +54,8 @@ def test_world_history_endpoints_require_authentication(isolated_client):
     assert isolated_client.get("/api/world/history").status_code == 401
     assert isolated_client.get("/api/world/offline-summary").status_code == 401
     assert isolated_client.get("/api/world/snapshots/environment").status_code == 401
+    assert isolated_client.get("/api/world/recovery").status_code == 401
+    assert isolated_client.post("/api/world/recovery/restore").status_code == 401
 
 
 def test_world_history_and_offline_summary_return_recorded_changes(isolated_client):
@@ -95,3 +97,30 @@ def test_world_snapshot_endpoint_returns_latest_or_404(isolated_client):
 
     missing = isolated_client.get("/api/world/snapshots/unknown", headers=headers)
     assert missing.status_code == 404
+
+
+def test_world_recovery_audits_and_restores_snapshot_state(isolated_client):
+    headers = auth_headers("recovery-user")
+    empty = isolated_client.get("/api/world/recovery", headers=headers)
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["snapshot_found"] is False
+    assert isolated_client.post("/api/world/recovery/restore", headers=headers).status_code == 404
+
+    _seed_history("recovery-user")
+    audit = isolated_client.get("/api/world/recovery", headers=headers)
+    assert audit.status_code == 200, audit.text
+    body = audit.json()
+    assert body["snapshot_found"] is True
+    assert body["reconstructed_state"]["season"] == "winter"
+
+    restored = isolated_client.post("/api/world/recovery/restore", headers=headers)
+    assert restored.status_code == 200, restored.text
+    payload = restored.json()
+    assert payload["restored"] is True
+    assert payload["version"] == 1
+    assert payload["restored_fields"] == ["season"]
+    assert payload["matches_world_state"] is True
+
+    state = isolated_client.get("/api/world/state", headers=headers).json()
+    assert state["saved"] is True
+    assert state["season"] == "winter"

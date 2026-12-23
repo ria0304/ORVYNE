@@ -203,3 +203,20 @@ def test_readiness_fails_only_on_the_database(monkeypatch):
     assert ready.status_code == 503
     assert ready.json()["database"] == "unavailable"
     assert live.status_code == 200
+
+
+def test_record_helpers_update_every_declared_series():
+    metrics.record_http_request("GET", "/boom", 500, 0.01)
+    metrics.record_http_request("GET", "/fine", 200, 0.01)
+    metrics.record_sync_job("wya", "wardrobe", "failed")
+    metrics.record_sync_job("wya", "wardrobe", "succeeded")
+    metrics.record_luna_call("live", "failure")
+    metrics.record_luna_call("mock", "success")
+
+    text = metrics.METRICS.render()
+    assert 'orvyne_http_requests_failed_total{method="GET",path="/boom",status="500"}' in text
+    assert 'orvyne_http_requests_failed_total{method="GET",path="/fine"' not in text, "2xx responses are not failures"
+    assert 'orvyne_sync_jobs_failed_total{job_type="wardrobe",service="wya"}' in text
+    assert 'orvyne_sync_jobs_succeeded_total{job_type="wardrobe",service="wya"}' in text
+    assert 'orvyne_luna_calls_failed_total{mode="live"}' in text
+    assert metrics.METRICS.get_gauge("orvyne_luna_provider_mode") == 0, "the last Luna call was mock"

@@ -265,3 +265,43 @@ def world_snapshot_get(
         return {"snapshot": snapshot}
     finally:
         db.close()
+
+
+@router.get(
+    "/api/world/recovery",
+    tags=["world"],
+    summary="Audit snapshot replay and world-state consistency",
+)
+def world_recovery_get(
+    state_key: str = "environment",
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        report = world_history.recovery_report(db, auth_user_id, state_key[:128])
+        report.pop("snapshot_row", None)
+        return report
+    finally:
+        db.close()
+
+
+@router.post(
+    "/api/world/recovery/restore",
+    tags=["world"],
+    summary="Restore world state from the latest valid snapshot plus history",
+)
+def world_recovery_restore(
+    state_key: str = "environment",
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return world_history.restore_world_state(db, auth_user_id, state_key[:128])
+    except LookupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        db.close()

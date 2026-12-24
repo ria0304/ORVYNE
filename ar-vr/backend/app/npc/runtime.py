@@ -72,6 +72,51 @@ def world_game_time(db: Any, *, real_now: Optional[float] = None) -> float:
     return max(0.0, elapsed / float(game_clock.DAY_SECONDS))
 
 
+def world_environment(db: Any) -> Dict[str, Any]:
+    """Read the shared environment NPCs should react to on this sweep.
+
+    NPC life is world-scoped while ``WorldStates`` is per player. The oldest
+    anchored world state is the canonical shared clock/environment; events and
+    durable player/community hints carried on it (or on the first world row
+    when no clock is anchored yet) are surfaced as reaction candidates.
+    Weather/season fall back to neutral values when no world exists.
+    """
+    rows = (
+        db.query(database.WorldStates)
+        .order_by(database.WorldStates.id.asc())
+        .limit(100)
+        .all()
+    )
+    if not rows:
+        return {"weather": "clear", "season": "spring", "events": []}
+    canonical = rows[0]
+    anchored = [row for row in rows if getattr(row, "game_clock_anchor_at", None) is not None]
+    if anchored:
+        from ..game import clock as game_clock
+
+        canonical = min(
+            anchored,
+            key=lambda row: game_clock._as_utc(row.game_clock_anchor_at) or datetime.max.replace(tzinfo=timezone.utc),
+        )
+    events: List[Any] = []
+    active_event = getattr(canonical, "active_event", None)
+    if isinstance(active_event, dict):
+        event_type = active_event.get("type")
+        if event_type not in (None, "", "none") and active_event.get("active", True):
+            events.append(dict(active_event))
+    for hint in getattr(canonical, "event_hints", None) or []:
+        if isinstance(hint, dict):
+            if hint:
+                events.append(dict(hint))
+        elif isinstance(hint, str) and hint.strip():
+            events.append({"title": hint.strip()})
+    return {
+        "weather": str(getattr(canonical, "weather", None) or "clear").strip().lower() or "clear",
+        "season": str(getattr(canonical, "season", None) or "spring"),
+        "events": events,
+    }
+
+
 def acquire_lease(
     db: Any,
     npc_id: str,
@@ -272,11 +317,12 @@ def simulate_with_lease(
     *,
     game_time: float,
     now: Optional[float] = None,
-    weather: str = "clear",
+    weather: Optional[str] = None,
     daily_hook: Optional[Callable[[Any, float], None]] = None,
     ttl: float = DEFAULT_LEASE_SECONDS,
     state: Optional[Any] = None,
     max_steps: int = 336,
+    environment: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Lease-guarded simulation: exactly one gateway advances an NPC at a time.
 
@@ -289,11 +335,26 @@ def simulate_with_lease(
     if not lease["acquired"]:
         return {"simulated": False, "reason": lease["reason"], "owner": lease["owner"]}
     try:
+        if environment is None:
+            environment = world_environment(db)
+        resolved_weather = (
+            str(weather).strip()
+            if weather is not None and str(weather).strip()
+            else str(environment.get("weather") or "clear")
+        )
         if state is None or str(getattr(state, "npc_id", "")) != str(npc_id):
             state = npc_life.load_or_create(db, npc_id)
         expected_version = int(state.version or 0)
         outcome = npc_life.simulate(
-            state, now=game_time, weather=weather, daily_hook=daily_hook, max_steps=max_steps,
+            state, now=game_time, weather=resolved_weather, daily_hook=daily_hook, max_steps=max_steps,
+        )
+        from . import reactions as npc_reactions
+
+        environment_reactions = npc_reactions.apply_world_environment(
+            state,
+            weather=resolved_weather,
+            events=environment.get("events") or (),
+            now=game_time,
         )
         try:
             version = npc_life.save(db, state, expected_version=expected_version)
@@ -306,6 +367,8 @@ def simulate_with_lease(
         return {
             "simulated": True, "gateway": gateway_id, "version": version,
             "hours": outcome["hours"], "steps": outcome["steps"],
+            "weather": resolved_weather,
+            "environment_reactions": len(environment_reactions),
         }
     finally:
         release_lease(db, npc_id, gateway_id)
@@ -329,7 +392,7 @@ def run_npc_tick(
     now: Optional[float] = None,
     lease_now: Optional[float] = None,
     budget: int = 8,
-    weather: str = "clear",
+    weather: Optional[str] = None,
     scan_limit: int = NPC_TICK_SCAN_LIMIT,
     max_batches: int = 1,
     max_seconds: Optional[float] = None,
@@ -353,6 +416,13 @@ def run_npc_tick(
     different scales and must never be compared as lease timestamps.
     """
     moment = float(now) if now is not None else world_game_time(db)
+    environment = world_environment(db)
+    resolved_weather = (
+        str(weather).strip()
+        if weather is not None and str(weather).strip()
+        else str(environment.get("weather") or "clear")
+    )
+    environment = {**environment, "weather": resolved_weather}
     lease_moment = (
         float(lease_now)
         if lease_now is not None
@@ -391,10 +461,11 @@ def run_npc_tick(
                 gateway_id,
                 game_time=moment,
                 now=lease_moment,
-                weather=weather,
+                weather=resolved_weather,
                 daily_hook=_society_daily_hook,
                 state=by_id.get(npc_id),
                 max_steps=max_steps,
+                environment=environment,
             )
             results.append({"npc_id": npc_id, **outcome})
         if max_seconds is not None and (time.perf_counter() - started) >= max(0.0, float(max_seconds)):
@@ -404,6 +475,7 @@ def run_npc_tick(
     return {
         "now": moment,
         "gateway": gateway_id,
+        "weather": resolved_weather,
         "selected": selected,
         "simulated": simulated,
         "skipped": len(results) - simulated,
@@ -428,7 +500,7 @@ def handle_npc_tick(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         gateway,
         now=payload.get("now"),
         budget=int(payload.get("budget") or 8),
-        weather=str(payload.get("weather") or "clear"),
+        weather=payload.get("weather"),
         max_batches=int(payload.get("max_batches") or 1),
         max_seconds=payload.get("max_seconds"),
         max_steps=int(payload.get("max_steps") or NPC_TICK_MAX_STEPS_PER_NPC),

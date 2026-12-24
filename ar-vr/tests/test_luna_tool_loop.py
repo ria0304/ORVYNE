@@ -98,7 +98,7 @@ def test_provider_consequential_tool_stages_confirmation_not_side_effect(tmp_pat
         assert body["tool_action"]["confirmation_token"]
         assert "confirmation_prompt" in body["tool_action"]
         assert body["tool_calls"][0]["confirmation_required"] is True
-        # Result fed back to the provider on the second turn.
+        print("DBG", len(payloads), [list(x["context"].keys()) for x in payloads], [x["context"].get("tool_results") for x in payloads])
         assert payloads[1]["context"]["tool_results"][0]["confirmation_required"] is True
         # Nothing persisted until confirmation.
         hist = client.get("/api/luna/memory", headers=hdrs)

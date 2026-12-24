@@ -5,7 +5,7 @@ is imported lazily by life.py to keep the module graph acyclic.
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Iterable, List
 
 from . import goals as npc_goals
 from . import life as npc_life
@@ -108,3 +108,117 @@ def consider_local_event(
     return {"event": title, "attend": attend, "pull": round(pull, 4), "place": place}
 
 
+
+
+# ── World environment integration ───────────────────────────────────────
+
+def _event_label(event: Any) -> str:
+    if isinstance(event, str):
+        return event.strip()[:160]
+    if not isinstance(event, dict):
+        return ""
+    for key in ("title", "label", "content", "text", "hint", "type", "kind"):
+        value = event.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:160]
+    return ""
+
+
+def _event_key(event: Any, label: str) -> str:
+    if isinstance(event, dict):
+        for key in ("id", "event_id"):
+            value = event.get(key)
+            if value not in (None, ""):
+                return f"{key}:{value}"[:160]
+        created = event.get("day")
+        if created is not None:
+            return f"{event.get('type') or label}:{created}"[:160]
+    return label.lower()[:160]
+
+
+def _event_place(event: Any) -> str:
+    if isinstance(event, dict):
+        for key in ("place", "venue", "district", "location"):
+            value = event.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:40]
+    return ""
+
+
+def _event_severity(event: Any, classification: Dict[str, Any]) -> float:
+    if isinstance(event, dict):
+        for key in ("severity", "intensity", "importance"):
+            value = event.get(key)
+            if isinstance(value, (int, float)):
+                return npc_life.clamp(float(value))
+    return 0.7 if classification["danger"] else 0.5
+
+
+def apply_world_environment(
+    state: Any,
+    *,
+    weather: str = "clear",
+    events: Iterable[Any] = (),
+    now: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """React to the shared world's weather/event state exactly once per change.
+
+    The NPC runtime calls this after advancing a life state so world state in
+    ``WorldStates`` (weather, scheduled events, player/community hints) feeds
+    the existing reaction layer instead of only surface signs. Seen event
+    fingerprints and the last observed weather live under ``state.runtime`` so
+    repeated sweeps are idempotent and survive gateway restarts.
+    """
+    runtime = dict(state.runtime or {})
+    environment = dict(runtime.get("environment") or {})
+    seen: List[str] = [str(key) for key in (environment.get("seen_events") or [])]
+    last_weather = str(environment.get("last_weather") or "").lower()
+    current_weather = str(weather or "clear").strip().lower() or "clear"
+    reactions: List[Dict[str, Any]] = []
+
+    if current_weather in ("rain", "storm") and current_weather != last_weather:
+        dangerous = current_weather == "storm"
+        label = "A storm rolled in." if dangerous else "Rain started falling."
+        outcome = react_to_event(
+            state, event=label, severity=0.65 if dangerous else 0.35, now=now,
+        )
+        reactions.append({**outcome, "kind": "weather"})
+    elif current_weather == "clear" and last_weather in ("rain", "storm", "fog", "cloudy"):
+        outcome = react_to_event(state, event="The sky cleared.", severity=0.3, now=now)
+        reactions.append({**outcome, "kind": "weather"})
+
+    for raw in events or ():
+        label = _event_label(raw)
+        if not label:
+            continue
+        key = _event_key(raw, label)
+        if key in seen:
+            continue
+        seen.append(key)
+        classification = _classify_event(label)
+        place = _event_place(raw)
+        if classification["valence"] >= 0.5:
+            outcome = consider_local_event(
+                state, {"title": label, "place": place or "plaza"}, now=now,
+            )
+        else:
+            outcome = react_to_event(
+                state, event=label, severity=_event_severity(raw, classification),
+                now=now, place=place,
+            )
+        reactions.append({**outcome, "kind": "event", "key": key})
+
+    environment["last_weather"] = current_weather
+    environment["seen_events"] = seen[-50:]
+    environment["last_reacted_at"] = round(float(now), 5)
+    if reactions:
+        history = list(environment.get("reactions") or [])
+        history.extend({
+            "kind": entry.get("kind"),
+            "event": entry.get("event"),
+            "at": round(float(now), 5),
+        } for entry in reactions)
+        environment["reactions"] = history[-20:]
+    runtime["environment"] = environment
+    state.runtime = runtime
+    return reactions

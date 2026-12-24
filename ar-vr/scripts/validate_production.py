@@ -112,12 +112,17 @@ def main() -> int:
         print("→ in-process smoke (history, scheduler, instances, redis presence)")
         smoke = r'''
 import os
+import uuid
+from sqlalchemy import inspect
 from app import database
 from app.world import history, scheduler, multiplayer
 from app.presence.store import RedisPresenceStore
 
 db = database.get_db_session()
 try:
+    inspector = inspect(db.get_bind())
+    home_columns = {col["name"] for col in inspector.get_columns("home_build_states")}
+    assert "crdt_meta" in home_columns, home_columns
     uid = f"validate-user-{os.getpid()}"
     job = history.enqueue_world_change(db, uid, "weather", {"weather": "snow"}, {"weather": "clear"})
     assert history.handle_world_history_write(db, job["payload"])["version"] == 1
@@ -145,6 +150,15 @@ try:
     assert {"va", "vb"} <= {s["user_id"] for s in rb.list_sessions("venue:plaza")}
     ev = ra.publish("venue:plaza", "va", "chat", {"text": "hi"})
     assert any(e["kind"] == "chat" for e in rb.read_events(after_id=ev - 1))
+    from app.npc import life as npc_life, runtime as npc_runtime
+    npc_id = f"validate-npc-{uuid.uuid4().hex[:10]}"
+    npc_life.load_or_create(db, npc_id)
+    db.commit()
+    npc_outcome = npc_runtime.run_npc_tick(db, "gw-a", now=1.0, budget=1)
+    assert npc_outcome["simulated"] >= 1, npc_outcome
+    npc_state = npc_life.load_or_create(db, npc_id)
+    assert npc_state.simulated_until == 1.0
+    assert (npc_state.runtime or {}).get("environment")
     print("SMOKE OK")
 finally:
     db.close()

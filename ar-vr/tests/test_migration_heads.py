@@ -50,10 +50,60 @@ def test_migrations_apply_to_a_fresh_database(tmp_path, monkeypatch):
 
     engine = create_engine(url, future=True)
     try:
-        tables = set(inspect(engine).get_table_names())
+        inspector = inspect(engine)
+        tables = set(inspector.get_table_names())
+        home_columns = {column["name"] for column in inspector.get_columns("home_build_states")}
     finally:
         engine.dispose()
     assert {
         "world_snapshots", "world_state_history", "fashion_supply_orders",
         "community_events", "home_access_grants", "npc_life_states",
+        "world_instances", "vehicle_garage",
     } <= tables
+    assert "crdt_meta" in home_columns
+
+
+def test_upgrade_from_0030_preserves_existing_home_build_data(tmp_path, monkeypatch):
+    """The additive CRDT migration must keep existing home builds intact."""
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine, inspect, text
+
+    database_path = tmp_path / "existing.db"
+    url = f"sqlite:///{database_path}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    cfg = Config()
+    cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0030_vehicle_garage")
+
+    engine = create_engine(url, future=True)
+    try:
+        with engine.begin() as connection:
+            # Simulate a database created before the CRDT migration existed.
+            connection.execute(text("ALTER TABLE home_build_states DROP COLUMN crdt_meta"))
+            connection.execute(text(
+                "INSERT INTO home_build_states "
+                "(user_id, plan, rooms, furniture, wall_colors, floor_style, lighting, "
+                "room_functions, room_lighting, revision, palette) "
+                "VALUES ('existing-user', '{}', '[]', '[]', '{}', 'wood', 'warm', "
+                "'{}', '{}', 7, '[]')"
+            ))
+    finally:
+        engine.dispose()
+
+    command.upgrade(cfg, "head")
+
+    engine = create_engine(url, future=True)
+    try:
+        columns = {column["name"] for column in inspect(engine).get_columns("home_build_states")}
+        with engine.connect() as connection:
+            row = connection.execute(text(
+                "SELECT user_id, revision, crdt_meta FROM home_build_states"
+            )).one()
+    finally:
+        engine.dispose()
+    assert "crdt_meta" in columns
+    assert row.user_id == "existing-user"
+    assert row.revision == 7
+    assert row.crdt_meta is None

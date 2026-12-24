@@ -45,6 +45,8 @@ def construct_public_building(
     description: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Fund a public building: pay, record history, contribution and impact."""
+    if db.query(database.BuildingHistory).filter_by(building_id=building_id).first() is not None:
+        return {"building_id": building_id, "destination_id": destination_id, "cost": int(cost), "replayed": True}
     wallet = mall.get_wallet(db, user_id)
     if int(wallet.credits) < int(cost):
         raise LookupError("insufficient credits for public building")
@@ -101,7 +103,7 @@ def construct_public_building(
     if row is not None:
         row.total_player_contributions = int(row.total_player_contributions or 0) + 1
     db.flush()
-    return {"building_id": building_id, "destination_id": destination_id, "cost": int(cost)}
+    return {"building_id": building_id, "destination_id": destination_id, "cost": int(cost), "replayed": False}
 
 
 def create_community_project(

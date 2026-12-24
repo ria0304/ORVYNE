@@ -118,6 +118,20 @@ def ride_transit(
         raise LookupError("unknown station on this line")
     if from_station == to_station:
         raise ValueError("origin and destination must differ")
+    existing_ride = (
+        db.query(database.TransitRide)
+        .filter_by(user_id=user_id, line_id=line_id, from_station=from_station, to_station=to_station)
+        .first()
+    )
+    if existing_ride is not None:
+        return {
+            "ride_id": existing_ride.ride_id,
+            "line_id": line_id,
+            "from_station": from_station,
+            "to_station": to_station,
+            "fare": int(existing_ride.fare or 0),
+            "replayed": True,
+        }
     fare = int(FARE_BY_KIND.get(line.kind, 0))
     wallet = mall.get_wallet(db, user_id)
     if int(wallet.credits) < fare:
@@ -151,7 +165,7 @@ def ride_transit(
         metadata={"source": "transit", "ride_id": ride_id, "line_id": line_id},
     )
     db.flush()
-    return {"ride_id": ride_id, "line_id": line_id, "from_station": from_station, "to_station": to_station, "fare": fare}
+    return {"ride_id": ride_id, "line_id": line_id, "from_station": from_station, "to_station": to_station, "fare": fare, "replayed": False}
 
 
 

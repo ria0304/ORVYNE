@@ -169,3 +169,45 @@ def test_cursor_presence_is_shared_through_the_store_and_expires(client: TestCli
 
     editors = client.get(f"/api/game/home/build/collab/editors?host_user_id={host}", headers=headers(host)).json()
     assert editors["active_editors"] == []
+
+
+def test_home_collab_presence_crosses_gateway_process_boundary(client: TestClient):
+    """A collaborator on gateway B is visible to a reader on gateway A via the shared store."""
+    import time
+
+    from app.presence.store import DatabasePresenceStore
+
+    host, collab = "collab-xgw-host", "collab-xgw-editor"
+    _invite_session(client, host, collab, role="collaborator")
+    assert client.post("/api/game/home/build/collab/join", headers=headers(host), json={"label": "Host"}).status_code == 200
+
+    store_b = DatabasePresenceStore()
+    now = time.time()
+    store_b.upsert_activity({
+        "activity_id": f"home-collab:{host}:{collab}",
+        "kind": "home_collab",
+        "scope": f"home-collab:{host}",
+        "host_user_id": host,
+        "state": "active",
+        "participants": {
+            collab: {
+                "user_id": collab,
+                "label": "Editor B",
+                "cursor": {"x": 4.0, "z": 2.0},
+                "selection": ["remote-chair"],
+                "color": "#f472b6",
+                "updated_at": now,
+            }
+        },
+        "created_epoch": now,
+    })
+
+    editors = client.get(f"/api/game/home/build/collab/editors?host_user_id={host}", headers=headers(host)).json()["active_editors"]
+    by_id = {entry["user_id"]: entry for entry in editors}
+    assert {host, collab} <= set(by_id)
+    assert by_id[collab]["label"] == "Editor B"
+
+    beat = client.post("/api/game/home/build/collab/heartbeat", headers=headers(host), json={})
+    peers = {peer["user_id"]: peer for peer in beat.json()["peers"]}
+    assert peers[collab]["cursor"] == {"x": 4.0, "z": 2.0}
+    assert peers[collab]["selection"] == ["remote-chair"]

@@ -102,6 +102,8 @@ def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, A
     if row is None:
         raise LookupError(f"unknown property: {property_id}")
     if row.user_id not in (None, ""):
+        if row.user_id == user_id:
+            return {"property_id": property_id, "price": int(row.current_value or 0), "buyer": user_id, "replayed": True}
         raise LookupError(f"property already owned by {row.user_id}")
     price = int(row.current_value or 0)
     wallet = mall.get_wallet(db, user_id)
@@ -133,7 +135,7 @@ def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, A
         metadata={"source": "property", "property_id": property_id},
     )
     db.flush()
-    return {"property_id": property_id, "price": int(price or 0), "buyer": user_id}
+    return {"property_id": property_id, "price": int(price or 0), "buyer": user_id, "replayed": False}
 
 
 def set_property_demand(db: Session, property_id: str, demand: float) -> None:

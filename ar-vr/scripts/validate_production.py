@@ -159,6 +159,29 @@ try:
     npc_state = npc_life.load_or_create(db, npc_id)
     assert npc_state.simulated_until == 1.0
     assert (npc_state.runtime or {}).get("environment")
+    # Cross-gateway collaboration presence is a shared-store contract too.
+    ra.upsert_activity({
+        "activity_id": "creation-collab:validate-c:editor-v",
+        "kind": "creation_collab",
+        "scope": "creation-collab:validate-c",
+        "host_user_id": "",
+        "state": "active",
+        "participants": {"editor-v": {"user_id": "editor-v", "label": "V", "cursor": None, "selection": [], "color": "#fff", "updated_at": 9999999999.0}},
+        "created_epoch": 1.0,
+    })
+    rows = rb.list_activities("creation-collab:validate-c")
+    assert any("editor-v" in (r.get("participants") or {}) for r in rows), rows
+    ra.upsert_activity({
+        "activity_id": "home-collab:validate-host:editor-h",
+        "kind": "home_collab",
+        "scope": "home-collab:validate-host",
+        "host_user_id": "validate-host",
+        "state": "active",
+        "participants": {"editor-h": {"user_id": "editor-h", "label": "H", "cursor": {"x": 1.0, "z": 2.0}, "selection": ["chair"], "color": "#fff", "updated_at": 9999999999.0}},
+        "created_epoch": 1.0,
+    })
+    home_rows = rb.list_activities("home-collab:validate-host")
+    assert any("editor-h" in (r.get("participants") or {}) for r in home_rows), home_rows
     print("SMOKE OK")
 finally:
     db.close()

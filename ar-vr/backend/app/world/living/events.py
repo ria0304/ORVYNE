@@ -280,6 +280,7 @@ def claim_world_event_reward(db: Session, user_id: str, event_id: str) -> Dict[s
     event = get_world_event(db, event_id)
     if event is None:
         raise LookupError(f"unknown world event: {event_id}")
+    event_title = str(event.title)
     registration = (
         db.query(database.WorldEventRegistration)
         .filter_by(event_id=event_id, user_id=user_id)
@@ -308,7 +309,7 @@ def claim_world_event_reward(db: Session, user_id: str, event_id: str) -> Dict[s
 
             mall.apply_credit_delta(
                 db, user_id, amount=amount, kind="world_event_reward",
-                description=f"World event reward: {event.title}",
+                description=f"World event reward: {event_title}",
                 idempotency_key=dedupe,
             )
         db.add(
@@ -326,7 +327,7 @@ def claim_world_event_reward(db: Session, user_id: str, event_id: str) -> Dict[s
         db,
         event_id=new_id("timeline"),
         event_type="player",
-        title=f"Claimed world event reward for “{event.title}”",
+        title=f"Claimed world event reward for “{event_title}”",
         day_index=0,
         actor_user_id=user_id,
     )

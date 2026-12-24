@@ -202,10 +202,13 @@ def multiplayer_current(auth_user_id: str = Depends(get_current_user)) -> Dict[s
     tags=["multiplayer"],
     summary="Instance discovery and capacity for a destination",
 )
-def multiplayer_instances(destination_id: str) -> Dict[str, Any]:
+def multiplayer_instances(
+    destination_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return multiplayer.destination_instances(db, destination_id)
+        return multiplayer.destination_instances(db, destination_id, viewer_user_id=auth_user_id)
     except multiplayer.MultiplayerError as error:
         raise _http_error(error) from error
     finally:
@@ -222,7 +225,9 @@ def multiplayer_players(destination_id: str, auth_user_id: str = Depends(get_cur
     try:
         return {
             "destination_id": destination_id,
-            "players": multiplayer.destination_players(db, destination_id, exclude_user_id=auth_user_id),
+            "players": multiplayer.destination_players(
+                db, destination_id, exclude_user_id=auth_user_id, viewer_user_id=auth_user_id,
+            ),
             "server_time": time.time(),
         }
     except multiplayer.MultiplayerError as error:

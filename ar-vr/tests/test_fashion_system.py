@@ -389,3 +389,21 @@ def test_item_meta_is_writable_and_drives_filters(db_session):
     assert cleared["favorite"] is False
     assert cleared["archived"] is True
     assert wardrobe.search_wardrobe(db, "alice")["total"] == 0
+
+
+def test_jewellery_only_set_is_saved_and_listed_by_tag(db_session):
+    make_account(db_session, "alice")
+    grant_item(db_session, "alice", "velaris:neck-1", category="jewellery")
+    grant_item(db_session, "alice", "velaris:ring-1", category="jewellery")
+
+    outfit = wardrobe.create_outfit(
+        db_session, "alice", name="Evening sparkle",
+        items=[
+            make_item("velaris:neck-1", "jewellery", slot="necklace"),
+            make_item("velaris:ring-1", "jewellery", slot="ring"),
+        ],
+        tags=["jewellery-set"],
+    )
+    listed = wardrobe.list_outfits(db_session, "alice", tag="jewellery-set")
+    assert [entry["outfit_id"] for entry in listed["outfits"]] == [outfit["outfit_id"]]
+    assert {item["slot"] for item in listed["outfits"][0]["items"]} == {"necklace", "ring"}

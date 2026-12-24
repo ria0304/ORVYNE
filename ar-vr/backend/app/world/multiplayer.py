@@ -29,6 +29,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1285,14 +1286,39 @@ def snapshot(db: Session, user_id: str) -> Dict[str, Any]:
     return payload
 
 
-def destination_instances(db: Session, destination_id: str, *, include_closed: bool = False) -> Dict[str, Any]:
-    """Population/capacity report for a destination (instance discovery)."""
+def _visible_instance_filter(viewer_user_id: str):
+    """Instances a viewer may discover: public ones, their own, or where they are members."""
+    member_ids = select(database.WorldInstanceMembers.instance_id).where(
+        database.WorldInstanceMembers.user_id == viewer_user_id,
+        database.WorldInstanceMembers.status == "active",
+    )
+    return or_(
+        database.WorldInstances.kind == "public",
+        database.WorldInstances.owner_id == viewer_user_id,
+        database.WorldInstances.id.in_(member_ids),
+    )
+
+
+def destination_instances(
+    db: Session,
+    destination_id: str,
+    *,
+    include_closed: bool = False,
+    viewer_user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Population/capacity report for a destination (instance discovery).
+
+    With a viewer, private/friends/group instances are only listed for their
+    owner or members: their existence, owner and gateway are not public.
+    """
     destination = _clean_id(destination_id, MAX_ID)
     if not destination:
         raise MultiplayerError("destination_id is required")
     query = db.query(database.WorldInstances).filter(database.WorldInstances.destination_id == destination)
     if not include_closed:
         query = query.filter(database.WorldInstances.status == "active")
+    if viewer_user_id:
+        query = query.filter(_visible_instance_filter(viewer_user_id))
     rows = query.order_by(database.WorldInstances.created_at.asc()).limit(MAX_INSTANCES_PER_DESTINATION).all()
     instances = [
         {
@@ -1332,9 +1358,14 @@ def destination_players(
     destination_id: str,
     *,
     exclude_user_id: Optional[str] = None,
+    viewer_user_id: Optional[str] = None,
     limit: int = 200,
 ) -> List[Dict[str, Any]]:
-    """Every player visible in a destination, across instances and gateways."""
+    """Every player visible in a destination, across instances and gateways.
+
+    With a viewer, members of private/friends/group instances the viewer does
+    not own or belong to are omitted: presence in a private session is private.
+    """
     destination = _clean_id(destination_id, MAX_ID)
     if not destination:
         raise MultiplayerError("destination_id is required")
@@ -1349,6 +1380,8 @@ def destination_players(
     )
     if exclude_user_id:
         query = query.filter(database.WorldInstanceMembers.user_id != exclude_user_id)
+    if viewer_user_id:
+        query = query.filter(_visible_instance_filter(viewer_user_id))
     players: List[Dict[str, Any]] = []
     for member, instance in query.order_by(database.WorldInstanceMembers.joined_at.asc()).limit(max(1, min(500, limit))).all():
         state = member.state if isinstance(member.state, dict) else {}

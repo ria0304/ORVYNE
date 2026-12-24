@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (avatar creator undo/redo)
+
+### What changed
+- **Undo/redo for every creator edit** - sliders, presets, face changes, tape measurements, photo-flow applies and palette picks share one bounded 30-step history.
+- **Redo branch invalidation** - making a new edit after undoing drops the stale redo path.
+- **Pure history core** - `lib/avatarHistory.ts` handles record/undo/redo with Vitest coverage instead of embedding the stack in the component.
+
+### Verification
+- `npx vitest run src/lib/avatarHistory.test.ts src/lib/bodyMeasurements.test.ts` -> 8 passed.
+- `npx tsc --noEmit` passed.
+- `npx eslint` on changed files clean.
+
+---
+
 ## 2026-12-23 (tape measurements in the avatar creator)
 
 ### What changed

@@ -322,7 +322,7 @@ def test_gateway_crash_and_multiplayer_failover_recovery():
         )
         assert enter_one.status_code == 200, enter_one.text
         instance_id = enter_one.json()["instance"]["id"]
-        instances_before = http_a.get("/api/world/multiplayer/instances/central-plaza").json()["instances"]
+        instances_before = http_a.get("/api/world/multiplayer/instances/central-plaza", headers=h_one).json()["instances"]
         assert any(i["id"] == instance_id and i["gateway_id"] == "gw-failover-a" for i in instances_before)
 
         ws_one = open_socket(bases[0], f"/api/world/presence?token={token_one}&scope=mall")
@@ -352,7 +352,7 @@ def test_gateway_crash_and_multiplayer_failover_recovery():
         )
         assert enter_two.status_code == 200, enter_two.text
         assert enter_two.json()["instance"]["id"] == instance_id
-        instances_after = http_b.get("/api/world/multiplayer/instances/central-plaza").json()["instances"]
+        instances_after = http_b.get("/api/world/multiplayer/instances/central-plaza", headers=h_two).json()["instances"]
         assert any(i["id"] == instance_id and i["gateway_id"] == "gw-failover-b" for i in instances_after)
 
         # Player 1 reconnects to Gateway B and resumes cleanly (restoring position).

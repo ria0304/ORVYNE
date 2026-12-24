@@ -15,6 +15,10 @@ import {
 } from '../../lib/avatarModel'
 import { PhotoAvatarFlow } from './PhotoAvatarFlow'
 import {
+  emptyAvatarHistory, recordAvatarHistory, redoAvatarHistory, undoAvatarHistory,
+  type AvatarHistory,
+} from '../../lib/avatarHistory'
+import {
   bodySpecPatchFromMeasurements, TAPE_ZONES, tapeMeasurementPatch,
   type TapeZone,
 } from '../../lib/bodyMeasurements'
@@ -133,6 +137,7 @@ export function AvatarScreen({
   ))
   const [primary, setPrimary] = useState(() => spec.palette.top)
   const [secondary, setSecondary] = useState(() => spec.palette.accent)
+  const [history, setHistory] = useState<AvatarHistory>(() => emptyAvatarHistory())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [starterId, setStarterId] = useState<string | null>(null)
@@ -141,11 +146,25 @@ export function AvatarScreen({
   // Live 3D preview: every edit also updates the world avatar turntable.
   const preview = (patch: { type: AvatarType; primary: number; secondary: number; modelSpec?: AvatarModelSpec | null }) =>
     onPreviewAvatar?.(patch)
-  const applySpec = (next: AvatarModelSpec) => {
+  const showSpec = (next: AvatarModelSpec) => {
     setSpec(next)
     setPrimary(next.palette.top)
     setSecondary(next.palette.accent)
     preview({ type, primary: hex(next.palette.top), secondary: hex(next.palette.accent), modelSpec: next })
+  }
+  const applySpec = (next: AvatarModelSpec) => {
+    setHistory(current => recordAvatarHistory(current, spec))
+    showSpec(next)
+  }
+  const undo = () => {
+    const result = undoAvatarHistory(history, spec)
+    setHistory(result.history)
+    showSpec(result.spec)
+  }
+  const redo = () => {
+    const result = redoAvatarHistory(history, spec)
+    setHistory(result.history)
+    showSpec(result.spec)
   }
   const patchSpec = (patch: ManualAvatarPatch) => applySpec(withManualAvatarSpec(spec, patch))
   const applyTape = () => {
@@ -204,6 +223,10 @@ export function AvatarScreen({
       <div className="ory-avatar-form">
         <p className="ory-eyebrow">Create your ORVYNE self</p>
         <h2>Who walks the Lane?</h2>
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={undo} disabled={!history.past.length}>Undo</button>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={redo} disabled={!history.future.length}>Redo</button>
+        </div>
         <label>
           <span>Name</span>
           <input value={name} maxLength={24} onChange={event => setName(event.target.value)} />

@@ -397,7 +397,7 @@ def test_multiplayer_http_lifecycle(isolated_client):
     assert current.json()["authoritative_state"] == {"lights": "dim"}
     assert current.json()["reconnect"]["resumable"] is True
 
-    instances = isolated_client.get("/api/world/multiplayer/instances/orvyne-museum")
+    instances = isolated_client.get("/api/world/multiplayer/instances/orvyne-museum", headers=headers)
     assert instances.status_code == 200
     assert instances.json()["total_population"] == 1
 
@@ -445,3 +445,23 @@ def test_party_members_prefer_the_same_public_instance(db_session):
 
     joined = multiplayer.enter(db_session, "u2", "orvyne-museum", capacity=3)
     assert joined["instance"]["id"] == party_instance
+
+
+def test_private_instances_are_hidden_from_other_viewers(db_session):
+    multiplayer.enter(db_session, "u1", "orvyne-museum", kind="private", owner_id="u1", capacity=4)
+    multiplayer.enter(db_session, "u2", "orvyne-museum", kind="private", owner_id="u2", capacity=4)
+
+    seen_by_u1 = multiplayer.destination_instances(db_session, "orvyne-museum", viewer_user_id="u1")
+    assert {row["owner_id"] for row in seen_by_u1["instances"]} == {"u1"}
+    players = multiplayer.destination_players(db_session, "orvyne-museum", viewer_user_id="u1")
+    assert {row["user_id"] for row in players} == {"u1"}
+
+
+def test_public_instances_stay_visible_and_private_members_do_not_leak(db_session):
+    multiplayer.enter(db_session, "u1", "orvyne-museum")
+    multiplayer.enter(db_session, "u2", "orvyne-museum", kind="private", owner_id="u2")
+
+    players = multiplayer.destination_players(db_session, "orvyne-museum", viewer_user_id="u3")
+    assert {row["user_id"] for row in players} == {"u1"}
+    report = multiplayer.destination_instances(db_session, "orvyne-museum", viewer_user_id="u3")
+    assert {row["kind"] for row in report["instances"]} == {"public"}

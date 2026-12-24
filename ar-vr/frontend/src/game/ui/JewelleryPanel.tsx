@@ -3,6 +3,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { SavedJewelleryDesign, VelarisPiece } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
+import { JEWELLERY_SET_TAG, lookFromJewellerySet, setPayloadFromLook } from '../../lib/jewellerySets'
+import type { FashionOutfitPreset } from '../net/fashionApi'
 import type { LookItem } from '../state/types'
 
 /**
@@ -236,12 +238,19 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
   const [error, setError] = useState('')
   const [trends, setTrends] = useState<string[]>([])
   const [savedDesigns, setSavedDesigns] = useState<SavedJewelleryDesign[]>([])
+  const [sets, setSets] = useState<FashionOutfitPreset[]>([])
+  const [setName, setSetName] = useState('')
+  const [setMessage, setSetMessage] = useState('')
 
   const runtime = useGameRuntime()
   const loadSavedDesigns = () => runtime.services.velaris.listSavedDesigns()
     .then(setSavedDesigns)
     .catch(() => undefined)
+  const loadSets = () => runtime.gateway.fashion.listOutfits({ tag: JEWELLERY_SET_TAG })
+    .then(setSets)
+    .catch(() => undefined)
   useEffect(() => { void loadSavedDesigns() }, [runtime])
+  useEffect(() => { void loadSets() }, [runtime])
   useEffect(() => {
     let active = true
     runtime.services.velaris.listDesigns()
@@ -336,6 +345,33 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
     }
   }
 
+  const saveSet = async () => {
+    const outfit = runtime.getState().outfit
+    const payload = setPayloadFromLook(outfit.previewLook ?? outfit.look, setName)
+    if (!payload) {
+      setSetMessage('Wear or preview at least one jewellery piece and give the set a name.')
+      return
+    }
+    try {
+      await runtime.gateway.fashion.saveOutfit(payload)
+      setSetName('')
+      setSetMessage('Jewellery set saved.')
+      loadSets()
+    } catch (err) {
+      setSetMessage(err instanceof Error ? err.message : 'The set could not be saved.')
+    }
+  }
+
+  const applySet = async (saved: FashionOutfitPreset) => {
+    const worn = await runtime.wearFromWardrobe(lookFromJewellerySet(saved, runtime.getState().outfit.look))
+    if (worn) setSetMessage(`Wearing ${saved.name}.`)
+  }
+
+  const removeSet = async (saved: FashionOutfitPreset) => {
+    await runtime.gateway.fashion.deleteOutfit(saved.outfit_id).catch(() => undefined)
+    loadSets()
+  }
+
   return (
     <div className="ory-jewellery">
       <CatalogueSection
@@ -344,6 +380,23 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
         walletCredits={walletCredits}
         onBought={onBought}
       />
+      <h3 className="ory-mission-season">Jewellery sets</h3>
+      <p className="ory-lead">Combine pieces across slots and keep the combination: a set is saved as a tagged outfit preset and can be worn again in one tap.</p>
+      <div className="ory-row">
+        <input value={setName} maxLength={80} placeholder="Set name (e.g. Evening sparkle)" aria-label="Jewellery set name" onChange={event => setSetName(event.target.value)} />
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void saveSet()}>Save current jewellery</button>
+      </div>
+      {setMessage && <p className="ory-note" role="status">{setMessage}</p>}
+      {sets.length > 0 && (
+        <div className="ory-chip-row">
+          {sets.map(saved => (
+            <span key={saved.outfit_id} className="ory-row">
+              <button type="button" onClick={() => void applySet(saved)}>{saved.name}</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label={`Delete ${saved.name}`} onClick={() => void removeSet(saved)}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
       <h3 className="ory-mission-season">Design workshop</h3>
       <p className="ory-lead">Design a piece of your own, turn it in 3D light, then try it on your avatar or wear it. Every generated design saves to “my designs” below — catalogue pieces above are the priced shop stock.</p>
       <fieldset>

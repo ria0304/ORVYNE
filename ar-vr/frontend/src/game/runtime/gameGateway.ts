@@ -98,6 +98,9 @@ export interface GameGateway {
   }
   /** Player-owned fashion houses, teams and seasonal collections. */
   fashion: {
+    listOutfits: typeof fashionApi.listFashionOutfits
+    saveOutfit: typeof fashionApi.saveFashionOutfit
+    deleteOutfit: typeof fashionApi.deleteFashionOutfit
     listBrands: typeof fashionApi.listFashionBrands
     createBrand: typeof fashionApi.createFashionBrand
     followBrand: typeof fashionApi.followFashionBrand
@@ -432,6 +435,9 @@ export function createGameGateway(): GameGateway {
       buyClothing: fashionApi.buyClothing,
     },
     fashion: {
+      listOutfits: fashionApi.listFashionOutfits,
+      saveOutfit: fashionApi.saveFashionOutfit,
+      deleteOutfit: fashionApi.deleteFashionOutfit,
       listBrands: fashionApi.listFashionBrands,
       createBrand: fashionApi.createFashionBrand,
       followBrand: fashionApi.followFashionBrand,

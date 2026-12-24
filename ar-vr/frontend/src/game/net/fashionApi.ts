@@ -796,3 +796,39 @@ export async function buyFromBoutique(
     body: JSON.stringify({ item_id: itemId, qty, idempotency_key: idempotencyKey }),
   })
 }
+
+export interface FashionOutfitPreset {
+  outfit_id: string
+  name: string
+  items: Array<{ item_id: string; name?: string; category?: string; slot?: string; color?: string; fabric?: string }>
+  tags: string[]
+  wear_count?: number
+  updated_at?: string
+}
+
+/** Saved outfit presets (jewellery sets are presets tagged `jewellery-set`). */
+export async function listFashionOutfits(params: { tag?: string; limit?: number } = {}): Promise<FashionOutfitPreset[]> {
+  const query = new URLSearchParams()
+  if (params.tag) query.set('tag', params.tag)
+  if (params.limit) query.set('limit', String(params.limit))
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const response = await api<{ outfits?: FashionOutfitPreset[] }>(`/api/fashion/outfits${suffix}`)
+  return Array.isArray(response.outfits) ? response.outfits : []
+}
+
+export async function saveFashionOutfit(input: {
+  name: string
+  items: Array<Record<string, unknown>>
+  tags?: string[]
+}): Promise<FashionOutfitPreset> {
+  const response = await api<{ outfit?: FashionOutfitPreset }>('/api/fashion/outfits', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  if (!response.outfit) throw new Error('The outfit was not saved.')
+  return response.outfit
+}
+
+export async function deleteFashionOutfit(outfitId: string): Promise<void> {
+  await api(`/api/fashion/outfits/${encodeURIComponent(outfitId)}`, { method: 'DELETE' })
+}

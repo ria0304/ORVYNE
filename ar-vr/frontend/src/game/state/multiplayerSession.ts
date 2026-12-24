@@ -116,12 +116,7 @@ export class MultiplayerSessionController {
 
   private async establish(): Promise<void> {
     this.clearTimer()
-    let existing: MultiplayerSession | null = null
-    try {
-      existing = await fetchMultiplayerSession()
-    } catch {
-      existing = null
-    }
+    const existing = await fetchMultiplayerSession().catch(() => null)
     if (this.stopped) return
     if (existing && existing.phase !== 'left' && existing.destinationId === this.destinationId) {
       this.adopt(existing)

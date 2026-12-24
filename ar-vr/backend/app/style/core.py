@@ -266,14 +266,14 @@ SLOT_FOR_CATEGORY = {
     "shoes": "shoes", "footwear": "shoes", "boots": "shoes", "heels": "shoes",
     "sneakers": "shoes", "loafers": "shoes", "sandals": "shoes",
     "bag": "bag", "handbag": "bag",
-    "necklace": "necklace", "earrings": "earrings", "ring": "ring", "bracelet": "bracelet",
+    "necklace": "necklace", "earrings": "earrings", "ring": "ring", "bracelet": "bracelet", "watch": "watch",
     "jewellery": "necklace", "jewelry": "necklace", "accessories": "bag", "accessory": "bag",
 }
 
 
 def _slot_of(item: Dict[str, Any]) -> Optional[str]:
     slot = str(item.get("slot") or "").strip().lower()
-    if slot in {"top", "outer", "dress", "bottom", "shoes", "bag", "necklace", "ring", "earrings", "bracelet"}:
+    if slot in {"top", "outer", "dress", "bottom", "shoes", "bag", "necklace", "ring", "earrings", "bracelet", "watch"}:
         return slot
     return SLOT_FOR_CATEGORY.get(str(item.get("category") or "").strip().lower())
 

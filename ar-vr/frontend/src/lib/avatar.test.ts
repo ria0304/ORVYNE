@@ -151,6 +151,37 @@ describe('createAvatar', () => {
     plain.dispose()
   })
 
+  it('blends cheeks with skin tone and honours optional cheek/jaw detail colours', () => {
+    const baseSpec = {
+      schema: 'orvyne.avatar/1',
+      method: 'manual-parametric-v1',
+      model_format: 'parametric-v1',
+      body: { height_m: 1.72, build: 1, shoulder_width: 1, head_scale: 1, leg_length: 1 },
+      palette: { skin: '#6e432c', hair: '#111111', top: '#112233', bottom: '#445566', accent: '#778899' },
+      hair: { style: 'short' as const, color: '#111111' },
+      face: { brow: 'soft' as const, nose_scale: 1, mouth: 'soft' as const, eye_color: '#2e4a6b', blush: false },
+      outfit: { top: '#112233', bottom: '#445566' },
+      limitations: [],
+    }
+    const plain = createAvatar({ ...props, modelSpec: baseSpec }, outfit)
+    const cheek = plain.mesh.getObjectByName('avatar-cheek-left') as THREE.Mesh
+    expect(((cheek.material as THREE.MeshStandardMaterial).color.getHex())).toBe(0x6e432c)
+    plain.dispose()
+
+    const detailed = createAvatar({
+      ...props,
+      modelSpec: {
+        ...baseSpec,
+        face: { ...baseSpec.face, cheek_color: '#d98f8f', jaw_definition: true, jaw_color: '#b9a27e' },
+      },
+    }, outfit)
+    const tinted = detailed.mesh.getObjectByName('avatar-cheek-left') as THREE.Mesh
+    const jaw = detailed.mesh.getObjectByName('avatar-jaw-left') as THREE.Mesh
+    expect(((tinted.material as THREE.MeshStandardMaterial).color.getHex())).toBe(0xd98f8f)
+    expect(((jaw.material as THREE.MeshStandardMaterial).color.getHex())).toBe(0xb9a27e)
+    detailed.dispose()
+  })
+
   it('fits GLB garments by bounding box to their parametric spot (Priority 2)', () => {
     // A 100-unit-authored top must land at torso size/centre, body-attached.
     const top = new THREE.Mesh(new THREE.BoxGeometry(100, 60, 40))

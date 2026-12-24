@@ -56,6 +56,21 @@ def test_catalogue_is_authored_priced_and_owned_aware(client: TestClient):
     assert rings and all(p["slot"] == "ring" for p in rings)
 
 
+def test_catalogue_lists_watches_in_the_watch_slot(client: TestClient):
+    user = "velaris-cat-watch"
+    res = client.get("/api/velaris/catalogue?slot=watch", headers=hdrs(user))
+    assert res.status_code == 200, res.text
+    watches = res.json()["pieces"]
+    assert len(watches) >= 2
+    assert all(piece["slot"] == "watch" and piece["destination"] == "velaris" for piece in watches)
+    by_id = {piece["id"]: piece for piece in watches}
+    assert by_id["velaris-gold-watch"]["price"] == 380
+    assert by_id["velaris-diamond-watch"]["gemstone"] == "diamond"
+    # A watch is not miscategorised under another slot filter.
+    rings = client.get("/api/velaris/catalogue?slot=ring", headers=hdrs(user)).json()["pieces"]
+    assert all(piece["slot"] == "ring" for piece in rings)
+
+
 def _fund_wallet(client: TestClient, user_id: str, credits: int) -> None:
     session = database.SessionLocal()
     try:

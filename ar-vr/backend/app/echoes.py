@@ -92,7 +92,7 @@ ACTIVITIES = (
     "high_five", "drive_past", "home_visit", "shared_activity", "inspect",
 )
 
-JEWELLERY_SLOTS = {"necklace", "ring", "earrings", "bracelet"}
+JEWELLERY_SLOTS = {"necklace", "ring", "earrings", "bracelet", "watch"}
 
 MAX_KEYFRAMES = 16
 MAX_ECHO_SECONDS = 8.0

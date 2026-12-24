@@ -5,7 +5,7 @@ import uuid
 from typing import Any, Optional
 
 ACCESSORY_SLOTS = frozenset({
-    "ring", "earrings", "bracelet", "necklace", "head", "eyes", "hands",
+    "ring", "earrings", "bracelet", "necklace", "watch", "head", "eyes", "hands",
     "waist", "neck", "bag", "accessory", "jewellery",
 })
 

@@ -11,7 +11,7 @@ from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
 
-TYPES = ["ring", "necklace", "pendant", "earrings", "bracelet"]
+TYPES = ["ring", "necklace", "pendant", "earrings", "bracelet", "watch"]
 
 
 def _client(user="mesh-user"):

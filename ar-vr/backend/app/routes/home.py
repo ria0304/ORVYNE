@@ -108,7 +108,7 @@ def home_starter_for_host(host_user_id: str, auth_user_id: str = Depends(get_cur
 
 _AVATAR_OUTFIT_SLOTS = {
     "top", "outer", "dress", "bottom", "shoes", "bag",
-    "necklace", "ring", "earrings", "bracelet",
+    "necklace", "ring", "earrings", "bracelet", "watch",
 }
 
 

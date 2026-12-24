@@ -14,7 +14,7 @@ import type { LookItem } from '../state/types'
  * they carry no price, stock or ownership and are never sold here.
  */
 
-const TYPES = ['ring', 'necklace', 'earrings', 'bracelet', 'pendant'] as const
+const TYPES = ['ring', 'necklace', 'earrings', 'bracelet', 'watch', 'pendant'] as const
 const METALS = ['yellow gold', 'rose gold', 'white gold', 'silver']
 const GEMS: Record<string, string> = {
   diamond: '#e8eef2', ruby: '#9e1b32', sapphire: '#1f3f9e', emerald: '#1f6b4a', pearl: '#f1e6d4',
@@ -97,7 +97,7 @@ function MeshViewer({ meshUrl }: { meshUrl: string }) {
   return <div ref={hostRef} className="ory-jewellery-viewer" aria-label="3D jewellery preview" />
 }
 
-const CATALOGUE_SLOTS = ['all', 'necklace', 'ring', 'earrings', 'bracelet'] as const
+const CATALOGUE_SLOTS = ['all', 'necklace', 'ring', 'earrings', 'bracelet', 'watch'] as const
 
 function cataloguePieceToLookItem(piece: VelarisPiece): LookItem {
   const slot = (CATALOGUE_SLOTS as readonly string[]).includes(piece.slot)

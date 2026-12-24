@@ -53,6 +53,15 @@ describe('avatarOutfit', () => {
     expect(jewellery.slot).toBe('necklace')
     expect(jewellery.metadata.gemstone).toBe('ruby')
 
+    const watch = velarisDesignToOutfitItem({
+      id: 'design-watch',
+      jewelry_type: 'watch',
+      gemstone: 'diamond',
+      metal: 'white gold',
+    })
+    expect(watch.slot).toBe('watch')
+    expect(watch.category).toBe('watch')
+
     const replacement: AvatarOutfitItem = { ...garment, item_id: 'coat-2', name: 'New coat' }
     expect(upsertAvatarOutfitItem([garment, jewellery], replacement)).toEqual([jewellery, replacement])
   })

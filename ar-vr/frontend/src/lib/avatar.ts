@@ -21,6 +21,7 @@ export function garmentGlbPlacement(kind: GarmentKind, slot?: string): GarmentGl
   if (kind === 'accessory') {
     if (slot === 'ring') return { attach: 'arm-right', centre: new THREE.Vector3(0, -0.5, 0), targetSize: 0.05 }
     if (slot === 'bracelet') return { attach: 'arm-right', centre: new THREE.Vector3(0, -0.4, 0), targetSize: 0.15 }
+    if (slot === 'watch') return { attach: 'arm-right', centre: new THREE.Vector3(0, -0.33, 0), targetSize: 0.09 }
     if (slot === 'earrings') return { attach: 'head', centre: new THREE.Vector3(0.172, -0.03, 0), targetSize: 0.055 }
     return { attach: 'head', centre: new THREE.Vector3(0, -0.06, 0.1), targetSize: 0.22 }
   }
@@ -536,9 +537,11 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     nose.rotation.x = Math.PI / 2
     nose.name = 'avatar-nose'
     faceGroup.add(nose)
-    // Cheeks: subtle color blobs lateral to the nose for added face shape.
+    // Cheeks: subtle blobs lateral to the nose that follow the chosen skin tone
+    // unless the avatar carries an explicit cheek tint.
+    const skinHex = skin.color.getHex()
     const cheekMat = skin.clone()
-    cheekMat.color.setHex(hexToNumber(faceSpec?.cheek_color, 0xe8b899))
+    cheekMat.color.setHex(hexToNumber(faceSpec?.cheek_color, skinHex))
     for (const side of [-1, 1]) {
       const cheek = mesh(geoSphere(0.035, 10, 8), cheekMat.clone(), side * 0.085, -0.02, 0.165)
       cheek.name = side < 0 ? 'avatar-cheek-left' : 'avatar-cheek-right'
@@ -566,7 +569,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // Add jaw definition: subtle side planes
     if (faceSpec?.jaw_definition) {
       const jawMat = skin.clone()
-      jawMat.color.setHex(hexToNumber(faceSpec.jaw_color, 0xe8b899))
+      jawMat.color.setHex(hexToNumber(faceSpec.jaw_color, skinHex))
       for (const side of [-1, 1]) {
         const jawGeo = geoBox(0.04, 0.015, 0.025)
         const jaw = mesh(jawGeo, jawMat.clone(), side * 0.06, -0.02, 0.18)

@@ -6,7 +6,7 @@ import type { WardrobeItem } from './wardrobe3d'
 
 export const AVATAR_OUTFIT_SLOTS = [
   'top', 'outer', 'dress', 'bottom', 'shoes', 'bag',
-  'necklace', 'ring', 'earrings', 'bracelet',
+  'necklace', 'ring', 'earrings', 'bracelet', 'watch',
 ] as const
 
 export type AvatarOutfitSlot = typeof AVATAR_OUTFIT_SLOTS[number]
@@ -39,7 +39,7 @@ export interface VelarisDesignSummary {
   shape?: string
 }
 
-const JEWELLERY_SLOTS: readonly AvatarOutfitSlot[] = ['necklace', 'ring', 'earrings', 'bracelet']
+const JEWELLERY_SLOTS: readonly AvatarOutfitSlot[] = ['necklace', 'ring', 'earrings', 'bracelet', 'watch']
 
 const isSlot = (value: unknown): value is AvatarOutfitSlot =>
   typeof value === 'string' && (AVATAR_OUTFIT_SLOTS as readonly string[]).includes(value)
@@ -125,7 +125,7 @@ export function wyaGarmentToOutfitItem(item: WardrobeItem): AvatarOutfitItem {
   const requested = String((item as WardrobeItem & { subcategory?: string }).subcategory || item.category || '').toLowerCase()
   const slot: AvatarOutfitSlot = kind === 'skirt' ? 'bottom'
     : kind === 'accessory'
-      ? (requested.includes('ring') ? 'ring' : requested.includes('earring') ? 'earrings' : requested.includes('bracelet') ? 'bracelet' : requested.includes('watch') ? 'bracelet' : 'necklace')
+      ? (requested.includes('ring') ? 'ring' : requested.includes('earring') ? 'earrings' : requested.includes('bracelet') ? 'bracelet' : requested.includes('watch') ? 'watch' : 'necklace')
       : kind === 'top' || kind === 'outer' || kind === 'dress' || kind === 'bottom' || kind === 'shoes' || kind === 'bag'
         ? kind : 'top'
   return {
@@ -148,7 +148,7 @@ export function wyaGarmentToOutfitItem(item: WardrobeItem): AvatarOutfitItem {
 
 export function velarisDesignToOutfitItem(design: VelarisDesignSummary): AvatarOutfitItem {
   const requested = typeof design.jewelry_type === 'string' ? design.jewelry_type.toLowerCase() : ''
-  const slot: AvatarOutfitSlot = requested === 'ring' || requested === 'earrings' || requested === 'bracelet'
+  const slot: AvatarOutfitSlot = requested === 'ring' || requested === 'earrings' || requested === 'bracelet' || requested === 'watch'
     ? requested
     : 'necklace'
   const itemId = design.id || `velaris-${slot}-${design.gemstone ?? 'stone'}-${design.metal ?? 'metal'}`
@@ -204,7 +204,7 @@ export function suggestJewelleryForOutfit(items: readonly AvatarOutfitItem[]): J
 }
 
 const SLOT_ORDER: Record<AvatarOutfitSlot, number> = {
-  bottom: 0, dress: 1, top: 2, outer: 3, shoes: 4, bag: 5, necklace: 6, earrings: 7, bracelet: 8, ring: 9,
+  bottom: 0, dress: 1, top: 2, outer: 3, shoes: 4, bag: 5, necklace: 6, earrings: 7, bracelet: 8, watch: 9, ring: 10,
 }
 
 export function avatarOutfitPieces(items: AvatarOutfitItem[]): AvatarOutfitPiece[] {

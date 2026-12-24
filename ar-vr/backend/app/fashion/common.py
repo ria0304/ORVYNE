@@ -274,7 +274,7 @@ def normalise_item(raw: Any, path: str = "item") -> Dict[str, Any]:
 
 
 def _default_layer(slot: str) -> str:
-    if slot in ("ring", "earrings", "bracelet", "necklace"):
+    if slot in ("ring", "earrings", "bracelet", "necklace", "watch"):
         return "jewellery"
     if slot in ("top", "bottom", "dress", "outer", "base", "shoes", "bag"):
         return slot

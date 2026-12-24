@@ -75,7 +75,7 @@ export function slotForCategory(category: string | undefined): string | null {
     outer: 'outer', outerwear: 'outer', jacket: 'outer', coat: 'outer',
     dress: 'dress', bottom: 'bottom', trousers: 'bottom', skirt: 'bottom',
     shoes: 'shoes', bag: 'bag', necklace: 'necklace', ring: 'ring',
-    earrings: 'earrings', bracelet: 'bracelet',
+    earrings: 'earrings', bracelet: 'bracelet', watch: 'watch',
   }
   return map[value] ?? null
 }

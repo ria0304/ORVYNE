@@ -24,7 +24,7 @@ from typing import Any
 from . import mall
 from .services import inventory_service
 
-JEWELLERY_SLOTS = ("necklace", "ring", "earrings", "bracelet")
+JEWELLERY_SLOTS = ("necklace", "ring", "earrings", "bracelet", "watch")
 
 
 def is_catalogue_piece(product: dict[str, Any] | None) -> bool:

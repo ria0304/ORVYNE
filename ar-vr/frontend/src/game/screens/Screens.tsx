@@ -94,6 +94,12 @@ const SKINS = ['#F0C9A8', '#D9A57E', '#A9714B', '#6E432C', '#3D261B', '#C8B8D9']
 const ACCENTS = ['#6C5CE7', '#D8B98A', '#7FBFA8', '#E08AA8', '#B49AE0', '#E0A86A']
 const HAIR_COLORS = ['#2F2620', '#6B4A2F', '#A9714B', '#C9A24A', '#8A8F98', '#6E2B35']
 const EYE_COLORS = ['#33241A', '#12151D', '#3F5A4A', '#2E4A6B', '#6B6F76']
+const FACE_TONES = [
+  { label: 'Natural', value: undefined as string | undefined },
+  { label: 'Rose', value: '#D98F8F' },
+  { label: 'Warm', value: '#E0A98A' },
+  { label: 'Olive', value: '#B9A27E' },
+]
 
 const hex = (value: string) => Number.parseInt(value.replace('#', ''), 16) || 0
 
@@ -295,6 +301,25 @@ export function AvatarScreen({
           </label>
         </fieldset>
         {slider('Nose', face.nose_scale, 0.8, 1.3, 0.05, v => patchSpec({ face: { nose_scale: v } }))}
+        <fieldset>
+          <legend>Cheek &amp; jaw detail</legend>
+          <div className="ory-swatch-row" role="group" aria-label="Cheek and jaw tone">
+            {FACE_TONES.map(tone => (
+              <button
+                key={tone.label}
+                type="button"
+                style={{ background: tone.value ?? '#e8b899' }}
+                className={(face.cheek_color ?? undefined) === (tone.value?.toLowerCase() ?? undefined) ? 'active' : ''}
+                onClick={() => patchSpec({ face: { cheek_color: tone.value, jaw_color: tone.value } })}
+                aria-label={`Cheek and jaw tone ${tone.label}`}
+              >{tone.label}</button>
+            ))}
+          </div>
+          <label className="ory-settings-row">
+            <span>Jaw definition</span>
+            <input type="checkbox" checked={face.jaw_definition === true} onChange={event => patchSpec({ face: { jaw_definition: event.target.checked } })} />
+          </label>
+        </fieldset>
         <fieldset>
           <legend>Body preset</legend>
           <div className="ory-chip-row">

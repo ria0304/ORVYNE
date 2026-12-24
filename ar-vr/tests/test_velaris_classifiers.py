@@ -212,3 +212,12 @@ def test_gateway_keyword_fallback_only_without_image(client: TestClient, monkeyp
     assert res.status_code == 200
     assert res.json()["method"] == "keyword_fallback"
     assert res.json()["type"] == "bracelet"
+
+
+def test_gateway_keyword_fallback_recognises_watches(client: TestClient, monkeypatch):
+    monkeypatch.setattr("app.routes.velaris.get_velaris_service", lambda: UnavailableVelaris())
+    user = hdrs("velaris-cv-5")
+    res = client.post("/api/velaris/classify-type", headers=user,
+                      json={"image_description": "rose gold wristwatch with a diamond bezel"})
+    assert res.status_code == 200, res.text
+    assert res.json()["type"] == "watch"

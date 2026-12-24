@@ -725,7 +725,7 @@ def reject_glb_data_uri(value: Any, path: str = "value") -> None:
 
 AvatarOutfitSlot = Literal[
     "top", "outer", "dress", "bottom", "shoes", "bag",
-    "necklace", "ring", "earrings", "bracelet",
+    "necklace", "ring", "earrings", "bracelet", "watch",
 ]
 AvatarOutfitSource = Literal["wya", "tryon", "velaris", "crafted", "custom"]
 

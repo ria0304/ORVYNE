@@ -300,6 +300,7 @@ async def velaris_mesh_file(design_id: str, key: str = Query(default="")) -> Res
 # ── VELARIS — Jewellery type classification (with local fallback) ───────────
 
 _JEWELRY_TYPE_KEYWORDS = {
+    "watch": ["watch", "timepiece", "wristwatch", "dial"],
     "ring": ["ring", "band", "wedding", "engagement"],
     "necklace": ["necklace", "chain", "pendant", "choker"],
     "bracelet": ["bracelet", "bangle", "cuff"],

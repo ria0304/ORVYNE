@@ -68,6 +68,20 @@ describe('avatar face (Priority 2)', () => {
     expect(normalizeAvatarModel(spec)?.face).toEqual(spec.face)
   })
 
+  it('round-trips optional cheek/jaw details and can clear them', () => {
+    const spec = withManualAvatarSpec(null, {
+      face: { cheek_color: '#D98F8F', jaw_definition: true, jaw_color: '#B9A27E' },
+    })
+    expect(spec.face).toMatchObject({ cheek_color: '#d98f8f', jaw_definition: true, jaw_color: '#b9a27e' })
+    expect(normalizeAvatarModel(spec)?.face).toMatchObject({ cheek_color: '#d98f8f', jaw_definition: true, jaw_color: '#b9a27e' })
+    const cleared = withManualAvatarSpec(spec, {
+      face: { cheek_color: undefined, jaw_definition: false, jaw_color: undefined },
+    })
+    expect(cleared.face).not.toHaveProperty('cheek_color')
+    expect(cleared.face?.jaw_definition).toBe(false)
+    expect(cleared.face).not.toHaveProperty('jaw_color')
+  })
+
   it('clamps nose scale and rejects bad enum / colour values', () => {
     const face = normalizeAvatarFace({ brow: 'worried', nose_scale: 0.2, mouth: 'grin', eye_color: 'blue', blush: 1 })
     expect(face).toEqual({ brow: 'soft', nose_scale: 0.8, mouth: 'soft', eye_color: DEFAULT_AVATAR_FACE.eye_color, blush: false })

@@ -425,7 +425,7 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   // swings with the stride instead of floating at the hip.
   if (kind === 'bag') return [place(new THREE.BoxGeometry(0.22, 0.22, 0.12), mat(), 0.06, -0.6, 0, name, order, 'arm-right')]
   if (kind === 'accessory') {
-    // Per-type attachment: ring/bracelet ride the arm-right hand pivot,
+    // Per-type attachment: ring/bracelet/watch ride the arm-right hand pivot,
     // earrings and necklace ride the head pivot, each at its anatomical
     // offset from JEWELLERY_ATTACHMENTS.
     if (slot && isJewellerySlot(slot)) {
@@ -435,6 +435,7 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
         let geometry: THREE.BufferGeometry
         if (slot === 'ring') geometry = new THREE.TorusGeometry(0.032, 0.01, 8, 20)
         else if (slot === 'bracelet') geometry = new THREE.TorusGeometry(0.062, 0.012, 8, 20)
+        else if (slot === 'watch') geometry = new THREE.TorusGeometry(0.05, 0.011, 8, 20)
         else if (slot === 'earrings') geometry = new THREE.SphereGeometry(0.014, 8, 8)
         else geometry = new THREE.TorusGeometry(0.08, 0.014, 8, 20)
         const part = place(
@@ -445,7 +446,13 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
           side ? `${name}-earring` : (slot === 'necklace' ? name : `${name}-${slot}`),
           order, attach.attach,
         )
-        if (slot === 'ring' || slot === 'bracelet') part.rotation.x = Math.PI / 2
+        if (slot === 'ring' || slot === 'bracelet' || slot === 'watch') part.rotation.x = Math.PI / 2
+        if (slot === 'watch') {
+          const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.01, 16), mat())
+          dial.position.set(0, 0.05, 0)
+          dial.userData.attach = attach.attach
+          part.add(dial)
+        }
         return part
       })
     }

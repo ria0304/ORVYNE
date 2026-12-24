@@ -130,7 +130,7 @@ export function safeColor(value: unknown, fallback: number): number {
 }
 
 const OUTFIT_KINDS: readonly GarmentKind[] = ['top', 'outer', 'dress', 'bottom', 'skirt', 'shoes', 'bag', 'accessory']
-const OUTFIT_SLOTS = ['top', 'outer', 'dress', 'bottom', 'shoes', 'bag', 'necklace', 'ring', 'earrings', 'bracelet'] as const
+const OUTFIT_SLOTS = ['top', 'outer', 'dress', 'bottom', 'shoes', 'bag', 'necklace', 'ring', 'earrings', 'bracelet', 'watch'] as const
 
 const presenceUrl = (value: unknown): string | undefined => {
   if (typeof value !== 'string') return undefined

@@ -24,18 +24,18 @@ const SLOT_FOR: Record<string, Slot> = {
   dress: 'dress', dresses: 'dress', gown: 'dress', jumpsuit: 'dress',
   shoes: 'shoes', footwear: 'shoes', boots: 'shoes', heels: 'shoes', sneakers: 'shoes', loafers: 'shoes',
   bag: 'bag', bags: 'bag', handbag: 'bag',
-  necklace: 'necklace', earrings: 'earrings', ring: 'ring', bracelet: 'bracelet', jewellery: 'necklace', jewelry: 'necklace',
+  necklace: 'necklace', earrings: 'earrings', ring: 'ring', bracelet: 'bracelet', watch: 'watch', jewellery: 'necklace', jewelry: 'necklace',
   accessories: 'bag',
 }
 
 const SLOT_LABEL: Record<Slot, string> = {
   top: 'Top', outer: 'Outerwear', dress: 'Dress', bottom: 'Bottom', shoes: 'Shoes',
-  bag: 'Bag', necklace: 'Necklace', ring: 'Ring', earrings: 'Earrings', bracelet: 'Bracelet',
+  bag: 'Bag', necklace: 'Necklace', ring: 'Ring', earrings: 'Earrings', bracelet: 'Bracelet', watch: 'Watch',
 }
 
 const slotFor = (category = ''): Slot | null => SLOT_FOR[category.toLowerCase().trim()] ?? null
 
-const CATEGORY_ORDER = ['top', 'bottom', 'dress', 'outer', 'shoes', 'bag', 'necklace', 'earrings', 'ring', 'bracelet']
+const CATEGORY_ORDER = ['top', 'bottom', 'dress', 'outer', 'shoes', 'bag', 'necklace', 'earrings', 'ring', 'bracelet', 'watch']
 
 const FALLBACK_COLOURS = ['#C68B59', '#5A3E2B', '#8B5E3C', '#D9B99B', '#7FBFA8', '#6E2B35', '#23202A', '#C9A24A']
 
@@ -658,7 +658,7 @@ export function WardrobePanel({
             )
           })}
         </div>
-        <p className="ory-note">Jewellery slots — necklace, earrings, ring, bracelet — sit over the Look. WYA is the one wardrobe; TryOn is fitting only.</p>
+        <p className="ory-note">Jewellery slots — necklace, earrings, ring, bracelet, watch — sit over the Look. WYA is the one wardrobe; TryOn is fitting only.</p>
       </div>
 
       <section className="ory-wardrobe-group ory-starter-capsule">

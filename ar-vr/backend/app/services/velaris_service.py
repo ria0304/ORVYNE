@@ -245,7 +245,7 @@ class VelarisService:
         jewelry_type = str(design_req.get("jewelry_type") or spec.get("type") or design.get("jewelry_type") or "ring").lower()
 
         # Validate jewelry type
-        valid_types = ["ring", "necklace", "pendant", "earrings", "bracelet"]
+        valid_types = ["ring", "necklace", "pendant", "earrings", "bracelet", "watch"]
         if jewelry_type not in valid_types:
             return {
                 "error": f"Invalid jewelry_type: {jewelry_type}. Must be one of: {', '.join(valid_types)}",
@@ -398,6 +398,12 @@ class VelarisService:
         elif jewelry_type == "bracelet":
             parts.append(band(3.2, 0.14, rotate_x=True))
             parts.append(gem_at([0.0, 0.0, 3.2 + 0.14 + gem_scale], gem_scale * 2.0))
+        elif jewelry_type == "watch":
+            parts.append(band(2.3, 0.15, rotate_x=True))
+            bezel = trimesh.creation.cylinder(radius=1.35, height=0.3, sections=48)
+            bezel.apply_translation([0.0, 0.0, 2.3 + 0.15])
+            parts.append(paint(bezel, metal_rgba))
+            parts.append(gem_at([0.0, 0.0, 2.3 + 0.32], gem_scale * 0.8))
         elif jewelry_type == "necklace":
             chain = band(7.0, 0.04, rotate_x=True)
             parts.append(chain)

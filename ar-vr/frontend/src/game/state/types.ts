@@ -88,7 +88,7 @@ export interface GameState {
 }
 
 export interface LookItem {
-  slot: 'top' | 'outer' | 'dress' | 'bottom' | 'shoes' | 'bag' | 'necklace' | 'ring' | 'earrings' | 'bracelet'
+  slot: 'top' | 'outer' | 'dress' | 'bottom' | 'shoes' | 'bag' | 'necklace' | 'ring' | 'earrings' | 'bracelet' | 'watch'
   category: string
   item_id: string
   name: string

@@ -32,10 +32,11 @@ SLOT_ATTACHMENT = {
     "ring": "finger",
     "earrings": "ears",
     "bracelet": "wrist",
+    "watch": "wrist",
 }
 
 _SLOT_ORDER = ("outer", "dress", "top", "bottom", "shoes", "bag",
-               "necklace", "ring", "earrings", "bracelet")
+               "necklace", "ring", "earrings", "bracelet", "watch")
 
 
 _PREFIXED_OWNERSHIP = ("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:")

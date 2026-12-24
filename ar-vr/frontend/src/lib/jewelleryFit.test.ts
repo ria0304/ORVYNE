@@ -14,6 +14,8 @@ describe('jewelryFit: per-type attachment and ownership', () => {
     expect(JEWELLERY_ATTACHMENTS.bracelet.position).toEqual([0, -0.4, 0])
     expect(JEWELLERY_ATTACHMENTS.earrings.position).toEqual([0, -0.03, 0])
     expect(JEWELLERY_ATTACHMENTS.necklace.position).toEqual([0, -0.06, 0.12])
+    expect(JEWELLERY_ATTACHMENTS.watch.attach).toBe('arm-right')
+    expect(JEWELLERY_ATTACHMENTS.watch.position).toEqual([0, -0.33, 0])
   })
 
   it('recognises jewellery slots', () => {
@@ -21,6 +23,7 @@ describe('jewelryFit: per-type attachment and ownership', () => {
     expect(isJewellerySlot('earrings')).toBe(true)
     expect(isJewellerySlot('necklace')).toBe(true)
     expect(isJewellerySlot('bracelet')).toBe(true)
+    expect(isJewellerySlot('watch')).toBe(true)
     expect(isJewellerySlot('top')).toBe(false)
   })
 
@@ -44,6 +47,10 @@ describe('jewelryFit: buildGarmentMeshes places each slot anatomically', () => {
     const bracelet = buildGarmentMeshes('accessory', material, 0, 'bracelet')[0]
     expect(bracelet.userData.attach).toBe('arm-right')
     expect(bracelet.position.y).toBe(-0.4)
+    const watch = buildGarmentMeshes('accessory', material, 0, 'watch')[0]
+    expect(watch.userData.attach).toBe('arm-right')
+    expect(watch.position.y).toBe(-0.33)
+    expect(watch.children).toHaveLength(1)
   })
 
   it('places earrings on the head pivot, one per side', () => {

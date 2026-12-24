@@ -816,14 +816,14 @@ async def _tool_outfit_upload(
 
 _OUTFIT_SLOTS = {
     "top", "outer", "dress", "bottom", "shoes", "bag",
-    "necklace", "ring", "earrings", "bracelet",
+    "necklace", "ring", "earrings", "bracelet", "watch",
 }
 _SLOT_BY_CATEGORY = {
     "top": "top", "shirt": "top", "blouse": "top", "knitwear": "top",
     "outer": "outer", "outerwear": "outer", "jacket": "outer", "coat": "outer",
     "dress": "dress", "bottom": "bottom", "trousers": "bottom", "skirt": "bottom",
     "shoes": "shoes", "bag": "bag", "necklace": "necklace", "ring": "ring",
-    "earrings": "earrings", "bracelet": "bracelet",
+    "earrings": "earrings", "bracelet": "bracelet", "watch": "watch",
 }
 
 

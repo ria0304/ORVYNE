@@ -407,3 +407,21 @@ def test_jewellery_only_set_is_saved_and_listed_by_tag(db_session):
     listed = wardrobe.list_outfits(db_session, "alice", tag="jewellery-set")
     assert [entry["outfit_id"] for entry in listed["outfits"]] == [outfit["outfit_id"]]
     assert {item["slot"] for item in listed["outfits"][0]["items"]} == {"necklace", "ring"}
+
+
+def test_watch_is_a_single_jewellery_slot(db_session):
+    make_account(db_session, "alice")
+    grant_item(db_session, "alice", "velaris:watch-1", category="jewellery")
+    grant_item(db_session, "alice", "velaris:watch-2", category="jewellery")
+
+    one = wardrobe.validate_outfit(db_session, "alice", [
+        make_item("velaris:watch-1", "jewellery", slot="watch"),
+    ])
+    assert one["errors"] == []
+    assert one["layers"]["jewellery"] == ["velaris:watch-1"]
+
+    two = wardrobe.validate_outfit(db_session, "alice", [
+        make_item("velaris:watch-1", "jewellery", slot="watch"),
+        make_item("velaris:watch-2", "jewellery", slot="watch"),
+    ])
+    assert any("one watch" in error.lower() or "watch item" in error.lower() for error in two["errors"])

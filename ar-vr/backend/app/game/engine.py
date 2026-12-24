@@ -433,7 +433,7 @@ _CATEGORY_ALIASES: dict[str, str] = {
     "shoes": "shoes", "footwear": "shoes", "boots": "shoes", "heels": "shoes",
     "sneakers": "shoes", "bag": "bag", "handbag": "bag", "tote": "bag",
     "necklace": "necklace", "ring": "ring", "earrings": "earrings",
-    "bracelet": "bracelet", "jewellery": "necklace", "jewelry": "necklace",
+    "bracelet": "bracelet", "watch": "watch", "jewellery": "necklace", "jewelry": "necklace",
 }
 
 

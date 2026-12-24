@@ -257,6 +257,27 @@ def test_manual_avatar_face_is_canonicalized_and_persisted(isolated_client):
     got = isolated_client.get("/api/identity/avatar", headers=headers).json()
     assert got["model_spec"]["face"] == face
 
+    # Optional cheek/jaw details persist when supplied and survive later saves.
+    payload_adv = _manual_avatar_spec()
+    payload_adv["face"] = {
+        **payload["face"], "cheek_color": "#D98F8F", "jaw_definition": True, "jaw_color": "#B9A27E",
+    }
+    res_adv = isolated_client.put("/api/avatar/model", headers=headers, json={"model_spec": payload_adv})
+    assert res_adv.status_code == 200, res_adv.text
+    face_adv = res_adv.json()["model_spec"]["face"]
+    assert face_adv["cheek_color"] == "#d98f8f"
+    assert face_adv["jaw_definition"] is True
+    assert face_adv["jaw_color"] == "#b9a27e"
+    payload_keep = _manual_avatar_spec()
+    payload_keep["face"] = {"brow": "strong", "eye_color": "#2e4a6b"}
+    res_keep = isolated_client.put("/api/avatar/model", headers=headers, json={"model_spec": payload_keep})
+    assert res_keep.status_code == 200, res_keep.text
+    face_keep = res_keep.json()["model_spec"]["face"]
+    assert face_keep["brow"] == "strong"
+    assert face_keep["cheek_color"] == "#d98f8f"
+    assert face_keep["jaw_definition"] is True
+    assert face_keep["jaw_color"] == "#b9a27e"
+
     # Out-of-range / bogus face values are clamped to the canonical bands.
     payload2 = _manual_avatar_spec()
     payload2["face"] = {"brow": "worried", "nose_scale": 9, "mouth": "grin", "eye_color": "blue", "blush": "yes"}

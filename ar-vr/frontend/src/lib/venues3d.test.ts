@@ -94,7 +94,8 @@ describe('venue blueprints', () => {
   it('gives the Velaris boutique interactive display cases', () => {
     const boutique = getVenueBlueprint('jewellery-district')!
     const cases = boutique.interactives.filter(item => item.service === 'velaris')
-    expect(cases.length).toBeGreaterThanOrEqual(3)
+    expect(cases.length).toBeGreaterThanOrEqual(5)
+    expect(cases.some(item => item.key === 'jewellery:vitrine-watches')).toBe(true)
     expect(new Set(cases.map(item => item.label)).size).toBe(cases.length)
     expect(boutique.description).toContain('Velaris')
   })

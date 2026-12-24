@@ -59,7 +59,7 @@ def _clean_text(value: Any, limit: int) -> str:
 _OUTFIT_KINDS = frozenset({"top", "outer", "dress", "bottom", "skirt", "shoes", "bag", "accessory"})
 _OUTFIT_SLOTS = frozenset({
     "top", "outer", "dress", "bottom", "shoes", "bag",
-    "necklace", "ring", "earrings", "bracelet",
+    "necklace", "ring", "earrings", "bracelet", "watch",
 })
 MAX_OUTFIT_PIECES_SHARED = 10
 MAX_PRESENCE_URL_CHARS = 256

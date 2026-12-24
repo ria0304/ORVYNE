@@ -625,7 +625,7 @@ def transfer_mall_item(
     return grant(db, receiver_id, commit=False, **payload)
 
 
-_JEWELLERY_CATEGORIES = {"necklace", "ring", "earrings", "earring", "bracelet", "jewellery", "jewelry"}
+_JEWELLERY_CATEGORIES = {"necklace", "ring", "earrings", "earring", "bracelet", "watch", "jewellery", "jewelry"}
 _ACCESSORY_CATEGORIES = {"bag", "handbag", "tote", "hat", "cap", "scarf", "belt", "glasses", "sunglasses"}
 
 

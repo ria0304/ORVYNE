@@ -8,7 +8,7 @@
  */
 import type { Look, LookItem } from '../game/state/types'
 
-export const JEWELLERY_SLOTS = ['necklace', 'earrings', 'ring', 'bracelet'] as const
+export const JEWELLERY_SLOTS = ['necklace', 'earrings', 'ring', 'bracelet', 'watch'] as const
 export type JewellerySlot = (typeof JEWELLERY_SLOTS)[number]
 export const JEWELLERY_SET_TAG = 'jewellery-set'
 

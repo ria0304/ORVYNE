@@ -21,6 +21,7 @@ import { Drawers } from './ui/Drawers'
 import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './screens/Screens'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { usePresence } from './state/usePresence'
+import { useMultiplayerSession } from './state/useMultiplayerSession'
 import {
   clearLocalGameData, clearResumeSave, keyBindingsOf, readResumeSave, writeResumeSave,
 } from './settings'
@@ -225,6 +226,12 @@ function GameShell() {
         text: `Your visit to ${current.hostName}'s home ended — the host closed it, or the session expired. You're back at your own door.`,
       })
     },
+  })
+
+  const multiplayer = useMultiplayerSession({
+    destinationId: screen === 'play' && !visiting ? (place?.destinationId ?? 'orvyne-lane') : null,
+    positionRef: playerPosRef,
+    onResync: position => runtime.teleport(position.x, position.z, position.yaw ?? 0),
   })
 
   const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
@@ -802,7 +809,7 @@ function GameShell() {
           players: presence.players,
           messages: presence.messages,
           activity: presence.activity,
-          note: presence.note,
+          note: presence.note || multiplayer.note,
           onChat: text => presence.sendChat(text),
           onEmote: wire => handleEmote(
             wire === 'dance' ? 'dance' : wire === 'bow' || wire === 'clap' ? 'pose' : wire === 'laugh' ? 'twirl' : 'wave',

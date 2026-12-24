@@ -4,6 +4,20 @@ Historical dated status entries, newest first, preserved from `ORVYNE_IMPLEMENTA
 
 ---
 
+## 2026-12-23 (avatar face detail + skin-tone fix)
+
+### What changed
+- **Cheek and jaw controls** - the creator now exposes cheek/jaw tint swatches and a jaw-definition toggle, stored in the optional face-detail fields.
+- **Skin-tone fix** - cheek and jaw meshes now default to the avatar's chosen skin colour instead of a fixed pale tone, so darker skin tones render correctly.
+- **Server persistence** - `canonical_manual_spec` now canonicalises optional `cheek_color`, `jaw_definition` and `jaw_color`, preserves them across later saves, and ignores invalid values.
+
+### Verification
+- `PYTHONPATH=ar-vr/backend python -m pytest ar-vr/tests/test_avatar_generation.py -q` -> 18 passed.
+- `npx vitest run src/lib/avatar.test.ts src/lib/avatarModel.test.ts` -> 30 passed.
+- `npx tsc --noEmit` passed; ESLint no errors.
+
+---
+
 ## 2026-12-23 (avatar creator undo/redo)
 
 ### What changed

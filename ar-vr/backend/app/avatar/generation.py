@@ -428,6 +428,25 @@ def canonical_manual_spec(
         ),
         "blush": face_in.get("blush") is True if "blush" in face_in else prev_face.get("blush") is True,
     }
+    # Optional advanced face details stay absent unless a client set them.
+    if "cheek_color" in face_in:
+        face["cheek_color"] = _canonical_color(
+            face_in.get("cheek_color"),
+            _canonical_color(prev_face.get("cheek_color"), face["eye_color"]),
+        )
+    elif prev_face.get("cheek_color") is not None:
+        face["cheek_color"] = _canonical_color(prev_face.get("cheek_color"), face["eye_color"])
+    if "jaw_definition" in face_in:
+        face["jaw_definition"] = face_in.get("jaw_definition") is True
+    elif "jaw_definition" in prev_face:
+        face["jaw_definition"] = prev_face.get("jaw_definition") is True
+    if "jaw_color" in face_in:
+        face["jaw_color"] = _canonical_color(
+            face_in.get("jaw_color"),
+            _canonical_color(prev_face.get("jaw_color"), face["eye_color"]),
+        )
+    elif prev_face.get("jaw_color") is not None:
+        face["jaw_color"] = _canonical_color(prev_face.get("jaw_color"), face["eye_color"])
     outfit = {
         "top": _canonical_color(value["outfit"].get("top"), _canonical_color(prev_outfit.get("top"), palette["top"])),
         "bottom": _canonical_color(value["outfit"].get("bottom"), _canonical_color(prev_outfit.get("bottom"), palette["bottom"])),

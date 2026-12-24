@@ -76,6 +76,7 @@ def list_supply_catalogue() -> List[Dict[str, Any]]:
 
 def _boutique_payload(row: database.FashionBoutique) -> Dict[str, Any]:
     stock = list(row.stock or [])
+    employees = list(row.employees or [])
     return {
         "boutique_id": row.boutique_id, "owner_id": row.owner_id, "name": row.name,
         "kind": row.kind, "destination_id": row.destination_id,
@@ -83,7 +84,12 @@ def _boutique_payload(row: database.FashionBoutique) -> Dict[str, Any]:
         "stock_units": sum(int(entry.get("qty", 0)) for entry in stock),
         "price_multiplier": round(float(row.price_multiplier or 1.0), 2),
         "hours": dict(row.hours or {}), "reputation": int(row.reputation or 0),
-        "loyalty": dict(row.loyalty or {}), "employees": list(row.employees or []),
+        "loyalty": dict(row.loyalty or {}), "employees": employees,
+        "payroll_daily": sum(
+            max(0, int(entry.get("salary") or 0))
+            for entry in employees
+            if isinstance(entry, dict)
+        ),
         "partners": list(row.partners or []),
         "reviews": list(row.reviews or []), "revenue": int(row.revenue or 0),
         "rent_due": int(row.rent_due or 0), "status": row.status,
@@ -544,6 +550,11 @@ def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
             receiver = str(payout.get("user_id") or "")
             if receiver and receiver != row.owner_id:
                 partner_payouts[receiver] = partner_payouts.get(receiver, 0) + int(payout.get("amount") or 0)
+    payroll_daily = sum(
+        max(0, int(entry.get("salary") or 0))
+        for entry in (row.employees or [])
+        if isinstance(entry, dict)
+    )
     return {
         "boutique": _boutique_payload(row),
         "sales": [
@@ -558,7 +569,13 @@ def boutique_report(db: Session, boutique_id: str) -> Dict[str, Any]:
         "best_sellers": sorted(top.items(), key=lambda pair: -pair[1])[:5],
         "supply_spend": supply_spend,
         "partner_payouts": partner_payouts,
-        "profit_estimate": sum(int(sale.price or 0) for sale in sales) - int(row.rent_due or 0) - supply_spend,
+        "payroll_daily": payroll_daily,
+        "profit_estimate": (
+            sum(int(sale.price or 0) for sale in sales)
+            - int(row.rent_due or 0)
+            - payroll_daily
+            - supply_spend
+        ),
     }
 
 

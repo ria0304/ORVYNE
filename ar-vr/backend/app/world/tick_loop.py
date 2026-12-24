@@ -72,11 +72,20 @@ class WorldTickLoop:
             payload={},
             idempotency_key=f"world-history-maintenance:{game_day}",
         )
+        from ..fashion.industry import upkeep as fashion_upkeep
+
+        upkeep_job = jw.submit_job(
+            db,
+            job_type=fashion_upkeep.FASHION_UPKEEP_JOB,
+            payload={"day": game_day},
+            idempotency_key=f"fashion-upkeep:{game_day}",
+        )
         self.last_outcome = {
             "game_time": round(game_now, 6),
             "npc_job": npc_job.get("job_id"),
             "world_job": world_job.get("job_id"),
             "history_job": history_job.get("job_id"),
+            "upkeep_job": upkeep_job.get("job_id"),
             "parked_vehicles": parked_vehicles,
         }
         return self.last_outcome

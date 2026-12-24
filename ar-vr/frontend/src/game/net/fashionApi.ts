@@ -411,6 +411,7 @@ export interface PlayerBoutique {
   hours?: Record<string, number>
   employees?: BoutiqueStaff[]
   rent_due?: number
+  payroll_daily?: number
 }
 
 export interface BoutiqueSaleResult {

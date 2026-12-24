@@ -465,3 +465,148 @@ def test_public_instances_stay_visible_and_private_members_do_not_leak(db_sessio
     assert {row["user_id"] for row in players} == {"u1"}
     report = multiplayer.destination_instances(db_session, "orvyne-museum", viewer_user_id="u3")
     assert {row["kind"] for row in report["instances"]} == {"public"}
+
+
+# ── Multi-client validation scenarios ──────────────────────────────────────
+
+
+def test_three_players_share_instance_see_authoritative_positions_and_resume(db_session):
+    destination = "orvyne-gallery"
+    joined = [
+        multiplayer.enter(
+            db_session, f"p{i}", destination, capacity=3, gateway_id="gw1",
+            position={"x": float(i), "z": 2.0},
+        )
+        for i in range(3)
+    ]
+    instance_id = joined[0]["instance"]["id"]
+    assert {row["instance"]["id"] for row in joined} == {instance_id}
+    assert _instance(db_session, instance_id).population == 3
+
+    # Re-entering the same destination resumes without consuming another slot.
+    resumed = multiplayer.enter(db_session, "p0", destination, capacity=3)
+    assert resumed["instance"]["id"] == instance_id
+    assert resumed["instance"]["population"] == 3
+    assert resumed["epoch"] == joined[0]["epoch"]
+    assert resumed["resumed_count"] == 1
+
+    p0_view = multiplayer.snapshot(db_session, "p0")
+    assert {peer["user_id"] for peer in p0_view["peers"]} == {"p1", "p2"}
+
+    # A spoofed teleport is clamped; every peer observes the authoritative
+    # corrected position, not the client's claimed coordinate.
+    beat = multiplayer.heartbeat(
+        db_session, "p1", input_sequence=1, position={"x": 400, "z": 400},
+        quality={"latency_ms": 50, "packet_loss": 0.0, "jitter_ms": 5},
+    )
+    authoritative = beat["reconciliation"]["authoritative_position"]
+    assert beat["reconciliation"]["correction"] is True
+    assert authoritative["x"] < 400
+    peers = {peer["user_id"]: peer for peer in multiplayer.snapshot(db_session, "p0")["peers"]}
+    assert peers["p1"]["position"] == authoritative
+
+    multiplayer.leave(db_session, "p1")
+    remaining = {peer["user_id"] for peer in multiplayer.snapshot(db_session, "p0")["peers"]}
+    assert remaining == {"p2"}
+    report = multiplayer.destination_instances(db_session, destination)
+    assert report["total_population"] == 2
+
+
+def test_simultaneous_destination_changes_do_not_leak_slots(db_session):
+    first = multiplayer.enter(db_session, "swapper-a", "orvyne-museum", capacity=4)
+    second = multiplayer.enter(db_session, "swapper-b", "orvyne-beach", capacity=4)
+    old_museum = first["instance"]["id"]
+    old_beach = second["instance"]["id"]
+
+    moved_a = multiplayer.enter(db_session, "swapper-a", "orvyne-beach", capacity=4)
+    moved_b = multiplayer.enter(db_session, "swapper-b", "orvyne-museum", capacity=4)
+
+    assert moved_a["epoch"] == first["epoch"] + 1
+    assert moved_b["epoch"] == second["epoch"] + 1
+    # Swapped destinations may reuse the freshly vacated instance, but each
+    # player occupies exactly one slot and no old membership is duplicated.
+    assert moved_a["instance"]["id"] != moved_b["instance"]["id"]
+    assert _instance(db_session, old_museum).population == 1
+    assert _instance(db_session, old_beach).population == 1
+    assert multiplayer.destination_instances(db_session, "orvyne-beach")["total_population"] == 1
+    assert multiplayer.destination_instances(db_session, "orvyne-museum")["total_population"] == 1
+
+    multiplayer.leave(db_session, "swapper-a")
+    multiplayer.leave(db_session, "swapper-b")
+    assert multiplayer.destination_instances(db_session, "orvyne-beach")["total_population"] == 0
+    assert multiplayer.destination_instances(db_session, "orvyne-museum")["total_population"] == 0
+
+
+def test_gateway_restart_recovers_sessions_on_every_active_instance(db_session):
+    joins = [
+        multiplayer.enter(db_session, f"gw-user-{i}", "orvyne-plaza", capacity=2, gateway_id="gw1")
+        for i in range(3)
+    ]
+    instance_ids = {row["instance"]["id"] for row in joins}
+    assert len(instance_ids) == 2
+    multiplayer.apply_state(db_session, "gw-user-0", state={"lights": "evening"}, sequence=1)
+    multiplayer.heartbeat(db_session, "gw-user-1", input_sequence=1, position={"x": 3, "z": 4})
+
+    # Gateway gw1 crashes: every lease it owns expires.
+    for instance_id in instance_ids:
+        row = _instance(db_session, instance_id)
+        row.lease_expires_epoch = time.time() - 10
+        db_session.commit()
+
+    recovered = multiplayer.recover_orphaned_instances(db_session, "gw2", commit=True)
+    assert set(recovered["recovered"]) == instance_ids
+    for instance_id in instance_ids:
+        assert _instance(db_session, instance_id).gateway_id == "gw2"
+
+    # Existing sessions and their authoritative state survive the restart.
+    state = multiplayer.snapshot(db_session, "gw-user-0")
+    assert state["phase"] == "active"
+    assert state["authoritative_state"] == {"lights": "evening"}
+    beat = multiplayer.heartbeat(db_session, "gw-user-0", gateway_id="gw2", input_sequence=2)
+    assert beat["accepted"] is True
+    assert _instance(db_session, state["instance"]["id"]).gateway_id == "gw2"
+
+
+def test_network_degradation_recovers_and_is_visible_to_peers(db_session):
+    multiplayer.enter(db_session, "net-a", "orvyne-museum", capacity=4)
+    multiplayer.enter(db_session, "net-b", "orvyne-museum", capacity=4)
+
+    poor = multiplayer.heartbeat(
+        db_session, "net-a", input_sequence=1,
+        quality={"latency_ms": 900, "packet_loss": 0.4, "jitter_ms": 180},
+    )
+    assert poor["quality"]["grade"] == "poor"
+    assert poor["quality"]["degraded"] is True
+    assert poor["quality"]["update_hz"] <= 5
+    peers = {p["user_id"]: p for p in multiplayer.snapshot(db_session, "net-b")["peers"]}
+    assert peers["net-a"]["quality_grade"] == "poor"
+
+    recovered = multiplayer.heartbeat(
+        db_session, "net-a", input_sequence=2,
+        quality={"latency_ms": 25, "packet_loss": 0.0, "jitter_ms": 3},
+    )
+    assert recovered["quality"]["grade"] == "excellent"
+    assert recovered["quality"]["degraded"] is False
+    assert recovered["quality"]["update_hz"] == 20
+    peers = {p["user_id"]: p for p in multiplayer.snapshot(db_session, "net-b")["peers"]}
+    assert peers["net-a"]["quality_grade"] == "excellent"
+
+
+def test_expired_member_is_reaped_from_three_player_instance_and_slot_reused(db_session):
+    multiplayer.enter(db_session, "exp-1", "orvyne-museum", capacity=3)
+    multiplayer.enter(db_session, "exp-2", "orvyne-museum", capacity=3)
+    multiplayer.enter(db_session, "exp-3", "orvyne-museum", capacity=3)
+
+    session = db_session.query(database.PlayerWorldSessions).filter_by(user_id="exp-1").one()
+    session.expires_epoch = time.time() - multiplayer.RECONNECT_GRACE_SECONDS - 5
+    db_session.commit()
+
+    multiplayer.reap_instances(db_session)
+    db_session.expire_all()
+    assert db_session.query(database.PlayerWorldSessions).filter_by(user_id="exp-1").one().phase == "left"
+    assert multiplayer.destination_instances(db_session, "orvyne-museum")["total_population"] == 2
+    peers = {p["user_id"] for p in multiplayer.snapshot(db_session, "exp-2")["peers"]}
+    assert peers == {"exp-3"}
+
+    replacement = multiplayer.enter(db_session, "exp-4", "orvyne-museum", capacity=3)
+    assert replacement["instance"]["population"] == 3

@@ -831,6 +831,7 @@ _ADDITIVE_COLUMNS = {
     "home_build_states": {
         "room_lighting": "JSON DEFAULT '{}'",
         "revision": "INTEGER DEFAULT 1 NOT NULL",
+        "crdt_meta": "JSON",
     },
     "home_visit_invites": {
         "role": "VARCHAR(32) DEFAULT 'visitor' NOT NULL",

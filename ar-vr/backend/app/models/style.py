@@ -167,6 +167,7 @@ class HomeBuildState(Base):
     room_lighting = Column(JSON, nullable=False, default=dict)
     revision = Column(Integer, nullable=False, default=1)
     palette = Column(JSON, nullable=False, default=list)
+    crdt_meta = Column(JSON, nullable=True, default=dict)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (

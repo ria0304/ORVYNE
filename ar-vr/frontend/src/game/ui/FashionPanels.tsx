@@ -1883,7 +1883,7 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
                 <small>
                   {partnerRoleLabel(boutique.role)} · {share}% revenue share · {boutique.stock_units} units in stock · ⛁ {boutique.revenue}
                 </small>
-                <p>{boutique.status === 'open' ? 'Open for trading' : 'Closed'} · boutique reputation {boutique.reputation} · {partners.length} partner{partners.length === 1 ? '' : 's'}</p>
+                <p>{boutique.status === 'open' ? 'Open for trading' : 'Closed'} · boutique reputation {boutique.reputation} · {partners.length} partner{partners.length === 1 ? '' : 's'} · rent ⛁ {boutique.rent_due ?? 0}/day · wages ⛁ {boutique.payroll_daily ?? 0}/day</p>
                 {partners.length > 0 && (
                   <div className="ory-chip-row">
                     {partners.map(partner => (

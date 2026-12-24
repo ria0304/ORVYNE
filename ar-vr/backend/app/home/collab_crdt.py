@@ -1,146 +1,527 @@
 """CRDT merge system for concurrent collaborative home building.
 
-Supports merging two HomeBuildState versions that have diverged via
-optimistic concurrency. Uses additive-wins-remove (AWR) sets for rooms
-and furniture items, and last-wins (LWW) for item properties.
+The old implementation merged two complete states with LWW and simply kept
+items that existed only in the older state.  Because a deletion in the newer
+state is indistinguishable from "this side never had the item", deleted
+furniture and rooms were silently resurrected.
 
-Merge strategy:
-  - Rooms: union of room IDs; for overlapping floor/position, keep the
-    one with the higher revision (LWW). Non-overlapping rooms are kept
-    from both sides.
-  - Furniture: union of furniture IDs; for same-ID items, LWW by revision.
-    New items (not present in other state) are kept. Removed items (present
-    in other but not this) are dropped.
-  - Scalar properties (wall_colors, floor_style, lighting, palette):
-    LWW by revision.
-  - Room functions: merged by updating existing keys; new functions added.
+This module implements a proper three-way merge (base, local, remote) with
+per-item causal metadata and deletion tombstones:
+
+* Rooms, furniture, floors and vertical links are keyed collections merged
+  item-by-item.  Additions, edits and deletions carry a logical version
+  (the state revision where they happened) and an actor id.  Concurrent
+  conflicts are resolved by LWW on ``(version, actor)``; exact ties are broken
+  deterministically from canonical content, with tombstones winning ties so a
+  deletion is never accidentally undone.
+* Deletions are persisted as tombstones in the state metadata (``crdt_meta``).
+  Repeated merges of an old snapshot therefore keep the deletion instead of
+  resurrecting the item.
+* Scalar properties and keyed maps use three-way LWW.  Callers that want the
+  legacy 409-on-conflict HTTP behaviour can inspect the returned ``conflicts``
+  list (same field changed differently on both sides).
+* ``merge_home_states`` keeps the original two-state signature: the second
+  state is the newer complete snapshot, so items absent from it are treated
+  as deletions rather than resurrected from the older base.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Set
+import json
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+CRDT_META_KEY = "crdt_meta"
+Record = Dict[str, Any]
+Candidate = Tuple[Record, Optional[Dict[str, Any]]]
+
+_MISSING = object()
+
+
+def _content_key(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
 def _room_key(room: Dict[str, Any]) -> str:
-    """Unique key for a room: id + floor_id."""
     room_id = room.get("id", "")
-    floor_id = room.get("floor_id", "floor-0")
+    floor_id = room.get("floor_id") or room.get("floorId") or "floor-0"
     return f"{room_id}@{floor_id}"
 
 
 def _furniture_key(furn: Dict[str, Any]) -> str:
-    """Unique key for a furniture item: id."""
     return str(furn.get("id") or "")
 
 
-def _merge_rooms(
-    base: List[Dict[str, Any]],
-    other: List[Dict[str, Any]],
-    base_rev: int,
-    other_rev: int,
-) -> List[Dict[str, Any]]:
-    """Merge two room lists using AWR/LWW strategy.
+def _item_id(item: Dict[str, Any]) -> str:
+    return str(item.get("id") or "")
 
-    - Rooms present in both: keep the one with the higher revision (LWW).
-    - Rooms only in base: kept as-is.
-    - Rooms only in other: added (they were created by the other editor).
-    - Overlap on same floor: LWW by revision wins; if different floors,
-      both are kept (they're on different floors).
+
+def _normalise_record(raw: Any) -> Optional[Record]:
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return {"version": int(raw), "by": "", "deleted": False}
+    if not isinstance(raw, dict):
+        return None
+    raw_version = raw.get("version")
+    if raw_version is None:
+        return None
+    try:
+        version = int(raw_version)
+    except (TypeError, ValueError):
+        return None
+    record: Record = {
+        "version": version,
+        "by": str(raw.get("by") or ""),
+        "deleted": bool(raw.get("deleted")),
+    }
+    content_hash = raw.get("hash")
+    if isinstance(content_hash, str) and content_hash:
+        record["hash"] = content_hash
+    return record
+
+
+def _collection_meta(meta: Any, name: str) -> Dict[str, Record]:
+    if not isinstance(meta, dict):
+        return {}
+    raw = meta.get(name)
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, Record] = {}
+    for key, value in raw.items():
+        record = _normalise_record(value)
+        if record is not None:
+            out[str(key)] = record
+    return out
+
+
+def _empty_meta() -> Dict[str, Any]:
+    return {
+        "clock": 0,
+        "rooms": {},
+        "furniture": {},
+        "floors": {},
+        "vertical_links": {},
+    }
+
+
+def _record_rank(record: Record, item: Optional[Dict[str, Any]]) -> Tuple[int, str, int, str]:
+    """Total order for concurrent candidates (higher wins).
+
+    Tombstones beat present items on an exact version+actor tie so deletions
+    are never lost to a deterministic tie-break.
     """
-    base_by_key: Dict[str, Dict[str, Any]] = {}
-    for r in base:
-        base_by_key[_room_key(r)] = r
 
-    other_by_key: Dict[str, Dict[str, Any]] = {}
-    for r in other:
-        other_by_key[_room_key(r)] = r
+    deleted = bool(record.get("deleted"))
+    return (
+        int(record.get("version") or 0),
+        str(record.get("by") or ""),
+        1 if deleted else 0,
+        "" if deleted or item is None else _content_key(item),
+    )
 
-    merged: List[Dict[str, Any]] = []
 
-    # Rooms only in base (other didn't touch them)
-    for room in base_by_key.values():
-        merged.append(room)
+def _base_record(
+    item: Optional[Dict[str, Any]],
+    raw: Optional[Record],
+    base_revision: int,
+) -> Optional[Record]:
+    """Trust content over stale metadata when the two disagree."""
 
-    # Rooms in other (possibly also in base)
-    for key, room in other_by_key.items():
-        if key not in base_by_key:
-            # New room created by other editor — add it
-            merged.append(room)
+    if item is not None:
+        if (
+            raw is not None
+            and not raw.get("deleted")
+            and raw.get("hash") in (None, _content_key(item))
+        ):
+            return {
+                "version": int(raw.get("version") or base_revision),
+                "by": str(raw.get("by") or ""),
+                "deleted": False,
+                "hash": _content_key(item),
+            }
+        return {
+            "version": base_revision,
+            "by": "",
+            "deleted": False,
+            "hash": _content_key(item),
+        }
+    if raw is not None and raw.get("deleted"):
+        return dict(raw)
+    return None
+
+
+def _side_candidates(
+    base_map: Dict[str, Dict[str, Any]],
+    side_map: Dict[str, Dict[str, Any]],
+    base_meta: Dict[str, Record],
+    side_meta: Dict[str, Record],
+    *,
+    base_revision: int,
+    side_revision: int,
+    actor: str,
+) -> Dict[str, Candidate]:
+    ids = set(base_map) | set(side_map) | set(base_meta) | set(side_meta)
+    out: Dict[str, Candidate] = {}
+    for key in ids:
+        base_item = base_map.get(key)
+        side_item = side_map.get(key)
+        base_record = _base_record(base_item, base_meta.get(key), base_revision)
+        side_record = side_meta.get(key)
+
+        if side_item is not None:
+            side_hash = _content_key(side_item)
+            unchanged = base_item is not None and side_item == base_item
+            if unchanged:
+                if side_record is not None and side_record.get("deleted"):
+                    # Content says present; previous metadata is stale.
+                    record = {
+                        "version": side_revision,
+                        "by": actor,
+                        "deleted": False,
+                        "hash": side_hash,
+                    }
+                elif (
+                    side_record is not None
+                    and not side_record.get("deleted")
+                    and side_record.get("hash") == side_hash
+                ):
+                    record = dict(side_record)
+                elif base_record is not None:
+                    record = dict(base_record)
+                else:
+                    record = {
+                        "version": side_revision,
+                        "by": actor,
+                        "deleted": False,
+                        "hash": side_hash,
+                    }
+            elif (
+                side_record is not None
+                and not side_record.get("deleted")
+                and side_record.get("hash") == side_hash
+                and int(side_record.get("version") or 0) > base_revision
+            ):
+                # A previously merged/edited item carries its original version.
+                record = dict(side_record)
+            else:
+                # New addition or edit relative to the base snapshot.
+                record = {
+                    "version": side_revision,
+                    "by": actor,
+                    "deleted": False,
+                    "hash": side_hash,
+                }
+            out[key] = (record, side_item)
         else:
-            # Room exists in both — LWW by revision
-            if other_rev > base_rev:
-                # Other's version wins
-                merged.append(room)
-            # else: keep base's version (already added above)
+            if base_item is not None:
+                out[key] = (
+                    {"version": side_revision, "by": actor, "deleted": True},
+                    None,
+                )
+            elif base_record is not None and base_record.get("deleted"):
+                out[key] = (dict(base_record), None)
+            elif side_record is not None and side_record.get("deleted"):
+                out[key] = (dict(side_record), None)
+    return out
 
-    # Sort for deterministic output
-    merged.sort(key=lambda r: (r.get("floor_id", "floor-0"), r.get("id", "")))
+
+def _merge_collection(
+    base_items: Any,
+    local_items: Any,
+    remote_items: Any,
+    *,
+    key_fn: Callable[[Dict[str, Any]], str],
+    collection: str,
+    base_revision: int,
+    local_revision: int,
+    remote_revision: int,
+    local_actor: str,
+    remote_actor: str,
+    base_meta: Dict[str, Any],
+    local_meta: Dict[str, Any],
+    remote_meta: Dict[str, Any],
+    sort_key: Callable[[Dict[str, Any]], Any],
+) -> Tuple[List[Dict[str, Any]], Dict[str, Record]]:
+    base_map = {
+        key_fn(item): item
+        for item in (base_items or [])
+        if isinstance(item, dict) and key_fn(item)
+    }
+    local_map = {
+        key_fn(item): item
+        for item in (local_items or [])
+        if isinstance(item, dict) and key_fn(item)
+    }
+    remote_map = {
+        key_fn(item): item
+        for item in (remote_items or [])
+        if isinstance(item, dict) and key_fn(item)
+    }
+
+    base_records = _collection_meta(base_meta, collection)
+    local_records = _collection_meta(local_meta, collection)
+    remote_records = _collection_meta(remote_meta, collection)
+
+    local_candidates = _side_candidates(
+        base_map,
+        local_map,
+        base_records,
+        local_records,
+        base_revision=base_revision,
+        side_revision=local_revision,
+        actor=local_actor,
+    )
+    remote_candidates = _side_candidates(
+        base_map,
+        remote_map,
+        base_records,
+        remote_records,
+        base_revision=base_revision,
+        side_revision=remote_revision,
+        actor=remote_actor,
+    )
+
+    merged_items: List[Dict[str, Any]] = []
+    merged_meta: Dict[str, Record] = {}
+    for key in sorted(set(local_candidates) | set(remote_candidates)):
+        local_candidate = local_candidates.get(key)
+        remote_candidate = remote_candidates.get(key)
+        if local_candidate is None:
+            winner = remote_candidate
+        elif remote_candidate is None:
+            winner = local_candidate
+        else:
+            local_rank = _record_rank(local_candidate[0], local_candidate[1])
+            remote_rank = _record_rank(remote_candidate[0], remote_candidate[1])
+            winner = local_candidate if local_rank >= remote_rank else remote_candidate
+        assert winner is not None
+        record, item = winner
+        if item is not None and not record.get("deleted"):
+            merged_items.append(item)
+            merged_meta[key] = {
+                "version": int(record.get("version") or 0),
+                "by": str(record.get("by") or ""),
+                "deleted": False,
+                "hash": _content_key(item),
+            }
+        else:
+            merged_meta[key] = {
+                "version": int(record.get("version") or 0),
+                "by": str(record.get("by") or ""),
+                "deleted": True,
+            }
+
+    merged_items.sort(key=sort_key)
+    return merged_items, merged_meta
+
+
+def _merge_value(
+    base_value: Any,
+    local_value: Any,
+    remote_value: Any,
+    *,
+    base_revision: int,
+    local_revision: int,
+    remote_revision: int,
+    local_actor: str,
+    remote_actor: str,
+) -> Tuple[Any, bool]:
+    if local_value == remote_value:
+        return local_value, False
+    if local_value == base_value:
+        return remote_value, False
+    if remote_value == base_value:
+        return local_value, False
+    local_rank = (local_revision, local_actor, _content_key(local_value))
+    remote_rank = (remote_revision, remote_actor, _content_key(remote_value))
+    merged = local_value if local_rank >= remote_rank else remote_value
+    return merged, True
+
+
+def _merge_map(
+    base_value: Any,
+    local_value: Any,
+    remote_value: Any,
+    *,
+    base_revision: int,
+    local_revision: int,
+    remote_revision: int,
+    local_actor: str,
+    remote_actor: str,
+    field: str,
+    conflicts: List[str],
+) -> Dict[str, Any]:
+    base_map = dict(base_value or {}) if isinstance(base_value, dict) else {}
+    local_map = dict(local_value or {}) if isinstance(local_value, dict) else {}
+    remote_map = dict(remote_value or {}) if isinstance(remote_value, dict) else {}
+    merged: Dict[str, Any] = {}
+    for key in sorted(set(base_map) | set(local_map) | set(remote_map)):
+        base_item = base_map.get(key, _MISSING)
+        local_item = local_map.get(key, _MISSING)
+        remote_item = remote_map.get(key, _MISSING)
+        if local_item == remote_item:
+            value = local_item
+        elif local_item == base_item:
+            value = remote_item
+        elif remote_item == base_item:
+            value = local_item
+        else:
+            value, conflict = _merge_value(
+                base_item,
+                local_item,
+                remote_item,
+                base_revision=base_revision,
+                local_revision=local_revision,
+                remote_revision=remote_revision,
+                local_actor=local_actor,
+                remote_actor=remote_actor,
+            )
+            if conflict:
+                conflicts.append(f"{field}:{key}")
+        if value is not _MISSING:
+            merged[str(key)] = value
     return merged
 
 
-def _merge_furniture(
-    base: List[Dict[str, Any]],
-    other: List[Dict[str, Any]],
-    base_rev: int,
-    other_rev: int,
-) -> List[Dict[str, Any]]:
-    """Merge two furniture lists using AWR/LWW strategy.
+def merge_home_states_three_way(
+    base: Dict[str, Any],
+    local: Dict[str, Any],
+    remote: Dict[str, Any],
+    *,
+    base_revision: int,
+    local_revision: int,
+    remote_revision: int,
+    base_meta: Optional[Dict[str, Any]] = None,
+    local_meta: Optional[Dict[str, Any]] = None,
+    remote_meta: Optional[Dict[str, Any]] = None,
+    local_actor: str = "",
+    remote_actor: str = "",
+) -> Tuple[Dict[str, Any], Dict[str, Any], List[str]]:
+    """Merge two diverged edits relative to a common base snapshot.
 
-    - Furniture present in both with the same ID: LWW by revision wins.
-    - Furniture only in base: kept (was already there).
-    - Furniture only in other: added (created by other editor).
-    - Same ID, different revisions: higher revision wins.
+    Returns ``(merged_state, merged_meta, conflicts)``.  ``conflicts`` lists
+    scalar/map fields that both sides changed to different values; the merged
+    state still contains the deterministic LWW choice so callers can either
+    accept it or reject the save (the HTTP layer returns 409 for these).
     """
-    base_by_id: Dict[str, Dict[str, Any]] = {}
-    for f in base:
-        base_by_id[_furniture_key(f)] = f
 
-    other_by_id: Dict[str, Dict[str, Any]] = {}
-    for f in other:
-        other_by_id[_furniture_key(f)] = f
+    base_meta = base_meta if isinstance(base_meta, dict) else (base.get(CRDT_META_KEY) or {})
+    local_meta = local_meta if isinstance(local_meta, dict) else (local.get(CRDT_META_KEY) or {})
+    remote_meta = remote_meta if isinstance(remote_meta, dict) else (remote.get(CRDT_META_KEY) or {})
+    conflicts: List[str] = []
 
-    merged: List[Dict[str, Any]] = []
+    merged: Dict[str, Any] = dict(base)
 
-    # Furniture only in base
-    for f in base:
-        merged.append(f)
+    rooms, rooms_meta = _merge_collection(
+        base.get("rooms"),
+        local.get("rooms"),
+        remote.get("rooms"),
+        key_fn=_room_key,
+        collection="rooms",
+        base_revision=base_revision,
+        local_revision=local_revision,
+        remote_revision=remote_revision,
+        local_actor=local_actor,
+        remote_actor=remote_actor,
+        base_meta=base_meta,
+        local_meta=local_meta,
+        remote_meta=remote_meta,
+        sort_key=lambda r: (
+            str(r.get("floor_id") or r.get("floorId") or "floor-0"),
+            str(r.get("id") or ""),
+        ),
+    )
+    furniture, furniture_meta = _merge_collection(
+        base.get("furniture"),
+        local.get("furniture"),
+        remote.get("furniture"),
+        key_fn=_furniture_key,
+        collection="furniture",
+        base_revision=base_revision,
+        local_revision=local_revision,
+        remote_revision=remote_revision,
+        local_actor=local_actor,
+        remote_actor=remote_actor,
+        base_meta=base_meta,
+        local_meta=local_meta,
+        remote_meta=remote_meta,
+        sort_key=lambda f: str(f.get("id") or ""),
+    )
+    floors, floors_meta = _merge_collection(
+        base.get("floors"),
+        local.get("floors"),
+        remote.get("floors"),
+        key_fn=_item_id,
+        collection="floors",
+        base_revision=base_revision,
+        local_revision=local_revision,
+        remote_revision=remote_revision,
+        local_actor=local_actor,
+        remote_actor=remote_actor,
+        base_meta=base_meta,
+        local_meta=local_meta,
+        remote_meta=remote_meta,
+        sort_key=lambda f: str(f.get("id") or ""),
+    )
+    vertical_links, links_meta = _merge_collection(
+        base.get("vertical_links"),
+        local.get("vertical_links"),
+        remote.get("vertical_links"),
+        key_fn=_item_id,
+        collection="vertical_links",
+        base_revision=base_revision,
+        local_revision=local_revision,
+        remote_revision=remote_revision,
+        local_actor=local_actor,
+        remote_actor=remote_actor,
+        base_meta=base_meta,
+        local_meta=local_meta,
+        remote_meta=remote_meta,
+        sort_key=lambda link: str(link.get("id") or ""),
+    )
 
-    # Furniture in other
-    for f in other:
-        f_key = _furniture_key(f)
-        if f_key not in base_by_id:
-            # New furniture created by other editor — add it
-            merged.append(f)
-        else:
-            # Same ID in both — LWW by revision
-            if other_rev > base_rev:
-                # Other's version wins — replace base's item
-                # Remove base's version and add other's (we'll dedupe later)
-                # First, filter out base's version from merged
-                merged = [item for item in merged if _furniture_key(item) != f_key]
-                merged.append(f)
-            # else: keep base's version (already in merged from step above)
+    merged["floors"] = floors
+    merged["rooms"] = rooms
+    merged["furniture"] = furniture
+    merged["vertical_links"] = vertical_links
 
-    # Sort for deterministic output
-    merged.sort(key=lambda f: f.get("id", ""))
-    # Deduplicate (keep first occurrence of each ID)
-    seen: Set[str] = set()
-    deduped: List[Dict[str, Any]] = []
-    for item in merged:
-        key = _furniture_key(item)
-        if key not in seen:
-            seen.add(key)
-            deduped.append(item)
-    return deduped
+    for field in ("wall_colors", "room_functions", "room_lighting"):
+        merged[field] = _merge_map(
+            base.get(field),
+            local.get(field),
+            remote.get(field),
+            base_revision=base_revision,
+            local_revision=local_revision,
+            remote_revision=remote_revision,
+            local_actor=local_actor,
+            remote_actor=remote_actor,
+            field=field,
+            conflicts=conflicts,
+        )
 
+    for field in ("floor_style", "lighting", "palette"):
+        value, conflict = _merge_value(
+            base.get(field),
+            local.get(field),
+            remote.get(field),
+            base_revision=base_revision,
+            local_revision=local_revision,
+            remote_revision=remote_revision,
+            local_actor=local_actor,
+            remote_actor=remote_actor,
+        )
+        merged[field] = value
+        if conflict:
+            conflicts.append(field)
 
-def _merge_scalars(
-    base_val: Any, other_val: Any, base_rev: int, other_rev: int
-) -> Any:
-    """Merge scalar/properties using LWW by revision."""
-    if other_rev > base_rev:
-        return other_val
-    return base_val
+    meta = _empty_meta()
+    meta["clock"] = max(int(base_revision), int(local_revision), int(remote_revision))
+    meta["rooms"] = rooms_meta
+    meta["furniture"] = furniture_meta
+    meta["floors"] = floors_meta
+    meta["vertical_links"] = links_meta
+    merged[CRDT_META_KEY] = meta
+    return merged, meta, conflicts
 
 
 def merge_home_states(
@@ -150,58 +531,30 @@ def merge_home_states(
     base_revision: int,
     other_revision: int,
 ) -> Dict[str, Any]:
-    """Merge two HomeBuildState dicts that have diverged.
+    """Merge an older complete state (``base``) with a newer one (``other``).
 
-    Args:
-        base: The base state (revision = base_revision, typically the lower
-              revision or the state the editor started from).
-        other: The other state (revision = other_revision, from the server).
-        base_revision: The revision number of ``base``.
-        other_revision: The revision number of ``other``.
-
-    Returns:
-        A merged state dict with all changes from both sides applied,
-        using LWW for conflicting properties and AWR for rooms/furniture.
+    Items present only in ``base`` are deletions made by the newer state and
+    are dropped (never resurrected); items present only in ``other`` are
+    additions.  Deletion tombstones are retained in the returned
+    ``crdt_meta`` so later merges of stale snapshots keep the deletion.
     """
+
     if base_revision >= other_revision:
-        # Base is newer or equal; nothing to merge, return base as-is
         return base
 
-    # Start with base state keys we'll overwrite
-    merged: Dict[str, Any] = dict(base)
-
-    # Merge rooms
-    base_rooms = base.get("rooms") or []
-    other_rooms = other.get("rooms") or []
-    merged["rooms"] = _merge_rooms(base_rooms, other_rooms, base_revision, other_revision)
-
-    # Merge furniture
-    base_furn = base.get("furniture") or []
-    other_furn = other.get("furniture") or []
-    merged["furniture"] = _merge_furniture(base_furn, other_furn, base_revision, other_revision)
-
-    # Merge scalar properties — LWW by revision
-    if other_revision > base_revision:
-        merged["wall_colors"] = _merge_scalars(base.get("wall_colors"), other.get("wall_colors"), base_revision, other_revision)
-        merged["floor_style"] = _merge_scalars(base.get("floor_style"), other.get("floor_style"), base_revision, other_revision)
-        merged["lighting"] = _merge_scalars(base.get("lighting"), other.get("lighting"), base_revision, other_revision)
-        merged["palette"] = _merge_scalars(base.get("palette"), other.get("palette"), base_revision, other_revision)
-
-    # Merge room functions: update existing keys, add new ones
-    base_room_funcs = base.get("room_functions") or {}
-    other_room_funcs = other.get("room_functions") or {}
-    merged_room_funcs: Dict[str, str] = dict(base_room_funcs)
-    merged_room_funcs.update(other_room_funcs)
-    merged["room_functions"] = merged_room_funcs
-
-    # Merge room lighting
-    base_room_light = base.get("room_lighting") or {}
-    other_room_light = other.get("room_lighting") or {}
-    merged_room_light: Dict[str, str] = dict(base_room_light)
-    merged_room_light.update(other_room_light)
-    merged["room_lighting"] = merged_room_light
-
-    # Update revision to the higher one + 1 (reflecting that merge happened)
-    merged["revision"] = max(base_revision, other_revision) + 1
-
+    base_meta = base.get(CRDT_META_KEY) or {}
+    other_meta = other.get(CRDT_META_KEY) or {}
+    merged, _meta, _conflicts = merge_home_states_three_way(
+        base,
+        base,  # local side made no changes
+        other,
+        base_revision=base_revision,
+        local_revision=base_revision,
+        remote_revision=other_revision,
+        base_meta=base_meta,
+        local_meta=base_meta,
+        remote_meta=other_meta,
+    )
+    # Keep older contract: return the newer state's non-collection values when
+    # the newer revision differs, while merged collections include tombstones.
     return merged

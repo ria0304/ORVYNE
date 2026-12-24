@@ -24,6 +24,7 @@ from ..game import clock as game_clock
 from ..game.scoring import classify_colour
 from ..npc.friendship import PERSONAS, level_for_points
 from ..services import inventory_service, progression_service
+from . import collab_crdt
 
 router = APIRouter(prefix="/home", tags=["home-build"])  # mounted under /api/game by game.py
 
@@ -454,6 +455,9 @@ def _summarize_build_change(body: BuildPutBody, row: Any) -> str:
 
 def _record_history(db: Any, owner_id: str, editor_id: str, row: Any, summary: str) -> None:
     snap = _payload(row)
+    # Internal causal metadata travels with the history snapshot so a stale
+    # editor can be three-way merged against exactly what they loaded.
+    snap["crdt_meta"] = dict(getattr(row, "crdt_meta", None) or {})
     existing = (
         db.query(database.HomeBuildHistory)
         .filter_by(owner_user_id=owner_id, revision=int(row.revision or 1))
@@ -489,6 +493,7 @@ def _state_row(db: Any, user_id: str):
         )
         db.add(row)
         db.flush()
+        _record_history(db, user_id, user_id, row, "Started home build")
     return row
 
 
@@ -845,6 +850,74 @@ def get_build(
         db.close()
 
 
+def _row_merge_state(row: Any) -> Dict[str, Any]:
+    """Canonical state snapshot of a persisted home row for three-way merges."""
+    plan = row.plan if isinstance(row.plan, dict) else {}
+    return {
+        "rooms": list(row.rooms or []),
+        "furniture": list(row.furniture or []),
+        "floors": _plan_floors(row),
+        "vertical_links": list(plan.get("verticalLinks") or plan.get("vertical_links") or []),
+        "wall_colors": dict(row.wall_colors or {}),
+        "floor_style": row.floor_style or "wood",
+        "lighting": row.lighting or "warm",
+        "room_functions": dict(row.room_functions or {}),
+        "room_lighting": dict(row.room_lighting or {}),
+        "palette": list(row.palette or []),
+        "crdt_meta": dict(row.crdt_meta or {}),
+    }
+
+
+def _snapshot_merge_state(snapshot: Any) -> Dict[str, Any]:
+    """Convert a stored history/edit snapshot (camelCase or snake_case) to state."""
+    snap = snapshot if isinstance(snapshot, dict) else {}
+    return {
+        "rooms": list(snap.get("rooms") or []),
+        "furniture": list(snap.get("furniture") or []),
+        "floors": list(snap.get("floors") or []),
+        "vertical_links": list(snap.get("verticalLinks") or snap.get("vertical_links") or []),
+        "wall_colors": dict(snap.get("wallColors") or snap.get("wall_colors") or {}),
+        "floor_style": snap.get("floorStyle") or snap.get("floor_style") or "wood",
+        "lighting": snap.get("lighting") or "warm",
+        "room_functions": dict(snap.get("roomFunctions") or snap.get("room_functions") or {}),
+        "room_lighting": dict(snap.get("roomLighting") or snap.get("room_lighting") or {}),
+        "palette": list(snap.get("palette") or []),
+        "crdt_meta": dict(snap.get("crdt_meta") or snap.get("crdtMeta") or {}),
+    }
+
+
+def _local_merge_state(body: BuildPutBody, base_state: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply the editor's submitted patch on top of the base snapshot they loaded."""
+    return {
+        "rooms": list(body.rooms) if body.rooms is not None else list(base_state["rooms"]),
+        "furniture": list(body.furniture) if body.furniture is not None else list(base_state["furniture"]),
+        "floors": list(body.floors) if body.floors is not None else list(base_state["floors"]),
+        "vertical_links": (
+            list(body.vertical_links)
+            if body.vertical_links is not None
+            else list(base_state["vertical_links"])
+        ),
+        "wall_colors": (
+            dict(body.wall_colors)
+            if body.wall_colors is not None
+            else dict(base_state["wall_colors"])
+        ),
+        "floor_style": body.floor_style if body.floor_style is not None else base_state["floor_style"],
+        "lighting": body.lighting if body.lighting is not None else base_state["lighting"],
+        "room_functions": (
+            dict(body.room_functions)
+            if body.room_functions is not None
+            else dict(base_state["room_functions"])
+        ),
+        "room_lighting": (
+            dict(body.room_lighting)
+            if body.room_lighting is not None
+            else dict(base_state["room_lighting"])
+        ),
+        "palette": list(body.palette) if body.palette is not None else list(base_state["palette"]),
+    }
+
+
 @router.put("/build", summary="Save home-build state (plan, furniture, paint, lighting)")
 def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -862,88 +935,80 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
             owner_id = target
         row = _state_row(db, owner_id)
 
-        # If the editor's base revision differs from the server's current revision,
-        # attempt a change-level merge: detect which rooms/furniture the editor
-        # is modifying and allow the save only if those items weren't also modified
-        # by the other editor (i.e., no direct conflict).  This provides automatic
-        # merging for the common case of concurrent non-overlapping edits while
-        # preserving the original 409 for truly conflicting changes.
-        if body.base_revision is not None and body.base_revision != int(row.revision or 1):
-            # Determine which rooms and furniture the editor is changing.
-            # We look at which items in the body are new/modified compared to the
-            # current state, and check whether the other editor also modified them.
-            changed_room_ids: set[str] = set()
-            changed_furniture_ids: set[str] = set()
-
-            # Check for room changes
-            if body.rooms is not None:
-                for new_room in body.rooms:
-                    room_id = new_room.get("id", "")
-                    if room_id:
-                        changed_room_ids.add(room_id)
-
-            # Check for furniture changes by comparing IDs in the body vs. current state
-            existing_furn_by_id: dict[str, dict] = {}
-            for item in (row.furniture or []):
-                if isinstance(item, dict):
-                    fid = str(item.get("id", ""))
-                    if fid:
-                        existing_furn_by_id[fid] = item
-
-            if body.furniture is not None:
-                for new_item in body.furniture:
-                    item_id = new_item.get("id", "")
-                    if item_id:
-                        # If this furniture ID already exists in the current state,
-                        # the editor is modifying it — mark as changed.
-                        if item_id in existing_furn_by_id:
-                            changed_furniture_ids.add(item_id)
-                        else:
-                            # New furniture item (not previously placed) — always allow
-                            pass
-
-            # If the editor is only changing items the other editor didn't touch,
-            # allow the merge.  If there's direct overlap (same room or same furniture
-            # ID modified by both), fall back to the original 409 conflict.
-            direct_conflict = bool(
-                changed_room_ids
-                or changed_furniture_ids
-            )
-
-            if not direct_conflict:
-                # No direct conflict — allow the save to proceed.
-                # The editor's changes will be applied below alongside the other
-                # editor's changes, and the revision bump ensures future saves
-                # detect further overlaps.
-                pass  # fall through to apply changes normally
-            else:
-                # There is a direct conflict — return 409 as before.
+        # Stale saves are three-way merged against the snapshot the editor
+        # loaded: non-overlapping edits (different rooms/furniture, concurrent
+        # additions) combine automatically, deletions carry tombstones and are
+        # never resurrected, and true same-field conflicts still return 409.
+        merge_state: Optional[Dict[str, Any]] = None
+        current_revision = int(row.revision or 1)
+        if body.base_revision is not None and body.base_revision != current_revision:
+            base_revision = int(body.base_revision)
+            if base_revision <= 0 or base_revision > current_revision:
                 raise HTTPException(
                     status_code=409,
                     detail="Someone else saved this home since you opened it. Reload to get their changes, then reapply yours.",
                 )
+            hist = (
+                db.query(database.HomeBuildHistory)
+                .filter_by(owner_user_id=owner_id, revision=base_revision)
+                .first()
+            )
+            if hist is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Someone else saved this home since you opened it. Reload to get their changes, then reapply yours.",
+                )
+            base_state = _snapshot_merge_state(hist.snapshot)
+            local_state = _local_merge_state(body, base_state)
+            remote_state = _row_merge_state(row)
+            merged_state, merged_meta, conflicts = collab_crdt.merge_home_states_three_way(
+                base_state,
+                local_state,
+                remote_state,
+                base_revision=base_revision,
+                local_revision=base_revision + 1,
+                remote_revision=current_revision,
+                base_meta=base_state.get("crdt_meta") or {},
+                local_meta={},
+                remote_meta=row.crdt_meta or {},
+                local_actor=auth_user_id,
+                remote_actor="",
+            )
+            if conflicts:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Someone else saved this home since you opened it. Reload to get their changes, then reapply yours.",
+                )
+            merge_state = merged_state
+            row.crdt_meta = merged_meta
         # else: base_revision matches or is None — original behaviour, proceed
+        floors_supplied = merge_state is not None or body.floors is not None
+        links_supplied = merge_state is not None or body.vertical_links is not None
+        rooms_supplied = merge_state is not None or body.rooms is not None
+        furniture_supplied = merge_state is not None or body.furniture is not None
         # Floors + vertical links resolve first: rooms and furniture are
         # validated against the floor set being saved (or the stored one).
         floors = None
-        if body.floors is not None:
+        if floors_supplied:
+            raw_floors = merge_state["floors"] if merge_state is not None else body.floors
             try:
-                floors = validate_floors(body.floors)
+                floors = validate_floors(raw_floors)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         else:
             floors = _plan_floors(row)
-        if body.vertical_links is not None:
+        if links_supplied:
+            raw_links = merge_state["vertical_links"] if merge_state is not None else body.vertical_links
             try:
-                links = validate_vertical_links(body.vertical_links, floors)
+                links = validate_vertical_links(raw_links, floors)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             plan = dict(row.plan or {}) if isinstance(row.plan, dict) else {}
             plan["verticalLinks"] = links
-            if body.floors is not None:
+            if floors_supplied:
                 plan["floors"] = floors
             row.plan = plan
-        elif body.floors is not None:
+        elif floors_supplied:
             plan = dict(row.plan or {}) if isinstance(row.plan, dict) else {}
             plan["floors"] = floors
             # Links naming a now-deleted floor are dropped with the floor.
@@ -955,13 +1020,15 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
             ]
             plan["verticalLinks"] = kept
             row.plan = plan
-        if body.rooms is not None:
+        if rooms_supplied:
+            raw_rooms = merge_state["rooms"] if merge_state is not None else body.rooms
             try:
-                row.rooms = validate_plan(body.rooms, floors)
+                row.rooms = validate_plan(raw_rooms, floors)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-        if body.furniture is not None:
-            cleaned = _clean_furniture(body.furniture)
+        if furniture_supplied:
+            raw_furniture = merge_state["furniture"] if merge_state is not None else body.furniture
+            cleaned = _clean_furniture(raw_furniture)
             # Floor resolution: explicit floor must exist and match the
             # piece's room floor (cross-floor placement is corruption);
             # legacy pieces without a floor inherit their room's floor.
@@ -1006,29 +1073,35 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
             except mall.MallError as error:
                 raise HTTPException(status_code=error.status_code, detail=error.detail) from error
             row.furniture = cleaned
-        if body.wall_colors is not None:
-            row.wall_colors = {str(k)[:40]: str(v)[:16] for k, v in list(body.wall_colors.items())[:24]}
+        if merge_state is not None or body.wall_colors is not None:
+            raw_walls = merge_state["wall_colors"] if merge_state is not None else body.wall_colors
+            row.wall_colors = {str(k)[:40]: str(v)[:16] for k, v in list(raw_walls.items())[:24]}
             for room in row.rooms or []:
                 if room["id"] in row.wall_colors:
                     room["wallColor"] = row.wall_colors[room["id"]]
             row.rooms = row.rooms
-        if body.floor_style is not None:
-            row.floor_style = body.floor_style if body.floor_style in FLOOR_STYLES else "wood"
-        if body.lighting is not None:
-            row.lighting = body.lighting if body.lighting in LIGHTING_PRESETS else "warm"
-        if body.room_functions is not None:
+        if merge_state is not None or body.floor_style is not None:
+            raw_floor_style = merge_state["floor_style"] if merge_state is not None else body.floor_style
+            row.floor_style = raw_floor_style if raw_floor_style in FLOOR_STYLES else "wood"
+        if merge_state is not None or body.lighting is not None:
+            raw_lighting = merge_state["lighting"] if merge_state is not None else body.lighting
+            row.lighting = raw_lighting if raw_lighting in LIGHTING_PRESETS else "warm"
+        if merge_state is not None or body.room_functions is not None:
+            raw_room_functions = merge_state["room_functions"] if merge_state is not None else body.room_functions
             row.room_functions = {
                 str(k)[:40]: (v if v in ROOM_FUNCTIONS else "lounge")
-                for k, v in list(body.room_functions.items())[:24]
+                for k, v in list(raw_room_functions.items())[:24]
             }
             _sync_room_assignments(db, owner_id, row.room_functions)
-        if body.room_lighting is not None:
+        if merge_state is not None or body.room_lighting is not None:
+            raw_room_lighting = merge_state["room_lighting"] if merge_state is not None else body.room_lighting
             row.room_lighting = {
                 str(k)[:40]: (v if v in ROOM_LIGHTING_PRESETS else "warm")
-                for k, v in list(body.room_lighting.items())[:24]
+                for k, v in list(raw_room_lighting.items())[:24]
             }
-        if body.palette is not None:
-            row.palette = [str(c)[:16] for c in body.palette[:8]]
+        if merge_state is not None or body.palette is not None:
+            raw_palette = merge_state["palette"] if merge_state is not None else body.palette
+            row.palette = [str(c)[:16] for c in list(raw_palette or [])[:8]]
         # Optimistic concurrency: refuse the save if the revision has been
         # modified by another writer since this request began. This prevents
         # silent loss of concurrent furniture/room/floor edits.
@@ -1039,6 +1112,8 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
         row.revision = new_revision
 
         payload = _payload(row)
+        if merge_state is not None:
+            payload["merged"] = True
         # Furniture-vs-wall/room validation is surfaced, not silently
         # dropped: pieces outside their room return as warnings while hard
         # cross-floor corruption above is refused with 422.
@@ -1207,6 +1282,7 @@ def restore_build_revision(
         # The snapshot contains the furniture placement; not restoring it made
         # "restore" silently strip every object from the home.
         row.furniture = _clean_furniture(snap.get("furniture"))
+        row.crdt_meta = {}
         row.revision = int(row.revision or 1) + 1
         _record_history(db, owner_id, auth_user_id, row, f"Restored layout from revision {revision}")
         payload = _payload(row)

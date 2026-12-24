@@ -31,6 +31,9 @@ def restock_business(state: Any, *, units: int, day: float, unit_cost: float = 2
     if not npc_society.spend(state, cost, day=day, reason=f"{business.get('name')} stock"):
         return {"restocked": False, "reason": "cannot-afford"}
     business["stock"] = int(business.get("stock", 0)) + units
+    history = list(business.get("history") or [])
+    history.append({"day": round(float(day), 3), "kind": "restock", "units": units, "cost": cost})
+    business["history"] = history[-20:]
     career["business"] = business
     state.career = career
     return {"restocked": True, "units": units, "cost": cost, "stock": business["stock"]}

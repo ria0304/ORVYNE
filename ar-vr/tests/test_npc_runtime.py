@@ -500,3 +500,70 @@ def test_lease_simulation_discards_its_work_on_a_version_conflict(db_session, mo
     outcome = npc_runtime.simulate_with_lease(db_session, "fenced", "gateway-a", game_time=5.0)
     assert outcome["simulated"] is False
     assert outcome["reason"] == "version-conflict"
+
+
+# ── World environment and events feed NPC reactions ─────────────────────
+
+def _memories_about(db, npc_id, needle):
+    state = npc_life.load_or_create(db, npc_id)
+    return [
+        m for m in state.memories
+        if m.get("kind") == "event" and needle in str(m.get("content", "")).lower()
+    ]
+
+
+def test_tick_reacts_to_world_weather_changes_once_per_transition(db_session):
+    from app import database
+
+    world = database.WorldStates(user_id="weather-owner", weather="storm")
+    db_session.add(world)
+    _npc(db_session, "stormy")
+    db_session.commit()
+
+    first = npc_runtime.run_npc_tick(db_session, "gateway-a", now=4.0, budget=4)
+    assert first["weather"] == "storm"
+    assert first["results"][0]["environment_reactions"] == 1
+    assert len(_memories_about(db_session, "stormy", "storm rolled in")) == 1
+
+    repeated = npc_runtime.run_npc_tick(db_session, "gateway-a", now=4.2, budget=4)
+    assert repeated["results"][0]["environment_reactions"] == 0
+    assert len(_memories_about(db_session, "stormy", "storm rolled in")) == 1
+
+    world = db_session.query(database.WorldStates).filter_by(user_id="weather-owner").first()
+    world.weather = "clear"
+    db_session.commit()
+    cleared = npc_runtime.run_npc_tick(db_session, "gateway-a", now=4.4, budget=4)
+    assert cleared["weather"] == "clear"
+    assert cleared["results"][0]["environment_reactions"] == 1
+    assert len(_memories_about(db_session, "stormy", "sky cleared")) == 1
+
+
+def test_tick_reacts_to_active_world_event_and_hints_once(db_session):
+    from app import database
+
+    world = database.WorldStates(
+        user_id="event-owner",
+        weather="clear",
+        active_event={
+            "id": "festival:3", "type": "festival", "title": "A festival in the plaza",
+            "place": "plaza", "active": True,
+        },
+        event_hints=[{"id": "hint-1", "title": "A prize was announced at the market"}],
+    )
+    db_session.add(world)
+    _npc(db_session, "festive")
+    db_session.commit()
+
+    first = npc_runtime.run_npc_tick(db_session, "gateway-a", now=3.0, budget=4)
+    assert first["results"][0]["environment_reactions"] == 2
+    state = npc_life.load_or_create(db_session, "festive")
+    environment = state.runtime["environment"]
+    assert "festival:3" in environment["seen_events"]
+    assert "hint-1" in environment["seen_events"]
+    assert len(_memories_about(db_session, "festive", "festival in the plaza")) == 1
+    assert len(_memories_about(db_session, "festive", "prize was announced")) == 1
+
+    again = npc_runtime.run_npc_tick(db_session, "gateway-a", now=3.1, budget=4)
+    assert again["results"][0]["environment_reactions"] == 0
+    assert len(_memories_about(db_session, "festive", "festival in the plaza")) == 1
+    assert len(_memories_about(db_session, "festive", "prize was announced")) == 1

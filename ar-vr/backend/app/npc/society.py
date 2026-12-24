@@ -445,10 +445,12 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     outcome["home"] = npc_domestic.maintain_home(state)
     outcome["education"] = study(state, 1.5, day=day)
     outcome["family"] = daily_family(state, day)
-    outcome["business"] = business_day(state, day)
     from . import economy as npc_economy
     from . import work as npc_work
+    # Market conditions belong to today: decide them before businesses trade.
     outcome["market"] = npc_economy.market_conditions(state, day)
+    outcome["business"] = business_day(state, day)
+    outcome["economy"] = npc_economy.economy_day(state, day)
     outcome["schedule"] = npc_work.apply_occupation_schedule(state, now=day)
     stage = life_stage(state, day)
     if stage.get("changed"):
@@ -802,11 +804,24 @@ def business_day(state: Any, day: float, *, demand_boost: float = 0.0) -> Dict[s
     business = dict(career.get("business") or {})
     if not business:
         return {"operated": False}
+    restock_outcome: Optional[Dict[str, Any]] = None
+    capacity = float(business.get("capacity", 1.0))
+    target_stock = max(3, int(round(8.0 * max(1.0, capacity))))
+    if int(business.get("stock", 0)) < target_stock:
+        from . import enterprise as npc_enterprise
+        restock_outcome = npc_enterprise.restock_business(
+            state,
+            units=target_stock - int(business.get("stock", 0)),
+            day=day,
+        )
+        career = dict(state.career)
+        business = dict(career.get("business") or {})
+        if not business:
+            return {"operated": False, "restock": restock_outcome}
     reputation = float(business.get("reputation", 0.5))
     price_index = float(business.get("price_index", 1.0))
     market = (state.finances or {}).get("market") or {}
     market_index = float(market.get("index", 1.0))
-    capacity = float(business.get("capacity", 1.0))
     stock = int(business.get("stock", 10))
     demand = npc_life.clamp(
         0.5 + reputation * 0.5 - (price_index - 1.0) * 0.6
@@ -817,7 +832,8 @@ def business_day(state: Any, day: float, *, demand_boost: float = 0.0) -> Dict[s
     revenue = round(customers * 2.0 * price_index, 2)
     business["stock"] = stock - customers
     wages = sum(_money(entry.get("salary")) * 0.5 for entry in business.get("employees") or [])
-    expenses = round(wages + 4.0, 2)
+    restock_cost = float((restock_outcome or {}).get("cost") or 0.0)
+    expenses = round(wages + 4.0 + restock_cost, 2)
     earn(state, revenue, day=day, reason=f"{business.get('name')} revenue")
     spend(state, expenses, day=day, reason=f"{business.get('name')} costs", allow_debt=True)
     profit = round(revenue - expenses, 2)
@@ -833,6 +849,7 @@ def business_day(state: Any, day: float, *, demand_boost: float = 0.0) -> Dict[s
     return {
         "operated": True, "customers": customers, "stock": business["stock"],
         "revenue": revenue, "expenses": expenses, "profit": profit, "closed": closed,
+        "restock": restock_outcome,
     }
 
 

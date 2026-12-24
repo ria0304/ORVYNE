@@ -98,8 +98,14 @@ def test_provider_consequential_tool_stages_confirmation_not_side_effect(tmp_pat
         assert body["tool_action"]["confirmation_token"]
         assert "confirmation_prompt" in body["tool_action"]
         assert body["tool_calls"][0]["confirmation_required"] is True
-        print("DBG", len(payloads), [list(x["context"].keys()) for x in payloads], [x["context"].get("tool_results") for x in payloads])
-        assert payloads[1]["context"]["tool_results"][0]["confirmation_required"] is True
+        # The staged result was already grounded in the provider payload and
+        # no second provider call is made while awaiting user confirmation.
+        assert len(payloads) == 1
+        grounded = payloads[0]["context"]["tool_results"]
+        assert len(grounded) == 1
+        assert grounded[0]["tool"] == "set_memory"
+        assert grounded[0]["confirmation_required"] is True
+        assert body["reply"].endswith("Save this to Luna's memory?")
         # Nothing persisted until confirmation.
         hist = client.get("/api/luna/memory", headers=hdrs)
         if hist.status_code == 200:

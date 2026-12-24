@@ -129,7 +129,7 @@ def _event_key(event: Any, label: str) -> str:
         for key in ("id", "event_id"):
             value = event.get(key)
             if value not in (None, ""):
-                return f"{key}:{value}"[:160]
+                return str(value)[:160]
         created = event.get("day")
         if created is not None:
             return f"{event.get('type') or label}:{created}"[:160]

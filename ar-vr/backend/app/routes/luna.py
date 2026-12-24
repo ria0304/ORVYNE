@@ -676,9 +676,9 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
                     and str(tool_action.get("tool") or "") == call["name"]
                     and round_index == 0
                 ):
+                    # The deterministic chat action already ran this tool and
+                    # its result is in provider_context; avoid a duplicate run.
                     compact = _compact_tool_result(tool_action)
-                    compact["signature"] = signature
-                    round_results.append(compact)
                     executed_calls.append({"signature": signature, **compact})
                     if tool_action.get("confirmation_required"):
                         staged_confirmation = True

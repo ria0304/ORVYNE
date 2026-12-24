@@ -22,21 +22,29 @@ from ..avatar import generation as avatar_generation
 from . import inventory_service
 
 SLOT_ATTACHMENT = {
+    "base": "torso",
     "top": "torso",
     "outer": "torso",
     "dress": "torso",
     "bottom": "legs",
     "shoes": "feet",
     "bag": "hand",
+    "waist": "waist",
+    "neck": "neck",
     "necklace": "neck",
     "ring": "finger",
     "earrings": "ears",
     "bracelet": "wrist",
     "watch": "wrist",
+    "head": "head",
+    "eyes": "face",
+    "hands": "hands",
+    "accessory": "torso",
 }
 
-_SLOT_ORDER = ("outer", "dress", "top", "bottom", "shoes", "bag",
-               "necklace", "ring", "earrings", "bracelet", "watch")
+_SLOT_ORDER = ("base", "outer", "dress", "top", "bottom", "waist", "neck", "hands",
+               "head", "eyes", "jewellery", "bag", "necklace", "ring", "earrings",
+               "bracelet", "watch", "shoes", "accessory")
 
 
 _PREFIXED_OWNERSHIP = ("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:")

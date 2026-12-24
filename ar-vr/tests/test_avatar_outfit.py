@@ -278,3 +278,38 @@ def test_save_look_refuses_unowned_gateway_item(isolated_client):
         },
     )
     assert allowed.status_code == 200, allowed.text
+
+def test_avatar_outfit_rejects_mismatched_category_and_script_urls(isolated_client):
+    u1 = "outfit-cat-u1"
+    headers = auth_headers(u1)
+    mismatch = isolated_client.put(
+        "/api/identity/outfit",
+        headers=headers,
+        json={"items": [
+            {"slot": "top", "source": "wya", "item_id": "shoes-1", "name": "Boots", "category": "shoes"},
+        ]},
+    )
+    assert mismatch.status_code == 422
+    script = isolated_client.put(
+        "/api/identity/outfit",
+        headers=headers,
+        json={"items": [
+            {"slot": "top", "source": "wya", "item_id": "t1", "asset_url": " java\nscript:alert(1)"},
+        ]},
+    )
+    assert script.status_code == 422
+    valid = isolated_client.put(
+        "/api/identity/outfit",
+        headers=headers,
+        json={"items": [
+            {"slot": "ring", "source": "velaris", "item_id": "ring-1", "category": "ring"},
+            {"slot": "top", "source": "wya", "item_id": "t1", "category": "top"},
+            {"slot": "bag", "source": "custom", "item_id": "bag-1", "category": "handbag"},
+        ]},
+    )
+    assert valid.status_code == 200, valid.text
+    spec = isolated_client.get("/api/identity/appearance", headers=headers).json()
+    assert spec["slots"]["ring"]["attachment"] == "finger"
+    assert spec["slots"]["top"]["attachment"] == "torso"
+    assert spec["slots"]["bag"]["attachment"] == "hand"
+    assert [item["slot"] for item in spec["items"]] == ["top", "bag", "ring"]

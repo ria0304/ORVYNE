@@ -728,6 +728,45 @@ AvatarOutfitSlot = Literal[
     "necklace", "ring", "earrings", "bracelet", "watch",
 ]
 AvatarOutfitSource = Literal["wya", "tryon", "velaris", "crafted", "custom"]
+AvatarOutfitSource = Literal["wya", "tryon", "velaris", "crafted", "custom"]
+
+_JEWELLERY_SLOTS = frozenset({"necklace", "ring", "earrings", "bracelet", "watch"})
+_AVATAR_SLOT_CATEGORIES: dict[str, frozenset[str]] = {
+    "top": frozenset({"top"}),
+    "shirt": frozenset({"top"}),
+    "blouse": frozenset({"top"}),
+    "tee": frozenset({"top"}),
+    "sweater": frozenset({"top"}),
+    "outerwear": frozenset({"outer"}),
+    "outer": frozenset({"outer"}),
+    "jacket": frozenset({"outer"}),
+    "coat": frozenset({"outer"}),
+    "dress": frozenset({"dress"}),
+    "gown": frozenset({"dress"}),
+    "bottom": frozenset({"bottom"}),
+    "pants": frozenset({"bottom"}),
+    "trousers": frozenset({"bottom"}),
+    "jeans": frozenset({"bottom"}),
+    "skirt": frozenset({"bottom"}),
+    "shorts": frozenset({"bottom"}),
+    "footwear": frozenset({"shoes"}),
+    "shoes": frozenset({"shoes"}),
+    "boots": frozenset({"shoes"}),
+    "sneakers": frozenset({"shoes"}),
+    "bag": frozenset({"bag"}),
+    "handbag": frozenset({"bag"}),
+    "tote": frozenset({"bag"}),
+    "purse": frozenset({"bag"}),
+    "jewellery": _JEWELLERY_SLOTS,
+    "jewelry": _JEWELLERY_SLOTS,
+    "jewel": _JEWELLERY_SLOTS,
+    "ring": frozenset({"ring"}),
+    "necklace": frozenset({"necklace"}),
+    "earrings": frozenset({"earrings"}),
+    "earring": frozenset({"earrings"}),
+    "bracelet": frozenset({"bracelet"}),
+    "watch": frozenset({"watch"}),
+}
 
 
 class EquippedItem(BaseModel):
@@ -754,10 +793,17 @@ class EquippedItem(BaseModel):
     def _safe_reference(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        lowered = value.strip().lower()
-        if lowered.startswith("data:") or lowered.startswith("javascript:"):
-            raise ValueError("item references must not be inline data or script URLs")
+        lowered = "".join(ch for ch in str(value) if not ch.isspace() and ch != "\x00").lower()
+        if lowered.startswith(("data:", "javascript:", "vbscript:", "file:")):
+            raise ValueError("item references must not be inline data, local files or script URLs")
         return value
+
+    @model_validator(mode="after")
+    def _slot_matches_category(self):
+        allowed = _AVATAR_SLOT_CATEGORIES.get(self.category.strip().lower())
+        if allowed is not None and self.slot not in allowed:
+            raise ValueError(f"category {self.category!r} cannot be worn in avatar slot {self.slot!r}")
+        return self
 
 
 class AvatarOutfitBody(BaseModel):

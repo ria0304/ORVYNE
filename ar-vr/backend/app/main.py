@@ -308,6 +308,7 @@ from .routes import photo_albums as albums_router
 from .routes import stories as stories_router
 from .routes import world_objects as world_objects_router
 from .routes import world_parties as parties_router
+from .routes import living_world as living_world_router
 
 app.include_router(communities_router.router)
 app.include_router(creations_router.router)
@@ -318,6 +319,7 @@ app.include_router(albums_router.router)
 app.include_router(stories_router.router)
 app.include_router(world_objects_router.router)
 app.include_router(multiplayer_router.router)
+app.include_router(living_world_router.router)
 app.include_router(destination_commissions_router.router)
 app.include_router(parties_router.router)
 app.include_router(echoes_router.router)

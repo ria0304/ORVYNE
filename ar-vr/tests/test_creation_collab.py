@@ -182,3 +182,47 @@ def test_creation_presence_is_shared_through_the_store_and_expires(isolated_clie
 
     editors = isolated_client.get(f"/api/creations/{creation_id}/collab/editors", headers=owner).json()
     assert editors["active_editors"] == []
+
+
+def test_creation_presence_crosses_gateway_process_boundary(isolated_client):
+    """A collaborator on gateway B is visible to a reader on gateway A via the shared store."""
+    creation_id = seed_creation("owner-user")
+    owner = auth_headers("owner-user")
+    editor = auth_headers("editor-user")
+
+    # Gateway A: owner joins through the normal API.
+    assert isolated_client.post(f"/api/creations/{creation_id}/collab/join", headers=owner, json={"label": "Owner"}).status_code == 200
+
+    # Gateway B: editor heartbeats through a separate store instance (different process).
+    from app.presence.store import DatabasePresenceStore
+    store_b = DatabasePresenceStore()
+    now = __import__("time").time()
+    store_b.upsert_activity({
+        "activity_id": f"creation-collab:{creation_id}:editor-user",
+        "kind": "creation_collab",
+        "scope": f"creation-collab:{creation_id}",
+        "host_user_id": "",
+        "state": "active",
+        "participants": {
+            "editor-user": {
+                "user_id": "editor-user",
+                "label": "Editor B",
+                "cursor": {"x": 9.0, "y": 0.0, "z": 1.0},
+                "selection": ["remote-sofa"],
+                "color": "#f472b6",
+                "updated_at": now,
+            }
+        },
+        "created_epoch": now,
+    })
+
+    # Gateway A reads shared presence and sees the remote editor.
+    editors = isolated_client.get(f"/api/creations/{creation_id}/collab/editors", headers=owner).json()["active_editors"]
+    by_id = {entry["user_id"]: entry for entry in editors}
+    assert {"owner-user", "editor-user"} <= set(by_id)
+    assert by_id["editor-user"]["label"] == "Editor B"
+
+    beat = isolated_client.post(f"/api/creations/{creation_id}/collab/heartbeat", headers=owner, json={})
+    peers = {peer["user_id"]: peer for peer in beat.json()["peers"]}
+    assert peers["editor-user"]["cursor"] == {"x": 9.0, "y": 0.0, "z": 1.0}
+    assert peers["editor-user"]["selection"] == ["remote-sofa"]

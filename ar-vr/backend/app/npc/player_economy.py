@@ -159,6 +159,31 @@ def list_businesses(
     return {"businesses": rows[:bounded], "total": len(rows)}
 
 
+def _world_hour(db: Any) -> Optional[float]:
+    """World-clock hour (0..24) for shop opening hours, when one exists."""
+    rows = (
+        db.query(database.WorldStates)
+        .order_by(database.WorldStates.id.asc())
+        .limit(100)
+        .all()
+    )
+    if not rows:
+        return None
+    canonical = rows[0]
+    anchored = [row for row in rows if getattr(row, "game_clock_anchor_at", None) is not None]
+    if anchored:
+        from ..game import clock as game_clock
+
+        canonical = min(
+            anchored,
+            key=lambda row: game_clock._as_utc(row.game_clock_anchor_at) is None,
+        )
+    value = getattr(canonical, "time_of_day", None)
+    if value is None:
+        return None
+    return (float(value) % 1.0) * 24.0
+
+
 def _buy_one(
     db: Any,
     state: Any,
@@ -250,7 +275,7 @@ def shop_local_boutiques(
             if not business or wallet is None or int(wallet.credits or 0) <= 0:
                 continue
             budget = min(int(wallet.credits or 0), MAX_NPC_SHOPPING_CREDITS)
-            outcome = _buy_one(db, state, day_index=day_index, budget=budget, hour=(moment % 1.0) * 24.0)
+            outcome = _buy_one(db, state, day_index=day_index, budget=budget, hour=_world_hour(db))
             business = dict(business)
             business["last_orv_purchase_day"] = day_index
             if outcome.get("purchased"):

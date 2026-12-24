@@ -758,3 +758,42 @@ def test_emergent_partnerships_pair_mutual_business_friends(db_session):
 
     repeat = npc_enterprise.emergent_partnerships(db_session, "gateway-a", now=2.0, limit=2)
     assert repeat["formed"] == []
+
+
+# ── Business supply integration and daily economy ───────────────────────
+
+def test_business_day_auto_restocks_empty_stock_and_trades(db_session):
+    owner = _npc(db_session, "baker")
+    owner.finances = {**owner.finances, "wallet": 500.0}
+    opened = npc_society.open_business(owner, name="Baker's Dozen", kind="bakery", day=1.0, capital=20.0)
+    assert opened["opened"] is True
+    career = dict(owner.career)
+    career["business"] = {**career["business"], "stock": 0}
+    owner.career = career
+
+    operated = npc_society.business_day(owner, 2.0)
+    assert operated["operated"] is True
+    assert operated["restock"]["restocked"] is True
+    assert operated["restock"]["units"] == 8
+    assert operated["customers"] > 0
+    assert operated["revenue"] > 0
+    assert operated["stock"] < operated["restock"]["units"]
+    business = owner.career["business"]
+    assert any(entry.get("kind") == "restock" for entry in business["history"])
+
+
+def test_daily_society_runs_market_before_business_and_applies_hardship(db_session):
+    npc = _npc(db_session, "hardship-case")
+    npc.finances = {
+        **npc.finances,
+        "wallet": 0.0,
+        "savings": 0.0,
+        "debt": 400.0,
+        "salary_per_day": 0.0,
+        "pension_per_day": 0.0,
+    }
+
+    outcome = npc_society.society_day(npc, 5.0)
+    assert outcome["market"]["day"] == 5
+    assert outcome["economy"]["hardship"]["hardship"] is True
+    assert any(goal.get("title") == "Find more income" for goal in npc.objectives)

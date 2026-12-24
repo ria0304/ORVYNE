@@ -188,7 +188,7 @@ def test_creation_presence_crosses_gateway_process_boundary(isolated_client):
     """A collaborator on gateway B is visible to a reader on gateway A via the shared store."""
     creation_id = seed_creation("owner-user")
     owner = auth_headers("owner-user")
-    editor = auth_headers("editor-user")
+    auth_headers("editor-user")  # ensure account exists for the remote collaborator
 
     # Gateway A: owner joins through the normal API.
     assert isolated_client.post(f"/api/creations/{creation_id}/collab/join", headers=owner, json={"label": "Owner"}).status_code == 200

@@ -1,6 +1,7 @@
 """Luna chat endpoints and orchestration helpers extracted from main.py."""
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -182,6 +183,125 @@ async def _run_luna_chat_tool(
         return {
             "ok": False,
             "tool": str(tool or "luna_action"),
+            "error": str(exc)[:160],
+            "confirmation_required": False,
+        }
+    finally:
+        db.close()
+
+
+# ── Provider tool-calling loop ────────────────────────────────────────────────
+# Luna combines deterministic chat-action routing with a bounded provider tool
+# loop: when the WYA router returns tool calls (OpenAI-style or flat), the
+# gateway executes them against the authenticated tool registry and feeds the
+# results back to the provider for the next turn. Consequential tools still
+# stage a confirmation token instead of mutating anything automatically.
+
+LUNA_MAX_TOOL_ROUNDS = 3
+_MAX_TOOL_RESULT_CHARS = 4000
+
+_TOOL_CONFIRMATION_PROMPTS = {
+    "wear_outfit": "Put this on your shared avatar?",
+    "buy_item": "Buy it with ORVYNE credits? No real money is used.",
+    "place_furniture": "Place it in your home?",
+    "style_home": "Apply this to your home?",
+    "set_memory": "Save this to Luna's memory?",
+    "travel_to": "Travel there now?",
+    "interact_with_object": "Use this object?",
+}
+
+
+def _compact_tool_result(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Trim a tool result to a provider-safe, bounded representation."""
+    out: Dict[str, Any] = {}
+    for key in (
+        "ok",
+        "tool",
+        "error",
+        "confirmation_required",
+        "confirmation_token",
+        "confirmation_prompt",
+        "note",
+        "requested_tool",
+    ):
+        if payload.get(key) is not None:
+            out[key] = payload[key]
+    if "data" in payload and payload.get("data") is not None:
+        data = payload["data"]
+        try:
+            encoded = json.dumps(data, default=str)
+        except Exception:
+            encoded = str(data)
+        if len(encoded) <= _MAX_TOOL_RESULT_CHARS:
+            out["data"] = data
+        else:
+            out["data"] = {"truncated": True, "preview": encoded[:_MAX_TOOL_RESULT_CHARS]}
+    if "result" in payload and payload.get("result") is not None and "data" not in out:
+        result = payload["result"]
+        encoded = json.dumps(result, default=str)
+        out["data"] = result if len(encoded) <= _MAX_TOOL_RESULT_CHARS else {
+            "truncated": True,
+            "preview": encoded[:_MAX_TOOL_RESULT_CHARS],
+        }
+    return out
+
+
+def _extract_provider_tool_calls(data: Any) -> List[Dict[str, Any]]:
+    """Normalise tool calls returned by the provider (OpenAI or flat shape)."""
+    if not isinstance(data, dict):
+        return []
+    raw_calls = data.get("tool_calls")
+    if raw_calls is None and isinstance(data.get("tool_call"), dict):
+        raw_calls = [data["tool_call"]]
+    if not isinstance(raw_calls, list):
+        return []
+    calls: List[Dict[str, Any]] = []
+    for raw in raw_calls:
+        if not isinstance(raw, dict):
+            continue
+        function = raw.get("function") if isinstance(raw.get("function"), dict) else raw
+        name = str(function.get("name") or function.get("tool") or "").strip()
+        if not name:
+            continue
+        arguments = function.get("arguments", function.get("args", {}))
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments) if arguments.strip() else {}
+            except ValueError:
+                arguments = {}
+        calls.append({"name": name[:80], "arguments": arguments if isinstance(arguments, dict) else {}})
+    return calls[:8]
+
+
+async def _execute_provider_tool(
+    auth_user_id: str,
+    name: str,
+    args: Dict[str, Any],
+    wya_token: Optional[str],
+) -> Dict[str, Any]:
+    known = {spec.name for spec in luna_tools.list_tools()}
+    if name not in known:
+        return {
+            "ok": False,
+            "tool": name,
+            "error": f"Unknown Luna tool: {name}",
+            "confirmation_required": False,
+        }
+    db = database.get_db_session()
+    try:
+        result = await luna_tools.execute_tool(name, auth_user_id, db, dict(args or {}), wya_token=wya_token)
+        payload = result.model_dump()
+        if payload.get("confirmation_required"):
+            payload["confirmation_prompt"] = (
+                payload.get("confirmation_prompt")
+                or _TOOL_CONFIRMATION_PROMPTS.get(str(payload.get("tool") or name))
+            )
+        return payload
+    except Exception as exc:
+        logger.warning("provider tool %s failed", name, exc_info=True)
+        return {
+            "ok": False,
+            "tool": name,
             "error": str(exc)[:160],
             "confirmation_required": False,
         }
@@ -499,37 +619,102 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
         history = [{"role": row.role, "content": row.text} for row in reversed(hist_rows)]
     finally:
         hist_db.close()
+    provider_context: Dict[str, Any] = {
+        **_luna_world_context(auth_user_id),
+        # The versioned context snapshot and retrieved memories reach the
+        # model, not just the client response.
+        "orvyne_world": _compact_world_awareness(
+            payload.get("context") or {}, payload.get("memory", {}).get("memories") or []
+        ),
+    }
+    if body.zone:
+        provider_context["zone"] = body.zone
+    if body.activity:
+        provider_context["player_activity"] = body.activity
+    if tool_action:
+        # Deterministic chat-action results are grounded in the same turn the
+        # model answers, so Luna quotes real data instead of guessing.
+        provider_context["tool_result"] = _compact_tool_result(tool_action)
+        if isinstance(tool_action.get("tool"), str):
+            provider_context.setdefault("tool_results", []).append(_compact_tool_result(tool_action))
+
     wya_payload = {
         "message": body.message,
         "intent": resolved_intent,
-        "context": {
-            **_luna_world_context(auth_user_id),
-            # The versioned context snapshot and retrieved memories reach the
-            # model, not just the client response.
-            "orvyne_world": _compact_world_awareness(
-                payload.get("context") or {}, payload.get("memory", {}).get("memories") or []
-            ),
-        },
+        "context": provider_context,
         "history": history,
     }
-    if body.zone:
-        wya_payload["context"] = {**wya_payload["context"], "zone": body.zone}
-    if body.activity:
-        wya_payload["context"] = {**wya_payload["context"], "player_activity": body.activity}
 
-    async def run(token: str):
-        return await _post_wya_luna_chat(token, wya_payload, client_ip_var.get())
+    executed_calls: List[Dict[str, Any]] = []
+    actor = auth_user_id
+    provider_token = wya_token
 
+    data: Any = None
     try:
-        data = await _wya_call(auth_user_id, run)
+        for round_index in range(LUNA_MAX_TOOL_ROUNDS + 1):
+            async def run(token: str, current_payload=wya_payload):
+                return await _post_wya_luna_chat(token, current_payload, client_ip_var.get())
+
+            data = await _wya_call(actor, run)
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
+            calls = _extract_provider_tool_calls(data)
+            if not calls or round_index >= LUNA_MAX_TOOL_ROUNDS:
+                break
+            round_results: List[Dict[str, Any]] = []
+            staged_confirmation = False
+            for call in calls:
+                signature = (call["name"], json.dumps(call["arguments"], sort_keys=True, default=str))
+                # Deduplicate identical calls within the loop and against the
+                # deterministic heuristic action so side effects never repeat.
+                if any(
+                    item.get("signature") == signature for item in executed_calls
+                ):
+                    continue
+                if (
+                    isinstance(tool_action, dict)
+                    and str(tool_action.get("tool") or "") == call["name"]
+                    and round_index == 0
+                ):
+                    compact = _compact_tool_result(tool_action)
+                    compact["signature"] = signature
+                    round_results.append(compact)
+                    executed_calls.append({"signature": signature, **compact})
+                    if tool_action.get("confirmation_required"):
+                        staged_confirmation = True
+                    continue
+                tool_result = await _execute_provider_tool(
+                    actor, call["name"], call["arguments"], wya_token or provider_token
+                )
+                compact = _compact_tool_result(tool_result)
+                compact["signature"] = signature
+                round_results.append(compact)
+                executed_calls.append({"signature": signature, **compact})
+                if tool_result.get("confirmation_required"):
+                    staged_confirmation = True
+                    # Surface the staged action exactly like heuristic actions.
+                    tool_action = tool_result
+            if round_results:
+                provider_context["tool_results"] = list(provider_context.get("tool_results") or []) + [
+                    {k: v for k, v in item.items() if k != "signature"} for item in round_results
+                ]
+                provider_context["tool_result"] = {k: v for k, v in round_results[-1].items() if k != "signature"}
+                wya_payload = {**wya_payload, "context": provider_context}
+            if staged_confirmation and not str(data.get("text") or "").strip():
+                # Nothing more to ask the model: the UI will append the prompt.
+                break
+    except HTTPException:
+        metrics.record_luna_call("live", "failure")
+        raise
     except Exception:
         metrics.record_luna_call("live", "failure")
         raise
-    if not isinstance(data, dict):
-        metrics.record_luna_call("live", "failure")
-        raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
     metrics.record_luna_call("live", "success")
     result = with_tool(luna_service.live_chat_response(data, resolved_intent))
+    if executed_calls:
+        result["tool_calls"] = [
+            {k: v for k, v in item.items() if k != "signature"} for item in executed_calls
+        ]
     _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), resolved_intent, str(result.get("source") or "wya-luna-router"))
     _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent},
                      dedupe_key=_activity_dedupe("luna_chat", {

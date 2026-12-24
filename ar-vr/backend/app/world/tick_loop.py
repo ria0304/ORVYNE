@@ -73,6 +73,7 @@ class WorldTickLoop:
             idempotency_key=f"world-history-maintenance:{game_day}",
         )
         from ..fashion.industry import upkeep as fashion_upkeep
+        from ..world import living as living_world
 
         upkeep_job = jw.submit_job(
             db,
@@ -80,12 +81,40 @@ class WorldTickLoop:
             payload={"day": game_day},
             idempotency_key=f"fashion-upkeep:{game_day}",
         )
+        events_job = jw.submit_job(
+            db,
+            job_type=living_world.events.WORLD_EVENTS_JOB,
+            payload={"day": game_day},
+            idempotency_key=f"living-events:{game_day}",
+        )
+        environment_job = jw.submit_job(
+            db,
+            job_type=living_world.environment.ENV_TICK_JOB,
+            payload={"day": game_day},
+            idempotency_key=f"living-environment:{game_day}",
+        )
+        economy_job = jw.submit_job(
+            db,
+            job_type=living_world.economy.ECONOMY_TICK_JOB,
+            payload={"day": game_day},
+            idempotency_key=f"living-economy:{game_day}",
+        )
+        transit_seed_job = jw.submit_job(
+            db,
+            job_type=living_world.transit.TRANSIT_SEED_JOB,
+            payload={},
+            idempotency_key="living-transit-seed",
+        )
         self.last_outcome = {
             "game_time": round(game_now, 6),
             "npc_job": npc_job.get("job_id"),
             "world_job": world_job.get("job_id"),
             "history_job": history_job.get("job_id"),
             "upkeep_job": upkeep_job.get("job_id"),
+            "events_job": events_job.get("job_id"),
+            "environment_job": environment_job.get("job_id"),
+            "economy_job": economy_job.get("job_id"),
+            "transit_seed_job": transit_seed_job.get("job_id"),
             "parked_vehicles": parked_vehicles,
         }
         return self.last_outcome

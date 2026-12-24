@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from ... import database
 from ...job_worker import register_handler
-from .. import core
+from . import core
 from .core import new_id
 
 logger = logging.getLogger(__name__)
@@ -65,9 +65,8 @@ def create_world_event(
     max_participants: Optional[int] = None,
     season: Optional[str] = None,
     day_index_within_season: Optional[int] = None,
-    expires_at: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    """Create a world event. Returns the payload (or raises on bad input)."""
+    """Create a world event and return its payload."""
     if not title or not str(title).strip():
         raise ValueError("event title is required")
     event_id = new_id("world-event")
@@ -94,7 +93,8 @@ def list_world_events(db: Session, *, running_only: bool = False) -> List[Dict[s
     query = db.query(database.WorldEvent)
     if running_only:
         query = query.filter(database.WorldEvent.is_running.is_(True))
-    return [_event_payload(row) for row in query.order_by(database.WorldEvent.created_at.desc()).all()]
+    rows = query.order_by(database.WorldEvent.created_at.desc()).all()
+    return [_event_payload(row) for row in rows]
 
 
 def get_world_event(db: Session, event_id: str) -> Optional[Any]:
@@ -112,8 +112,9 @@ def create_scheduled_event(
     max_participants: Optional[int] = None,
 ) -> Any:
     """Create a scheduled single-day event (activated on its day)."""
+    event_id = new_id("world-event")
     row = database.WorldEventManagement(
-        event_id=new_id("world-event"),
+        event_id=event_id,
         organizer_user_id=user_id,
         event_type="scheduled",
         title=str(title)[:120],
@@ -128,20 +129,40 @@ def create_scheduled_event(
 
 
 def activate_scheduled_events(db: Session, day: int) -> int:
-    """Flip is_active for events scheduled on ``day`` (idempotent)."""
+    """Activate (and materialise as a running world event) events on ``day``."""
+    day = int(day)
     changed = 0
     rows = db.query(database.WorldEventManagement).filter(
         database.WorldEventManagement.cancelled_at.is_(None)
     ).all()
     for row in rows:
-        should_be = int(row.scheduled_day or 0) == int(day)
-        if bool(row.is_active) != should_be:
-            row.is_active = should_be
+        if int(row.scheduled_day or 0) != day:
+            continue
+        row.is_active = True
+        event = db.query(database.WorldEvent).filter_by(event_id=row.event_id).first()
+        if event is None:
+            event = database.WorldEvent(
+                event_id=row.event_id,
+                event_type="scheduled",
+                title=row.title,
+                description=row.description,
+                target_destination=row.target_destination,
+                max_participants=row.max_participants,
+                start_hour=int((row.scheduled_hour or 14)),
+                duration_hours=1,
+                is_running=True,
+                event_data={"rewards": [dict(r) for r in DEFAULT_EVENT_REWARDS]},
+            )
+            db.add(event)
+            db.flush()
+        if not bool(event.is_running):
+            event.is_running = True
             changed += 1
+            _record_event_side_effects(db, event, running=True, day_index=day)
     return changed
 
 
-def _event_side_effects(db: Session, row: Any, *, running: bool) -> None:
+def _record_event_side_effects(db: Session, row: Any, *, running: bool, day_index: int) -> None:
     """Record destination/history/timeline/notification effects of an event."""
     if row.target_destination:
         core.record_destination_history(
@@ -160,7 +181,7 @@ def _event_side_effects(db: Session, row: Any, *, running: bool) -> None:
         title=row.title,
         description=row.description,
         season=row.season,
-        day_index=int(row.scheduled_day or row.day_index_within_season or 0),
+        day_index=int(day_index),
         destination_id=row.target_destination,
         actor_user_id=row.event_id,
         metadata={"source": "world_event", "running": bool(running)},
@@ -175,7 +196,7 @@ def _event_side_effects(db: Session, row: Any, *, running: bool) -> None:
     )
 
 
-def set_world_event_running(db: Session, event_id: str, running: bool) -> Any:
+def set_world_event_running(db: Session, event_id: str, running: bool, *, day_index: int = 0) -> Any:
     """Set an event's running flag and record its world effects once."""
     row = db.query(database.WorldEvent).filter_by(event_id=event_id).first()
     if row is None:
@@ -183,15 +204,17 @@ def set_world_event_running(db: Session, event_id: str, running: bool) -> Any:
     if bool(row.is_running) == bool(running):
         return row
     row.is_running = bool(running)
-    _event_side_effects(db, row, running=running)
+    _record_event_side_effects(db, row, running=running, day_index=day_index)
     db.flush()
     return row
 
 
-def expire_world_event(db: Session, event_id: str) -> Any:
-    row = set_world_event_running(db, event_id, False)
-    if row is not None and row.expires_at is not None:
-        row.expires_at = row.expires_at
+def expire_world_event(db: Session, event_id: str, *, day_index: int = 0) -> Any:
+    row = db.query(database.WorldEvent).filter_by(event_id=event_id).first()
+    if row is None:
+        raise LookupError(f"unknown world event: {event_id}")
+    if bool(row.is_running):
+        set_world_event_running(db, event_id, False, day_index=day_index)
     return row
 
 
@@ -209,7 +232,7 @@ def register_for_event(db: Session, user_id: str, event_id: str) -> Dict[str, An
         return {"registered": True, "replayed": True, "event": _event_payload(event)}
     if not bool(event.is_running):
         raise LookupError(f"event is not running: {event_id}")
-    if event.max_participants is not None and int(event.participant_count) >= int(event.max_participants):
+    if event.max_participants is not None and int(event.participant_count or 0) >= int(event.max_participants):
         raise LookupError("event is full")
     registration = database.WorldEventRegistration(event_id=event_id, user_id=user_id)
     db.add(registration)
@@ -331,25 +354,20 @@ def list_event_registrations(db: Session, event_id: Optional[str] = None) -> Lis
 
 
 def apply_event_reactions(db: Session, event: Any, *, now: Optional[float] = None) -> Dict[str, int]:
-    """Let NPCs near the event's destination react (attend or skip).
-
-    Uses the existing NPC decision model; falls back to a simple deterministic
-    decision if the NPC state cannot host the full reaction.
-    """
+    """Let NPCs at the event's destination react (attend or skip)."""
     target = event.target_destination
     if not target or not bool(event.is_running):
         return {"applied": 0}
     if now is None:
         now = _current_game_time(db)
-    states = db.query(database.NpcLifeState).all()
     applied = 0
-    for state in states:
+    for state in db.query(database.NpcLifeState).all():
         if (state.current_place or "") != target:
             continue
         try:
             from ...npc import events as npc_events
 
-            outcome = npc_events.consider_event(
+            npc_events.consider_event(
                 state,
                 {"title": event.title, "place": target},
                 now=now,
@@ -388,12 +406,10 @@ def handle_world_event_tick(db: Session, payload: Dict[str, Any]) -> Dict[str, A
     expired = 0
     for row in running:
         end_hour = float(row.start_hour or 0) + float(row.duration_hours or 0)
-        if end_hour <= float((payload or {}).get("hour") or 0):
-            set_world_event_running(db, row.event_id, False)
+        if end_hour <= float(day) + 1:
+            set_world_event_running(db, row.event_id, False, day_index=int(row.day_index_within_season or 0))
             expired += 1
     for row in db.query(database.WorldEvent).filter(database.WorldEvent.is_running.is_(True)).all():
-        if not bool(row.is_running):
-            continue
         apply_event_reactions(db, row)
     db.flush()
     return {"day": day, "scheduled_event_changes": changed, "expired": expired}

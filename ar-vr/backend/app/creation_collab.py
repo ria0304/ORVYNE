@@ -1,9 +1,11 @@
 """Live collaboration sessions for the ORVYNE creation studio.
 
 Ephemeral presence for people editing the same creation at once: who is in the
-session, where their cursor is and what they have selected. Presence is kept in
-memory and expires automatically, so it never becomes durable state; the saved
-document itself stays in the immutable version history (see creation_studio).
+session, where their cursor is and what they have selected. Presence is
+published through the same shared presence store as world presence (database
+by default, Redis when configured), so editors connected to different gateway
+processes see each other. Entries expire automatically; the saved document
+itself stays in the immutable version history (see creation_studio).
 
 Saves are merged per object: a collaborator's change to an object you did not
 touch is kept, while editing the same object from a stale base version is a
@@ -13,13 +15,16 @@ conflict you are told about instead of silently overwriting.
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from . import creation_studio
+from . import creation_studio, database
+
+logger = logging.getLogger(__name__)
 
 # Presence older than this is dropped from the active-editor list.
 SESSION_TTL_SECONDS = 30.0
@@ -34,24 +39,37 @@ class CollabError(Exception):
         self.detail = detail
 
 
-class _Session:
-    def __init__(self) -> None:
-        # creation_id -> user_id -> presence dict
-        self.members: Dict[str, Dict[str, Dict[str, Any]]] = {}
+_STORE: Any = None
 
-    def _entry(self, creation_id: str, user_id: str) -> Dict[str, Any]:
-        members = self.members.setdefault(creation_id, {})
-        if user_id not in members:
-            members[user_id] = {
-                "user_id": user_id,
-                "label": user_id,
-                "cursor": None,
-                "selection": [],
-                "color": _member_color(user_id),
-                "joined_at": time.time(),
-                "updated_at": time.time(),
-            }
-        return members[user_id]
+
+def _presence_store() -> Any:
+    """Shared presence transport (database by default, Redis when configured)."""
+    global _STORE
+    if _STORE is None:
+        from .presence.store import create_presence_store
+
+        _STORE = create_presence_store()
+    return _STORE
+
+
+class _Sessions:
+    """Creation-studio presence stored in the shared presence store.
+
+    Each editor owns one presence-activity row whose participants map holds
+    their cursor and selection. Because rows live in the shared store, an
+    editor on gateway A is visible to an editor on gateway B; TTL filtering
+    keeps crashed editors from lingering.
+    """
+
+    KIND = "creation_collab"
+
+    @staticmethod
+    def _scope(creation_id: str) -> str:
+        return f"creation-collab:{creation_id}"
+
+    @classmethod
+    def _activity_id(cls, creation_id: str, user_id: str) -> str:
+        return f"{cls._scope(creation_id)}:{user_id}"
 
     def heartbeat(
         self,
@@ -62,7 +80,20 @@ class _Session:
         cursor: Optional[Dict[str, Any]] = None,
         selection: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        entry = self._entry(creation_id, user_id)
+        store = _presence_store()
+        activity_id = self._activity_id(creation_id, user_id)
+        previous = store.get_activity(activity_id) or {}
+        participants = dict(previous.get("participants") or {})
+        entry = dict(participants.get(user_id) or {})
+        if not entry:
+            entry = {
+                "user_id": user_id,
+                "label": user_id,
+                "cursor": None,
+                "selection": [],
+                "color": _member_color(user_id),
+                "joined_at": time.time(),
+            }
         if label is not None:
             entry["label"] = _clean(label, MAX_LABEL) or user_id
         if cursor is not None:
@@ -70,31 +101,71 @@ class _Session:
         if selection is not None:
             entry["selection"] = _selection(selection)
         entry["updated_at"] = time.time()
+        participants[user_id] = entry
+        _ISSUED.add(activity_id)
+        store.upsert_activity({
+            "activity_id": activity_id,
+            "kind": self.KIND,
+            "scope": self._scope(creation_id),
+            "host_user_id": "",
+            "state": "active",
+            "participants": participants,
+            "created_epoch": float(previous.get("created_epoch") or time.time()),
+        })
         return self.peers(creation_id, user_id)
 
     def leave(self, creation_id: str, user_id: str) -> None:
-        self.members.get(creation_id, {}).pop(user_id, None)
+        try:
+            _presence_store().delete_activity(self._activity_id(creation_id, user_id))
+        except Exception:
+            logger.warning("Creation collaboration presence could not be removed", exc_info=True)
+
+    def _live(self, creation_id: str) -> List[Dict[str, Any]]:
+        now = time.time()
+        editors: List[Dict[str, Any]] = []
+        for record in _presence_store().list_activities(self._scope(creation_id)):
+            for member in (record.get("participants") or {}).values():
+                if not isinstance(member, dict) or not member.get("user_id"):
+                    continue
+                if now - float(member.get("updated_at") or 0.0) > SESSION_TTL_SECONDS:
+                    continue
+                editors.append(member)
+        return editors
 
     def peers(self, creation_id: str, user_id: str) -> List[Dict[str, Any]]:
-        now = time.time()
-        members = self.members.get(creation_id, {})
-        for stale in [key for key, value in members.items() if now - value["updated_at"] > SESSION_TTL_SECONDS]:
-            members.pop(stale, None)
         return [
             {key: value for key, value in member.items() if key != "joined_at"}
-            for member in members.values() if member["user_id"] != user_id
+            for member in self._live(creation_id) if member["user_id"] != user_id
         ]
 
     def active_editors(self, creation_id: str) -> List[Dict[str, Any]]:
-        now = time.time()
         return [
             {"user_id": member["user_id"], "label": member["label"], "color": member["color"]}
-            for member in self.members.get(creation_id, {}).values()
-            if now - member["updated_at"] <= SESSION_TTL_SECONDS
+            for member in self._live(creation_id)
         ]
 
 
-_SESSIONS = _Session()
+_SESSIONS = _Sessions()
+_ISSUED: set[str] = set()
+
+
+def reset_sessions() -> None:
+    """Clear creation collaboration presence issued by this process."""
+    issued = sorted(_ISSUED)
+    _ISSUED.clear()
+    if not issued:
+        return
+    try:
+        db = database.get_db_session()
+        try:
+            db.query(database.PresenceActivities).filter(
+                database.PresenceActivities.activity_id.in_(issued)
+            ).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.debug("Creation collaboration presence reset skipped", exc_info=True)
 
 
 def _clean(value: str, limit: int) -> str:

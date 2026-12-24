@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy
-from app import auth, database
+from app import auth, creation_collab, database
 from app.main import app
 from auth_support import ensure_account
 from fastapi.testclient import TestClient
@@ -16,6 +16,13 @@ SCENE = {
         {"asset_id": "lamp-floor", "position": {"x": 0, "y": 0, "z": 0}},
     ],
 }
+
+
+@pytest.fixture(autouse=True)
+def _reset_collab():
+    creation_collab.reset_sessions()
+    yield
+    creation_collab.reset_sessions()
 
 
 @pytest.fixture
@@ -142,3 +149,36 @@ def test_scene_object_ids_are_validated_and_unique(isolated_client):
         ]})
     with pytest.raises(creation_studio.StudioError):
         creation_studio.validate_scene({"objects": [{"id": "bad id!", "asset_id": "sofa-modern"}]})
+
+
+def test_creation_presence_is_shared_through_the_store_and_expires(isolated_client):
+    import time
+
+    creation_id = seed_creation("owner-user")
+    owner = auth_headers("owner-user")
+    joined = isolated_client.post(
+        f"/api/creations/{creation_id}/collab/join",
+        headers=owner,
+        json={"cursor": {"x": 3, "y": 1, "z": 2}, "selection": ["sofa"]},
+    )
+    assert joined.status_code == 200, joined.text
+
+    # Presence is not process memory: it is a shared activity row that any
+    # gateway can read.
+    db = database.get_db_session()
+    try:
+        row = db.query(database.PresenceActivities).filter_by(kind="creation_collab").one()
+        assert row.scope == f"creation-collab:{creation_id}"
+        assert row.participants["owner-user"]["cursor"] == {"x": 3.0, "y": 1.0, "z": 2.0}
+        participants = dict(row.participants)
+        participants["owner-user"] = {
+            **participants["owner-user"],
+            "updated_at": time.time() - creation_collab.SESSION_TTL_SECONDS - 1,
+        }
+        row.participants = participants
+        db.commit()
+    finally:
+        db.close()
+
+    editors = isolated_client.get(f"/api/creations/{creation_id}/collab/editors", headers=owner).json()
+    assert editors["active_editors"] == []

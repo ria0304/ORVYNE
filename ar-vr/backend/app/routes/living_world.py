@@ -9,8 +9,9 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import database
+from .. import database, permissions
 from ..auth import get_current_user
+from ..gateway_helpers import _is_admin_user
 from ..world import living as living_world
 
 router = APIRouter()
@@ -67,6 +68,27 @@ class TransitRideBody(BaseModel):
     line_id: str
     from_station: str
     to_station: str
+    trip_id: str | None = None
+    day_index: int | None = None
+    day: int | None = None
+
+
+def _require_proposal_tally_auth(db: Any, auth_user_id: str, proposal_id: str) -> None:
+    if _is_admin_user(auth_user_id) or permissions.user_is_admin(db, auth_user_id):
+        return
+    proposal = db.query(database.CommunityProposals).filter_by(proposal_id=proposal_id).first()
+    if proposal is not None:
+        membership = db.query(database.CommunityMembers).filter_by(
+            community_id=proposal.community_id,
+            user_id=auth_user_id,
+            status="active",
+        ).first()
+        if membership is not None and membership.role in ("owner", "moderator"):
+            return
+    raise HTTPException(
+        status_code=403,
+        detail="Administrator or community governance authorization required",
+    )
 
 
 def _translate(exc: BaseException) -> HTTPException:
@@ -234,7 +256,7 @@ def living_environment_list(auth_user_id: str = Depends(get_current_user)) -> Di
 
 
 @router.post("/api/world/living/environment/advance", tags=["world"])
-def living_environment_advance(body: EnvironmentAdvanceBody) -> Dict[str, Any]:
+def living_environment_advance(body: EnvironmentAdvanceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
         return living_world.environment.advance_environment(db, body.day)
@@ -357,9 +379,10 @@ def living_proposal_vote(proposal_id: str, body: VoteBody, auth_user_id: str = D
 
 
 @router.post("/api/world/living/proposals/{proposal_id}/tally", tags=["world"])
-def living_proposal_tally(proposal_id: str) -> Dict[str, Any]:
+def living_proposal_tally(proposal_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
+        _require_proposal_tally_auth(db, auth_user_id, proposal_id)
         return living_world.infrastructure.tally_proposal(db, proposal_id)
     except HTTPException:
         raise
@@ -408,7 +431,10 @@ def living_transit_list(auth_user_id: str = Depends(get_current_user)) -> Dict[s
 def living_transit_ride(body: TransitRideBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.transit.ride_transit(db, auth_user_id, body.line_id, body.from_station, body.to_station)
+        return living_world.transit.ride_transit(
+            db, auth_user_id, body.line_id, body.from_station, body.to_station,
+            trip_id=body.trip_id, day_index=body.day_index, day=body.day,
+        )
     except HTTPException:
         raise
     except Exception as exc:

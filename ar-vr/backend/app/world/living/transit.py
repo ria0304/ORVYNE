@@ -106,8 +106,26 @@ def ride_transit(
     line_id: str,
     from_station: str,
     to_station: str,
+    trip_id: Optional[str] = None,
+    day_index: Optional[int] = None,
+    day: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Ride a transit line between two stations: charge the fare once."""
+    """Ride a transit line between two stations: charge the fare once per trip.
+
+    Replay protection is scoped to an explicit ``trip_id`` and/or ``day_index``
+    when supplied (so a player can take the same route again as a new trip).
+    Legacy callers that omit both keep the old route-only replay behaviour.
+    """
+    if day_index is None and day is not None:
+        day_index = day
+    if isinstance(trip_id, int) and not isinstance(trip_id, bool) and day_index is None:
+        day_index = trip_id
+        trip_id = None
+    if trip_id is not None:
+        trip_id = str(trip_id)
+    if day_index is not None:
+        day_index = int(day_index)
+
     line = db.query(database.TransitLine).filter_by(line_id=line_id).first()
     if line is None:
         raise LookupError(f"unknown transit line: {line_id}")
@@ -117,11 +135,15 @@ def ride_transit(
         raise LookupError("unknown station on this line")
     if from_station == to_station:
         raise ValueError("origin and destination must differ")
-    existing_ride = (
-        db.query(database.TransitRide)
-        .filter_by(user_id=user_id, line_id=line_id, from_station=from_station, to_station=to_station)
-        .first()
+    existing_query = db.query(database.TransitRide).filter_by(
+        user_id=user_id, line_id=line_id,
+        from_station=from_station, to_station=to_station,
     )
+    if trip_id is not None:
+        existing_query = existing_query.filter_by(trip_id=trip_id)
+    if day_index is not None:
+        existing_query = existing_query.filter_by(day_index=day_index)
+    existing_ride = existing_query.first()
     if existing_ride is not None:
         return {
             "ride_id": existing_ride.ride_id,
@@ -129,24 +151,28 @@ def ride_transit(
             "from_station": from_station,
             "to_station": to_station,
             "fare": int(existing_ride.fare or 0),
+            "trip_id": existing_ride.trip_id,
+            "day_index": existing_ride.day_index,
             "replayed": True,
         }
     fare = int(FARE_BY_KIND.get(line.kind, 0))
     wallet = mall.get_wallet(db, user_id)
     if int(wallet.get("credits", 0)) < fare:
         raise LookupError("insufficient credits for transit fare")
+    ride_id = core.new_id("transit-ride")
     mall.apply_credit_delta(
         db, user_id, amount=-fare, kind="transit_ride",
         description=f"Transit ride {line_id}: {from_station} -> {to_station}",
-        idempotency_key=f"transit-fare:{user_id}:{line_id}:{from_station}:{to_station}",
+        idempotency_key=f"transit-fare:{ride_id}",
     )
-    ride_id = core.new_id("transit-ride")
     db.add(database.TransitRide(
         ride_id=ride_id,
         user_id=user_id,
         line_id=line_id,
         from_station=from_station,
         to_station=to_station,
+        trip_id=trip_id,
+        day_index=day_index,
         fare=fare,
     ))
     core.record_player_impact(
@@ -164,7 +190,12 @@ def ride_transit(
         metadata={"source": "transit", "ride_id": ride_id, "line_id": line_id},
     )
     db.flush()
-    return {"ride_id": ride_id, "line_id": line_id, "from_station": from_station, "to_station": to_station, "fare": fare, "replayed": False}
+    return {
+        "ride_id": ride_id, "line_id": line_id,
+        "from_station": from_station, "to_station": to_station,
+        "fare": fare, "trip_id": trip_id, "day_index": day_index,
+        "replayed": False,
+    }
 
 
 

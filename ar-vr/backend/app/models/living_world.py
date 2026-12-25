@@ -406,6 +406,15 @@ class EnvironmentalState(Base):
     )
 
 
+class EnvironmentalDayAdvance(Base):
+    """Durable marker that a game day's environmental advance was applied."""
+
+    __tablename__ = "environmental_day_advances"
+
+    day_index = Column(Integer, primary_key=True)
+    processed_at = Column(DateTime, nullable=False, server_default=func.now())
+
+
 class EnvironmentalChangeLog(Base):
     """Log of environmental changes over time."""
 
@@ -567,6 +576,8 @@ class TransitRide(Base):
     line_id = Column(String(64), nullable=False)
     from_station = Column(String(64), nullable=False)
     to_station = Column(String(64), nullable=False)
+    trip_id = Column(String(128), nullable=True, index=True)
+    day_index = Column(Integer, nullable=True, index=True)
     fare = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
 
@@ -581,6 +592,7 @@ __all__ = [
     "CommunityVote",
     "DestinationHistory",
     "EnvironmentalChangeLog",
+    "EnvironmentalDayAdvance",
     "EnvironmentalSnapshot",
     "EnvironmentalState",
     "LocalResource",

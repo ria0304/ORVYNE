@@ -74,8 +74,24 @@ def _log_environment_change(
 
 
 def advance_environment(db: Session, day_index: int, *, step: float = 1.0) -> Dict[str, Any]:
-    """Advance every known destination's environment by one game day."""
+    """Advance every known destination's environment by one game day.
+
+    Idempotent per ``day_index``: the first call records a durable processed-day
+    marker, and later calls for the same day replay without mutating state.
+    """
     day_index = int(day_index)
+    existing_day = (
+        db.query(database.EnvironmentalDayAdvance)
+        .filter_by(day_index=day_index)
+        .first()
+    )
+    if existing_day is not None:
+        return {
+            "day": day_index,
+            "destinations": len(_destination_ids(db)),
+            "changes": 0,
+            "replayed": True,
+        }
     season = season_for_day(day_index)
     ensure = core.ensure_seasonal_vegetation(db)
     destination_ids = _destination_ids(db)
@@ -130,7 +146,14 @@ def advance_environment(db: Session, day_index: int, *, step: float = 1.0) -> Di
                 },
             )
         db.flush()
-    return {"day": day_index, "destinations": len(destination_ids), "changes": sum(counts.values())}
+    db.add(database.EnvironmentalDayAdvance(day_index=day_index, processed_at=datetime.now()))
+    db.flush()
+    return {
+        "day": day_index,
+        "destinations": len(destination_ids),
+        "changes": sum(counts.values()),
+        "replayed": False,
+    }
 
 
 def cleanup_environment(

@@ -313,6 +313,14 @@ def migrate_npcs_between_districts(
     
     for home_place, npcs in by_home.items():
         for npc in npcs:
+            npc_id = str(getattr(npc, "npc_id", "") or "")
+            if not npc_id:
+                continue
+            fin = dict(getattr(npc, "finances", None) or {})
+            if fin:
+                fin["wallet"] = round(max(0.0, float(fin.get("wallet", 0.0) or 0.0)), 2)
+                fin["debt"] = round(max(0.0, float(fin.get("debt", 0.0) or 0.0)), 2)
+                npc.finances = fin
             stage = _life_stage(npc)
             pressure = _financial_pressure(npc)
             migrated_away = False

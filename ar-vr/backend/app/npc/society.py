@@ -53,8 +53,10 @@ def earn(state: Any, amount: float, *, day: float, reason: str = "income") -> fl
     ensure_society(state)
     finances = dict(state.finances)
     value = _money(amount)
-    finances["wallet"] = round(_money(finances.get("wallet")) + value, 2)
-    finances["income_total"] = round(float(finances.get("income_total", 0.0)) + value, 2)
+    if value <= 0.0:
+        return float(_money(finances.get("wallet")))
+    finances["wallet"] = round(max(0.0, _money(finances.get("wallet"))) + value, 2)
+    finances["income_total"] = round(max(0.0, float(finances.get("income_total", 0.0))) + value, 2)
     _log(finances, {"day": round(float(day), 3), "kind": "income", "amount": value,
                     "reason": reason, "balance": finances["wallet"]})
     state.finances = finances
@@ -65,10 +67,12 @@ def spend(state: Any, amount: float, *, day: float, reason: str = "expense", all
     ensure_society(state)
     finances = dict(state.finances)
     value = _money(amount)
-    wallet = _money(finances.get("wallet"))
+    if value <= 0.0:
+        return True
+    wallet = max(0.0, _money(finances.get("wallet")))
     if wallet >= value:
         finances["wallet"] = round(wallet - value, 2)
-        finances["expenses_total"] = round(float(finances.get("expenses_total", 0.0)) + value, 2)
+        finances["expenses_total"] = round(max(0.0, float(finances.get("expenses_total", 0.0))) + value, 2)
         _log(finances, {"day": round(float(day), 3), "kind": "expense", "amount": value,
                         "reason": reason, "balance": finances["wallet"]})
         state.finances = finances
@@ -76,8 +80,8 @@ def spend(state: Any, amount: float, *, day: float, reason: str = "expense", all
     if allow_debt:
         shortfall = round(value - wallet, 2)
         finances["wallet"] = 0.0
-        finances["debt"] = round(float(finances.get("debt", 0.0)) + shortfall, 2)
-        finances["expenses_total"] = round(float(finances.get("expenses_total", 0.0)) + value, 2)
+        finances["debt"] = round(max(0.0, float(finances.get("debt", 0.0))) + shortfall, 2)
+        finances["expenses_total"] = round(max(0.0, float(finances.get("expenses_total", 0.0))) + value, 2)
         _log(finances, {"day": round(float(day), 3), "kind": "expense_debt", "amount": value,
                         "borrowed": shortfall, "reason": reason, "balance": 0.0})
         state.finances = finances
@@ -91,9 +95,17 @@ def spend(state: Any, amount: float, *, day: float, reason: str = "expense", all
 def transfer(payer: Any, payee: Any, amount: float, *, day: float, reason: str = "transfer") -> bool:
     """Move money between two NPCs; the total across both is conserved."""
     value = _money(amount)
-    if value <= 0.0 or wallet_balance(payer) < value:
+    if value <= 0.0:
         return False
+    payer_balance = wallet_balance(payer)
+    if payer_balance < value:
+        return False
+    # Re-check after read to reduce concurrent double-spend risk.
     if not spend(payer, value, day=day, reason=reason):
+        return False
+    if wallet_balance(payer) < 0:
+        # defensive rollback should never trigger
+        earn(payer, value, day=day, reason=f"{reason}:rollback")
         return False
     earn(payee, value, day=day, reason=reason)
     return True

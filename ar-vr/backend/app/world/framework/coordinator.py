@@ -95,10 +95,47 @@ class SimulationCoordinator:
         day = max(0, int(day))
         key = tick_key or f"sim-day:{day}"
         existing = self._existing(db, key)
-        if existing is not None:
+        if existing is not None and str(getattr(existing, "status", "")) == "completed":
             return self._payload(existing, replayed=True)
+        if existing is not None and str(getattr(existing, "status", "")) == "running":
+            return {"run_id": existing.run_id, "tick_key": key, "day": day, "status": "running", "replayed": True, "steps": list(existing.steps or []), "result": dict(existing.result or {})}
 
         run_id = f"simrun-{uuid.uuid4().hex[:16]}"
+        # Claim the day atomically via unique tick_key to prevent concurrent workers.
+        from sqlalchemy.exc import IntegrityError
+        if existing is not None and str(getattr(existing, "status", "")) == "failed":
+            existing.run_id = run_id
+            existing.status = "running"
+            existing.steps = []
+            existing.result = {"day": day, "tick_key": key}
+            existing.started_at = datetime.now(timezone.utc)
+            existing.completed_at = None
+            run = existing
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                current = self._existing(db, key)
+                return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
+        else:
+            run = database.WorldSimulationRun(
+                run_id=run_id,
+                tick_key=key,
+                day_index=day,
+                status="running",
+                steps=[],
+                result={"day": day, "tick_key": key},
+                started_at=datetime.now(timezone.utc),
+                completed_at=None,
+            )
+            db.add(run)
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                current = self._existing(db, key)
+                return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
+
         context = SimulationContext(db, day, run_id, key, self.bus)
         self.bus.publish(
             "simulation.day_started",
@@ -146,6 +183,21 @@ class SimulationCoordinator:
             db.flush()
         except Exception:
             db.rollback()
+            # Preserve a durable failure marker for observability/idempotency.
+            try:
+                failed = database.WorldSimulationRun(
+                    run_id=run_id,
+                    tick_key=key,
+                    day_index=day,
+                    status="failed",
+                    steps=_jsonable(step_results),
+                    result={"day": day, "tick_key": key, "failed": True},
+                    completed_at=datetime.now(timezone.utc),
+                )
+                db.add(failed)
+                db.commit()
+            except Exception:
+                db.rollback()
             duration = _time.monotonic() - start
             self.bus.publish(
                 "simulation.day_failed",
@@ -194,14 +246,19 @@ class SimulationCoordinator:
         target_day, ensuring each day runs exactly once. Returns the
         final state after reconciliation.
         """
-        max_day = db.query(database.WorldSimulationRun.day_index).order_by(
+        row = db.query(database.WorldSimulationRun.day_index).order_by(
             database.WorldSimulationRun.day_index.desc()
-        ).first()[0] or 0
+        ).first()
+        max_day = int(row[0] or 0) if row is not None else 0
         if target_day <= max_day:
             return {"status": "up-to-date", "max_day": max_day}
         for day in range(max_day + 1, target_day + 1):
             self.run_day(db, day)
-        return {"status": "reconciled", "target_day": target_day, "actual_max": db.query(database.WorldSimulationRun.day_index).order_by(database.WorldSimulationRun.day_index.desc()).first()[0]}
+        final = db.query(database.WorldSimulationRun.day_index).order_by(
+            database.WorldSimulationRun.day_index.desc()
+        ).first()
+        actual_max = int(final[0] or 0) if final is not None else 0
+        return {"status": "reconciled", "target_day": target_day, "actual_max": actual_max}
 
 
 _DEFAULT_COORDINATOR = SimulationCoordinator()

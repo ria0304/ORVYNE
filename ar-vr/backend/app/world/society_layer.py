@@ -187,6 +187,27 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
         )
         db.add(row)
         proposals_created.append(proposal_id)
+        # Consequence: governance pressure creates/queues a city development project.
+        try:
+            from . import city_development
+            existing_project = db.query(database.CityDevelopmentProject).filter_by(
+                district_id=district.district_id, project_type="housing" if kind == "housing" else "service", status="active"
+            ).first()
+            if existing_project is None:
+                city_development._start_project(
+                    db,
+                    district=district,
+                    project_type="housing" if kind == "housing" else "service",
+                    day=day,
+                    score=1.0,
+                    auto_generated=True,
+                    project_id=f"city-project:{proposal_id}",
+                    name=("Housing expansion" if kind == "housing" else "Civic jobs expansion") + f" ({district.name})",
+                    description=f"Spawned by governance proposal {proposal_id}.",
+                    metadata={"source": "governance", "proposal_id": proposal_id},
+                )
+        except Exception:
+            pass
         core.record_timeline(
             db,
             event_id=f"gov:{proposal_id}",

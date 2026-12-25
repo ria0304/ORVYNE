@@ -209,7 +209,7 @@ def list_land_parcels(db: Session, user_id: Optional[str] = None, location_type:
 
 def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, Any]:
     """Buy a listed property at its current market value."""
-    row = db.query(database.PropertyValue).filter_by(property_id=property_id).first()
+    row = db.query(database.PropertyValue).filter_by(property_id=property_id).with_for_update().first()
     if row is None:
         raise LookupError(f"unknown property: {property_id}")
     if row.user_id not in (None, ""):
@@ -217,14 +217,21 @@ def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, A
             return {"property_id": property_id, "price": int(row.current_value or 0), "buyer": user_id, "replayed": True}
         raise LookupError(f"property already owned by {row.user_id}")
     price = int(row.current_value or 0)
+    key = f"property-acquire:{property_id}:{user_id}"
     wallet = mall.get_wallet(db, user_id)
     if int(wallet.get("credits", 0)) < price:
         raise LookupError("insufficient credits for property")
-    mall.apply_credit_delta(
+    debit = mall.apply_credit_delta(
         db, user_id, amount=-price, kind="property_acquire",
         description=f"Acquired property {property_id}",
-        idempotency_key=f"property:{property_id}",
+        idempotency_key=key,
+        details={"property_id": property_id},
+        commit=False,
     )
+    if debit.get("replayed"):
+        # If debit already happened, ensure ownership reflects it.
+        if row.user_id == user_id:
+            return {"property_id": property_id, "price": int(price or 0), "buyer": user_id, "replayed": True}
     row.user_id = user_id
     row.last_sold = datetime.now()
     history = row.sale_history if isinstance(row.sale_history, list) else []

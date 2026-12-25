@@ -183,6 +183,10 @@ def work_shift(state: Any, hours: float, *, day: float) -> Dict[str, Any]:
     career = dict(state.career)
     if str(career.get("status")) != "employed" or hours <= 0:
         return {"worked": False}
+    day_index = int(day)
+    # idempotency guard for accidental duplicate same-day wage postings
+    if int(career.get("last_wage_day", -1)) == day_index and round(float(career.get("last_wage_hours", 0.0)), 3) == round(float(hours), 3):
+        return {"worked": False, "idempotent": True, "day": day_index}
     personality = state.personality or {}
     emotions = state.emotions or {}
     skills = dict(career.get("skills") or {})
@@ -199,10 +203,12 @@ def work_shift(state: Any, hours: float, *, day: float) -> Dict[str, Any]:
     for skill in skills:
         skills[skill] = round(npc_life.clamp(float(skills[skill]) + 0.01 * hours * (0.5 + curiosity)), 4)
     career["skills"] = skills
-    wages = round(float(career.get("salary_per_day", 0.0)) * hours / 8.0, 2)
+    wages = round(max(0.0, float(career.get("salary_per_day", 0.0))) * hours / 8.0, 2)
+    career["last_wage_day"] = day_index
+    career["last_wage_hours"] = round(float(hours), 3)
     state.career = career
     finances = dict(state.finances)
-    finances["pending_wages"] = round(float(finances.get("pending_wages", 0.0)) + wages, 2)
+    finances["pending_wages"] = round(max(0.0, float(finances.get("pending_wages", 0.0))) + wages, 2)
     state.finances = finances
     result: Dict[str, Any] = {"worked": True, "wages": wages, "performance": career["performance"]}
     if float(career["experience"]) >= int(career.get("level", 1)) * 3.0 and performance >= 0.65:
@@ -214,6 +220,9 @@ def promote(state: Any, *, day: float) -> Dict[str, Any]:
     ensure_society(state)
     career = dict(state.career)
     level = int(career.get("level", 1))
+    day_index = int(day)
+    if int(career.get("last_promotion_day", -1)) == day_index:
+        return {"promoted": False, "reason": "already-promoted-today"}
     if level >= len(TITLE_LADDER):
         return {"promoted": False, "reason": "top-level"}
     occupation = str(career.get("occupation", "resident"))
@@ -221,8 +230,11 @@ def promote(state: Any, *, day: float) -> Dict[str, Any]:
     career["salary_per_day"] = _salary_for(occupation, level + 1)
     career["title"] = f"{TITLE_LADDER[level]} {_profile(occupation)['title']}"
     career["experience"] = 0.0
+    career["last_promotion_day"] = day_index
     history = list(career.get("history") or [])
-    history.append({"day": round(float(day), 3), "kind": "promotion", "level": level + 1})
+    event = {"day": round(float(day), 3), "kind": "promotion", "level": level + 1}
+    if not any(h.get("kind") == "promotion" and int(h.get("day", -1)) == day_index and int(h.get("level", -1)) == level + 1 for h in history):
+        history.append(event)
     career["history"] = history[-20:]
     state.career = career
     finances = dict(state.finances)
@@ -325,7 +337,13 @@ def apply_for_job(state: Any, posting: Dict[str, Any], *, day: float) -> Dict[st
     ensure_society(state)
     personality = state.personality or {}
     emotions = state.emotions or {}
-    career = state.career or {}
+    career = dict(state.career or {})
+    day_index = int(day)
+    # idempotency: same job application on same day should not reapply side effects
+    history = list(career.get("history") or [])
+    for entry in reversed(history[-10:]):
+        if int(entry.get("day", -1)) == day_index and entry.get("kind") in {"hired", "job_rejected"} and entry.get("occupation") == posting.get("occupation"):
+            return {"hired": entry.get("kind") == "hired", "idempotent": True, "posting": posting}
     standing = float(((getattr(state, "reputation", None) or {}).get("self") or {}).get("standing", 0.5))
     interview = (
         0.40 * float(posting.get("fit", 0.0))
@@ -340,7 +358,7 @@ def apply_for_job(state: Any, posting: Dict[str, Any], *, day: float) -> Dict[st
         updated = dict(career)
         updated.update({
             "occupation": posting["occupation"],
-            "workplace": posting["workplace"],
+            "workplace": posting.get("workplace", updated.get("workplace")),
             "title": f"{TITLE_LADDER[0]} {_profile(str(posting['occupation']))['title']}",
             "level": 1,
             "salary_per_day": _money(posting.get("salary_per_day", 60.0)),
@@ -355,12 +373,17 @@ def apply_for_job(state: Any, posting: Dict[str, Any], *, day: float) -> Dict[st
         state.career = updated
         finances = dict(state.finances)
         finances["salary_per_day"] = updated["salary_per_day"]
+        finances["pending_wages"] = round(max(0.0, _money(finances.get("pending_wages", 0.0))), 2)
         state.finances = finances
         npc_life.trigger_emotion(state, "happiness", 0.3, reason="getting a new job", now=day)
         npc_life.remember_event(
             state, kind="event", content=f"Was hired as {updated['title']}.", day=day, importance=0.7, valence=0.7,
         )
     else:
+        history = list(career.get("history") or [])
+        history.append({"day": round(float(day), 3), "kind": "job_rejected", "occupation": posting.get("occupation")})
+        career["history"] = history[-20:]
+        state.career = career
         npc_life.trigger_emotion(state, "disappointment", 0.25, reason="a rejected application", now=day)
         npc_life.remember_event(
             state, kind="event", content=f"Applied for {posting['occupation']} and was turned down.", day=day,

@@ -11,6 +11,10 @@ from ..gateway_helpers import _record_activity
 from ..schemas import WorldStateBody
 from ..world import history as world_history
 from ..world import simulation as world_simulation
+from ..world import civilization as world_civilization
+from ..world import society_layer as world_society
+from ..world import city_development
+from ..world import player_progression
 from .inventory_state import _normalize_visited_rooms
 from .room import _bool_map, _npc_destinations, _vehicle_state_payload, _venue_npc_state, _world_row
 from .social import _require_visit_context, _resolve_home_owner
@@ -321,5 +325,35 @@ def world_recovery_restore(
     except RuntimeError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        db.close()
+
+
+@router.get(
+    "/api/world/checkpoint",
+    tags=["world"],
+    summary="Server-authoritative world checkpoint for recovery/resume",
+)
+def world_checkpoint_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        state = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        checkpoint = {
+            "user_id": auth_user_id,
+            "world_state_version": int(getattr(state, "world_state_version", 0) or 0) if state else 0,
+            "snapshot_kind": getattr(state, "world_state_snapshot", "incremental") if state else "incremental",
+            "last_snapshot_at": state.world_state_last_snapshot_at.isoformat() if state and state.world_state_last_snapshot_at else None,
+            "current_room": getattr(db.query(database.PlayerState).filter_by(user_id=auth_user_id).first(), "current_room", None),
+            "weather": getattr(state, "weather", None) if state else None,
+            "season": getattr(state, "season", None) if state else None,
+            "time_of_day": float(state.time_of_day) if state and state.time_of_day is not None else None,
+        }
+        overview = {
+            "city": city_development.city_overview(db),
+            "civilization": world_civilization.civilization_overview(db),
+            "society": world_society.society_layer_overview(db),
+            "progression": player_progression.progression_payload(db, auth_user_id),
+        }
+        return {"checkpoint": checkpoint, "overview": overview}
     finally:
         db.close()

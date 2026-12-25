@@ -176,7 +176,8 @@ def _geometry_for_kind(kind: str, rgb: Tuple[float, float, float], fabric: Optio
     if kind in ("top", "outer"):
         width, length, thickness = (0.52, 0.72, 0.12) if kind == "outer" else (0.44, 0.58, 0.08)
         parts.append(_place(trimesh.creation.box((width, length, thickness)), (0, 0, 0)))
-        sleeve_length = 0.58 if kind == "outer" else 0.24
+        stretch_map = {"cotton": 0.15, "polyester": 0.25, "silk": 0.4, "denim": 0.05, None: 0.1}
+        sleeve_length = (0.58 if kind == "outer" else 0.24) * (1.0 + stretch_map.get(fabric, 0.1))
         for side in (-1, 1):
             parts.append(_place(
                 trimesh.creation.box((0.13, sleeve_length, thickness)),

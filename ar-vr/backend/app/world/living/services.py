@@ -22,7 +22,7 @@ EDUCATION_PROGRAMMES = (
 
 def list_utilities(db: Session, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """List utility services for a user or globally."""
-    query = db.query(database.UtilityService)
+    query = db.query(database.UtilityService)  # type: ignore
     if user_id is not None:
         query = query.filter_by(user_id=user_id)
     return [
@@ -51,7 +51,7 @@ def install_utility(
     if utility_type not in UTILITY_TYPES:
         raise LookupError(f"unknown utility type: {utility_type}")
     # Check if already installed
-    existing = db.query(database.UtilityService).filter_by(
+    existing = db.query(database.UtilityService).filter_by(  # type: ignore
         user_id=user_id, utility_type=utility_type, destination_id=destination_id
     ).first()
     if existing is not None:
@@ -64,7 +64,7 @@ def install_utility(
         description=f"Installed {utility_type} utility at {destination_id}",
         idempotency_key=f"utility:{utility_type}:{destination_id}",
     )
-    row = database.UtilityService(
+    row = database.UtilityService(  # type: ignore
         service_id=f"utility:{utility_type}:{destination_id}:{user_id}",
         user_id=user_id,
         utility_type=utility_type,

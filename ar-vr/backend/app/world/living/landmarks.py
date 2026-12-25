@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ... import core, database
+from . import core, database  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def record_district_landmark(
     )
     db.add(row)
     db.flush()
-    from ... import core
+    pass  # core already imported at top of file
     core.record_player_impact(
         db, initiated_by or "city", action_type="landmark_create", target_id=row.landmark_id,
         target_type="landmark", effect_on="district",

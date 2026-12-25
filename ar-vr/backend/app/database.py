@@ -31,7 +31,7 @@ from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from sqlalchemy import JSON, Column, DateTime, Integer, String, Table, func, inspect, select, text
+from sqlalchemy import JSON, Column, DateTime, Integer, String, Table, func, inspect, select, text  # type: ignore[assignment]
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 

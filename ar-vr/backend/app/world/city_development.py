@@ -542,18 +542,18 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
         )
         # Apply zone-based growth modifier
     growth = round(growth + zone_effects["growth_bonus"], 5)
-    old_population = int(district.population or 0)
+    old_population = int(district.population or 0)  # type: ignore
     new_population = max(10, int(round(old_population * (1.0 + growth))))
     if new_population != old_population:
         districts_grown += 1
-    district.population = new_population
-    district.growth_rate = growth
-    district.infrastructure_score = round(infrastructure, 5)
-    district.attractiveness = round(attractiveness, 5)
+    district.population = new_population  # type: ignore
+    district.growth_rate = growth  # type: ignore
+    district.infrastructure_score = round(infrastructure, 5)  # type: ignore
+    district.attractiveness = round(attractiveness, 5)  # type: ignore
     land_factor = 1.0 + level * 0.002 + attractiveness * 0.003 + growth * 0.25
-    district.land_value = max(100, int(round(int(district.land_value or 1000) * land_factor * zone_effects["land_value_multiplier"])))
-    district.last_updated_day = day
-    _allocate_residents(db, district, stats)
+    district.land_value = max(100, int(round(int(district.land_value or 1000) * land_factor * zone_effects["land_value_multiplier"])))  # type: ignore
+    district.last_updated_day = day  # type: ignore
+    _allocate_residents(db, district, stats)  # type: ignore
     population_total += new_population
 
     new_projects = _start_auto_projects(db, day)

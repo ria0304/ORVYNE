@@ -699,7 +699,8 @@ def merge_presentation(states: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 def ensure_society(state: Any) -> None:
     """Lazily initialise society data if missing."""
     if not hasattr(state, 'society_initialised') or not state.society_initialised:
-        # Import here to avoid circular imports at module load time
+        state.society_initialised = True
+        state.social_relationships = {}  # npc_id -> {related_npc_id: relationship_score}    # Import here to avoid circular imports at module load time
         from . import society as npc_society
         npc_society.ensure_society(state)
         state.society_initialised = True

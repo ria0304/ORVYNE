@@ -90,7 +90,7 @@ def test_partnership_merges_households_and_records_family_history(db_session):
     assert detail["member_count"] == 2
     assert {member["role"] for member in detail["members"]} == {"founder", "partner"}
     assert all(member["generation"] == 1 for member in detail["members"])
-    assert {state_id: (state.family or {}).get("partner") for state_id in ("lumi", "orin")} == {
+    assert {state_id: (detail["family"] or {}).get("partner") for state_id in ("lumi", "orin")} == {
         "lumi": "orin", "orin": "lumi",
     }
     assert any(event["event_type"] == "partnership" for event in detail["history"])

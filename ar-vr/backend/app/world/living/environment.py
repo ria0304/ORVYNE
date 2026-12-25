@@ -148,10 +148,19 @@ def advance_environment(db: Session, day_index: int, *, step: float = 1.0) -> Di
         db.flush()
     db.add(database.EnvironmentalDayAdvance(day_index=day_index, processed_at=datetime.now()))
     db.flush()
+
+    npc_summary = {"skipped": True}
+    try:
+        from ...npc import population as npc_population
+        npc_summary = npc_population.advance_population(db, day=float(day_index))
+    except Exception as exc:  # noqa: BLE001
+        npc_summary = {"skipped": True, "error": "population_advance_failed", "detail": str(exc)[:200]}
+
     return {
         "day": day_index,
         "destinations": len(destination_ids),
         "changes": sum(counts.values()),
+        "npc_population": npc_summary,
         "replayed": False,
     }
 

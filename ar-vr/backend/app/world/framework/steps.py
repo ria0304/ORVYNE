@@ -58,8 +58,18 @@ def step_npc_society(ctx):
     return result
 
 
+@register_step("world.civilization", order=70, domains=("civilization", "city", "society"))
+def step_civilization(ctx):
+    from .. import civilization
+
+    result = civilization.advance_civilization(ctx.db, ctx.day)
+    ctx.publish("world.civilization.advanced", result)
+    return result
+
+
 __all__ = [
     "step_city_development",
+    "step_civilization",
     "step_economy",
     "step_environment",
     "step_events",

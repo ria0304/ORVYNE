@@ -714,6 +714,7 @@ from .models.npc_communities import *  # noqa: F403
 from .models.npc_depth import *  # noqa: F403
 from .models.npc_families import *  # noqa: F403
 from .models.npc_society_sim import *  # noqa: F403
+from .models.civilization import *  # noqa: F403
 from .models.npc_life import *  # noqa: F403
 from .models.parties import *  # noqa: F403
 from .models.presence import *  # noqa: F403

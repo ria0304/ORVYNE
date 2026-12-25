@@ -347,6 +347,13 @@ def migrate_npcs_between_districts(
                     "adult": MIGRATION_CHANCE_ADULT,
                     "older_adult": MIGRATION_CHANCE_RETIRED,
                 }.get(stage, MIGRATION_CHANCE_ADULT)
+
+                # Strong local social ties reduce random migration.
+                rel = getattr(npc, "social_relationships", None)
+                if isinstance(rel, dict) and rel:
+                    avg_tie = sum(float(v) for v in rel.values()) / max(1, len(rel))
+                    if avg_tie > 0.35:
+                        migration_chance *= 0.6
                 
                 if _unit("migration-roll", npc.npc_id, stage, int(day)) < migration_chance:
                     target_districts = [d for d in POPULATION_PROFILES if d != home_place]

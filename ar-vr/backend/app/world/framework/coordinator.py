@@ -164,7 +164,7 @@ class SimulationCoordinator:
         if context.after_commit_hooks:
             try:
                 run_record = db.get(database.WorldSimulationRun, run.id)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 run_record = None
         for hook in context.after_commit_hooks:
             hook(run_record)

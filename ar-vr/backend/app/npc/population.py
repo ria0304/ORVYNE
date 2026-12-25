@@ -225,13 +225,26 @@ def relocate_npc(state: Any, place: str, *, day: float) -> Dict[str, Any]:
 
 def population_snapshot(states: Sequence[Any]) -> Dict[str, Any]:
     by_home: Dict[str, int] = {}
+    social_ties = 0
     for state in states:
         home = str(state.home_place or "lane")
         by_home[home] = by_home.get(home, 0) + 1
-    return {"total": len(states), "by_home": by_home}
+        rel = getattr(state, "social_relationships", None)
+        if isinstance(rel, dict):
+            social_ties += len(rel)
+    return {"total": len(states), "by_home": by_home, "social_ties": social_ties}
 
 
 # ─── Migration ────────────────────────────────────────────────────────
+
+def ensure_society(state: Any) -> None:
+    """Lazily initialise social-relationship data if missing."""
+    if not isinstance(getattr(state, "social_relationships", None), dict):
+        try:
+            state.social_relationships = {}
+        except Exception:  # noqa: BLE001,S110
+            pass
+
 
 def _life_stage(state: Any) -> str:
     """Return the NPC's life stage from their family/age."""
@@ -398,7 +411,7 @@ def _social_drift(states: Sequence[Any], day: float) -> int:
             rel = {}
             try:
                 state.social_relationships = rel
-            except Exception:
+            except Exception:  # noqa: BLE001,S112
                 continue
         peer_ids = [str(getattr(p, "npc_id", "")) for p in states if str(getattr(p, "npc_id", "")) and str(getattr(p, "npc_id", "")) != str(getattr(state, "npc_id", ""))]
         for peer_id in peer_ids[:4]:
@@ -447,7 +460,7 @@ def advance_population(
             npc_society.ensure_society(state)
             npc_society.society_day(state, float(day))
             society_updates += 1
-        except Exception:
+        except Exception:  # noqa: BLE001,S112
             continue
 
     # Migration between districts

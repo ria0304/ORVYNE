@@ -49,10 +49,20 @@ def step_npc_families(ctx):
     return result
 
 
+@register_step("npc.society", order=60, domains=("npc", "society", "relationships"))
+def step_npc_society(ctx):
+    from ...npc import autonomous
+
+    result = autonomous.advance_society_day(ctx.db, ctx.day)
+    ctx.publish("npc.society.advanced", result)
+    return result
+
+
 __all__ = [
     "step_city_development",
     "step_economy",
     "step_environment",
     "step_events",
     "step_npc_families",
+    "step_npc_society",
 ]

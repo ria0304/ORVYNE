@@ -306,6 +306,7 @@ from .routes import marketplace as marketplace_router
 from .routes import memories as memories_router
 from .routes import multiplayer as multiplayer_router
 from .routes import npc_families as npc_families_router
+from .routes import npc_society as npc_society_router
 from .routes import pets as pets_router
 from .routes import photo_albums as albums_router
 from .routes import stories as stories_router
@@ -324,6 +325,7 @@ app.include_router(multiplayer_router.router)
 app.include_router(living_world_router.router)
 app.include_router(city_router.router)
 app.include_router(npc_families_router.router)
+app.include_router(npc_society_router.router)
 app.include_router(destination_commissions_router.router)
 app.include_router(parties_router.router)
 app.include_router(echoes_router.router)

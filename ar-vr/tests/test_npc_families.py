@@ -9,6 +9,7 @@ from app.npc import families as npc_families
 from app.npc import life as npc_life
 from app.npc import society as npc_society
 from app.npc.society_profiles import DAYS_PER_YEAR
+from app.world.framework import coordinator as framework
 
 
 def _adult(db, npc_id: str, *, age: float = 30.0):
@@ -186,7 +187,7 @@ def test_autonomous_day_forms_partnerships_and_generations_idempotently(db_sessi
     assert birth["generation_count"] == 2
     family = npc_families.get_family(db_session, family_id)
     assert family["generation_count"] == 2
-    assert any(member["role"] == "child" for member in family["members"])
+    assert any(member["role"] in ("child", "heir") and member["generation"] == 2 for member in family["members"])
     born_day = birth["generation"] and db_session.query(database.NpcFamilyEvent).filter_by(
         event_id=birth["event_id"]
     ).one().day_index
@@ -249,7 +250,6 @@ def test_family_overview_reports_world_generations(db_session):
     ]
     assert overview["recent_events"]
 
-from app.world.framework import coordinator as framework
 
 
 def test_framework_day_advances_families(db_session):

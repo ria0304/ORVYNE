@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict
 from urllib.parse import quote
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -464,6 +464,15 @@ async def wardrobe_outfit_score(body: OutfitScoreBody, auth_user_id: str = Depen
     _record_activity(auth_user_id, "outfit_scored", {"source": "wya"},
                      dedupe_key=_activity_dedupe("outfit_scored", payload))
     return {"source": "wya", "score": result}
+
+
+@router.get("/api/wardrobe/trends", tags=["wardrobe"], summary="Current fashion trends by category/season")
+async def wardrobe_trends(season: str = Query("current")) -> Dict[str, Any]:
+    from ..fashion.wardrobe.trends import TREND_CYCLES, get_trend
+    categories = {}
+    for category in TREND_CYCLES:
+        categories[category] = get_trend(category, season)
+    return {"season": season, "categories": categories, "source": "orvyne-fashion-trends"}
 
 
 class FabricScanBody(BaseModel):

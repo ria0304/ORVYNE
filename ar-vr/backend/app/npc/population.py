@@ -314,11 +314,9 @@ def migrate_npcs_between_districts(
                     if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
                         target = target_districts[_unit("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
                         # Emotional memory: migration creates lasting impact
-                        emotion_valence = -0.2 if "migrated" in content.lower() else 0.0
-                        emotion_type = "stress" if "migrated" in content.lower() else "neutral"
                         npc_life.remember_event(
-                            npc, kind="emotion", content=f"Migrated to {target} - {emotion_type} valence",
-                            day=day, importance=0.7, valence=emotion_valence,
+                            npc, kind="emotion", content=f"Migrated to {target} under economic pressure.",
+                            day=day, importance=0.7, valence=-0.2,
                         )
                         npc.home_place = target
                         npc.current_place = target
@@ -390,6 +388,29 @@ def migrate_npcs_between_districts(
     return {"migrated": len(migrated), "details": migrated}
 
 
+def _social_drift(states: Sequence[Any], day: float) -> int:
+    """Evolve per-NPC social relationship scores over time."""
+    changed = 0
+    for state in states:
+        rel = getattr(state, "social_relationships", None)
+        if not isinstance(rel, dict):
+            rel = {}
+            try:
+                state.social_relationships = rel
+            except Exception:
+                continue
+        peer_ids = [str(getattr(p, "npc_id", "")) for p in states if str(getattr(p, "npc_id", "")) and str(getattr(p, "npc_id", "")) != str(getattr(state, "npc_id", ""))]
+        for peer_id in peer_ids[:4]:
+            rel.setdefault(peer_id, 0.0)
+        for peer_id, score in list(rel.items()):
+            seed = _seed("social-drift", getattr(state, "npc_id", ""), peer_id, int(day))
+            wobble = ((seed % 1000) / 1000.0 - 0.5) * 0.04
+            pull = (0.0 - float(score)) * 0.02
+            rel[peer_id] = round(max(-1.0, min(1.0, float(score) + pull + wobble)), 4)
+            changed += 1
+    return changed
+
+
 def advance_population(
     db: Any,
     *,
@@ -403,6 +424,7 @@ def advance_population(
     3. Family advancement (coming_of_age, partnerships, births)
     4. Migration between districts
     5. Population redistribution
+    6. Social relationship drift
     """
     from . import families as npc_families
     from . import society as npc_society
@@ -425,6 +447,7 @@ def advance_population(
     # Redistribute population across districts
     # Relocate any NPCs that ended up in districts exceeding capacity
     all_npcs = db.query(npc_life.NpcLifeState).all()
+    social_updates = _social_drift(all_npcs, float(day))
     plan = population_plan(
         hour=float(day) % 1.0 * 24.0,
         day=int(float(day)),
@@ -438,6 +461,7 @@ def advance_population(
         "coming_of_age": len(coming_of_age),
         "partnerships": len(partnerships),
         "births": len(births),
+        "social_relationship_updates": social_updates,
         "redistributed": redistribution["total"],
         "by_unassigned": len(redistribution.get("unassigned", [])),
     }

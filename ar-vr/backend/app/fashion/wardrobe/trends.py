@@ -1,6 +1,7 @@
 """Fashion trend forecasting and trend-aware styling."""
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
+
+from typing import Dict, List, Optional
 
 # Trend cycles by category and season
 TREND_CYCLES: Dict[str, Dict[str, List[str]]] = {

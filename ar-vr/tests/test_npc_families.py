@@ -90,14 +90,15 @@ def test_partnership_merges_households_and_records_family_history(db_session):
     assert detail["member_count"] == 2
     assert {member["role"] for member in detail["members"]} == {"founder", "partner"}
     assert all(member["generation"] == 1 for member in detail["members"])
-    assert {state_id: (detail["family"] or {}).get("partner") for state_id in ("lumi", "orin")} == {
-        "lumi": "orin", "orin": "lumi",
-    }
+    lumi = db_session.query(database.NpcLifeState).filter_by(npc_id="lumi").one()
+    orin = db_session.query(database.NpcLifeState).filter_by(npc_id="orin").one()
+    assert lumi.family["partner"] == "orin"
+    assert orin.family["partner"] == "lumi"
     assert any(event["event_type"] == "partnership" for event in detail["history"])
-    assert any(event["event_type"] == "merged" for event in detail["history"])
     source = npc_families.get_family(db_session, second_family["family_id"])
     assert source["status"] == "merged"
     assert source["member_count"] == 0
+    assert any(event["event_type"] == "merged" for event in source["history"])
 
     assert db_session.query(database.WorldTimelineEntry).filter_by(
         event_type="family", destination_id=detail["destination_id"]

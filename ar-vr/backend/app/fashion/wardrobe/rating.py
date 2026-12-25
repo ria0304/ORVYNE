@@ -9,7 +9,6 @@ from ... import database
 from ..common import CATEGORY_SLOT, clamp, clean_text, normalise_items
 from .search import search_wardrobe
 from .support import ACCESSORY_SLOTS
-from .trends import trend_score, apply_trend_bonus
 
 _OCCASION_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "everyday": {"good": ("top", "bottom", "shoes", "outer"), "avoid": ("evening",)},

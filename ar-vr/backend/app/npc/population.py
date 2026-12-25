@@ -521,6 +521,16 @@ def advance_population(
         social_plans = []
 
     migration = migrate_npcs_between_districts(db, day=day)
+    # refresh after migration
+    all_npcs = list(db.query(database.NPCState).all())
+    valid_ids = {str(getattr(n, "npc_id", "")) for n in all_npcs if str(getattr(n, "npc_id", ""))}
+    relationship_cleanup = 0
+    for state in all_npcs:
+        try:
+            result = npc_life.relationships.prune_invalid_relationships(state, valid_ids=valid_ids, now=float(day))
+            relationship_cleanup += len(result.get("removed") or [])
+        except Exception:  # noqa: BLE001,S112
+            continue
     social_updates = _social_drift(all_npcs, float(day))
     plan = population_plan(hour=float(day) % 1.0 * 24.0, day=int(float(day)))
     redistribution = distribute_population(all_npcs, plan, hour=float(day) % 1.0 * 24.0, day=int(float(day)))
@@ -537,6 +547,7 @@ def advance_population(
         "mind_updates": mind_updates,
         "planned_social_interactions": len(social_plans),
         "social_relationship_updates": social_updates,
+        "relationships_pruned": relationship_cleanup,
         "redistributed": redistribution["total"],
         "by_unassigned": len(redistribution.get("unassigned", [])),
         "district_population_synced": sync.get("updated", 0),

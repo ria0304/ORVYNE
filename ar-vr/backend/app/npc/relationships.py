@@ -162,12 +162,66 @@ def apply_social_event(
     }
 
 
+def prune_invalid_relationships(state: Any, *, valid_ids: Optional[set[str]] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    """Remove/normalize invalid relationship entries (missing ids, self-links, bad records)."""
+    relationships = dict(state.relationships or {})
+    removed: List[str] = []
+    cleaned = 0
+    self_id = str(getattr(state, "npc_id", ""))
+    for other_id, record in list(relationships.items()):
+        oid = str(other_id or "")
+        if not oid or oid == self_id:
+            relationships.pop(other_id, None)
+            removed.append(oid)
+            continue
+        if valid_ids is not None and oid not in valid_ids:
+            relationships.pop(other_id, None)
+            removed.append(oid)
+            continue
+        if not isinstance(record, dict):
+            relationships[oid] = _new_relationship(entity_type="npc")
+            cleaned += 1
+            continue
+        status = str(record.get("status") or "active")
+        if status in {"dead", "deceased", "removed"}:
+            relationships.pop(other_id, None)
+            removed.append(oid)
+            continue
+        for key in ("trust", "affection", "respect", "familiarity", "gratitude", "resentment"):
+            if key in record:
+                record[key] = round(_clamp(float(record.get(key, 0.0))), 4)
+        record["history"] = list(record.get("history") or [])[-MAX_RELATIONSHIP_HISTORY:]
+        if now is not None:
+            record["last_validated"] = round(float(now), 3)
+        relationships[oid] = record
+    state.relationships = relationships
+    return {"removed": removed, "cleaned": cleaned, "remaining": len(relationships)}
+
+
+def mark_relationship_status(state: Any, other_id: str, *, status: str, now: float, note: str = "") -> Dict[str, Any]:
+    relationships = dict(state.relationships or {})
+    record = ensure_relationship(state, str(other_id), now=now)
+    record["status"] = str(status)
+    history = list(record.get("history") or [])
+    history.append({"at": round(float(now), 3), "event": "status", "note": note or status, "status": str(status)})
+    record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
+    relationships[str(other_id)] = record
+    state.relationships = relationships
+    return {"other_id": str(other_id), "status": str(status)}
+
+
 def decay_relationships(state: Any, now: float, *, days_since: float = 1.0) -> List[Dict[str, Any]]:
     """Slowly drift neglected relationships back toward neutral."""
     relationships = dict(state.relationships or {})
     changes: List[Dict[str, Any]] = []
-    for other_id, record in relationships.items():
+    for other_id, record in list(relationships.items()):
         if not isinstance(record, dict):
+            relationships.pop(other_id, None)
+            continue
+        status = str(record.get("status") or "active")
+        if status in {"dead", "deceased", "removed"}:
+            relationships.pop(other_id, None)
+            changes.append({"other_id": other_id, "from": status, "to": "removed", "day": round(now, 3)})
             continue
         last = record.get("last_interaction")
         if last is None or now - float(last) < 3.0:

@@ -10,23 +10,89 @@ from sqlalchemy.orm import Session
 
 from ... import database, mall
 from ...job_worker import register_handler
+from .. import player_progression
 from . import core
 
 logger = logging.getLogger(__name__)
 
+
+
+def _district_pressure(db: Session) -> Dict[str, Dict[str, float]]:
+    pressure: Dict[str, Dict[str, float]] = {}
+    for row in db.query(database.CityDistrict).all():
+        pop = int(row.population or 0)
+        housing_gap = max(0, pop - int(row.residential_capacity or 0))
+        jobs_gap = max(0, pop - int(row.commercial_capacity or 0) * 2)
+        pressure[row.destination_id] = {
+            "housing_gap": float(housing_gap),
+            "jobs_gap": float(jobs_gap),
+            "demand": min(1.5, 0.2 + (housing_gap + jobs_gap) / 120.0),
+        }
+    return pressure
+
+
+def _apply_property_market_pressure(db: Session, day_index: int) -> Dict[str, int]:
+    pressure = _district_pressure(db)
+    changed = 0
+    for row in db.query(database.PropertyValue).all():
+        loc = str(row.location_type or "")
+        demand = 0.3
+        for dest, p in pressure.items():
+            if dest in str(row.property_id) or dest in loc:
+                demand = p["demand"]
+                break
+        old = int(row.current_value or 0)
+        if old <= 0:
+            continue
+        factor = max(0.97, min(1.05, 1.0 + (demand - 0.5) * 0.03))
+        new = max(50, int(round(old * factor)))
+        if new != old:
+            row.current_value = new
+            row.market_demand = round(max(0.0, min(1.0, demand)), 4)
+            history = row.sale_history if isinstance(row.sale_history, list) else []
+            history.append({"day": int(day_index), "market_value": new, "demand": round(demand, 4)})
+            row.sale_history = history[-50:]
+            changed += 1
+    return {"properties_revalued": changed}
+
+
+def _apply_business_pressure(db: Session, day_index: int) -> Dict[str, int]:
+    pressure = _district_pressure(db)
+    changed = 0
+    for row in db.query(database.BusinessFinances).all():
+        biz = db.query(database.PlayerBusiness).filter_by(business_id=row.business_id).first()
+        dest = str(getattr(biz, "destination_id", "") or "")
+        p = pressure.get(dest, {"demand": 0.3})
+        income = int(row.weekly_income or 0)
+        expenses = int(row.weekly_expenses or 0)
+        delta = int(round(income * (0.05 + float(p["demand"]) * 0.05) - expenses * 0.1))
+        if delta:
+            row.capital = max(0, int(row.capital or 0) + delta)
+            changed += 1
+        capital = int(row.capital or 0)
+        row.financial_health = "thriving" if capital > 2000 else ("stable" if capital > 500 else "strained")
+        row.last_reconciled = datetime.now()
+    if changed:
+        core.record_timeline(
+            db,
+            event_id=f"economy-business:{day_index}",
+            event_type="economy",
+            title="Business pressure update",
+            description=f"{changed} businesses adjusted by local demand on day {day_index}.",
+            day_index=day_index,
+            metadata={"businesses_updated": changed},
+        )
+    return {"businesses_updated": changed}
 ECONOMY_TICK_JOB = "living_economy_tick"
 
 
 def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -> Dict[str, Any]:
     """Apply one day of production/consumption to every local resource.
 
-    Idempotent per game day by a durable marker so retries/replays do not
-    duplicate resource deltas.
+    Idempotent per game day by a durable timeline marker so retries/replays do
+    not duplicate resource deltas.
     """
     day_index = int(day_index)
-    marker_key = f"economy:resources:{day_index}"
-    existing = db.query(database.EnvironmentalDayAdvance).filter_by(day_index=-100000 - day_index).first()  # legacy guard no-op
-    # Use WorldSimulationRun-like durable marker table already present? fallback to WorldStateHistory idempotency not suitable.
     marker = db.query(database.WorldTimelineEntry).filter_by(event_id=f"economy-resources:{day_index}").first()
     if marker is not None:
         return {"day": day_index, "resources_updated": 0, "replayed": True}
@@ -45,17 +111,19 @@ def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -
             changed += 1
         if new_quantity <= 0:
             row.is_depleted = True
+    market = _apply_property_market_pressure(db, day_index)
+    business = _apply_business_pressure(db, day_index)
     core.record_timeline(
         db,
         event_id=f"economy-resources:{day_index}",
         event_type="economy",
-        title="Daily resource tick",
-        description=f"Resources advanced for day {day_index}.",
+        title="Daily economy tick",
+        description=f"Resources, property and businesses advanced for day {day_index}.",
         day_index=day_index,
-        metadata={"resources_updated": changed},
+        metadata={"resources_updated": changed, **market, **business},
     )
     db.flush()
-    return {"day": day_index, "resources_updated": changed, "replayed": False}
+    return {"day": day_index, "resources_updated": changed, "replayed": False, **market, **business}
 
 
 def adjust_business_finances(
@@ -176,6 +244,14 @@ def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, A
         day_index=0,
         actor_user_id=user_id,
         metadata={"source": "property", "property_id": property_id},
+    )
+    player_progression.record_progress_event(
+        db,
+        user_id=user_id,
+        day=0,
+        kind="property",
+        title="Acquired property",
+        details={"key": property_id, "skill": "economy", "reputation_delta": 0.02, "influence_delta": 0.02},
     )
     db.flush()
     return {"property_id": property_id, "price": int(price or 0), "buyer": user_id, "replayed": False}

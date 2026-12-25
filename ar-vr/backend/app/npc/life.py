@@ -69,7 +69,9 @@ from .relationships import (
     SOCIAL_EVENT_DELTAS,
     apply_social_event,
     decay_relationships,
+    mark_relationship_status,
     personality_compatibility,
+    prune_invalid_relationships,
     relationship_kind,
     social_network,
 )

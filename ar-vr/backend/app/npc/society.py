@@ -448,9 +448,13 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     day = float(now)
     ensure_society(state)
     finances = dict(state.finances)
-    if int(day) <= int(finances.get("last_society_day", 0)):
-        return {"day": int(day), "skipped": True}
-    outcome: Dict[str, Any] = {"day": int(day)}
+    day_index = int(day)
+    if day_index <= int(finances.get("last_society_day", 0)):
+        return {"day": day_index, "skipped": True}
+    # mark first to prevent duplicate side effects on retries
+    finances["last_society_day"] = day_index
+    state.finances = finances
+    outcome: Dict[str, Any] = {"day": day_index}
     outcome["career"] = career_day(state, day)
     outcome["settlement"] = settle_day(state, day)
     from . import domestic as npc_domestic
@@ -467,9 +471,6 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     stage = life_stage(state, day)
     if stage.get("changed"):
         outcome["life_stage"] = stage
-    finances = dict(state.finances)
-    finances["last_society_day"] = int(day)
-    state.finances = finances
     return outcome
 
 
@@ -923,18 +924,37 @@ def inherit_business(heir: Any, predecessor: Any, *, day: float) -> Dict[str, An
     predecessor_career = dict(predecessor.career)
     business = dict(predecessor_career.get("business") or {})
     if not business:
-        return {"inherited": False}
+        return {"inherited": False, "reason": "no-business"}
+    if str(getattr(heir, "npc_id", "")) == str(getattr(predecessor, "npc_id", "")):
+        return {"inherited": False, "reason": "same-person"}
     heir_career = dict(heir.career)
-    heir_career["business"] = business
+    existing = dict(heir_career.get("business") or {})
+    if existing and str(existing.get("name")) == str(business.get("name")):
+        return {"inherited": False, "reason": "already-owned", "name": business.get("name")}
+    # Transfer ownership atomically in state: remove from predecessor first.
+    predecessor_career["business"] = None
+    if str(predecessor_career.get("status") or "") == "business_owner":
+        predecessor_career["status"] = "retired" if _stage_for_age(age_years(predecessor, day)) == "older_adult" else "unemployed"
+    predecessor.career = predecessor_career
+
+    inherited = dict(business)
+    inherited["owner_id"] = str(getattr(heir, "npc_id", ""))
+    inherited["inherited_from"] = str(getattr(predecessor, "npc_id", ""))
+    inherited["inherited_day"] = round(float(day), 3)
+    history = list(inherited.get("history") or [])
+    event = {"day": round(float(day), 3), "kind": "inherited", "from": str(getattr(predecessor, "npc_id", "")), "to": str(getattr(heir, "npc_id", ""))}
+    if not any(h.get("kind") == "inherited" and int(h.get("day", -1)) == int(day) and h.get("from") == event["from"] and h.get("to") == event["to"] for h in history):
+        history.append(event)
+    inherited["history"] = history[-20:]
+    heir_career["business"] = inherited
     heir_career["status"] = "business_owner"
     heir.career = heir_career
-    predecessor_career["business"] = None
-    predecessor.career = predecessor_career
     npc_life.remember_event(
-        heir, kind="event", content=f"Inherited {business.get('name')}.", day=day, importance=0.8, valence=0.5,
+        heir, kind="event", content=f"Inherited {inherited.get('name')}.", day=day, importance=0.8, valence=0.5,
     )
-    _record(heir, {"day": round(float(day), 3), "kind": "business_inherited", "name": business.get("name")})
-    return {"inherited": True, "name": business.get("name")}
+    _record(heir, {"day": round(float(day), 3), "kind": "business_inherited", "name": inherited.get("name"), "from": str(getattr(predecessor, "npc_id", ""))})
+    _record(predecessor, {"day": round(float(day), 3), "kind": "business_bequeathed", "name": inherited.get("name"), "to": str(getattr(heir, "npc_id", ""))})
+    return {"inherited": True, "name": inherited.get("name"), "from": str(getattr(predecessor, "npc_id", "")), "to": str(getattr(heir, "npc_id", ""))}
 
 
 # ── Subsystem accessors (lazy to avoid import cycles) ──────────────────

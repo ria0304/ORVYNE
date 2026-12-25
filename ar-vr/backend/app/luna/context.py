@@ -26,6 +26,8 @@ from ..game import events as game_events
 from ..game.missions import MISSIONS
 from ..presence import core as presence
 from ..services.wya_service import get_wya_service
+from ..world import civilization as world_civilization
+from ..world import society_layer as world_society
 
 logger = logging.getLogger(__name__)
 
@@ -337,6 +339,14 @@ class LunaContextEngine:
         nearby_npcs: list[Dict[str, Any]] = []
         shared_objects: list[Dict[str, Any]] = []
         movement_state: Optional[str] = None
+        world_simulation: Dict[str, Any] = {}
+        try:
+            world_simulation = {
+                "civilization": world_civilization.civilization_overview(db),
+                "society": world_society.society_layer_overview(db),
+            }
+        except Exception:
+            world_simulation = {}
 
         try:
             store = presence.get_presence_hub().shared_store
@@ -513,6 +523,7 @@ class LunaContextEngine:
             "active_vehicle": active_vehicle,
             "nearby_npcs": nearby_npcs,
             "shared_objects": shared_objects,
+            "world_simulation": world_simulation,
         }
         has_data = (
             player is not None

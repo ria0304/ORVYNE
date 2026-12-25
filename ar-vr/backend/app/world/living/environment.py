@@ -154,10 +154,24 @@ def advance_environment(db: Session, day_index: int, *, step: float = 1.0) -> Di
     # on environmental state only to avoid double-application across systems.
     npc_summary = {"skipped": True, "reason": "owned_by_simulation_steps"}
 
+    # Mobility/environment feedback: bad weather raises transit usage signal via timeline metadata.
+    weather = weather_for("world", day_index, 12.0, season)
+    mobility = {"weather": weather, "transit_demand_multiplier": 1.2 if weather in ("rain", "storm", "snow") else 1.0}
+    core.record_timeline(
+        db,
+        event_id=f"mobility:{day_index}",
+        event_type="mobility",
+        title="Mobility conditions updated",
+        description=f"Mobility adjusted for {weather} on day {day_index}.",
+        day_index=day_index,
+        metadata=mobility,
+    )
+
     return {
         "day": day_index,
         "destinations": len(destination_ids),
         "changes": sum(counts.values()),
+        "mobility": mobility,
         "npc_population": npc_summary,
         "replayed": False,
     }

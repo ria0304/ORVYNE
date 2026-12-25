@@ -642,6 +642,14 @@ def _apply_credit_delta_once(
     row.version = int(row.version or 0) + 1
     tx = _ledger_row(row, kind=kind, amount=amount, balance_after=new_balance, description=description[:255], idempotency_key=key, details=details or {})
     db.add(tx)
+    record_economic_event(
+        db, user_id,
+        event_type=ECONOMY_LOG_GRANT if amount > 0 else ECONOMY_LOG_DESTROY,
+        amount=amount,
+        description=description[:255],
+        details=details or {},
+        dedupe_key=key,
+    )
     db.flush()
     return {"success": True, "replayed": False, "transaction_id": tx.id, "wallet": _row_payload(row)}
 
@@ -843,6 +851,15 @@ def refund_credits(
         desc = f"Refund — {reason}" if reason else "Refund"
         tx = _ledger_row(row, kind="refund", amount=amount, balance_after=new_balance, description=desc, idempotency_key=key, details={"reason": reason})
         db.add(tx)
+        # Record economic event in same transaction (idempotent by dedupe key).
+        record_economic_event(
+            db, user_id,
+            event_type=ECONOMY_LOG_GRANT,
+            amount=amount,
+            description=f"Refund — {reason}",
+            details={"reason": reason, "amount": amount},
+            dedupe_key=key,
+        )
         try:
             db.flush()
             db.commit()
@@ -854,15 +871,6 @@ def refund_credits(
                 if existing is not None:
                     return {"success": True, "replayed": True, "transaction_id": existing.id, "wallet": _row_payload(fresh)}
             raise
-        # Record economic event
-        record_economic_event(
-            db, user_id,
-            event_type=ECONOMY_LOG_GRANT,
-            amount=amount,
-            description=f"Refund — {reason}",
-            details={"reason": reason, "amount": amount},
-            dedupe_key=key,
-        )
         return {"success": True, "replayed": False, "transaction_id": tx.id, "wallet": _row_payload(row)}
 
 
@@ -1045,7 +1053,7 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
         receiver.version = int(receiver.version or 0) + 1
         trade.status = "accepted"
         trade.updated_at = datetime.now(timezone.utc)
-                # Economic event tracking for trade
+                # Economic event tracking for trade (same transaction).
         record_economic_event(
             db, user_id=sender_id,
             event_type=ECONOMY_LOG_TRADE,

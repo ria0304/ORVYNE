@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from ... import database
 from ...job_worker import register_handler
+from .. import player_progression
 from . import core
 from .core import new_id
 
@@ -254,6 +255,14 @@ def register_for_event(db: Session, user_id: str, event_id: str) -> Dict[str, An
     db.add(registration)
     db.flush()
     event.participant_count = int(event.participant_count or 0) + 1
+    player_progression.record_progress_event(
+        db,
+        user_id=user_id,
+        day=0,
+        kind="event",
+        title="Joined world event",
+        details={"key": event_id, "skill": "social", "reputation_delta": 0.01, "influence_delta": 0.01},
+    )
     core.record_player_impact(
         db, user_id=user_id, action_type="event_register", target_id=event_id,
         target_type="event", effect_on="reputation",

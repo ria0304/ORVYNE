@@ -40,7 +40,6 @@ def city_overview() -> Dict[str, Any]:
     try:
         return city_development.city_overview(db)
     finally:
-        db.commit()
         db.close()
 
 
@@ -50,11 +49,10 @@ def city_districts() -> Dict[str, Any]:
     try:
         return {"districts": city_development.list_districts(db)}
     finally:
-        db.commit()
         db.close()
 
 
-@router.get("/api/world/city/districts/{district_id}", tags=["world"])
+
 def city_district_detail(district_id: str) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
@@ -62,7 +60,6 @@ def city_district_detail(district_id: str) -> Dict[str, Any]:
     except Exception as exc:
         raise _translate(exc) from exc
     finally:
-        db.commit()
         db.close()
 
 
@@ -80,7 +77,6 @@ def city_buildings(
             )
         }
     finally:
-        db.commit()
         db.close()
 
 
@@ -99,7 +95,6 @@ def city_projects(
             )
         }
     finally:
-        db.commit()
         db.close()
 
 
@@ -119,10 +114,10 @@ def city_project_create(body: CityProjectCreateBody, auth_user_id: str = Depends
         )
     except HTTPException:
         raise
-    except Exception as exc:
-        raise _translate(exc) from exc
+    except Exception:
+        db.rollback()
+        raise
     finally:
-        db.commit()
         db.close()
 
 
@@ -137,8 +132,8 @@ def city_project_contribute(
         return city_development.contribute_to_city_project(db, auth_user_id, project_id, body.amount)
     except HTTPException:
         raise
-    except Exception as exc:
-        raise _translate(exc) from exc
+    except Exception:
+        db.rollback()
+        raise
     finally:
-        db.commit()
         db.close()

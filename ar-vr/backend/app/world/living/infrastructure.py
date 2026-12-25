@@ -228,11 +228,61 @@ def record_player_action(
     )
 
 
+
+def record_construction_materials(
+    db: Session,
+    *,
+    building_id: str,
+    materials: Dict[str, int],
+    user_id: str,
+) -> Dict[str, Any]:
+    """Record construction material consumption for a building project."""
+    total_material_value = 0
+    for material, quantity in materials.items():
+        if material not in CONSTRUCTION_MATERIALS:
+            raise LookupError(f"unknown construction material: {material}")
+        # Track material usage in world state
+        core.record_player_impact(
+            db, user_id=user_id, action_type="construction_material", target_id=building_id,
+            target_type="building", effect_on="infrastructure",
+            effect_description=f"used {quantity}x {material} for {building_id}",
+        )
+        # Material value scales with quantity
+        material_values = {"timber": 50, "steel": 150, "concrete": 100, "glass": 80, "brick": 60,
+                          "insulation": 70, "electrical": 120, "plumbing": 110}
+        total_material_value += int(material_values.get(material, 50)) * int(quantity or 0)
+    core.record_timeline(
+        db,
+        event_id=f"timeline:{building_id}:materials",
+        event_type="construction",
+        title=f"Construction materials used for {building_id}",
+        day_index=0,
+        actor_user_id=user_id,
+        metadata={"source": "construction", "building_id": building_id, "materials": materials},
+    )
+    db.flush()
+    return {"total_material_value": total_material_value, "materials_used": materials}
+
+
+def estimate_construction_cost(building_type: str, level: int = 1, materials: Optional[Dict[str, int]] = None) -> int:
+    """Estimate construction cost based on building type, level, and materials used."""
+    base_costs = {
+        "residential": 100, "commercial": 150, "civic": 200, "cultural": 180,
+        "recreational": 120, "mixed": 170,
+    }
+    base = base_costs.get(building_type, 100)
+    level_multiplier = 1.0 + (level - 1) * 0.3
+    if materials:
+        material_bonus = sum(materials.get(m, 0) * 10 for m in CONSTRUCTION_MATERIALS)
+        base += material_bonus
+    return int(base * level_multiplier)
+
 __all__ = [
+    "record_construction_materials",
+    "estimate_construction_cost",
     "cast_community_vote",
     "construct_public_building",
     "contribute_to_project",
     "create_community_project",
     "record_player_action",
     "tally_proposal",
-]

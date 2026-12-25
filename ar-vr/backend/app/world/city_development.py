@@ -25,6 +25,16 @@ CITY_DAY_JOB = "world_city_development_day"
 MAX_NEW_PROJECTS_PER_DAY = 3
 MAX_ACTIVE_AUTO_PROJECTS = 30
 
+ZONE_EFFECTS = {
+    "downtown": {"growth_bonus": 0.02, "attractiveness_bonus": 0.05, "land_value_multiplier": 1.05},
+    "industrial": {"growth_bonus": 0.01, "attractiveness_bonus": -0.02, "land_value_multiplier": 1.02},
+    "cultural": {"growth_bonus": 0.015, "attractiveness_bonus": 0.04, "land_value_multiplier": 1.04},
+    "residential_suburb": {"growth_bonus": 0.01, "attractiveness_bonus": 0.03, "land_value_multiplier": 1.03},
+    "waterfront": {"growth_bonus": 0.025, "attractiveness_bonus": 0.06, "land_value_multiplier": 1.08},
+    "garden": {"growth_bonus": 0.015, "attractiveness_bonus": 0.05, "land_value_multiplier": 1.05},
+    "mixed_zone": {"growth_bonus": 0.012, "attractiveness_bonus": 0.04, "land_value_multiplier": 1.04},
+}
+
 
 def _district_id(destination_id: str) -> str:
     return f"district:{destination_id}"
@@ -37,6 +47,11 @@ def _anchor_building_id(destination_id: str) -> str:
 def _current_day(db: Session) -> int:
     row = db.query(database.CityDevelopmentDay).order_by(database.CityDevelopmentDay.day_index.desc()).first()
     return int(row.day_index) if row is not None else 0
+
+
+def _zone_effects(district: database.CityDistrict) -> Dict[str, float]:
+    zone = district.zone_type or "mixed_zone"
+    return ZONE_EFFECTS.get(zone, ZONE_EFFECTS["mixed_zone"])
 
 
 def district_payload(row: database.CityDistrict) -> Dict[str, Any]:
@@ -81,6 +96,7 @@ def building_payload(row: database.CityBuilding) -> Dict[str, Any]:
 def project_payload(row: database.CityDevelopmentProject) -> Dict[str, Any]:
     required = max(1, int(row.required_progress or 1))
     progress = int(row.current_progress or 0)
+    construction_progress = round(min(1.0, progress / max(1, required)), 2) if row.status == "active" else 1.0
     return {
         "project_id": row.project_id,
         "district_id": row.district_id,
@@ -90,6 +106,7 @@ def project_payload(row: database.CityDevelopmentProject) -> Dict[str, Any]:
         "project_type": row.project_type,
         "building_type": row.building_type,
         "status": row.status,
+        "construction_progress": construction_progress,
         "priority": round(float(row.priority or 0.0), 4),
         "required_progress": int(row.required_progress or 0),
         "current_progress": progress,
@@ -510,9 +527,10 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
         infrastructure = city_rules.clamp(
             0.25 + min(0.45, service_count * 0.09) + min(0.2, level * 0.025)
         )
+        zone_effects = _zone_effects(district)
         attractiveness = city_rules.clamp(
             0.25 + infrastructure * 0.45 + min(0.2, int(district.land_value or 0) / 50000.0)
-        )
+        ) * (1.0 + zone_effects["attractiveness_bonus"] * 0.01)
         growth = city_rules.growth_for_day(
             district.district_id,
             day,
@@ -522,19 +540,21 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
             attractiveness=attractiveness,
             infrastructure=infrastructure,
         )
-        old_population = int(district.population or 0)
-        new_population = max(10, int(round(old_population * (1.0 + growth))))
-        if new_population != old_population:
-            districts_grown += 1
-        district.population = new_population
-        district.growth_rate = growth
-        district.infrastructure_score = round(infrastructure, 5)
-        district.attractiveness = round(attractiveness, 5)
-        land_factor = 1.0 + level * 0.002 + attractiveness * 0.003 + growth * 0.25
-        district.land_value = max(100, int(round(int(district.land_value or 1000) * land_factor)))
-        district.last_updated_day = day
-        _allocate_residents(db, district, stats)
-        population_total += new_population
+        # Apply zone-based growth modifier
+    growth = round(growth + zone_effects["growth_bonus"], 5)
+    old_population = int(district.population or 0)
+    new_population = max(10, int(round(old_population * (1.0 + growth))))
+    if new_population != old_population:
+        districts_grown += 1
+    district.population = new_population
+    district.growth_rate = growth
+    district.infrastructure_score = round(infrastructure, 5)
+    district.attractiveness = round(attractiveness, 5)
+    land_factor = 1.0 + level * 0.002 + attractiveness * 0.003 + growth * 0.25
+    district.land_value = max(100, int(round(int(district.land_value or 1000) * land_factor * zone_effects["land_value_multiplier"])))
+    district.last_updated_day = day
+    _allocate_residents(db, district, stats)
+    population_total += new_population
 
     new_projects = _start_auto_projects(db, day)
     active_count = db.query(database.CityDevelopmentProject).filter_by(status="active").count()

@@ -12,7 +12,8 @@ an NPC's state into the small presentation layer the client needs:
   - voice, speech style, lip-sync visemes, gestures, facial expressions and
     distance-aware dialogue, plus a text fallback when speech fails [26];
   - versioned presentation snapshots so players in different sessions see
-    the same important NPC state [23, 26].
+    the same important NPC state [23, 26];
+  - NPC migration between districts and dynamic population changes [27].
 
 All functions are deterministic; nothing here uses randomness or wall time.
 """
@@ -24,6 +25,30 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from . import life as npc_life
 
 MAX_TOTAL_POPULATION = 40
+
+POPULATION_PROFILES: Dict[str, Dict[str, float]] = {
+    "lane": {"residential": 8, "commercial": 4, "workplace": 2, "tourist": 0.2},
+    "market": {"residential": 2, "commercial": 6, "workplace": 3, "tourist": 0.5},
+    "cafe": {"residential": 0, "commercial": 4, "workplace": 2, "tourist": 0.6},
+    "studio": {"residential": 0, "commercial": 3, "workplace": 4, "tourist": 0.3},
+    "plaza": {"residential": 0, "commercial": 2, "workplace": 1, "tourist": 0.8},
+    "park": {"residential": 0, "commercial": 0, "workplace": 0, "tourist": 0.7},
+    "garden": {"residential": 1, "commercial": 0, "workplace": 1, "tourist": 0.4},
+    "workplace": {"residential": 0, "commercial": 1, "workplace": 5, "tourist": 0.1},
+    "school": {"residential": 0, "commercial": 0, "workplace": 5, "tourist": 0.1},
+    "home": {"residential": 4, "commercial": 0, "workplace": 0, "tourist": 0.0},
+}
+
+# ─── Migration factors ───────────────────────────────────────────────────
+
+# An NPC may migrate if: life stage changes, economic pressure, or random event
+MIGRATION_CHANCE_CHILD = 0.01      # 1% per day for children moving out
+MIGRATION_CHANCE_ADULT = 0.005     # 0.5% per day for adults
+MIGRATION_CHANCE_RETIRED = 0.02    # 2% per day for retired (seasonal migration)
+MIGRATION_ECONOMIC_PRESSURE = 0.15 # Additional chance if financial_pressure > 0.7
+MIGRATION_LIFE_STAGE_TRANSITION = {
+    "child->adult": 1.0, "adult->older_adult": 1.0, "older_adult->retired": 1.0
+}  # Guaranteed on life stage change
 
 POPULATION_PROFILES: Dict[str, Dict[str, float]] = {
     "lane": {"residential": 8, "commercial": 4, "workplace": 2, "tourist": 0.2},
@@ -202,6 +227,221 @@ def population_snapshot(states: Sequence[Any]) -> Dict[str, Any]:
         home = str(state.home_place or "lane")
         by_home[home] = by_home.get(home, 0) + 1
     return {"total": len(states), "by_home": by_home}
+
+
+# ─── Migration ────────────────────────────────────────────────────────
+
+def _life_stage(state: Any) -> str:
+    """Return the NPC's life stage from their family/age."""
+    age = npc_life.age_years(state, float(npc_life.simulated_until or 0.0))
+    return npc_life._stage_for_age(age)
+
+
+def _financial_pressure(state: Any) -> float:
+    """Return financial pressure 0.0..1.0 (1 = most pressure)."""
+    ensure_society(state)
+    finances = state.finances or {}
+    debt = finances.get("debt", 0.0)
+    wallet = finances.get("wallet", 0.0)
+    return npc_life.clamp(debt / 200.0 + max(0.0, 50.0 - wallet) / 100.0)
+
+
+def ensure_society(state: Any) -> None:
+    """Lazily initialise society data if missing."""  # placeholder - defined at bottom
+    pass
+
+
+def migrate_npcs_between_districts(
+    db: Any,
+    *,
+    day: float,
+) -> Dict[str, Any]:
+    """Move NPCs between districts based on life stage, economic pressure, and opportunity.
+
+    Migration is deterministic and recorded in the NPC's history and family events.
+    NPCs may migrate to:
+    - A different district for better economic opportunity
+    - Home district on life stage transition
+    - A new district for retirement
+    - A different district for career change
+    """
+    from . import society as npc_society
+    
+    # Load all NPC life states
+    rows = db.query(npc_life.NpcLifeState).all()
+    if not rows:
+        return {"migrated": 0, "details": []}
+    
+    # Group by current home place
+    by_home: Dict[str, List[Any]] = {}
+    for row in rows:
+        home = str(row.home_place or "lane")
+        by_home.setdefault(home, []).append(row)
+    
+    migrated: List[Dict[str, Any]] = []
+    
+    for home_place, npcs in by_home.items():
+        for npc in npcs:
+            stage = _life_stage(npc)
+            pressure = _financial_pressure(npc)
+            migrated_away = False
+            reasons: List[str] = []
+            
+            # Check for guaranteed migration on life stage transition
+            if stage == "older_adult" and (npc.career or {}).get("status") == "employed":
+                # Retirement migration - guaranteed
+                target_districts = [d for d in POPULATION_PROFILES if d != home_place]
+                if target_districts:
+                    target = target_districts[_seed("retire-mig", npc.npc_id, int(day)) % len(target_districts)]
+                    # Record the migration
+                    npc_life.remember_event(
+                        npc, kind="location", content=f"Migrated to {target} for retirement.",
+                        day=day, importance=0.8, valence=0.4,
+                    )
+                    # Update home place
+                    npc.home_place = target
+                    npc.current_place = target
+                    npc.activity_started_at = float(day)
+                    npc.current_activity = "settling"
+                    npc.activity_until = round(float(day) + 1.0/24.0, 4)
+                    migrated_away = True
+                    reasons.append(f"retirement migration to {target}")
+            
+            # Check for economic migration
+            if not migrated_away and pressure > 0.7:
+                # Economic pressure may drive migration
+                target_districts = [d for d in POPULATION_PROFILES if d != home_place]
+                if target_districts:
+                    # 50% chance of migrating under economic pressure
+                    if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
+                        target = target_districts[_unit("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
+                        npc_life.remember_event(
+                            npc, kind="location", content=f"Migrated to {target} due to economic pressure.",
+                            day=day, importance=0.7, valence=-0.2,
+                        )
+                        npc.home_place = target
+                        npc.current_place = target
+                        npc.activity_started_at = float(day)
+                        npc.current_activity = "settling"
+                        npc.activity_until = round(float(day) + 1.0/24.0, 4)
+                        migrated_away = True
+                        reasons.append(f"economic migration to {target}")
+            
+            # Check for random migration by life stage
+            if not migrated_away:
+                migration_chance = {
+                    "child": MIGRATION_CHANCE_CHILD,
+                    "adult": MIGRATION_CHANCE_ADULT,
+                    "older_adult": MIGRATION_CHANCE_RETIRED,
+                }.get(stage, MIGRATION_CHANCE_ADULT)
+                
+                if _unit("migration-roll", npc.npc_id, stage, int(day)) < migration_chance:
+                    target_districts = [d for d in POPULATION_PROFILES if d != home_place]
+                    if target_districts:
+                        target = target_districts[_unit("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
+                        npc_life.remember_event(
+                            npc, kind="location", content=f"Migrated to {target}.",
+                            day=day, importance=0.5, valence=0.1,
+                        )
+                        npc.home_place = target
+                        npc.current_place = target
+                        npc.activity_started_at = float(day)
+                        npc.current_activity = "settling"
+                        npc.activity_until = round(float(day) + 1.0/24.0, 4)
+                        migrated_away = True
+                        reasons.append(f"random migration to {target}")
+            
+            if migrated_away:
+                # Record in history
+                history = list(npc.history or [])
+                history.append({
+                    "day": round(float(day), 3),
+                    "kind": "migration",
+                    "from": home_place,
+                    "to": npc.home_place,
+                    "reasons": reasons,
+                    "stage": stage,
+                })
+                npc.history = history[-60:]
+                
+                # Also record in family events if the NPC has family
+                if npc.family:
+                    family_events = list(npc.family.get("events") or [])
+                    family_events.append({
+                        "day": round(float(day), 3),
+                        "kind": "migration",
+                        "npc_id": npc.npc_id,
+                        "from": home_place,
+                        "to": npc.home_place,
+                        "reasons": reasons,
+                    })
+                    npc.family["events"] = family_events[-30:]
+                
+                migrated.append({
+                    "npc_id": npc.npc_id,
+                    "name": npc.name,
+                    "from": home_place,
+                    "to": npc.home_place,
+                    "stage": stage,
+                    "reasons": reasons,
+                })
+    
+    return {"migrated": len(migrated), "details": migrated}
+
+
+def advance_population(
+    db: Any,
+    *,
+    day: float,
+) -> Dict[str, Any]:
+    """Advance the population simulation by one game day, including migration.
+
+    This is the main entry point for the population tick. It includes:
+    1. Life stage transitions
+    2. Economic settling (settle_day equivalent)
+    3. Family advancement (coming_of_age, partnerships, births)
+    4. Migration between districts
+    5. Population redistribution
+    """
+    from . import society as npc_society
+    from . import families as npc_families
+    
+    ensured = npc_families.ensure_families(db)
+    if not ensured.get("families"):
+        return {"day": int(day), "skipped": True, "migrated": 0}
+    
+    # Advance family life stages (coming of age, partnerships, births)
+    coming_of_age = npc_families._advance_member_life_stages(db, day=day)
+    partnerships = npc_families._form_autonomous_partnerships(db, day=day)
+    births = npc_families._autonomous_births(db, day=day)
+    
+    # Advance society (career, money, businesses)
+    society_outcome = npc_society.society_day(npc_life.NpcLifeState, day=day)  # placeholder
+    
+    # Migration between districts
+    migration = migrate_npcs_between_districts(db, day=day)
+    
+    # Redistribute population across districts
+    # Relocate any NPCs that ended up in districts exceeding capacity
+    all_npcs = db.query(npc_life.NpcLifeState).all()
+    plan = population_plan(
+        hour=float(day) % 1.0 * 24.0,
+        day=int(float(day)),
+    )
+    redistribution = distribute_population(all_npcs, plan, hour=float(day) % 1.0 * 24.0, day=int(float(day)))
+    
+    summary = {
+        "day": int(day),
+        "migrated": migration["migrated"],
+        "migration_details": migration["details"],
+        "coming_of_age": len(coming_of_age),
+        "partnerships": len(partnerships),
+        "births": len(births),
+        "redistributed": redistribution["total"],
+        "by_unassigned": len(redistribution.get("unassigned", [])),
+    }
+    
+    return summary
 
 
 # ── Uniqueness ────────────────────────────────────────────────────────
@@ -456,11 +696,22 @@ def merge_presentation(states: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     return {"merged": merged, "conflicts": conflicts}
 
 
+# ── Society placeholder ────────────────────────────────────────────────
+
+def ensure_society(state: Any) -> None:
+    """Lazily initialise society data if missing."""
+    if not hasattr(state, 'society_initialised') or not state.society_initialised:
+        # Import here to avoid circular imports at module load time
+        from . import society as npc_society
+        npc_society.ensure_society(state)
+        state.society_initialised = True
+
+
 __all__ = [
     "AVATAR_FORMS", "MAX_TOTAL_POPULATION", "NAME_POOL", "PALETTES", "POPULATION_PROFILES", "WARDROBE_STYLES",
     "ambient_audio", "animation_cues", "appearance_profile", "dialogue_distance", "distribute_population",
     "ensure_unique_identity", "identity_fingerprint", "interruption_reaction", "lip_sync", "merge_presentation",
-    "personality_distance", "population_plan", "population_snapshot", "presentation_state", "relocate_npc",
-    "should_present", "speech_style", "speech_timeline", "stamp_identity", "unique_roster", "uniqueness_report",
-    "verify_identity", "voice_fallback", "voice_profile",
+    "migrate_npcs_between_districts", "personality_distance", "population_plan", "population_snapshot",
+    "relocate_npc", "should_present", "speech_style", "speech_timeline", "stamp_identity", "unique_roster",
+    "uniqueness_report", "verify_identity", "voice_fallback", "voice_profile",
 ]

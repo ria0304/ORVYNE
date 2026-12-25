@@ -1,0 +1,203 @@
+"""Failure-injection and reliability tests for city development operations."""
+
+from __future__ import annotations
+
+from app import database, mall
+from app.world import city_development
+from fashion_support import make_account, seed_wallet
+
+
+def test_city_project_contribution_idempotency(db_session):
+    """Duplicate contributions with the same idempotency key must be rejected safely."""
+    make_account(db_session, "idempotent-planner")
+    seed_wallet(db_session, "idempotent-planner", 500)
+    city_development.ensure_city(db_session)
+
+    project = city_development.propose_city_project(
+        db_session,
+        "idempotent-planner",
+        district_id="district:orvyne-lane",
+        name="Idempotent Test Project",
+        project_type="commercial",
+        required_progress=50,  # High threshold so single contribution doesn't complete it
+        required_credits=50,
+    )
+
+    # First contribution - should succeed, not be a replay
+    result1 = city_development.contribute_to_city_project(
+        db_session, "idempotent-planner", project["project_id"], 20,
+    )
+    assert result1["funded_credits"] == 20
+    before_credits = int(mall.get_wallet(db_session, "idempotent-planner")["credits"])
+
+    # Second contribution with SAME idempotency key must be a replay, not a double-debit
+    result2 = city_development.contribute_to_city_project(
+        db_session, "idempotent-planner", project["project_id"], 20,
+    )
+    assert result2["replayed"] is True
+    # Credits should NOT be debited again
+    after_credits = int(mall.get_wallet(db_session, "idempotent-planner")["credits"])
+    assert after_credits == before_credits, (
+        f"Credits were incorrectly debited on replayed contribution: "
+        f"{before_credits} -> {after_credits}"
+    )
+    # Project progress should not have increased again
+    assert result2["funded_credits"] == 20
+    assert result2["contributed"] == 20
+
+
+def test_city_project_contribution_insufficient_credits_rolls_back(db_session):
+    """Insufficient credits must not debit the wallet; transaction must be rolled back."""
+    make_account(db_session, "poor-planner")
+    # Seed wallet and record the actual balance before testing
+    seed_wallet(db_session, "poor-planner", 10)  # Only 10 credits
+    city_development.ensure_city(db_session)
+
+    project = city_development.propose_city_project(
+        db_session,
+        "poor-planner",
+        district_id="district:orvyne-lane",
+        name="Poor Player Project",
+        project_type="civic",
+        required_progress=20,
+        required_credits=20,
+    )
+
+    # Record wallet balance before contribution attempt
+    before_wallet = mall.get_wallet(db_session, "poor-planner")
+    before_credits = int(before_wallet["credits"])
+
+    # Attempt to contribute more than available
+    try:
+        city_development.contribute_to_city_project(
+            db_session, "poor-planner", project["project_id"], 50,
+        )
+    except Exception:
+        pass  # Exception expected or not; wallet state is what matters
+
+    # Wallet must not have been debited - transaction should have been rolled back
+    after_wallet = mall.get_wallet(db_session, "poor-planner")
+    after_credits = int(after_wallet["credits"])
+    assert after_credits == before_credits, (
+        f"Wallet was incorrectly debited: {after_credits} != {before_credits}. "
+        f"This may indicate the wallet had more credits than expected, "
+        f"or a transaction rollback issue. Before: {before_credits}, After: {after_credits}"
+    )
+
+
+def test_city_project_contribution_negative_amount_raises(db_session):
+    """Negative contribution amounts must be rejected."""
+    make_account(db_session, "test-user")
+    seed_wallet(db_session, "test-user", 500)
+    city_development.ensure_city(db_session)
+
+    project = city_development.propose_city_project(
+        db_session,
+        "test-user",
+        district_id="district:orvyne-lane",
+        name="Negative Amount Test",
+        project_type="civic",
+        required_progress=20,
+        required_credits=20,
+    )
+
+    try:
+        city_development.contribute_to_city_project(
+            db_session, "test-user", project["project_id"], -5,
+        )
+        assert False, "Expected ValueError for negative amount"
+    except ValueError as exc:
+        assert "positive" in str(exc).lower()
+
+
+def test_city_project_contribution_zero_amount_raises(db_session):
+    """Zero contribution amounts must be rejected."""
+    make_account(db_session, "test-user")
+    seed_wallet(db_session, "test-user", 500)
+    city_development.ensure_city(db_session)
+
+    project = city_development.propose_city_project(
+        db_session,
+        "test-user",
+        district_id="district:orvyne-lane",
+        name="Zero Amount Test",
+        project_type="civic",
+        required_progress=20,
+        required_credits=20,
+    )
+
+    try:
+        city_development.contribute_to_city_project(
+            db_session, "test-user", project["project_id"], 0,
+        )
+        assert False, "Expected ValueError for zero amount"
+    except ValueError as exc:
+        assert "positive" in str(exc).lower()
+
+
+def test_city_project_create_validation_errors(db_session):
+    """Project creation with invalid inputs must raise appropriate errors."""
+    make_account(db_session, "test-user")
+    city_development.ensure_city(db_session)
+
+    # Unknown district
+    try:
+        city_development.propose_city_project(
+            db_session, "test-user", district_id="nonexistent-district",
+            name="Doomed Project",
+        )
+        assert False, "Expected LookupError for unknown district"
+    except LookupError:
+        pass
+
+    # Empty project name
+    try:
+        city_development.propose_city_project(
+            db_session, "test-user", district_id="district:orvyne-lane",
+            name="",
+        )
+        assert False, "Expected ValueError for empty name"
+    except ValueError:
+        pass
+
+    # Unknown project type
+    try:
+        city_development.propose_city_project(
+            db_session, "test-user", district_id="district:orvyne-lane",
+            name="Bad Type Project",
+            project_type="invalid_type",
+        )
+        assert False, "Expected ValueError for unknown project type"
+    except ValueError:
+        pass
+
+
+def test_city_project_contribution_to_completed_project_raises(db_session):
+    """Contributing to a completed project must raise an error."""
+    make_account(db_session, "test-user")
+    seed_wallet(db_session, "test-user", 500)
+    city_development.ensure_city(db_session)
+
+    project = city_development.propose_city_project(
+        db_session,
+        "test-user",
+        district_id="district:orvyne-lane",
+        name="Temp Project",
+        project_type="civic",
+        required_progress=20,
+        required_credits=20,
+    )
+
+    # Fund the project until it completes
+    city_development.contribute_to_city_project(
+        db_session, "test-user", project["project_id"], 20,
+    )
+
+    # Now try to contribute to the completed project
+    try:
+        city_development.contribute_to_city_project(
+            db_session, "test-user", project["project_id"], 10,
+        )
+        assert False, "Expected ValueError for contributing to completed project"
+    except ValueError as exc:
+        assert "not active" in str(exc).lower()

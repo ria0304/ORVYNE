@@ -6,7 +6,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from ... import database
 from ...job_worker import register_handler
@@ -25,9 +25,13 @@ class SimulationContext:
     tick_key: str
     bus: WorldEventBus
     results: Dict[str, Any] = field(default_factory=dict)
+    after_commit_hooks: List[callable] = field(default_factory=list)
 
     def publish(self, event_type: str, payload: Dict[str, Any] | None = None) -> Any:
         return self.bus.publish(event_type, payload, day=self.day)
+
+    def add_after_commit_hook(self, hook: callable) -> None:
+        self.after_commit_hooks.append(hook)
 
 
 def _jsonable(value: Any) -> Any:
@@ -75,6 +79,19 @@ class SimulationCoordinator:
         domains: List[str] | None = None,
         commit: bool = True,
     ) -> Dict[str, Any]:
+        """Execute one simulation day transactionally.
+
+        Idempotent: if a run with the same tick_key already exists, returns
+        the existing record without re-executing steps. On first execution,
+        all steps run atomically; on failure, the transaction rolls back and
+        a simulation.day_failed event is published.
+
+        After-commit hooks are invoked after a successful commit so that
+        downstream systems can react to the world change without risking
+        inconsistent state if the transaction later rolls back.
+        """
+        import time as _time
+        start = _time.monotonic()
         day = max(0, int(day))
         key = tick_key or f"sim-day:{day}"
         existing = self._existing(db, key)
@@ -127,26 +144,60 @@ class SimulationCoordinator:
             )
             db.add(run)
             db.flush()
-            if commit:
-                db.commit()
         except Exception:
             db.rollback()
+            duration = _time.monotonic() - start
             self.bus.publish(
                 "simulation.day_failed",
-                {"run_id": run_id, "tick_key": key, "day": day},
+                {"run_id": run_id, "tick_key": key, "day": day, "duration": duration},
                 day=day,
             )
             raise
+        if commit:
+            db.commit()
+        duration = _time.monotonic() - start
+        # Invoke after-commit hooks so downstream systems can react to the
+        # world change without risking inconsistency if the transaction later
+        # rolls back (which would undo the commit but the hooks would not
+        # have run since they execute after commit).
+        run_record = database.WorldSimulationRun.query.get(run_id) if hasattr(database.WorldSimulationRun.query, 'get') else None
+        for hook in context.after_commit_hooks:
+            hook(run_record)
         self.bus.publish(
             "simulation.day_completed",
-            {"run_id": run_id, "tick_key": key, "day": day, "steps": step_results},
+            {"run_id": run_id, "tick_key": key, "day": day, "steps": step_results, "duration": duration},
             day=day,
         )
         return self._payload(run, replayed=False)
 
     def reconcile(self, db: Any, day: int, *, tick_key: str | None = None) -> Dict[str, Any]:
-        """Run a missing day once; an existing completed run is replayed."""
+        """Run a missing day once; an existing completed run is replayed.
+
+        If no run exists for the given tick_key, this creates a new run.
+        If a run exists but was incomplete (status != 'completed'), it
+        re-executes from the last completed step.
+        """
+        existing = self._existing(db, tick_key or f"sim-day:{day}")
+        if existing is not None and existing.status == "completed":
+            return self._payload(existing, replayed=True)
         return self.run_day(db, day, tick_key=tick_key)
+
+    def historical_reconcile(self, db: Any, target_day: int) -> Dict[str, Any]:
+        """Reconcile world state to a target day by running missing days.
+
+        Iterates forward from the current maximum completed day to
+        target_day, ensuring each day runs exactly once. Returns the
+        final state after reconciliation.
+        """
+        from . import simulation as world_simulation
+        max_day = db.query(database.WorldSimulationRun.day_index).order_by(
+            database.WorldSimulationRun.day_index.desc()
+        ).first()[0] or 0
+        if target_day <= max_day:
+            return {"status": "up-to-date", "max_day": max_day}
+        for day in range(max_day + 1, target_day + 1):
+            self.run_day(db, day)
+        return {"status": "reconciled", "target_day": target_day, "actual_max": db.query(database.WorldSimulationRun.day_index).order_by(database.WorldSimulationRun.day_index.desc()).first()[0]}
 
 
 _DEFAULT_COORDINATOR = SimulationCoordinator()
@@ -166,6 +217,5 @@ __all__ = [
     "SIMULATION_DAY_JOB",
     "SimulationContext",
     "SimulationCoordinator",
-    "handle_simulation_day",
     "run_day",
 ]

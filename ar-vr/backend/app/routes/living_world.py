@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException
 from pydantic import BaseModel
 
 from .. import database, permissions
@@ -422,6 +422,16 @@ def living_properties_list(auth_user_id: str = Depends(get_current_user)) -> Dic
         db.close()
 
 
+@router.get("/api/world/living/land-parcels", tags=["world"])
+def living_land_parcels_list(auth_user_id: str = Depends(get_current_user), location_type: str = Query(default=None)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"parcels": living_world.economy.list_land_parcels(db, user_id=auth_user_id, location_type=location_type)}
+    finally:
+        db.commit()
+        db.close()
+
+
 @router.post("/api/world/living/properties/{property_id}/acquire", tags=["world"])
 def living_property_acquire(property_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -433,6 +443,174 @@ def living_property_acquire(property_id: str, auth_user_id: str = Depends(get_cu
         raise _payload_from(exc) from exc
     finally:
         db.commit()
+        db.close()
+
+
+@router.post("/api/world/living/land", tags=["world"])
+def living_land_create(
+    auth_user_id: str = Depends(get_current_user),
+    location_type: str = Query(...),
+    description: str = Query(default=""),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        from . import economy as econ_mod
+        import uuid
+        property_id = f"land:{uuid.uuid4().hex[:12]}"
+        # Check if user already has land of this type
+        existing = db.query(database.PropertyValue).filter_by(
+            user_id=auth_user_id, location_type=location_type
+        ).first()
+        if existing is not None:
+            raise LookupError(f"user already has {location_type} land")
+        # Seed initial value based on location type
+        base_values = {
+            "residential": 5000, "commercial": 8000, "industrial": 3000,
+            "cultural": 6000, "recreational": 4000, "agricultural": 2000, "mixed": 7000,
+        }
+        row = database.PropertyValue(
+            property_id=property_id,
+            user_id=auth_user_id,
+            location_type=location_type,
+            current_value=base_values.get(location_type, 5000),
+            market_demand=0.5,
+        )
+        db.add(row)
+        db.flush()
+        core.record_player_impact(
+            db, user_id=user_id, action_type="land_acquire", target_id=property_id,
+            target_type="land", effect_on="economy",
+            effect_description=f"created {location_type} land parcel",
+        )
+        core.record_timeline(
+            db,
+            event_id=f"timeline:{property_id}",
+            event_type="player",
+            title=f"Land acquired: {property_id}",
+            day_index=0,
+            actor_user_id=user_id,
+            metadata={"source": "property", "property_id": property_id, "location_type": location_type},
+        )
+        db.flush()
+        return {"property_id": property_id, "location_type": location_type, "initial_value": row.current_value, "message": f"Created {location_type} land parcel"}
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/api/world/living/properties/{property_id}/release", tags=["world"])
+def living_land_release(property_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.PropertyValue).filter_by(property_id=property_id).first()
+        if row is None:
+            raise LookupError(f"unknown property: {property_id}")
+        if row.user_id != auth_user_id:
+            raise LookupError(f"property not owned by {auth_user_id}")
+        # Return to market - reset owner, keep history and value
+        row.user_id = None
+        row.last_sold = None
+        core.record_player_impact(
+            db, user_id=auth_user_id, action_type="land_release", target_id=property_id,
+            target_type="land", effect_on="economy",
+            effect_description=f"released land parcel {property_id} back to market",
+        )
+        core.record_timeline(
+            db,
+            event_id=f"timeline:{property_id}_release",
+            event_type="player",
+            title=f"Land released: {property_id}",
+            day_index=0,
+            actor_user_id=auth_user_id,
+            metadata={"source": "property", "property_id": property_id},
+        )
+        db.flush()
+        return {"property_id": property_id, "message": f"Released {property_id} back to market"}
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/api/world/living/properties/{property_id}/transfer", tags=["world"])
+def living_land_transfer(
+    property_id: str,
+    target_user_id: str = Query(...),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.PropertyValue).filter_by(property_id=property_id).first()
+        if row is None:
+            raise LookupError(f"unknown property: {property_id}")
+        if row.user_id != auth_user_id:
+            raise LookupError(f"property not owned by {auth_user_id}")
+        # Check target user can acquire
+        target_row = db.query(database.PropertyValue).filter_by(user_id=target_user_id, location_type=row.location_type).first()
+        if target_row is not None and target_row.user_id == target_user_id:
+            raise LookupError(f"target user already has {row.location_type} land")
+        # Apply credit delta to seller
+        price = int(row.current_value or 0)
+        mall.apply_credit_delta(
+            db, auth_user_id, amount=-price, kind="land_transfer",
+            description=f"Transferred property {property_id}",
+            idempotency_key=f"land_transfer:{property_id}:{auth_user_id}",
+            commit=False,
+        )
+        # Apply credit delta to buyer
+        mall.apply_credit_delta(
+            db, target_user_id, amount=price, kind="land_transfer",
+            description=f"Purchased property {property_id} from {auth_user_id}",
+            idempotency_key=f"land_transfer:{property_id}:{target_user_id}",
+            commit=False,
+        )
+        # Transfer ownership
+        row.user_id = target_user_id
+        row.last_sold = datetime.now()
+        history = row.sale_history if isinstance(row.sale_history, list) else []
+        history.append({"price": int(price or 0), "buyer": target_user_id, "sold_at": datetime.now().isoformat(), "from": auth_user_id})
+        row.sale_history = history
+        row.market_demand = min(1.0, float(row.market_demand or 0.0) + 0.1)
+        core.record_player_impact(
+            db, user_id=auth_user_id, action_type="land_transfer", target_id=property_id,
+            target_type="land", effect_on="economy",
+            effect_description=f"transferred property {property_id} to {target_user_id}",
+        )
+        core.record_player_impact(
+            db, user_id=target_user_id, action_type="land_transfer", target_id=property_id,
+            target_type="land", effect_on="economy",
+            effect_description=f"acquired property {property_id} from {auth_user_id}",
+        )
+        core.record_timeline(
+            db,
+            event_id=f"timeline:{property_id}_transfer",
+            event_type="player",
+            title=f"Land transferred: {property_id}",
+            day_index=0,
+            actor_user_id=auth_user_id,
+            metadata={"source": "property", "property_id": property_id, "from": auth_user_id, "to": target_user_id},
+        )
+        db.flush()
+        return {
+            "property_id": property_id,
+            "from": auth_user_id,
+            "to": target_user_id,
+            "price": price,
+            "message": f"Transferred {property_id} from {auth_user_id} to {target_user_id}",
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
         db.close()
 
 

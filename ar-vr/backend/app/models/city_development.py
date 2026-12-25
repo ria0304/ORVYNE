@@ -16,6 +16,7 @@ class CityDistrict(Base):
     destination_id = Column(String(120), nullable=False, unique=True, index=True)
     name = Column(String(120), nullable=False)
     district_type = Column(String(32), nullable=False, default="mixed")
+    zone_type = Column(String(32), nullable=True, default=None)  # e.g., "downtown", "industrial", "cultural", "residential_suburb"
     population = Column(Integer, nullable=False, default=0)
     development_level = Column(Integer, nullable=False, default=1)
     land_value = Column(Integer, nullable=False, default=1000)

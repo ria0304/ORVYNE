@@ -79,6 +79,8 @@ def list_business_finances(db: Session) -> List[Dict[str, Any]]:
     ]
 
 
+LAND_PARCEL_TYPES = ("residential", "commercial", "industrial", "cultural", "recreational", "agricultural", "mixed")
+
 def list_properties(db: Session, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     query = db.query(database.PropertyValue)
     if user_id is not None:
@@ -93,6 +95,27 @@ def list_properties(db: Session, user_id: Optional[str] = None) -> List[Dict[str
         }
         for row in query.all()
     ]
+
+
+def list_land_parcels(db: Session, user_id: Optional[str] = None, location_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    query = db.query(database.PropertyValue)
+    if user_id is not None:
+        query = query.filter_by(user_id=user_id)
+    if location_type is not None:
+        query = query.filter_by(location_type=location_type)
+    # Filter to only land parcels (location_type starting with "land-" or specific land types)
+    result = []
+    for row in query.all():
+        lt = row.location_type or ""
+        if lt.startswith("land-") or lt in LAND_PARCEL_TYPES:
+            result.append({
+                "property_id": row.property_id,
+                "owner_user_id": row.user_id,
+                "location_type": row.location_type,
+                "current_value": int(row.current_value or 0),
+                "market_demand": float(row.market_demand or 0.0),
+            })
+    return result
 
 
 def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, Any]:

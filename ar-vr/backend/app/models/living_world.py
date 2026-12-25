@@ -506,7 +506,7 @@ class PropertyValue(Base):
     id = Column(Integer, primary_key=True, index=True)
     property_id = Column(String(128), nullable=False, index=True)
     user_id = Column(String(255), nullable=True, index=True)
-    location_type = Column(String(32), nullable=False)  # home|commercial|residential|land
+    location_type = Column(String(32), nullable=False)  # home|commercial|residential|land|park|industrial|cultural|waterfront|garden|mixed
     current_value = Column(Integer, nullable=False, default=5000)
     market_demand = Column(Float, nullable=False, default=0.5)
     last_sold = Column(DateTime, nullable=True)
@@ -597,6 +597,7 @@ class WorldSimulationRun(Base):
     run_id = Column(String(64), nullable=False, unique=True, index=True)
     tick_key = Column(String(128), nullable=False, unique=True, index=True)
     day_index = Column(Integer, nullable=False, default=0, index=True)
+    version = Column(Integer, nullable=False, default=1, index=True)
     status = Column(String(16), nullable=False, default="completed")
     steps = Column(JSON, nullable=False, default=list)
     result = Column(JSON, nullable=False, default=dict)

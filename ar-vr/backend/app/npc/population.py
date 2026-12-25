@@ -264,6 +264,23 @@ def _financial_pressure(state: Any) -> float:
     pass
 
 
+def sync_district_population_counts(db: Any) -> Dict[str, Any]:
+    """Recompute district population counts from NPC home places."""
+    rows = db.query(database.NPCState).all()
+    counts: Dict[str, int] = {}
+    for npc in rows:
+        home = str(getattr(npc, "home_place", "") or "lane")
+        counts[home] = counts.get(home, 0) + 1
+    updated = 0
+    districts = db.query(database.CityDistrict).all()
+    for district in districts:
+        desired = int(counts.get(str(district.district_id), 0))
+        if int(district.population or 0) != desired:
+            district.population = desired
+            updated += 1
+    return {"updated": updated, "counts": counts, "total": len(rows)}
+
+
 def migrate_npcs_between_districts(
     db: Any,
     *,
@@ -272,17 +289,19 @@ def migrate_npcs_between_districts(
     """Move NPCs between districts based on life stage, economic pressure, and opportunity.
 
     Migration is deterministic and recorded in the NPC's history and family events.
-    NPCs may migrate to:
-    - A different district for better economic opportunity
-    - Home district on life stage transition
-    - A new district for retirement
-    - A different district for career change
     """
-    
-    # Load all NPC life states
-    rows = db.query(npc_life.NpcLifeState).all()
+    day_index = int(day)
+    marker = db.query(database.NpcMigrationDay).filter_by(day_index=day_index).first() if hasattr(database, "NpcMigrationDay") else None
+    if marker is not None:
+        return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
+
+    rows = db.query(database.NPCState).all()
     if not rows:
-        return {"migrated": 0, "details": []}
+        summary = {"migrated": 0, "details": []}
+        if hasattr(database, "NpcMigrationDay"):
+            db.add(database.NpcMigrationDay(day_index=day_index, summary=summary))
+            db.flush()
+        return summary
     
     # Group by current home place
     by_home: Dict[str, List[Any]] = {}
@@ -406,7 +425,16 @@ def migrate_npcs_between_districts(
                     "reasons": reasons,
                 })
     
-    return {"migrated": len(migrated), "details": migrated}
+    summary = {"migrated": len(migrated), "details": migrated}
+    if hasattr(database, "NpcMigrationDay"):
+        db.add(database.NpcMigrationDay(day_index=day_index, summary=summary))
+    # Keep district population counts in sync after migration.
+    try:
+        sync_district_population_counts(db)
+    except Exception:  # noqa: BLE001,S110
+        pass
+    db.flush()
+    return summary
 
 
 def _social_drift(states: Sequence[Any], day: float) -> int:
@@ -447,54 +475,56 @@ def advance_population(
     5. Population redistribution
     6. Social relationship drift
     """
+    from . import advanced_ai as npc_advanced_ai
     from . import families as npc_families
     from . import society as npc_society
-    
-    ensured = npc_families.ensure_families(db)
-    if not ensured.get("families"):
+
+    # Family progression is idempotent per day (uses NpcFamilyDay marker).
+    family_summary = npc_families.advance_families(db, int(day))
+    if not family_summary.get("families") and not family_summary.get("replayed"):
         return {"day": int(day), "skipped": True, "migrated": 0}
-    
-    # Advance family life stages (coming of age, partnerships, births)
-    coming_of_age = npc_families._advance_member_life_stages(db, day=day)
-    partnerships = npc_families._form_autonomous_partnerships(db, day=day)
-    births = npc_families._autonomous_births(db, day=day)
-    
-    # Advance society (career, money, businesses) per living NPC state
+
+    # Advance society (career, money, businesses) + cognition per living NPC state.
+    # society_day() is internally idempotent by last_society_day.
     all_npcs = list(db.query(database.NPCState).all())
     society_updates = 0
+    mind_updates = 0
     for state in all_npcs:
         try:
             npc_society.ensure_society(state)
             npc_society.society_day(state, float(day))
+            npc_advanced_ai.advance_npc_mind(state, day=float(day))
             society_updates += 1
+            mind_updates += 1
         except Exception:  # noqa: BLE001,S112
             continue
+    try:
+        social_plans = npc_advanced_ai.plan_social_interactions(all_npcs, day=float(day))
+    except Exception:  # noqa: BLE001
+        social_plans = []
 
-    # Migration between districts
     migration = migrate_npcs_between_districts(db, day=day)
-    
-    # Redistribute population across districts
-    # Relocate any NPCs that ended up in districts exceeding capacity
     social_updates = _social_drift(all_npcs, float(day))
-    plan = population_plan(
-        hour=float(day) % 1.0 * 24.0,
-        day=int(float(day)),
-    )
+    plan = population_plan(hour=float(day) % 1.0 * 24.0, day=int(float(day)))
     redistribution = distribute_population(all_npcs, plan, hour=float(day) % 1.0 * 24.0, day=int(float(day)))
-    
+    sync = sync_district_population_counts(db)
+
     summary = {
         "day": int(day),
         "migrated": migration["migrated"],
         "migration_details": migration["details"],
-        "coming_of_age": len(coming_of_age),
-        "partnerships": len(partnerships),
-        "births": len(births),
+        "coming_of_age": len(family_summary.get("coming_of_age") or []),
+        "partnerships": len(family_summary.get("partnerships") or []),
+        "births": len(family_summary.get("births") or []),
         "society_updates": society_updates,
+        "mind_updates": mind_updates,
+        "planned_social_interactions": len(social_plans),
         "social_relationship_updates": social_updates,
         "redistributed": redistribution["total"],
         "by_unassigned": len(redistribution.get("unassigned", [])),
+        "district_population_synced": sync.get("updated", 0),
+        "family_replayed": bool(family_summary.get("replayed")),
     }
-    
     return summary
 
 

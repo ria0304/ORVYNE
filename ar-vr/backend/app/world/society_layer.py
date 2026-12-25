@@ -1,0 +1,238 @@
+"""Society layer: organizations, governance, and community reputation."""
+from __future__ import annotations
+
+import hashlib
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from .. import database
+from .living import core
+
+SOCIETY_LAYER_DAY_JOB = "world_society_layer_day"
+
+
+def _id(prefix: str, *parts: Any) -> str:
+    raw = "|".join(str(p) for p in parts)
+    return f"{prefix}:{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:12]}"
+
+
+def _org_payload(row: database.SocietyOrganization) -> Dict[str, Any]:
+    return {
+        "organization_id": row.organization_id,
+        "name": row.name,
+        "kind": row.kind,
+        "district_id": row.district_id,
+        "destination_id": row.destination_id,
+        "leader_npc_id": row.leader_npc_id,
+        "influence": round(float(row.influence or 0.0), 4),
+        "treasury": round(float(row.treasury or 0.0), 2),
+        "member_count": int(row.member_count or 0),
+        "status": row.status,
+        "metadata": dict(row.org_metadata or {}),
+        "created_day": int(row.created_day or 0),
+    }
+
+
+def _proposal_payload(row: database.GovernanceProposal) -> Dict[str, Any]:
+    return {
+        "proposal_id": row.proposal_id,
+        "organization_id": row.organization_id,
+        "district_id": row.district_id,
+        "title": row.title,
+        "description": row.description or "",
+        "status": row.status,
+        "votes_for": int(row.votes_for or 0),
+        "votes_against": int(row.votes_against or 0),
+        "created_day": int(row.created_day or 0),
+        "resolved_day": row.resolved_day,
+        "metadata": dict(row.proposal_metadata or {}),
+    }
+
+
+def ensure_default_organizations(db: Session, *, day: int = 0) -> List[Dict[str, Any]]:
+    from . import city_development
+    city_development.ensure_city(db)
+    created: List[str] = []
+    for district in db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all():
+        org_id = f"org:council:{district.district_id}"
+        row = db.query(database.SocietyOrganization).filter_by(organization_id=org_id).first()
+        if row is None:
+            row = database.SocietyOrganization(
+                organization_id=org_id,
+                name=f"{district.name} Council",
+                kind="council",
+                district_id=district.district_id,
+                destination_id=district.destination_id,
+                influence=0.3,
+                treasury=100.0,
+                status="active",
+                created_day=int(day),
+                org_metadata={"auto_created": True},
+            )
+            db.add(row)
+            db.flush()
+            created.append(org_id)
+    return created
+
+
+def list_organizations(db: Session) -> List[Dict[str, Any]]:
+    rows = db.query(database.SocietyOrganization).order_by(database.SocietyOrganization.organization_id.asc()).all()
+    return [_org_payload(row) for row in rows]
+
+
+def list_proposals(db: Session, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    q = db.query(database.GovernanceProposal)
+    if status:
+        q = q.filter_by(status=status)
+    rows = q.order_by(database.GovernanceProposal.created_day.desc(), database.GovernanceProposal.id.desc()).all()
+    return [_proposal_payload(row) for row in rows]
+
+
+def _community_for_destination(destination_id: Optional[str]) -> str:
+    if not destination_id:
+        return "lane"
+    text = str(destination_id).lower()
+    for key in ("market", "studio", "cafe", "plaza", "garden", "lane"):
+        if key in text:
+            return key
+    return "lane"
+
+
+def adjust_community_reputation(
+    db: Session,
+    *,
+    subject_type: str,
+    subject_id: str,
+    community: str,
+    delta: float,
+    day: int,
+    reason: str,
+) -> Dict[str, Any]:
+    row = db.query(database.CommunityReputation).filter_by(
+        subject_type=subject_type, subject_id=subject_id, community=community
+    ).first()
+    if row is None:
+        row = database.CommunityReputation(
+            subject_type=subject_type,
+            subject_id=subject_id,
+            community=community,
+            score=0.5,
+            history=[],
+            updated_day=int(day),
+        )
+        db.add(row)
+        db.flush()
+    history = list(row.history or [])
+    new_score = max(0.0, min(1.0, float(row.score or 0.5) + float(delta)))
+    row.score = round(new_score, 4)
+    history.append({"day": int(day), "delta": round(float(delta), 4), "reason": reason[:160], "score": row.score})
+    row.history = history[-50:]
+    row.updated_day = int(day)
+    db.flush()
+    return {"subject_type": subject_type, "subject_id": subject_id, "community": community, "score": row.score}
+
+
+def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
+    day = max(0, int(day))
+    created = ensure_default_organizations(db, day=day)
+
+    # Assign NPCs to local councils by family district and update member counts.
+    members = (
+        db.query(database.NpcFamilyMember, database.NpcFamily)
+        .join(database.NpcFamily, database.NpcFamily.family_id == database.NpcFamilyMember.family_id)
+        .filter(database.NpcFamilyMember.status == "active")
+        .all()
+    )
+    by_org: Dict[str, List[str]] = {}
+    for member, family in members:
+        org_id = f"org:council:{family.district_id}"
+        by_org.setdefault(org_id, []).append(str(member.npc_id))
+        existing = db.query(database.SocietyOrganizationMember).filter_by(
+            organization_id=org_id, npc_id=str(member.npc_id)
+        ).first()
+        if existing is None:
+            db.add(database.SocietyOrganizationMember(
+                organization_id=org_id, npc_id=str(member.npc_id), role="member", standing=0.5, joined_day=day,
+            ))
+    for org in db.query(database.SocietyOrganization).all():
+        npc_ids = by_org.get(org.organization_id, [])
+        org.member_count = len(npc_ids)
+        if npc_ids and not org.leader_npc_id:
+            org.leader_npc_id = sorted(npc_ids)[0]
+        org.influence = round(min(1.0, 0.2 + len(npc_ids) * 0.01), 4)
+
+    # Auto governance proposals from city pressure.
+    proposals_created = []
+    for district in db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all():
+        housing_gap = max(0, int(district.population or 0) - int(district.residential_capacity or 0))
+        jobs_gap = max(0, int(district.population or 0) - int(district.commercial_capacity or 0) * 2)
+        if housing_gap < 5 and jobs_gap < 5:
+            continue
+        kind = "housing" if housing_gap >= jobs_gap else "jobs"
+        proposal_id = _id("proposal", district.district_id, day, kind)
+        if db.query(database.GovernanceProposal).filter_by(proposal_id=proposal_id).first() is not None:
+            continue
+        title = f"Expand {'housing' if kind=='housing' else 'jobs'} in {district.name}"
+        row = database.GovernanceProposal(
+            proposal_id=proposal_id,
+            organization_id=f"org:council:{district.district_id}",
+            district_id=district.district_id,
+            title=title,
+            description=f"Autonomous proposal to address {kind} pressure.",
+            status="open",
+            votes_for=1,
+            created_day=day,
+            proposal_metadata={"kind": kind, "housing_gap": housing_gap, "jobs_gap": jobs_gap},
+        )
+        db.add(row)
+        proposals_created.append(proposal_id)
+        core.record_timeline(
+            db,
+            event_id=f"gov:{proposal_id}",
+            event_type="governance",
+            title=title,
+            description=row.description,
+            day_index=day,
+            destination_id=district.destination_id,
+            metadata={"proposal_id": proposal_id, "district_id": district.district_id, "kind": kind},
+        )
+
+    # Resolve simple old proposals deterministically.
+    resolved = []
+    for row in db.query(database.GovernanceProposal).filter_by(status="open").all():
+        if day - int(row.created_day or 0) < 3:
+            continue
+        row.status = "accepted" if int(row.votes_for or 0) >= int(row.votes_against or 0) else "rejected"
+        row.resolved_day = day
+        resolved.append(row.proposal_id)
+
+    db.flush()
+    return {
+        "day": day,
+        "organizations_created": created,
+        "organization_count": db.query(database.SocietyOrganization).count(),
+        "proposal_count": db.query(database.GovernanceProposal).count(),
+        "proposals_created": proposals_created,
+        "proposals_resolved": resolved,
+    }
+
+
+def society_layer_overview(db: Session) -> Dict[str, Any]:
+    ensure_default_organizations(db, day=0)
+    return {
+        "organizations": list_organizations(db),
+        "proposals": list_proposals(db)[:50],
+        "reputation_count": db.query(database.CommunityReputation).count(),
+    }
+
+
+__all__ = [
+    "SOCIETY_LAYER_DAY_JOB",
+    "adjust_community_reputation",
+    "advance_society_layer",
+    "ensure_default_organizations",
+    "list_organizations",
+    "list_proposals",
+    "society_layer_overview",
+]

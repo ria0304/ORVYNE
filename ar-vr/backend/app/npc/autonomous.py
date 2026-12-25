@@ -15,13 +15,18 @@ from sqlalchemy.orm import Session
 from .. import database
 from ..world.living import core
 from . import conversation as npc_conversation
+from . import domestic as npc_domestic
+from . import economy as npc_economy
 from . import families as npc_families
 from . import goals as npc_goals
 from . import life as npc_life
+from . import population as npc_population
+from . import reactions as npc_reactions
 from . import relationships as npc_relationships
 from . import social as npc_social
 from . import society as npc_society
 from . import story as npc_story
+from . import work as npc_work
 
 AUTONOMY_DAY_JOB = "world_npc_society_day"
 MAX_PAIRINGS_PER_PLACE = 3
@@ -105,7 +110,7 @@ def _record_event(
     details: Dict[str, Any],
     severity: str = "minor",
 ) -> database.NpcAutonomousEvent:
-    key = "|".join([event_type, *sorted(str(n) for n in npc_ids), str(destination_id or "")])
+    key = "|".join([event_type, *sorted(str(n) for n in npc_ids), str(destination_id or ""), str(details.get("key") or "")])
     row = database.NpcAutonomousEvent(
         event_id=_event_id(day, event_type, key),
         day_index=int(day),
@@ -256,6 +261,117 @@ def _city_pressure_events(db: Session, *, day: int) -> List[Dict[str, Any]]:
     return outcomes
 
 
+def _autonomous_daily_plan(state: Any, *, day: int) -> Dict[str, Any]:
+    npc_society.ensure_society(state)
+    npc_work.apply_occupation_schedule(state, now=float(day))
+    hour = 9.0 + (_seed("plan-hour", str(state.npc_id), day) % 10)
+    now = float(day) + (hour / 24.0)
+    before = str(state.current_activity or "idle")
+    decision = npc_life.decide(state, now=now, weather="clear")
+    npc_goals.review_objectives(state, now=now)
+    npc_goals.resolve_objective_conflicts(state, now=now)
+    goal = npc_goals.active_objectives(state)[:1]
+    if goal:
+        npc_goals.progress_objective(state, str(goal[0].get("id")), 0.2, now=now)
+    npc_economy.evaluate_financial_goals(state, day=float(day))
+    return {
+        "npc_id": str(state.npc_id),
+        "before": before,
+        "activity": str(decision.get("activity") or state.current_activity or "idle"),
+        "place": str(decision.get("place") or state.current_place or "plaza"),
+        "reason": str(decision.get("reason") or ""),
+        "changed": bool(decision.get("changed")),
+    }
+
+
+def _autonomous_career_move(db: Session, state: Any, *, day: int) -> Optional[Dict[str, Any]]:
+    npc_society.ensure_society(state)
+    career = state.career or {}
+    status = str(career.get("status") or "unemployed")
+    pressure = npc_economy.financial_stability(state)
+    satisfaction = npc_work.career_satisfaction(state)
+    should_consider = status in ("unemployed", "retired") or bool(pressure.get("hardship")) or float(satisfaction.get("satisfaction", 1.0)) < 0.45
+    if not should_consider:
+        return None
+    move = npc_work.consider_career_move(state, day=float(day))
+    action = str(move.get("action") or "stay")
+    if action == "stay":
+        return None
+    title = f"{state.name} changed career plans"
+    description = f"{state.name} chose to {action.replace('_', ' ')}."
+    if action == "apply" and isinstance(move.get("outcome"), dict) and move["outcome"].get("hired"):
+        title = f"{state.name} found work"
+        description = f"{state.name} took a new role as {move['outcome'].get('occupation', 'worker')}."
+    elif action in ("seek_promotion", "promotion") and isinstance(move.get("outcome"), dict) and move["outcome"].get("promoted"):
+        title = f"{state.name} was promoted"
+        description = f"{state.name} earned a promotion at work."
+    elif action == "npc_society.resign":
+        title = f"{state.name} left a job"
+        description = f"{state.name} stepped away from work to reset."
+    _record_event(
+        db,
+        day=day,
+        event_type="npc_career",
+        title=title,
+        description=description,
+        npc_ids=[str(state.npc_id)],
+        destination_id=str(getattr(state, "current_place", None) or "plaza"),
+        details={"action": action, "move": move, "hardship": bool(pressure.get("hardship"))},
+        severity="notable",
+    )
+    return {"npc_id": str(state.npc_id), "action": action, "move": move}
+
+
+def _autonomous_relocation(db: Session, state: Any, *, day: int) -> Optional[Dict[str, Any]]:
+    npc_society.ensure_society(state)
+    family = state.family or {}
+    if str(family.get("role") or "") == "child":
+        return None
+    current_home = str((state.housing or {}).get("place") or state.home_place or "lane")
+    districts = db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all()
+    if not districts:
+        return None
+    candidates = []
+    pressure = npc_economy.financial_stability(state)
+    for district in districts:
+        destination = str(district.destination_id)
+        if destination == current_home:
+            continue
+        housing_gap = max(0, int(district.population or 0) - int(district.residential_capacity or 0))
+        jobs_gap = max(0, int(district.population or 0) - int(district.commercial_capacity or 0) * 2)
+        score = float(district.attractiveness or 0.0) - housing_gap * 0.01 - jobs_gap * 0.005
+        if bool(pressure.get("hardship")):
+            score += max(0.0, float(district.commercial_capacity or 0) - float(district.population or 0) / 3.0) * 0.01
+        candidates.append((score, district))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[0], item[1].district_id))
+    best_score, best = candidates[0]
+    current = next((d for d in districts if str(d.destination_id) == current_home), None)
+    current_score = -1.0
+    if current is not None:
+        housing_gap = max(0, int(current.population or 0) - int(current.residential_capacity or 0))
+        jobs_gap = max(0, int(current.population or 0) - int(current.commercial_capacity or 0) * 2)
+        current_score = float(current.attractiveness or 0.0) - housing_gap * 0.01 - jobs_gap * 0.005
+    threshold = 0.08 + (_unit("move-threshold", str(state.npc_id), day) * 0.05)
+    if best_score <= current_score + threshold:
+        return None
+    moved = npc_domestic.move_home(state, str(best.destination_id), day=float(day), owned=False)
+    npc_population.relocate_npc(state, str(best.destination_id), day=float(day))
+    _record_event(
+        db,
+        day=day,
+        event_type="npc_migration",
+        title=f"{state.name} moved to {best.name}",
+        description=f"{state.name} relocated from {current_home} to {best.name} for a better life.",
+        npc_ids=[str(state.npc_id)],
+        destination_id=str(best.destination_id),
+        details={"from": current_home, "to": best.destination_id, "score": round(best_score, 4)},
+        severity="notable",
+    )
+    return {"npc_id": str(state.npc_id), **moved, "to_destination": best.destination_id}
+
+
 def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
     day = max(0, int(day))
     existing = db.query(database.NpcSocietyDay).filter_by(day_index=day).first()
@@ -270,12 +386,28 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
             "interactions": [],
             "rumors": [],
             "city_pressure": [],
+            "career_changes": [],
+            "relocations": [],
+            "plans": [],
             "families": family_result,
             "population": 0,
         }
         db.add(database.NpcSocietyDay(day_index=day, summary=summary))
         db.flush()
         return {"day": day, "replayed": False, **summary}
+
+    plans: List[Dict[str, Any]] = []
+    career_changes: List[Dict[str, Any]] = []
+    relocations: List[Dict[str, Any]] = []
+    for state in states:
+        npc_society.ensure_society(state)
+        plans.append(_autonomous_daily_plan(state, day=day))
+        career = _autonomous_career_move(db, state, day=day)
+        if career:
+            career_changes.append(career)
+        relocation = _autonomous_relocation(db, state, day=day)
+        if relocation:
+            relocations.append(relocation)
 
     groups = _groups_by_place(states)
     interactions: List[Dict[str, Any]] = []
@@ -328,10 +460,15 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
         "population": len(states),
         "interaction_count": len(interactions),
         "rumor_count": len(rumors),
+        "career_change_count": len(career_changes),
+        "relocation_count": len(relocations),
         "city_pressure_count": len(city_pressure),
         "interactions": interactions[:MAX_EVENTS_PER_DAY],
         "rumors": rumors[:MAX_EVENTS_PER_DAY],
+        "career_changes": career_changes[:MAX_EVENTS_PER_DAY],
+        "relocations": relocations[:MAX_EVENTS_PER_DAY],
         "city_pressure": city_pressure,
+        "plans": plans[:MAX_EVENTS_PER_DAY],
         "families": {
             "families": int(family_result.get("families") or 0),
             "members": int(family_result.get("members") or 0),
@@ -349,6 +486,8 @@ def society_overview(db: Session, *, limit: int = 20) -> Dict[str, Any]:
     conflicts = 0
     friendships = 0
     romances = 0
+    unemployed = 0
+    struggling = 0
     for state in states:
         for record in (state.relationships or {}).values():
             if not isinstance(record, dict):
@@ -362,6 +501,12 @@ def society_overview(db: Session, *, limit: int = 20) -> Dict[str, Any]:
         family = state.family or {}
         if family.get("partner"):
             romances += 1
+        career = state.career or {}
+        if str(career.get("status") or "") in ("unemployed", "retired"):
+            unemployed += 1
+        stability = npc_economy.financial_stability(state)
+        if bool(stability.get("hardship")):
+            struggling += 1
     recent = (
         db.query(database.NpcAutonomousEvent)
         .order_by(database.NpcAutonomousEvent.day_index.desc(), database.NpcAutonomousEvent.id.desc())
@@ -374,6 +519,8 @@ def society_overview(db: Session, *, limit: int = 20) -> Dict[str, Any]:
         "friendships": friendships,
         "conflicts": conflicts,
         "romance_bonds": romances // 2,
+        "unemployed": unemployed,
+        "struggling": struggling,
         "recent_events": [
             {
                 "event_id": row.event_id,

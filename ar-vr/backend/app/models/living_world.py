@@ -584,6 +584,25 @@ class TransitRide(Base):
     __table_args__ = (Index("ix_transit_rides_user", "user_id"),)
 
 
+
+# ─── Shared world simulation framework ───────────────────────────────────────
+
+
+class WorldSimulationRun(Base):
+    """One durable, idempotent execution of a world simulation day."""
+
+    __tablename__ = "world_simulation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_id = Column(String(64), nullable=False, unique=True, index=True)
+    tick_key = Column(String(128), nullable=False, unique=True, index=True)
+    day_index = Column(Integer, nullable=False, default=0, index=True)
+    status = Column(String(16), nullable=False, default="completed")
+    steps = Column(JSON, nullable=False, default=list)
+    result = Column(JSON, nullable=False, default=dict)
+    started_at = Column(DateTime, nullable=False, server_default=func.now())
+    completed_at = Column(DateTime, nullable=True)
+
 __all__ = [
     "BuildingHistory",
     "BusinessFinances",
@@ -611,6 +630,7 @@ __all__ = [
     "WorldEventReward",
     "WorldMilestone",
     "WorldNotification",
+    "WorldSimulationRun",
     "WorldStatistics",
     "WorldTimelineEntry",
 ]

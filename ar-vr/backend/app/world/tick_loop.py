@@ -74,6 +74,7 @@ class WorldTickLoop:
         )
         from ..fashion.industry import upkeep as fashion_upkeep
         from ..world import living as living_world
+        from . import framework as world_framework
 
         upkeep_job = jw.submit_job(
             db,
@@ -81,23 +82,11 @@ class WorldTickLoop:
             payload={"day": game_day},
             idempotency_key=f"fashion-upkeep:{game_day}",
         )
-        events_job = jw.submit_job(
+        simulation_job = jw.submit_job(
             db,
-            job_type=living_world.events.WORLD_EVENTS_JOB,
+            job_type=world_framework.SIMULATION_DAY_JOB,
             payload={"day": game_day},
-            idempotency_key=f"living-events:{game_day}",
-        )
-        environment_job = jw.submit_job(
-            db,
-            job_type=living_world.environment.ENV_TICK_JOB,
-            payload={"day": game_day},
-            idempotency_key=f"living-environment:{game_day}",
-        )
-        economy_job = jw.submit_job(
-            db,
-            job_type=living_world.economy.ECONOMY_TICK_JOB,
-            payload={"day": game_day},
-            idempotency_key=f"living-economy:{game_day}",
+            idempotency_key=f"world-simulation:{game_day}",
         )
         transit_seed_job = jw.submit_job(
             db,
@@ -111,9 +100,10 @@ class WorldTickLoop:
             "world_job": world_job.get("job_id"),
             "history_job": history_job.get("job_id"),
             "upkeep_job": upkeep_job.get("job_id"),
-            "events_job": events_job.get("job_id"),
-            "environment_job": environment_job.get("job_id"),
-            "economy_job": economy_job.get("job_id"),
+            "simulation_job": simulation_job.get("job_id"),
+            "events_job": simulation_job.get("job_id"),
+            "environment_job": simulation_job.get("job_id"),
+            "economy_job": simulation_job.get("job_id"),
             "transit_seed_job": transit_seed_job.get("job_id"),
             "parked_vehicles": parked_vehicles,
         }

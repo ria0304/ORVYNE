@@ -8,8 +8,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from sqlalchemy.exc import IntegrityError
-
 from ... import database
 from ...job_worker import register_handler
 from .events import WorldEventBus, get_event_bus

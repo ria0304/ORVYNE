@@ -30,8 +30,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "GARMENTS_DIR", str(tmp_path / "garments"), raising=True)
     monkeypatch.setattr(config, "CAPTURES_DIR", str(tmp_path / "captures"), raising=True)
     database.init_db()
+    from app.presence.store import DatabasePresenceStore
+    monkeypatch.setattr(home_collab, "_STORE", DatabasePresenceStore(), raising=True)
     c = TestClient(app)
     yield c
+    home_collab.reset_sessions()
     c.close()
     engine.dispose()
 

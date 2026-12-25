@@ -129,17 +129,31 @@ def create_scheduled_event(
 
 
 def activate_scheduled_events(db: Session, day: int) -> int:
-    """Activate (and materialise as a running world event) events on ``day``."""
+    """Activate events scheduled for ``day`` and finish any left running."""
     day = int(day)
     changed = 0
     rows = db.query(database.WorldEventManagement).filter(
         database.WorldEventManagement.cancelled_at.is_(None)
     ).all()
     for row in rows:
-        if int(row.scheduled_day or 0) != day:
-            continue
-        row.is_active = True
+        scheduled_day = int(row.scheduled_day or 0)
         event = db.query(database.WorldEvent).filter_by(event_id=row.event_id).first()
+        if scheduled_day < day:
+            row_changed = bool(row.is_active)
+            running = event is not None and bool(event.is_running)
+            if row.is_active:
+                row.is_active = False
+            if running:
+                event.is_running = False
+                _record_event_side_effects(db, event, running=False, day_index=day)
+            if row_changed or running:
+                changed += 1
+            continue
+        if scheduled_day != day:
+            continue
+        row_changed = not bool(row.is_active)
+        if row_changed:
+            row.is_active = True
         if event is None:
             event = database.WorldEvent(
                 event_id=row.event_id,
@@ -155,10 +169,12 @@ def activate_scheduled_events(db: Session, day: int) -> int:
             )
             db.add(event)
             db.flush()
-        if not bool(event.is_running):
+        event_changed = not bool(event.is_running)
+        if event_changed:
             event.is_running = True
-            changed += 1
             _record_event_side_effects(db, event, running=True, day_index=day)
+        if row_changed or event_changed:
+            changed += 1
     return changed
 
 
@@ -310,7 +326,7 @@ def claim_world_event_reward(db: Session, user_id: str, event_id: str) -> Dict[s
             mall.apply_credit_delta(
                 db, user_id, amount=amount, kind="world_event_reward",
                 description=f"World event reward: {event_title}",
-                idempotency_key=dedupe,
+                idempotency_key=dedupe, commit=False,
             )
         db.add(
             database.WorldEventReward(

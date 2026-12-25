@@ -27,10 +27,15 @@ SHARED_SECRET = "phase5-multiprocess-test-secret-0123456789"
 def _start_gateway(port: int, env: dict[str, str]) -> subprocess.Popen:
     log_path = Path(tempfile.gettempdir()) / f"orvyne-presence-{port}.log"
     log = open(log_path, "wb")
+    process_env = {
+        **env,
+        "ORVYNE_DELIVERY_ID": env.get("ORVYNE_DELIVERY_ID") or f"presence-test-{port}",
+        "ORVYNE_PORT": env.get("ORVYNE_PORT") or str(port),
+    }
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
         cwd=str(BACKEND),
-        env=env,
+        env=process_env,
         stdout=log,
         stderr=subprocess.STDOUT,
     )

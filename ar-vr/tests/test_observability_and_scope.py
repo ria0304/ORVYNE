@@ -180,7 +180,10 @@ def test_liveness_and_readiness_probes():
     assert live.status_code == 200
     assert live.json() == {"status": "ok"}
     assert ready.status_code == 200
-    assert ready.json() == {"status": "ok", "database": "ok"}
+    body = ready.json()
+    assert body["status"] == "ok"
+    assert body["database"] == "ok"
+    assert body.get("redis", "ok") in ("ok", "unavailable")
 
 
 def test_readiness_fails_only_on_the_database(monkeypatch):

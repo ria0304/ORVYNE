@@ -137,7 +137,7 @@ def readiness(request: Request) -> Response:
             )
 
     payload: Dict[str, Any] = {"status": "ok", "database": "ok"}
-    if redis_state != "not_configured":
+    if redis_state not in ("not_configured", "ok"):
         payload["redis"] = redis_state
     return JSONResponse(status_code=200, content=payload)
 

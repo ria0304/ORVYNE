@@ -37,8 +37,11 @@ def isolated_client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
     monkeypatch.setattr(database, "_schema_ready", False, raising=True)
     database.init_db()
+    from app.presence.store import DatabasePresenceStore
+    monkeypatch.setattr(creation_collab, "_STORE", DatabasePresenceStore(), raising=True)
     client = TestClient(app)
     yield client
+    creation_collab.reset_sessions()
     client.close()
     engine.dispose()
 

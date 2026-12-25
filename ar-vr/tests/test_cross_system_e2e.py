@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 import sqlalchemy
 from app import auth, config, database
+from app.game import clock as game_clock
 from app.luna.context import build_luna_context
 from app.main import app
 from app.npc import life as npc_life
@@ -59,7 +60,8 @@ def _register(client: TestClient, name: str) -> tuple[str, dict[str, str]]:
     return data["user"]["id"], {"Authorization": f"Bearer {data['access_token']}"}
 
 
-def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient):
+def test_cross_system_world_economy_npcs_and_multiplayer(e2e_client: TestClient, monkeypatch):
+    monkeypatch.setattr(game_clock, "current_hour", lambda db, user_id: 12.0)
     alice_id, h_alice = _register(e2e_client, "Alice E2E")
     bob_id, h_bob = _register(e2e_client, "Bob E2E")
 

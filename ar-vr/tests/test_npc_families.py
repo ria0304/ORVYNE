@@ -248,3 +248,17 @@ def test_family_overview_reports_world_generations(db_session):
         {"generation": 2, "members": 1},
     ]
     assert overview["recent_events"]
+
+from app.world.framework import coordinator as framework
+
+
+def test_framework_day_advances_families(db_session):
+    _compatible(db_session)
+    out = framework.run_day(db_session, 3)
+    steps = {step["step"]: step["result"] for step in out["steps"]}
+    assert "npc.families" in steps
+    family_result = steps["npc.families"]
+    assert family_result["families"] >= 2
+    assert len(family_result["partnerships"]) == 1
+    again = framework.run_day(db_session, 3)
+    assert again["replayed"] is True

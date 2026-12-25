@@ -9,6 +9,7 @@ from ... import database
 from ..common import CATEGORY_SLOT, clamp, clean_text, normalise_items
 from .search import search_wardrobe
 from .support import ACCESSORY_SLOTS
+from .trends import apply_trend_bonus
 
 _OCCASION_RULES: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "everyday": {"good": ("top", "bottom", "shoes", "outer"), "avoid": ("evening",)},
@@ -257,6 +258,11 @@ def rate_outfit(items: Any, context: Optional[Dict[str, Any]] = None) -> Dict[st
         {"key": "originality", "label": "Originality", "score": round(originality, 3), "weight": 0.04, "explanation": "Variety of colours and accessory types, not price or popularity."},
     ]
     total = sum(dimension["score"] * dimension["weight"] for dimension in dimensions)
+    trend_context = ctx.get("trend_context") if isinstance(ctx.get("trend_context"), dict) else None
+    if trend_context:
+        item_trends = trend_context.get("item_trends") if isinstance(trend_context.get("item_trends"), list) else []
+        current = trend_context.get("current_trends") if isinstance(trend_context.get("current_trends"), dict) else None
+        total = min(1.0, apply_trend_bonus(total * 10.0, item_trends, current) / 10.0)
     stars = 5 if total >= 0.9 else 4 if total >= 0.75 else 3 if total >= 0.6 else 2 if total >= 0.45 else 1
     improvements = [
         _IMPROVEMENTS[dimension["key"]]

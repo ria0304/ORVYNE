@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ... import database
+from ... import core, database
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,6 @@ def record_district_landmark(
         raise LookupError(f"unknown landmark type: {landmark_type}")
     if quality not in LANDMARK_QUALITY:
         raise LookupError(f"unknown landmark quality: {quality}")
-    from ... import city_development
     row = database.DistrictLandmark(
         landmark_id=f"landmark:{landmark_type}:{district_id}:{int(datetime.now().timestamp())}",
         district_id=district_id,
@@ -45,6 +44,7 @@ def record_district_landmark(
     )
     db.add(row)
     db.flush()
+    from ... import core
     core.record_player_impact(
         db, initiated_by or "city", action_type="landmark_create", target_id=row.landmark_id,
         target_type="landmark", effect_on="district",
@@ -108,7 +108,6 @@ def update_landmark_quality(
 
 def city_district_history_summary(db: Session, district_id: str) -> Dict[str, Any]:
     """Get a summary of a district's long-term history and landmarks."""
-    from ... import city_development
     # Get district info
     district = db.query(database.CityDistrict).filter_by(district_id=district_id).first()
     if district is None:
@@ -157,10 +156,10 @@ def city_district_history_summary(db: Session, district_id: str) -> Dict[str, An
     }
 
 __all__ = [
-    "LANDMARK_TYPES",
     "LANDMARK_QUALITY",
-    "record_district_landmark",
-    "list_district_landmarks",
-    "update_landmark_quality",
+    "LANDMARK_TYPES",
     "city_district_history_summary",
+    "list_district_landmarks",
+    "record_district_landmark",
+    "update_landmark_quality",
 ]

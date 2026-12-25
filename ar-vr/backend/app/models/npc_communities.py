@@ -11,15 +11,11 @@ persistent marks in the world state.
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
-
-from sqlalchemy import String, DateTime, Integer, func, JSON as SA_JSON
+from sqlalchemy import JSON as SA_JSON
+from sqlalchemy import DateTime, Integer, String, func
 from sqlalchemy.ext.mutable import MutableDict
 
 from ..db_base import Base, Column
-
 
 # Use the same MutableDict.as_mutable(JSON) pattern as existing models
 JSON = MutableDict.as_mutable(SA_JSON)

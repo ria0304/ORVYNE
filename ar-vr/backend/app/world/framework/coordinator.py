@@ -6,7 +6,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from ... import database
 from ...job_worker import register_handler
@@ -189,7 +189,6 @@ class SimulationCoordinator:
         target_day, ensuring each day runs exactly once. Returns the
         final state after reconciliation.
         """
-        from . import simulation as world_simulation
         max_day = db.query(database.WorldSimulationRun.day_index).order_by(
             database.WorldSimulationRun.day_index.desc()
         ).first()[0] or 0

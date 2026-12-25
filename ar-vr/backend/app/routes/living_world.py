@@ -4,16 +4,17 @@ the core walk_lane feature surface.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, Path, Query, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel
 
-from .. import database, permissions, mall
+from .. import database, mall, permissions
 from ..auth import get_current_user
 from ..gateway_helpers import _is_admin_user
+from ..world.living import core
 from ..world.living import services as living_services
-from ..world import city_development
 
 router = APIRouter()
 
@@ -144,7 +145,7 @@ def _building_history_payload(row: Any) -> Dict[str, Any]:
 def living_events_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return {"events": living_world.events.list_world_events(db)}
+        return {"events": living_services.events.list_world_events(db)}
     finally:
         db.commit()
         db.close()
@@ -154,7 +155,7 @@ def living_events_list(auth_user_id: str = Depends(get_current_user)) -> Dict[st
 def living_events_create(body: WorldEventCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        result = living_world.events.create_world_event(
+        result = living_services.events.create_world_event(
             db, user_id=auth_user_id, event_type=body.event_type, title=body.title,
             description=body.description or None, target_destination=body.target_destination,
             max_participants=body.max_participants, start_hour=body.start_hour,
@@ -175,10 +176,10 @@ def living_events_create(body: WorldEventCreateBody, auth_user_id: str = Depends
 def living_event_get(event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        event = living_world.events.get_world_event(db, event_id)
+        event = living_services.events.get_world_event(db, event_id)
         if event is None:
             raise HTTPException(status_code=404, detail="Unknown world event")
-        return {"event": living_world.events._event_payload(event)}
+        return {"event": living_services.events._event_payload(event)}
     finally:
         db.commit()
         db.close()
@@ -188,7 +189,7 @@ def living_event_get(event_id: str, auth_user_id: str = Depends(get_current_user
 def living_event_register(event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.events.register_for_event(db, auth_user_id, event_id)
+        return living_services.events.register_for_event(db, auth_user_id, event_id)
     except HTTPException:
         raise
     except Exception as exc:
@@ -202,7 +203,7 @@ def living_event_register(event_id: str, auth_user_id: str = Depends(get_current
 def living_event_attendance(event_id: str, body: EventAttendanceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        living_world.events.set_event_registration_attendance(
+        living_services.events.set_event_registration_attendance(
             db, auth_user_id, event_id, attended=body.attended, quality=body.quality,
         )
         return {"ok": True}
@@ -219,7 +220,7 @@ def living_event_attendance(event_id: str, body: EventAttendanceBody, auth_user_
 def living_event_claim_reward(event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.events.claim_world_event_reward(db, auth_user_id, event_id)
+        return living_services.events.claim_world_event_reward(db, auth_user_id, event_id)
     except HTTPException:
         raise
     except Exception as exc:
@@ -233,7 +234,7 @@ def living_event_claim_reward(event_id: str, auth_user_id: str = Depends(get_cur
 def living_event_registrations(event_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return {"registrations": living_world.events.list_event_registrations(db, event_id=event_id)}
+        return {"registrations": living_services.events.list_event_registrations(db, event_id=event_id)}
     finally:
         db.commit()
         db.close()
@@ -268,7 +269,7 @@ def living_environment_list(auth_user_id: str = Depends(get_current_user)) -> Di
 def living_environment_advance(body: EnvironmentAdvanceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.environment.advance_environment(db, body.day)
+        return living_services.environment.advance_environment(db, body.day)
     except HTTPException:
         raise
     except Exception as exc:
@@ -282,7 +283,7 @@ def living_environment_advance(body: EnvironmentAdvanceBody, auth_user_id: str =
 def living_environment_cleanup(body: EnvironmentCleanupBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.environment.cleanup_environment(db, auth_user_id, body.destination_id, cost=body.cost)
+        return living_services.environment.cleanup_environment(db, auth_user_id, body.destination_id, cost=body.cost)
     except HTTPException:
         raise
     except Exception as exc:
@@ -326,7 +327,7 @@ def living_memory(auth_user_id: str = Depends(get_current_user)) -> Dict[str, An
 def living_buildings_create(body: BuildingCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.infrastructure.construct_public_building(
+        return living_services.infrastructure.construct_public_building(
             db, auth_user_id, building_id=body.building_id,
             destination_id=body.destination_id, cost=body.cost,
         )
@@ -354,7 +355,7 @@ def living_buildings_list() -> Dict[str, Any]:
 def living_projects_create(body: ProjectCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.infrastructure.create_community_project(
+        return living_services.infrastructure.create_community_project(
             db, auth_user_id, project_id=body.project_id, project_name=body.project_name,
             objective=body.objective or None, target_amount=body.target_amount,
         )
@@ -371,7 +372,7 @@ def living_projects_create(body: ProjectCreateBody, auth_user_id: str = Depends(
 def living_project_contribute(project_id: str, body: ProjectContributeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.infrastructure.contribute_to_project(db, auth_user_id, project_id=project_id, amount=body.amount)
+        return living_services.infrastructure.contribute_to_project(db, auth_user_id, project_id=project_id, amount=body.amount)
     except HTTPException:
         raise
     except Exception as exc:
@@ -385,7 +386,7 @@ def living_project_contribute(project_id: str, body: ProjectContributeBody, auth
 def living_proposal_vote(proposal_id: str, body: VoteBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.infrastructure.cast_community_vote(db, auth_user_id, proposal_id=proposal_id, vote=body.vote)
+        return living_services.infrastructure.cast_community_vote(db, auth_user_id, proposal_id=proposal_id, vote=body.vote)
     except HTTPException:
         raise
     except Exception as exc:
@@ -400,7 +401,7 @@ def living_proposal_tally(proposal_id: str, auth_user_id: str = Depends(get_curr
     db = database.get_db_session()
     try:
         _require_proposal_tally_auth(db, auth_user_id, proposal_id)
-        return living_world.infrastructure.tally_proposal(db, proposal_id)
+        return living_services.infrastructure.tally_proposal(db, proposal_id)
     except HTTPException:
         raise
     except Exception as exc:
@@ -417,7 +418,7 @@ def living_proposal_tally(proposal_id: str, auth_user_id: str = Depends(get_curr
 def living_properties_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return {"properties": living_world.economy.list_properties(db, user_id=auth_user_id)}
+        return {"properties": living_services.economy.list_properties(db, user_id=auth_user_id)}
     finally:
         db.commit()
         db.close()
@@ -427,7 +428,7 @@ def living_properties_list(auth_user_id: str = Depends(get_current_user)) -> Dic
 def living_land_parcels_list(auth_user_id: str = Depends(get_current_user), location_type: str = Query(default=None)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return {"parcels": living_world.economy.list_land_parcels(db, user_id=auth_user_id, location_type=location_type)}
+        return {"parcels": living_services.economy.list_land_parcels(db, user_id=auth_user_id, location_type=location_type)}
     finally:
         db.commit()
         db.close()
@@ -437,7 +438,7 @@ def living_land_parcels_list(auth_user_id: str = Depends(get_current_user), loca
 def living_property_acquire(property_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.economy.acquire_property(db, auth_user_id, property_id)
+        return living_services.economy.acquire_property(db, auth_user_id, property_id)
     except HTTPException:
         raise
     except Exception as exc:
@@ -455,7 +456,6 @@ def living_land_create(
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        from . import economy as econ_mod
         import uuid
         property_id = f"land:{uuid.uuid4().hex[:12]}"
         # Check if user already has land of this type
@@ -479,7 +479,7 @@ def living_land_create(
         db.add(row)
         db.flush()
         core.record_player_impact(
-            db, user_id=user_id, action_type="land_acquire", target_id=property_id,
+            db, user_id=auth_user_id, action_type="land_acquire", target_id=property_id,
             target_type="land", effect_on="economy",
             effect_description=f"created {location_type} land parcel",
         )
@@ -489,7 +489,7 @@ def living_land_create(
             event_type="player",
             title=f"Land acquired: {property_id}",
             day_index=0,
-            actor_user_id=user_id,
+            actor_user_id=auth_user_id,
             metadata={"source": "property", "property_id": property_id, "location_type": location_type},
         )
         db.flush()
@@ -622,7 +622,7 @@ def living_land_transfer(
 def living_utilities_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return {"services": living_world.services.list_utilities(db, user_id=auth_user_id)}
+        return {"services": living_services.services.list_utilities(db, user_id=auth_user_id)}
     finally:
         db.commit()
         db.close()
@@ -637,7 +637,7 @@ def living_utility_install(
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.services.install_utility(
+        return living_services.services.install_utility(
             db, auth_user_id, utility_type=utility_type, destination_id=destination_id, cost=cost,
         )
     except HTTPException:
@@ -658,7 +658,7 @@ def living_healthcare_provide(
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.services.provide_healthcare(
+        return living_services.services.provide_healthcare(
             db, auth_user_id, destination_id=destination_id, service_type=service_type, cost=cost,
         )
     except HTTPException:
@@ -679,7 +679,7 @@ def living_education_enrol(
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.services.enroll_education(
+        return living_services.services.enroll_education(
             db, auth_user_id, destination_id=destination_id, program=program, cost=cost,
         )
     except HTTPException:
@@ -695,7 +695,7 @@ def living_education_enrol(
 def living_governance_overview(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.services.city_governance_overview(db)
+        return living_services.services.city_governance_overview(db)
     finally:
         db.commit()
         db.close()
@@ -705,8 +705,8 @@ def living_governance_overview(auth_user_id: str = Depends(get_current_user)) ->
 def living_transit_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        living_world.transit.seed_transit(db)
-        return {"lines": living_world.transit.list_transit_lines(db), "stations": living_world.transit.list_transit_stations(db)}
+        living_services.transit.seed_transit(db)
+        return {"lines": living_services.transit.list_transit_lines(db), "stations": living_services.transit.list_transit_stations(db)}
     finally:
         db.commit()
         db.close()
@@ -716,7 +716,7 @@ def living_transit_list(auth_user_id: str = Depends(get_current_user)) -> Dict[s
 def living_transit_ride(body: TransitRideBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.transit.ride_transit(
+        return living_services.transit.ride_transit(
             db, auth_user_id, body.line_id, body.from_station, body.to_station,
             trip_id=body.trip_id, day_index=body.day_index, day=body.day,
         )

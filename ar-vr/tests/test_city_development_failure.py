@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app import database, mall
+from app import mall
 from app.world import city_development
 from fashion_support import make_account, seed_wallet
 
@@ -86,7 +86,7 @@ def test_city_project_contribution_insufficient_credits_rolls_back(db_session):
         assert after_credits == before_credits - 500, (
             f"Wallet was not debited expectedly: {before_credits} -> {after_credits}"
         )
-    except LookupError as e:
+    except LookupError:
         # Contribution failed due to insufficient credits
         # This is the rollback test case
         after_wallet = mall.get_wallet(db_session, "poor-planner")
@@ -118,7 +118,7 @@ def test_city_project_contribution_negative_amount_raises(db_session):
         city_development.contribute_to_city_project(
             db_session, "test-user", project["project_id"], -5,
         )
-        assert False, "Expected ValueError for negative amount"
+        raise AssertionError("Expected ValueError for negative amount")
     except ValueError as exc:
         assert "positive" in str(exc).lower()
 
@@ -143,7 +143,7 @@ def test_city_project_contribution_zero_amount_raises(db_session):
         city_development.contribute_to_city_project(
             db_session, "test-user", project["project_id"], 0,
         )
-        assert False, "Expected ValueError for zero amount"
+        raise AssertionError("Expected ValueError for zero amount")
     except ValueError as exc:
         assert "positive" in str(exc).lower()
 
@@ -159,7 +159,7 @@ def test_city_project_create_validation_errors(db_session):
             db_session, "test-user", district_id="nonexistent-district",
             name="Doomed Project",
         )
-        assert False, "Expected LookupError for unknown district"
+        raise AssertionError("Expected LookupError for unknown district")
     except LookupError:
         pass
 
@@ -169,7 +169,7 @@ def test_city_project_create_validation_errors(db_session):
             db_session, "test-user", district_id="district:orvyne-lane",
             name="",
         )
-        assert False, "Expected ValueError for empty name"
+        raise AssertionError("Expected ValueError for empty name")
     except ValueError:
         pass
 
@@ -180,7 +180,7 @@ def test_city_project_create_validation_errors(db_session):
             name="Bad Type Project",
             project_type="invalid_type",
         )
-        assert False, "Expected ValueError for unknown project type"
+        raise AssertionError("Expected ValueError for unknown project type")
     except ValueError:
         pass
 
@@ -211,6 +211,6 @@ def test_city_project_contribution_to_completed_project_raises(db_session):
         city_development.contribute_to_city_project(
             db_session, "test-user", project["project_id"], 10,
         )
-        assert False, "Expected ValueError for contributing to completed project"
+        raise AssertionError("Expected ValueError for contributing to completed project")
     except ValueError as exc:
         assert "not active" in str(exc).lower()

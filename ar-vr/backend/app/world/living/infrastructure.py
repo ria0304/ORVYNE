@@ -284,8 +284,8 @@ __all__ = [
     "construct_public_building",
     "contribute_to_project",
     "create_community_project",
+    "estimate_construction_cost",
+    "record_construction_materials",
     "record_player_action",
     "tally_proposal",
-    "record_construction_materials",
-    "estimate_construction_cost",
 ]

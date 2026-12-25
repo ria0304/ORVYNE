@@ -19,6 +19,7 @@ from .. import database
 from ..world import city_development
 from ..world.living import core
 from . import life as npc_life
+from . import population as npc_population
 from . import society as npc_society
 from .society_profiles import (
     CHILD_AGE,
@@ -28,7 +29,6 @@ from .society_profiles import (
     TITLE_LADDER,
     _unit,
 )
-from . import population as npc_population
 
 FAMILY_DAY_JOB = "world_npc_families_day"
 MIN_PARTNER_AGE = 18.0
@@ -1032,7 +1032,7 @@ def _form_autonomous_partnerships(db: Session, *, day: int, limit: int = MAX_NEW
     candidates.sort()
     outcomes: List[Dict[str, Any]] = []
     used: set[str] = set()
-    for negative_score, first_id, second_id in candidates:
+    for _negative_score, first_id, second_id in candidates:
         if len(outcomes) >= max(0, int(limit)):
             break
         if first_id in used or second_id in used:

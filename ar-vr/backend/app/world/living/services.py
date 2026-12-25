@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -186,12 +185,12 @@ def city_governance_overview(db: Session) -> Dict[str, Any]:
 
 
 __all__ = [
-    "UTILITY_TYPES",
-    "HEALTH_INDICATORS",
     "EDUCATION_PROGRAMMES",
-    "list_utilities",
-    "install_utility",
-    "provide_healthcare",
-    "enroll_education",
+    "HEALTH_INDICATORS",
+    "UTILITY_TYPES",
     "city_governance_overview",
+    "enroll_education",
+    "install_utility",
+    "list_utilities",
+    "provide_healthcare",
 ]

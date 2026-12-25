@@ -205,10 +205,10 @@ def _geometry_for_kind(kind: str, rgb: Tuple[float, float, float], fabric: Optio
             parts.append(_place(trimesh.creation.icosphere(subdivisions=1, radius=0.065), (side * 0.11, 0.13, -0.16)))
     elif kind == "bag":
         parts.append(_place(trimesh.creation.box((0.34, 0.26, 0.14)), (0, 0, 0)))
-        parts.append(_place(trimesh.creation.torus(0.11, 0.012, sections=8, segments=24), (0, 0.18, 0), _rotate_x(math.pi / 2)))
+        parts.append(_place(trimesh.creation.torus(0.11, 0.012, major_sections=8, minor_sections=24), (0, 0.18, 0), _rotate_x(math.pi / 2)))
         parts.append(_place(trimesh.creation.box((0.36, 0.025, 0.15)), (0, 0.13, 0)))
     else:
-        parts.append(_place(trimesh.creation.torus(0.15, 0.018, sections=8, segments=32), (0, 0, 0), _rotate_x(math.pi / 2)))
+        parts.append(_place(trimesh.creation.torus(0.15, 0.018, major_sections=8, minor_sections=32), (0, 0, 0), _rotate_x(math.pi / 2)))
         parts.append(_place(trimesh.creation.icosphere(subdivisions=2, radius=0.06), (0, -0.19, 0)))
 
     for part in parts:

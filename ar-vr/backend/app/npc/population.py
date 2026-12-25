@@ -23,6 +23,7 @@ import hashlib
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import life as npc_life
+from .primitives import _unit
 
 MAX_TOTAL_POPULATION = 40
 
@@ -246,8 +247,6 @@ def _financial_pressure(state: Any) -> float:
     return npc_life.clamp(debt / 200.0 + max(0.0, 50.0 - wallet) / 100.0)
 
 
-def ensure_society(state: Any) -> None:
-    """Lazily initialise society data if missing."""  # placeholder - defined at bottom
     pass
 
 
@@ -265,7 +264,6 @@ def migrate_npcs_between_districts(
     - A new district for retirement
     - A different district for career change
     """
-    from . import society as npc_society
     
     # Load all NPC life states
     rows = db.query(npc_life.NpcLifeState).all()
@@ -403,8 +401,8 @@ def advance_population(
     4. Migration between districts
     5. Population redistribution
     """
-    from . import society as npc_society
     from . import families as npc_families
+    from . import society as npc_society
     
     ensured = npc_families.ensure_families(db)
     if not ensured.get("families"):
@@ -416,7 +414,7 @@ def advance_population(
     births = npc_families._autonomous_births(db, day=day)
     
     # Advance society (career, money, businesses)
-    society_outcome = npc_society.society_day(npc_life.NpcLifeState, day=day)  # placeholder
+    npc_society.society_day(npc_life.NpcLifeState, day=day)  # placeholder
     
     # Migration between districts
     migration = migrate_npcs_between_districts(db, day=day)

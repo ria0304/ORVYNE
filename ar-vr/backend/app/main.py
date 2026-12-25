@@ -298,7 +298,6 @@ app.include_router(style_router.router)
 app.include_router(capsule_router.router)
 from . import destination_commissions as destination_commissions_router
 from .routes import city as city_router
-from .routes import npc_families as npc_families_router
 from .routes import communities as communities_router
 from .routes import creations as creations_router
 from .routes import echoes as echoes_router
@@ -306,6 +305,7 @@ from .routes import living_world as living_world_router
 from .routes import marketplace as marketplace_router
 from .routes import memories as memories_router
 from .routes import multiplayer as multiplayer_router
+from .routes import npc_families as npc_families_router
 from .routes import pets as pets_router
 from .routes import photo_albums as albums_router
 from .routes import stories as stories_router

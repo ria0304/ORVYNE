@@ -653,7 +653,7 @@ def contribute_to_city_project(
     if idempotency_key is None:
         # Auto-generate idempotency key from (user_id, project_id, amount)
         idempotency_key = f"city_project_contribution:{user_id}:{project_id}:{amount}"
-    stored_key = str(idempotency_key)
+    str(idempotency_key)
     # Check if this user has already contributed to this project with this amount
     # by looking at the project's donor metadata
     metadata = dict(project.project_metadata or {})

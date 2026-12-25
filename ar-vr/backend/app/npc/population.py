@@ -313,9 +313,12 @@ def migrate_npcs_between_districts(
                     # 50% chance of migrating under economic pressure
                     if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
                         target = target_districts[_unit("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
+                        # Emotional memory: migration creates lasting impact
+                        emotion_valence = -0.2 if "migrated" in content.lower() else 0.0
+                        emotion_type = "stress" if "migrated" in content.lower() else "neutral"
                         npc_life.remember_event(
-                            npc, kind="location", content=f"Migrated to {target} due to economic pressure.",
-                            day=day, importance=0.7, valence=-0.2,
+                            npc, kind="emotion", content=f"Migrated to {target} - {emotion_type} valence",
+                            day=day, importance=0.7, valence=emotion_valence,
                         )
                         npc.home_place = target
                         npc.current_place = target

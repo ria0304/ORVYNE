@@ -63,7 +63,8 @@ from .rating import (  # noqa: F401
 from .search import *  # noqa: F403
 from .search import _facets, _meta_by_item, _meta_enum_list, _meta_payload, _wardrobe_entry  # noqa: F401
 from .support import *  # noqa: F403
-from .support import _iso, _new_id  # noqa: F401
+from .support import _iso, _new_id
+from .trends import get_trend, trend_score, apply_trend_bonus  # noqa: F401
 
 __all__ = [
     "BODY_PRESETS",

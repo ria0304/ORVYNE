@@ -1369,12 +1369,13 @@ def _register_birth(
         finances["pending_wages"] = 0.0
         child.finances = finances
     has_heir = any(bool(member.is_heir) for member in members)
+    child_role = "heir" if not has_heir else "child"
     child_member = _add_member_record(
         db,
         family,
         child,
         generation=child_generation,
-        role="child",
+        role=child_role,
         joined_day=day,
         birth_day=child_birth_day,
         is_heir=not has_heir,

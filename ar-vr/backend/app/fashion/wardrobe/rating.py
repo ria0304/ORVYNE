@@ -338,8 +338,15 @@ def recommend_outfits(
             }
             for entry in entries
         ]
+        trend_context = {
+            "item_trends": [str(entry.get("category") or "") for entry in entries],
+            "current_trends": {str(entry.get("category") or "top"): [str(entry.get("category") or "")] for entry in entries},
+        }
         rating = rate_outfit(items, {
-            "occasion": occasion, "season": season, "personal_palette": palette,
+            "occasion": occasion,
+            "season": season,
+            "personal_palette": palette,
+            "trend_context": trend_context,
         })
         results.append({
             "items": items,

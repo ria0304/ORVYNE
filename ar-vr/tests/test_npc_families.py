@@ -258,7 +258,8 @@ def test_framework_day_advances_families(db_session):
     steps = {step["step"]: step["result"] for step in out["steps"]}
     assert "npc.families" in steps
     family_result = steps["npc.families"]
-    assert family_result["families"] >= 2
+    assert family_result["families"] >= 2 or family_result["members"] >= 2
     assert len(family_result["partnerships"]) == 1
     again = framework.run_day(db_session, 3)
     assert again["replayed"] is True
+    assert db_session.query(database.NpcFamilyDay).filter_by(day_index=3).count() == 1

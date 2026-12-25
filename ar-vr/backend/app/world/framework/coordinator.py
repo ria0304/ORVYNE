@@ -170,31 +170,24 @@ class SimulationCoordinator:
                 "steps": len(step_results),
                 "domains": list(domains or ()),
             }
-            run = database.WorldSimulationRun(
-                run_id=run_id,
-                tick_key=key,
-                day_index=day,
-                status="completed",
-                steps=step_results,
-                result=result_payload,
-                completed_at=datetime.now(timezone.utc),
-            )
+            run.status = "completed"
+            run.steps = step_results
+            run.result = result_payload
+            run.completed_at = datetime.now(timezone.utc)
             db.add(run)
             db.flush()
         except Exception:
             db.rollback()
             # Preserve a durable failure marker for observability/idempotency.
             try:
-                failed = database.WorldSimulationRun(
-                    run_id=run_id,
-                    tick_key=key,
-                    day_index=day,
-                    status="failed",
-                    steps=_jsonable(step_results),
-                    result={"day": day, "tick_key": key, "failed": True},
-                    completed_at=datetime.now(timezone.utc),
-                )
-                db.add(failed)
+                failed = self._existing(db, key)
+                if failed is None:
+                    failed = database.WorldSimulationRun(run_id=run_id, tick_key=key, day_index=day)
+                    db.add(failed)
+                failed.status = "failed"
+                failed.steps = _jsonable(step_results)
+                failed.result = {"day": day, "tick_key": key, "failed": True}
+                failed.completed_at = datetime.now(timezone.utc)
                 db.commit()
             except Exception:
                 db.rollback()

@@ -98,10 +98,21 @@ class NpcMigrationDay(Base):
     summary = Column(JSON, nullable=False, default=dict)
 
 
+class NpcPopulationDay(Base):
+    """Idempotency marker for one processed NPC population/world day."""
+
+    __tablename__ = "npc_population_days"
+
+    day_index = Column(Integer, primary_key=True)
+    processed_at = Column(DateTime, nullable=False, server_default=func.now())
+    summary = Column(JSON, nullable=False, default=dict)
+
+
 __all__ = [
     "NpcFamily",
     "NpcFamilyDay",
     "NpcFamilyEvent",
     "NpcFamilyMember",
     "NpcMigrationDay",
+    "NpcPopulationDay",
 ]

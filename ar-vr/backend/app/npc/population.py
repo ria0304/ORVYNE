@@ -487,10 +487,19 @@ def advance_population(
     from . import families as npc_families
     from . import society as npc_society
 
+    day_index = int(day)
+    marker = db.query(database.NpcPopulationDay).filter_by(day_index=day_index).first() if hasattr(database, "NpcPopulationDay") else None
+    if marker is not None:
+        return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
+
     # Family progression is idempotent per day (uses NpcFamilyDay marker).
-    family_summary = npc_families.advance_families(db, int(day))
+    family_summary = npc_families.advance_families(db, day_index)
     if not family_summary.get("families") and not family_summary.get("replayed"):
-        return {"day": int(day), "skipped": True, "migrated": 0}
+        summary = {"day": day_index, "skipped": True, "migrated": 0}
+        if hasattr(database, "NpcPopulationDay"):
+            db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
+            db.flush()
+        return summary
 
     # Advance society (career, money, businesses) + cognition per living NPC state.
     # society_day() is internally idempotent by last_society_day.
@@ -518,7 +527,7 @@ def advance_population(
     sync = sync_district_population_counts(db)
 
     summary = {
-        "day": int(day),
+        "day": day_index,
         "migrated": migration["migrated"],
         "migration_details": migration["details"],
         "coming_of_age": len(family_summary.get("coming_of_age") or []),
@@ -533,6 +542,9 @@ def advance_population(
         "district_population_synced": sync.get("updated", 0),
         "family_replayed": bool(family_summary.get("replayed")),
     }
+    if hasattr(database, "NpcPopulationDay"):
+        db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
+        db.flush()
     return summary
 
 

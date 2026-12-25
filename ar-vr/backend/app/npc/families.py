@@ -1268,6 +1268,22 @@ def _register_birth(
         return {"born": False, "reason": "no-eligible-parents", "family_id": family.family_id}
     pair = parent_pairs[0]
     first_parent, second_parent = pair
+
+    # Idempotency guard: retry with same parents/day should not create a duplicate child.
+    existing_birth = (
+        db.query(database.NpcFamilyEvent)
+        .filter_by(family_id=family.family_id, event_type="birth", day_index=day)
+        .order_by(database.NpcFamilyEvent.id.desc())
+        .all()
+    )
+    for row in existing_birth:
+        details = dict(row.details or {})
+        pids = sorted(str(x) for x in (details.get("parent_ids") or []))
+        if pids == sorted([x for x in pair if x]):
+            child_id_existing = str(details.get("child_id") or "")
+            if child_id_existing:
+                return {"born": False, "reason": "already-registered", "family_id": family.family_id, "child_id": child_id_existing, "event_id": row.event_id}
+
     first_member = next((member for member in members if str(member.npc_id) == first_parent), None)
     second_member = next((member for member in members if str(member.npc_id) == second_parent), None)
     if first_member is None:

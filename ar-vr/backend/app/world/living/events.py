@@ -140,10 +140,10 @@ def activate_scheduled_events(db: Session, day: int) -> int:
         event = db.query(database.WorldEvent).filter_by(event_id=row.event_id).first()
         if scheduled_day < day:
             row_changed = bool(row.is_active)
-            running = event is not None and bool(event.is_running)
+            running = bool(event is not None and event.is_running)
             if row.is_active:
                 row.is_active = False
-            if running:
+            if event is not None and running:
                 event.is_running = False
                 _record_event_side_effects(db, event, running=False, day_index=day)
             if row_changed or running:

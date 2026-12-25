@@ -88,12 +88,12 @@ _STORE: Any = None
 
 
 def _presence_store() -> Any:
-    """Shared presence transport (database by default, Redis when configured)."""
+    """Durable shared store for collaboration rows (read directly by tests/ops)."""
     global _STORE
     if _STORE is None:
-        from ..presence.store import create_presence_store
+        from ..presence.store import DatabasePresenceStore
 
-        _STORE = create_presence_store()
+        _STORE = DatabasePresenceStore()
     return _STORE
 
 

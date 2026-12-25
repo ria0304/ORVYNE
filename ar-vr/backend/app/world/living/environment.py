@@ -11,14 +11,14 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import datetime
-from typing import Any, Dict, Set
+from typing import Any, Dict, Optional, Set
 
 from sqlalchemy.orm import Session
 
 from ... import database
 from ...job_worker import register_handler
-from . import core
 from ..simulation import season_for_day, weather_for
+from . import core
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ def cleanup_environment(
     from ... import mall
 
     wallet = mall.get_wallet(db, user_id)
-    if int(wallet.credits) < int(cost):
+    if int(wallet.get("credits", 0)) < int(cost):
         raise LookupError("insufficient credits for cleanup")
     mall.apply_credit_delta(
         db, user_id, amount=-int(cost), kind="environment_cleanup",
@@ -207,4 +207,4 @@ def handle_environment_tick(db: Session, payload: Dict[str, Any]) -> Dict[str, A
     return advance_environment(db, day)
 
 
-__all__ = ["ENV_TICK_JOB", "advance_environment", "cleanup_environment", "capture_snapshot", "handle_environment_tick"]
+__all__ = ["ENV_TICK_JOB", "advance_environment", "capture_snapshot", "cleanup_environment", "handle_environment_tick"]

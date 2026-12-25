@@ -832,6 +832,29 @@
         "title": "BuildPutBody",
         "type": "object"
       },
+      "BuildingCreateBody": {
+        "properties": {
+          "building_id": {
+            "title": "Building Id",
+            "type": "string"
+          },
+          "cost": {
+            "default": 100,
+            "title": "Cost",
+            "type": "integer"
+          },
+          "destination_id": {
+            "title": "Destination Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "building_id",
+          "destination_id"
+        ],
+        "title": "BuildingCreateBody",
+        "type": "object"
+      },
       "BusinessBody": {
         "properties": {
           "action": {
@@ -2861,6 +2884,37 @@
         "title": "EntryBody",
         "type": "object"
       },
+      "EnvironmentAdvanceBody": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "EnvironmentAdvanceBody",
+        "type": "object"
+      },
+      "EnvironmentCleanupBody": {
+        "properties": {
+          "cost": {
+            "default": 5,
+            "title": "Cost",
+            "type": "integer"
+          },
+          "destination_id": {
+            "title": "Destination Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination_id"
+        ],
+        "title": "EnvironmentCleanupBody",
+        "type": "object"
+      },
       "EquippedItem": {
         "properties": {
           "asset_url": {
@@ -2934,7 +2988,8 @@
               "necklace",
               "ring",
               "earrings",
-              "bracelet"
+              "bracelet",
+              "watch"
             ],
             "title": "Slot",
             "type": "string"
@@ -2957,6 +3012,28 @@
           "item_id"
         ],
         "title": "EquippedItem",
+        "type": "object"
+      },
+      "EventAttendanceBody": {
+        "properties": {
+          "attended": {
+            "default": true,
+            "title": "Attended",
+            "type": "boolean"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          }
+        },
+        "title": "EventAttendanceBody",
         "type": "object"
       },
       "ExperienceAIBody": {
@@ -5895,6 +5972,47 @@
         "title": "ProfileUpdateBody",
         "type": "object"
       },
+      "ProjectContributeBody": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "ProjectContributeBody",
+        "type": "object"
+      },
+      "ProjectCreateBody": {
+        "properties": {
+          "objective": {
+            "default": "",
+            "title": "Objective",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "target_amount": {
+            "title": "Target Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "target_amount"
+        ],
+        "title": "ProjectCreateBody",
+        "type": "object"
+      },
       "QualityBody": {
         "properties": {
           "jitter_ms": {
@@ -7195,6 +7313,29 @@
         "title": "TradeOfferBody",
         "type": "object"
       },
+      "TransitRideBody": {
+        "properties": {
+          "from_station": {
+            "title": "From Station",
+            "type": "string"
+          },
+          "line_id": {
+            "title": "Line Id",
+            "type": "string"
+          },
+          "to_station": {
+            "title": "To Station",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_id",
+          "from_station",
+          "to_station"
+        ],
+        "title": "TransitRideBody",
+        "type": "object"
+      },
       "TryOnBody": {
         "properties": {
           "avatar": {
@@ -7460,21 +7601,6 @@
           "venue_id"
         ],
         "title": "VenueVisitBody",
-        "type": "object"
-      },
-      "VoteBody": {
-        "properties": {
-          "entry_user_id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Entry User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "entry_user_id"
-        ],
-        "title": "VoteBody",
         "type": "object"
       },
       "WardrobeItemUpdateBody": {
@@ -7764,6 +7890,95 @@
         "title": "WorkBody",
         "type": "object"
       },
+      "WorldEventCreateBody": {
+        "properties": {
+          "day_index_within_season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Index Within Season"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "duration_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Hours"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "max_participants": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Participants"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
+          "start_hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Hour"
+          },
+          "target_destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Destination"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_type",
+          "title"
+        ],
+        "title": "WorldEventCreateBody",
+        "type": "object"
+      },
       "WorldObjectInteractBody": {
         "additionalProperties": false,
         "properties": {
@@ -8038,6 +8253,19 @@
         "title": "CommunityEventCreateBody",
         "type": "object"
       },
+      "app__routes__living_world__VoteBody": {
+        "properties": {
+          "vote": {
+            "title": "Vote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vote"
+        ],
+        "title": "VoteBody",
+        "type": "object"
+      },
       "app__routes__npc_life__StoryAdvanceBody": {
         "properties": {
           "day": {
@@ -8064,6 +8292,21 @@
           }
         },
         "title": "StoryAdvanceBody",
+        "type": "object"
+      },
+      "app__routes__runway__VoteBody": {
+        "properties": {
+          "entry_user_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Entry User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_user_id"
+        ],
+        "title": "VoteBody",
         "type": "object"
       },
       "app__schemas__CommunityEventCreateBody": {
@@ -8183,6 +8426,107 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/jobs/dead-letters": {
+      "get": {
+        "operationId": "admin_dead_letters_api_admin_jobs_dead_letters_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Dead Letters Api Admin Jobs Dead Letters Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List dead-lettered background jobs (admin)",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/admin/jobs/dead-letters/{job_id}/retry": {
+      "post": {
+        "operationId": "admin_retry_dead_letter_api_admin_jobs_dead_letters__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Retry Dead Letter Api Admin Jobs Dead Letters  Job Id  Retry Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Requeue a dead-lettered background job (admin)",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
     "/api/agents": {
       "get": {
         "operationId": "agents_list_api_agents_get",
@@ -40198,7 +40542,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/VoteBody"
+                "$ref": "#/components/schemas/app__routes__runway__VoteBody"
               }
             }
           },
@@ -46053,6 +46397,909 @@
         ]
       }
     },
+    "/api/world/living/buildings": {
+      "get": {
+        "operationId": "living_buildings_list_api_world_living_buildings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Buildings List Api World Living Buildings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Living Buildings List",
+        "tags": [
+          "world"
+        ]
+      },
+      "post": {
+        "operationId": "living_buildings_create_api_world_living_buildings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuildingCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Buildings Create Api World Living Buildings Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Buildings Create",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/environment/advance": {
+      "post": {
+        "operationId": "living_environment_advance_api_world_living_environment_advance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Environment Advance Api World Living Environment Advance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Living Environment Advance",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/environment/cleanup": {
+      "post": {
+        "operationId": "living_environment_cleanup_api_world_living_environment_cleanup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentCleanupBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Environment Cleanup Api World Living Environment Cleanup Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Living Environment Cleanup",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/environment/destinations": {
+      "get": {
+        "operationId": "living_environment_list_api_world_living_environment_destinations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Environment List Api World Living Environment Destinations Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Environment List",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/events": {
+      "get": {
+        "operationId": "living_events_list_api_world_living_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Events List Api World Living Events Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Events List",
+        "tags": [
+          "world"
+        ]
+      },
+      "post": {
+        "operationId": "living_events_create_api_world_living_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorldEventCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Events Create Api World Living Events Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Events Create",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/events/{event_id}": {
+      "get": {
+        "operationId": "living_event_get_api_world_living_events__event_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Event Get Api World Living Events  Event Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Event Get",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/events/{event_id}/attendance": {
+      "post": {
+        "operationId": "living_event_attendance_api_world_living_events__event_id__attendance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventAttendanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Event Attendance Api World Living Events  Event Id  Attendance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Event Attendance",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/events/{event_id}/claim-reward": {
+      "post": {
+        "operationId": "living_event_claim_reward_api_world_living_events__event_id__claim_reward_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Event Claim Reward Api World Living Events  Event Id  Claim Reward Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Event Claim Reward",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/events/{event_id}/register": {
+      "post": {
+        "operationId": "living_event_register_api_world_living_events__event_id__register_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Event Register Api World Living Events  Event Id  Register Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Event Register",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/events/{event_id}/registrations": {
+      "get": {
+        "operationId": "living_event_registrations_api_world_living_events__event_id__registrations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Event Registrations Api World Living Events  Event Id  Registrations Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Event Registrations",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/memory": {
+      "get": {
+        "operationId": "living_memory_api_world_living_memory_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Memory Api World Living Memory Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Memory",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/projects": {
+      "post": {
+        "operationId": "living_projects_create_api_world_living_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Projects Create Api World Living Projects Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Projects Create",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/projects/{project_id}/contribute": {
+      "post": {
+        "operationId": "living_project_contribute_api_world_living_projects__project_id__contribute_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectContributeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Project Contribute Api World Living Projects  Project Id  Contribute Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Project Contribute",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/properties": {
+      "get": {
+        "operationId": "living_properties_list_api_world_living_properties_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Properties List Api World Living Properties Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Properties List",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/properties/{property_id}/acquire": {
+      "post": {
+        "operationId": "living_property_acquire_api_world_living_properties__property_id__acquire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Property Acquire Api World Living Properties  Property Id  Acquire Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Property Acquire",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/proposals/{proposal_id}/tally": {
+      "post": {
+        "operationId": "living_proposal_tally_api_world_living_proposals__proposal_id__tally_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Proposal Tally Api World Living Proposals  Proposal Id  Tally Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Living Proposal Tally",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/proposals/{proposal_id}/vote": {
+      "post": {
+        "operationId": "living_proposal_vote_api_world_living_proposals__proposal_id__vote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__routes__living_world__VoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Proposal Vote Api World Living Proposals  Proposal Id  Vote Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Proposal Vote",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/transit": {
+      "get": {
+        "operationId": "living_transit_list_api_world_living_transit_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Transit List Api World Living Transit Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Transit List",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/world/living/transit/rides": {
+      "post": {
+        "operationId": "living_transit_ride_api_world_living_transit_rides_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitRideBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Living Transit Ride Api World Living Transit Rides Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Living Transit Ride",
+        "tags": [
+          "world"
+        ]
+      }
+    },
     "/api/world/multiplayer/destinations/{destination_id}/players": {
       "get": {
         "operationId": "multiplayer_players_api_world_multiplayer_destinations__destination_id__players_get",
@@ -46140,6 +47387,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Instance discovery and capacity for a destination",
         "tags": [
           "multiplayer"

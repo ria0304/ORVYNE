@@ -150,7 +150,7 @@ def activate_scheduled_events(db: Session, day: int) -> int:
                 max_participants=row.max_participants,
                 start_hour=int((row.scheduled_hour or 14)),
                 duration_hours=1,
-                is_running=True,
+                is_running=False,
                 event_data={"rewards": [dict(r) for r in DEFAULT_EVENT_REWARDS]},
             )
             db.add(event)
@@ -394,7 +394,7 @@ def _current_game_time(db: Session) -> float:
         from ...npc import runtime as npc_runtime
 
         return float(npc_runtime.world_game_time(db))
-    except Exception:
+    except Exception:  # noqa: BLE001 - game time is best-effort
         return 0.0
 
 
@@ -418,17 +418,17 @@ def handle_world_event_tick(db: Session, payload: Dict[str, Any]) -> Dict[str, A
 
 __all__ = [
     "WORLD_EVENTS_JOB",
-    "create_world_event",
-    "create_scheduled_event",
     "activate_scheduled_events",
-    "list_world_events",
-    "get_world_event",
-    "set_world_event_running",
+    "apply_event_reactions",
+    "claim_world_event_reward",
+    "create_scheduled_event",
+    "create_world_event",
     "expire_world_event",
+    "get_world_event",
+    "handle_world_event_tick",
+    "list_event_registrations",
+    "list_world_events",
     "register_for_event",
     "set_event_registration_attendance",
-    "claim_world_event_reward",
-    "list_event_registrations",
-    "apply_event_reactions",
-    "handle_world_event_tick",
+    "set_world_event_running",
 ]

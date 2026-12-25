@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ... import database
-from ... import mall
+from ... import database, mall
 from ...job_worker import register_handler
 from . import core
 
@@ -134,7 +133,7 @@ def ride_transit(
         }
     fare = int(FARE_BY_KIND.get(line.kind, 0))
     wallet = mall.get_wallet(db, user_id)
-    if int(wallet.credits) < fare:
+    if int(wallet.get("credits", 0)) < fare:
         raise LookupError("insufficient credits for transit fare")
     mall.apply_credit_delta(
         db, user_id, amount=-fare, kind="transit_ride",
@@ -178,11 +177,11 @@ def handle_transit_seed(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
 __all__ = [
     "TRANSIT_SEED",
     "TRANSIT_SEED_JOB",
-    "seed_transit",
+    "handle_transit_seed",
     "list_transit_lines",
     "list_transit_stations",
-    "transit_options",
     "next_departure_hour",
     "ride_transit",
-    "handle_transit_seed",
+    "seed_transit",
+    "transit_options",
 ]

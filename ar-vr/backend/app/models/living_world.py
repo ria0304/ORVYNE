@@ -9,12 +9,9 @@ Alembic-managed production schema; production never creates them.
 """
 from __future__ import annotations
 
-from sqlalchemy import Boolean, Float, Index, Integer, JSON, String, Text, UniqueConstraint
-from sqlalchemy import func
-from sqlalchemy import DateTime
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text, UniqueConstraint, func
 
 from ..db_base import Base, Column
-
 
 # ─── World events (0015) ─────────────────────────────────────────────────────
 
@@ -499,7 +496,7 @@ class PropertyValue(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     property_id = Column(String(128), nullable=False, index=True)
-    user_id = Column(String(255), nullable=False, index=True)
+    user_id = Column(String(255), nullable=True, index=True)
     location_type = Column(String(32), nullable=False)  # home|commercial|residential|land
     current_value = Column(Integer, nullable=False, default=5000)
     market_demand = Column(Float, nullable=False, default=0.5)
@@ -577,31 +574,31 @@ class TransitRide(Base):
 
 
 __all__ = [
-    "WorldEvent",
-    "WorldEventRegistration",
-    "WorldEventReward",
-    "WorldEventHistory",
-    "PlayerContribution",
-    "PlayerImpactLog",
-    "CommunityVote",
-    "WorldNotification",
-    "WorldTimelineEntry",
-    "DestinationHistory",
     "BuildingHistory",
+    "BusinessFinances",
     "BusinessHistory",
     "CommunityProjectHistory",
-    "EnvironmentalSnapshot",
-    "WorldMilestone",
-    "WorldStatistics",
-    "PlayerPersonalHistory",
-    "EnvironmentalState",
+    "CommunityVote",
+    "DestinationHistory",
     "EnvironmentalChangeLog",
-    "SeasonalVegetation",
+    "EnvironmentalSnapshot",
+    "EnvironmentalState",
     "LocalResource",
-    "BusinessFinances",
+    "PlayerContribution",
+    "PlayerImpactLog",
+    "PlayerPersonalHistory",
     "PropertyValue",
-    "WorldEconomyStatistics",
+    "SeasonalVegetation",
     "TransitLine",
-    "TransitStation",
     "TransitRide",
+    "TransitStation",
+    "WorldEconomyStatistics",
+    "WorldEvent",
+    "WorldEventHistory",
+    "WorldEventRegistration",
+    "WorldEventReward",
+    "WorldMilestone",
+    "WorldNotification",
+    "WorldStatistics",
+    "WorldTimelineEntry",
 ]

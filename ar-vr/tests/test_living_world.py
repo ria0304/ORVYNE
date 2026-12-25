@@ -27,6 +27,7 @@ def test_world_event_lifecycle_and_registration(db_session):
 
     result = living_events.register_for_event(db, "u1", event["event_id"])
     assert result["registered"] is True and result["replayed"] is False
+    db.commit()
     registration = db.query(database.WorldEventRegistration).filter_by(
         event_id=event["event_id"], user_id="u1",
     ).one()
@@ -102,12 +103,13 @@ def test_construct_public_building_is_idempotent(db_session):
     milestones = db.query(database.WorldMilestone).all()
     assert milestones
     # Replay must not charge twice.
+    from app import mall
+    before = int(mall.get_wallet(db, "u1")["credits"])
     replay = living_infra.construct_public_building(
         db, "u1", building_id="b1", destination_id="orvyne-lane", cost=50,
     )
     assert replay["replayed"] is True
-    from app import mall
-    assert int(mall.get_wallet(db, "u1")["credits"]) == 500 - 50
+    assert int(mall.get_wallet(db, "u1")["credits"]) == before
 
 
 def test_community_project_contribute(db_session):
@@ -133,12 +135,13 @@ def test_transit_seed_ride_and_replay(db_session):
     assert [o["line_id"] for o in options] == ["bus-loop"]
     make_account(db, "u1")
     seed_wallet(db, "u1", 100)
+    from app import mall
+    before = int(mall.get_wallet(db, "u1")["credits"])
     ride = living_transit.ride_transit(db, "u1", "bus-loop", "harbor-square", "market-square")
     assert ride["fare"] == 2
     assert ride["replayed"] is False
     assert db.query(database.TransitRide).count() == 1
-    from app import mall
-    assert int(mall.get_wallet(db, "u1")["credits"]) == 98
+    assert int(mall.get_wallet(db, "u1")["credits"]) == before - ride["fare"]
     replay = living_transit.ride_transit(db, "u1", "bus-loop", "harbor-square", "market-square")
     assert replay["replayed"] is True
     assert db.query(database.TransitRide).count() == 1

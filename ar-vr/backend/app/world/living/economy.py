@@ -8,8 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ... import database
-from ... import mall
+from ... import database, mall
 from ...job_worker import register_handler
 from . import core
 
@@ -107,7 +106,7 @@ def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, A
         raise LookupError(f"property already owned by {row.user_id}")
     price = int(row.current_value or 0)
     wallet = mall.get_wallet(db, user_id)
-    if int(wallet.credits) < price:
+    if int(wallet.get("credits", 0)) < price:
         raise LookupError("insufficient credits for property")
     mall.apply_credit_delta(
         db, user_id, amount=-price, kind="property_acquire",
@@ -148,7 +147,6 @@ def set_property_demand(db: Session, property_id: str, demand: float) -> None:
 
 def record_world_statistics(db: Session) -> Dict[str, Any]:
     """Recompute and upsert the periodic world and economy statistics."""
-    from sqlalchemy import func
 
     now = datetime.now()
     total_users = int(db.query(database.WorldStates).count())
@@ -193,12 +191,12 @@ def handle_economy_tick(db: Session, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 __all__ = [
     "ECONOMY_TICK_JOB",
-    "advance_local_resources",
+    "acquire_property",
     "adjust_business_finances",
+    "advance_local_resources",
+    "handle_economy_tick",
     "list_business_finances",
     "list_properties",
-    "acquire_property",
-    "set_property_demand",
     "record_world_statistics",
-    "handle_economy_tick",
+    "set_property_demand",
 ]

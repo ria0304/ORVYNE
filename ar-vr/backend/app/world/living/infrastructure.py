@@ -8,8 +8,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from ... import database
-from ... import mall
+from ... import database, mall
 from . import core
 
 logger = logging.getLogger(__name__)
@@ -31,7 +30,7 @@ def _voter_weight(db: Session, user_id: str) -> float:
         payload = reputation.reputation_for(db, user_id)
         tier = (payload or {}).get("tier") or {}
         return float(VOTE_WEIGHTS.get(str(tier.get("key", "newcomer")), 1))
-    except Exception:
+    except Exception:  # noqa: BLE001 - reputation lookup is best-effort
         return 1.0
 
 
@@ -48,7 +47,7 @@ def construct_public_building(
     if db.query(database.BuildingHistory).filter_by(building_id=building_id).first() is not None:
         return {"building_id": building_id, "destination_id": destination_id, "cost": int(cost), "replayed": True}
     wallet = mall.get_wallet(db, user_id)
-    if int(wallet.credits) < int(cost):
+    if int(wallet.get("credits", 0)) < int(cost):
         raise LookupError("insufficient credits for public building")
     mall.apply_credit_delta(
         db, user_id, amount=-int(cost), kind="public_building",
@@ -221,10 +220,10 @@ def record_player_action(
 
 
 __all__ = [
-    "construct_public_building",
-    "create_community_project",
-    "contribute_to_project",
     "cast_community_vote",
-    "tally_proposal",
+    "construct_public_building",
+    "contribute_to_project",
+    "create_community_project",
     "record_player_action",
+    "tally_proposal",
 ]

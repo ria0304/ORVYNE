@@ -65,7 +65,7 @@ def upgrade() -> None:
             "property_values",
             sa.Column("id", sa.Integer(), primary_key=True, index=True),
             sa.Column("property_id", sa.String(128), nullable=False, index=True),
-            sa.Column("user_id", sa.String(255), nullable=False, index=True),
+            sa.Column("user_id", sa.String(255), nullable=True, index=True),
             sa.Column("location_type", sa.String(32), nullable=False),  # 'home' | 'commercial' | 'residential' | 'land'
             sa.Column("current_value", sa.Integer(), nullable=False, default=5000),  # in ORV credits
             sa.Column("market_demand", sa.Float(), nullable=False, default=0.5),  # 0.0..1.0

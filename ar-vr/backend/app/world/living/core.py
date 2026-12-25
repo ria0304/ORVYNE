@@ -298,19 +298,19 @@ def mark_world_first(db: Session, user_id: str, value: Any) -> None:
 # ─── exports ─────────────────────────────────────────────────────────────────
 
 __all__ = [
-    "new_id",
+    "add_personal_history",
+    "create_world_notification",
+    "ensure_personal_history",
     "ensure_seasonal_vegetation",
-    "get_seasonal_vegetation",
     "get_or_create_env_state",
-    "record_timeline",
-    "record_destination_history",
+    "get_seasonal_vegetation",
+    "mark_world_first",
+    "new_id",
     "record_building_history",
     "record_business_history",
+    "record_destination_history",
+    "record_milestone",
     "record_player_contribution",
     "record_player_impact",
-    "create_world_notification",
-    "record_milestone",
-    "ensure_personal_history",
-    "add_personal_history",
-    "mark_world_first",
+    "record_timeline",
 ]

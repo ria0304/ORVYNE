@@ -98,7 +98,23 @@ class SimulationCoordinator:
         if existing is not None and str(getattr(existing, "status", "")) == "completed":
             return self._payload(existing, replayed=True)
         if existing is not None and str(getattr(existing, "status", "")) == "running":
-            return {"run_id": existing.run_id, "tick_key": key, "day": day, "status": "running", "replayed": True, "steps": list(existing.steps or []), "result": dict(existing.result or {})}
+            started = getattr(existing, "started_at", None)
+            age_seconds = None
+            if started is not None:
+                now = datetime.now(timezone.utc)
+                if getattr(started, "tzinfo", None) is None:
+                    started = started.replace(tzinfo=timezone.utc)
+                age_seconds = (now - started).total_seconds()
+            # If another worker is actively running (fresh lease), do not duplicate.
+            if age_seconds is None or age_seconds < 1800:
+                return {"run_id": existing.run_id, "tick_key": key, "day": day, "status": "running", "replayed": True, "steps": list(existing.steps or []), "result": dict(existing.result or {})}
+            # Stale/crashed running marker: reclaim.
+            existing.status = "failed"
+            existing.result = {"day": day, "tick_key": key, "failed": True, "error": "stale_running_reclaimed"}
+            existing.completed_at = datetime.now(timezone.utc)
+            db.add(existing)
+            db.flush()
+            existing = self._existing(db, key)
 
         run_id = f"simrun-{uuid.uuid4().hex[:16]}"
         # Claim the day atomically via unique tick_key to prevent concurrent workers.
@@ -144,24 +160,46 @@ class SimulationCoordinator:
         )
         step_results: List[Dict[str, Any]] = []
         try:
-            for step in self.registry.steps(domains):
+            selected_steps = self.registry.steps(domains)
+            for step in selected_steps:
+                step_started = _time.monotonic()
                 self.bus.publish(
                     "simulation.step_started",
                     {"run_id": run_id, "step": step.step_id, "day": day},
                     day=day,
                 )
-                value = step.handler(context)
+                try:
+                    value = step.handler(context)
+                except Exception as step_exc:
+                    step_results.append({
+                        "step": step.step_id,
+                        "order": int(step.order),
+                        "domains": list(step.domains),
+                        "status": "failed",
+                        "duration_ms": int((_time.monotonic() - step_started) * 1000),
+                        "error": str(step_exc)[:500],
+                    })
+                    raise
                 result = _jsonable(value if value is not None else {})
                 context.results[step.step_id] = result
+                step_status = "completed"
+                if isinstance(result, dict):
+                    if result.get("skipped") is True:
+                        step_status = "skipped"
+                    if result.get("error") and not result.get("ok", True):
+                        # Surface silent subsystem failures as failed simulation steps.
+                        raise RuntimeError(f"{step.step_id} reported error: {result.get('error')}")
                 step_results.append({
                     "step": step.step_id,
                     "order": int(step.order),
                     "domains": list(step.domains),
+                    "status": step_status,
+                    "duration_ms": int((_time.monotonic() - step_started) * 1000),
                     "result": result,
                 })
                 self.bus.publish(
                     "simulation.step_completed",
-                    {"run_id": run_id, "step": step.step_id, "day": day, "result": result},
+                    {"run_id": run_id, "step": step.step_id, "day": day, "result": result, "status": step_status},
                     day=day,
                 )
             result_payload = {
@@ -169,6 +207,8 @@ class SimulationCoordinator:
                 "tick_key": key,
                 "steps": len(step_results),
                 "domains": list(domains or ()),
+                "step_statuses": {r["step"]: r.get("status") for r in step_results},
+                "duration_ms": int((_time.monotonic() - start) * 1000),
             }
             run.status = "completed"
             run.steps = step_results
@@ -176,7 +216,7 @@ class SimulationCoordinator:
             run.completed_at = datetime.now(timezone.utc)
             db.add(run)
             db.flush()
-        except Exception:
+        except Exception as exc:
             db.rollback()
             # Preserve a durable failure marker for observability/idempotency.
             try:
@@ -186,7 +226,14 @@ class SimulationCoordinator:
                     db.add(failed)
                 failed.status = "failed"
                 failed.steps = _jsonable(step_results)
-                failed.result = {"day": day, "tick_key": key, "failed": True}
+                failed.result = {
+                    "day": day,
+                    "tick_key": key,
+                    "failed": True,
+                    "error": str(exc)[:500],
+                    "step_statuses": {r.get("step"): r.get("status") for r in step_results if isinstance(r, dict)},
+                    "duration_ms": int((_time.monotonic() - start) * 1000),
+                }
                 failed.completed_at = datetime.now(timezone.utc)
                 db.commit()
             except Exception:
@@ -194,7 +241,7 @@ class SimulationCoordinator:
             duration = _time.monotonic() - start
             self.bus.publish(
                 "simulation.day_failed",
-                {"run_id": run_id, "tick_key": key, "day": day, "duration": duration},
+                {"run_id": run_id, "tick_key": key, "day": day, "duration": duration, "error": str(exc)[:500]},
                 day=day,
             )
             raise

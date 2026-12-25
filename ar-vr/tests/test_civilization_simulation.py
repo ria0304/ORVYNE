@@ -65,7 +65,8 @@ def test_framework_runs_civilization_step(db_session):
     _compatible_pair(db_session)
     out = framework.run_day(db_session, 4)
     steps = [step["step"] for step in out["steps"]]
-    assert steps[-1] == "world.civilization"
+    assert "world.civilization" in steps
+    assert "world.society" in steps
     results = {step["step"]: step["result"] for step in out["steps"]}
     assert results["world.civilization"]["day"] == 4
     assert "pressure" in results["world.civilization"]

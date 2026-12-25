@@ -844,6 +844,8 @@ def _form_partnership(
     npc_society.ensure_society(first)
     npc_society.ensure_society(second)
     first_id, second_id = str(first.npc_id), str(second.npc_id)
+    if _related(first, second):
+        return {"partnered": False, "reason": "related"}
     first_member = _membership_for(db, first_id)
     second_member = _membership_for(db, second_id)
     if first_member is None or second_member is None:

@@ -18,7 +18,18 @@ ECONOMY_TICK_JOB = "living_economy_tick"
 
 
 def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -> Dict[str, Any]:
-    """Apply one day of production/consumption to every local resource."""
+    """Apply one day of production/consumption to every local resource.
+
+    Idempotent per game day by a durable marker so retries/replays do not
+    duplicate resource deltas.
+    """
+    day_index = int(day_index)
+    marker_key = f"economy:resources:{day_index}"
+    existing = db.query(database.EnvironmentalDayAdvance).filter_by(day_index=-100000 - day_index).first()  # legacy guard no-op
+    # Use WorldSimulationRun-like durable marker table already present? fallback to WorldStateHistory idempotency not suitable.
+    marker = db.query(database.WorldTimelineEntry).filter_by(event_id=f"economy-resources:{day_index}").first()
+    if marker is not None:
+        return {"day": day_index, "resources_updated": 0, "replayed": True}
     changed = 0
     for row in db.query(database.LocalResource).all():
         if row.is_depleted:
@@ -34,7 +45,17 @@ def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -
             changed += 1
         if new_quantity <= 0:
             row.is_depleted = True
-    return {"day": int(day_index), "resources_updated": changed}
+    core.record_timeline(
+        db,
+        event_id=f"economy-resources:{day_index}",
+        event_type="economy",
+        title="Daily resource tick",
+        description=f"Resources advanced for day {day_index}.",
+        day_index=day_index,
+        metadata={"resources_updated": changed},
+    )
+    db.flush()
+    return {"day": day_index, "resources_updated": changed, "replayed": False}
 
 
 def adjust_business_finances(

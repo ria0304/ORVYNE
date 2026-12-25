@@ -149,12 +149,10 @@ def advance_environment(db: Session, day_index: int, *, step: float = 1.0) -> Di
     db.add(database.EnvironmentalDayAdvance(day_index=day_index, processed_at=datetime.now()))
     db.flush()
 
-    npc_summary = {"skipped": True}
-    try:
-        from ...npc import population as npc_population
-        npc_summary = npc_population.advance_population(db, day=float(day_index))
-    except Exception as exc:  # noqa: BLE001
-        npc_summary = {"skipped": True, "error": "population_advance_failed", "detail": str(exc)[:200]}
+    # NPC population/family progression is owned by world.framework simulation
+    # steps (npc.families + npc.society + civilization). Keep this step focused
+    # on environmental state only to avoid double-application across systems.
+    npc_summary = {"skipped": True, "reason": "owned_by_simulation_steps"}
 
     return {
         "day": day_index,

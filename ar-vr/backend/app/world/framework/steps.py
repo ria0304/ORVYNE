@@ -67,6 +67,15 @@ def step_civilization(ctx):
     return result
 
 
+@register_step("world.society", order=80, domains=("society", "governance", "economy"))
+def step_society(ctx):
+    from .. import society_layer
+
+    result = society_layer.advance_society_layer(ctx.db, ctx.day)
+    ctx.publish("world.society.advanced", result)
+    return result
+
+
 __all__ = [
     "step_city_development",
     "step_civilization",
@@ -75,4 +84,5 @@ __all__ = [
     "step_events",
     "step_npc_families",
     "step_npc_society",
+    "step_society",
 ]

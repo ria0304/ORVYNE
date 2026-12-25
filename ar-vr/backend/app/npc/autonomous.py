@@ -327,6 +327,13 @@ def _autonomous_relocation(db: Session, state: Any, *, day: int) -> Optional[Dic
     family = state.family or {}
     if str(family.get("role") or "") == "child":
         return None
+    # Idempotency: one autonomous relocation decision per NPC per day.
+    prior = db.query(database.NpcAutonomousEvent).filter(
+        database.NpcAutonomousEvent.day_index == int(day),
+        database.NpcAutonomousEvent.event_type == "npc_migration",
+    ).all()
+    if any(str(state.npc_id) in [str(x) for x in (row.npc_ids or [])] for row in prior):
+        return None
     current_home = str((state.housing or {}).get("place") or state.home_place or "lane")
     districts = db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all()
     if not districts:

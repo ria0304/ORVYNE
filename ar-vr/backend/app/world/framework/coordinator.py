@@ -160,7 +160,12 @@ class SimulationCoordinator:
         # world change without risking inconsistency if the transaction later
         # rolls back (which would undo the commit but the hooks would not
         # have run since they execute after commit).
-        run_record = database.WorldSimulationRun.query.get(run_id) if hasattr(database.WorldSimulationRun.query, 'get') else None
+        run_record = None
+        if context.after_commit_hooks:
+            try:
+                run_record = db.get(database.WorldSimulationRun, run.id)
+            except Exception:
+                run_record = None
         for hook in context.after_commit_hooks:
             hook(run_record)
         self.bus.publish(

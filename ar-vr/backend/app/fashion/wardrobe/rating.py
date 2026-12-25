@@ -269,7 +269,7 @@ def rate_outfit(items: Any, context: Optional[Dict[str, Any]] = None) -> Dict[st
         for dimension in sorted(dimensions, key=lambda entry: entry["score"])
         if dimension["score"] < 0.6
     ][:4]
-    return {
+    result = {
         "total": round(total, 3),
         "percent": round(total * 100),
         "stars": stars,
@@ -282,6 +282,12 @@ def rate_outfit(items: Any, context: Optional[Dict[str, Any]] = None) -> Dict[st
         "materials": sorted(set(fabrics)),
         "categories": sorted(set(categories)),
     }
+    if trend_context:
+        from .trends import trend_score
+        item_trends = trend_context.get("item_trends") if isinstance(trend_context.get("item_trends"), list) else []
+        current = trend_context.get("current_trends") if isinstance(trend_context.get("current_trends"), dict) else None
+        result["trend_alignment"] = trend_score(item_trends, current or {})
+    return result
 
 
 def recommend_outfits(
@@ -338,15 +344,19 @@ def recommend_outfits(
             }
             for entry in entries
         ]
-        trend_context = {
-            "item_trends": [str(entry.get("category") or "") for entry in entries],
-            "current_trends": {str(entry.get("category") or "top"): [str(entry.get("category") or "")] for entry in entries},
-        }
+        from .trends import get_trend
+        current_trends = {}
+        item_trends = []
+        for entry in entries:
+            cat = str(entry.get("category") or "top")
+            item_trends.append(cat)
+            if cat not in current_trends:
+                current_trends[cat] = get_trend(cat, "spring" if season == "all" else season)
         rating = rate_outfit(items, {
             "occasion": occasion,
             "season": season,
             "personal_palette": palette,
-            "trend_context": trend_context,
+            "trend_context": {"item_trends": item_trends, "current_trends": current_trends},
         })
         results.append({
             "items": items,

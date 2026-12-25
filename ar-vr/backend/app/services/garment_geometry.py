@@ -241,10 +241,19 @@ def build_garment_glb(item: Dict[str, Any]) -> Tuple[bytes, str, Dict[str, Any]]
     glb = scene.export(file_type="glb")
     if isinstance(glb, str):
         glb = glb.encode("utf-8")
+    fabric_key = (fabric or "").strip().lower()
+    stretch_map = {"cotton": 0.15, "linen": 0.12, "polyester": 0.25, "nylon": 0.30, "silk": 0.40, "satin": 0.35, "denim": 0.05}
+    stretch = stretch_map.get(fabric_key, 0.10)
     detail = {
         "kind": kind,
         "color_rgb": [round(value, 3) for value in rgb],
         "fabric": fabric or "",
+        "fabric_stretch": stretch,
+        "physics_profile": {
+            "stretch": stretch,
+            "drape": round(0.2 + stretch * 0.8, 3),
+            "stiffness": round(max(0.05, 1.0 - stretch), 3),
+        },
         "geometry_parts": len(scene.geometry),
         "bounds_m": [round(float(value), 3) for value in size * scale],
         "source_image": item.get("image_url") if isinstance(item.get("image_url"), str) else None,

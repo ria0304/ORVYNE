@@ -55,60 +55,53 @@ TREND_CYCLES: Dict[str, Dict[str, List[str]]] = {
     },
 }
 
-# Current active trends per category
+# Current active trends per category (default season snapshot)
 active_trends: Dict[str, List[str]] = {
-    category: trends["current"] if hasattr(trends, "current") else trends[list(trends.keys())[0]]
-    for category, trends in TREND_CYCLES.items()
+    category: seasons.get("spring", next(iter(seasons.values()), []))
+    for category, seasons in TREND_CYCLES.items()
 }
 
-def get_trend(category: str, season: str = "current") -> List[str]:
-    """Get the current trend suggestions for a garment category and season."""
-    season_trends = TREND_CYCLES.get(category, {}).get(season, [])
-    if season_trends:
-        return season_trends
-    # Fallback to any available trend for this category
-    for s, t in TREND_CYCLES.get(category, {}).items():
-        if t:
-            return t
-    return []
 
-def trend_score(item_trends: List[str], current_trends: List[str]) -> float:
-    """Calculate how well item trends match current fashion trends.
-    
-    Returns a score from 0.0 to 1.0 where 1.0 means the item is fully in trend.
+def get_trend(category: str, season: str = "current") -> List[str]:
+    """Get trend suggestions for a garment category and season."""
+    seasons = TREND_CYCLES.get(category, {})
+    if season in {"current", "all", ""}:
+        return list(active_trends.get(category, next(iter(seasons.values()), [])))
+    season_trends = seasons.get(season, [])
+    if season_trends:
+        return list(season_trends)
+    return list(active_trends.get(category, next(iter(seasons.values()), [])))
+
+
+def trend_score(item_categories: List[str], current_trends: Dict[str, List[str]] | List[str]) -> float:
+    """Score how well an outfit's categories align with current trends.
+
+    `item_categories` are garment categories (top/dress/etc). `current_trends`
+    may be a dict keyed by category or a flat list for one category.
     """
-    if not current_trends or not item_trends:
-        return 0.5  # neutral score when no trend data available
-    
-    matches = sum(1 for item_trend in item_trends 
-                  for current_trend in current_trends 
-                  if item_trend in current_trend or current_trend in item_trend)
-    
-    if not matches:
-        return 0.1  # slightly out of trend
-    
-    # Score based on proportion of matching trends
-    score = min(1.0, matches / max(1, len(current_trends)))
-    return round(score, 2)
+    if not item_categories:
+        return 0.5
+    if isinstance(current_trends, list):
+        # flat list means trends for a single category context
+        return 0.7 if current_trends else 0.5
+    matched = 0
+    total = 0
+    for category in item_categories:
+        total += 1
+        trends = current_trends.get(category) or get_trend(category)
+        if trends:
+            matched += 1
+    return round(matched / max(1, total), 2)
+
 
 def apply_trend_bonus(
     base_rating: float,
-    item_trends: List[str],
+    item_categories: List[str],
     current_trends: Optional[Dict[str, List[str]]] = None,
 ) -> float:
-    """Apply trend alignment bonus to an outfit rating.
-    
-    Trend-aligned outfits receive a small boost (up to 1.0 points)
-    to encourage fashion-forward styling.
-    """
-    if current_trends is None:
-        current_trends = active_trends
-    
-    category = item_trends[0].split("_")[0] if item_trends else "top"
-    item_trend_list = get_trend(category) if not item_trends else item_trends
-    matching = trend_score(item_trend_list, current_trends.get(category, []))
-    
-    # Bonus scales from 0.0 to 1.0 based on match quality
-    bonus = matching * 1.0
+    """Apply a small trend-alignment bonus to an outfit rating (0-10 scale)."""
+    trends = current_trends or active_trends
+    alignment = trend_score(item_categories, trends)
+    bonus = alignment * 0.6  # capped bonus; keeps core fit/style dominant
     return round(min(base_rating + bonus, 10.0), 1)
 

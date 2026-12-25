@@ -21,7 +21,7 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 ---
 
-> **Status: Active development.** Overall implementation: **Strong progress · 85%**. Implementation status and test results live in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
+> **Status: Active development.** Overall implementation: **Strong progress · 87%**. Implementation status and test results live in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 ## The Problem
 

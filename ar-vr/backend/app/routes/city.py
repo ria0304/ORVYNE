@@ -1,0 +1,144 @@
+"""Dynamic city development API: districts, buildings, projects and funding."""
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+
+from .. import database
+from ..auth import get_current_user
+from ..world import city_development
+
+router = APIRouter()
+
+
+class CityProjectCreateBody(BaseModel):
+    district_id: str
+    name: str
+    project_type: str = "civic"
+    description: str = ""
+    required_progress: int | None = None
+    required_credits: int | None = None
+
+
+class CityProjectContributeBody(BaseModel):
+    amount: int
+
+
+def _translate(exc: BaseException) -> HTTPException:
+    if isinstance(exc, LookupError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=422, detail=str(exc))
+    return HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
+
+
+@router.get("/api/world/city/overview", tags=["world"])
+def city_overview() -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return city_development.city_overview(db)
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.get("/api/world/city/districts", tags=["world"])
+def city_districts() -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"districts": city_development.list_districts(db)}
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.get("/api/world/city/districts/{district_id}", tags=["world"])
+def city_district_detail(district_id: str) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return city_development.get_district(db, district_id)
+    except Exception as exc:
+        raise _translate(exc) from exc
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.get("/api/world/city/buildings", tags=["world"])
+def city_buildings(
+    district_id: str | None = Query(default=None),
+    destination_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {
+            "buildings": city_development.list_buildings(
+                db, district_id=district_id, destination_id=destination_id, status=status,
+            )
+        }
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.get("/api/world/city/projects", tags=["world"])
+def city_projects(
+    district_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    include_completed: bool = Query(default=True),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {
+            "projects": city_development.list_projects(
+                db, district_id=district_id, status=status,
+                include_completed=include_completed,
+            )
+        }
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.post("/api/world/city/projects", tags=["world"])
+def city_project_create(body: CityProjectCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return city_development.propose_city_project(
+            db,
+            auth_user_id,
+            district_id=body.district_id,
+            name=body.name,
+            project_type=body.project_type,
+            description=body.description,
+            required_progress=body.required_progress,
+            required_credits=body.required_credits,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _translate(exc) from exc
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.post("/api/world/city/projects/{project_id}/contribute", tags=["world"])
+def city_project_contribute(
+    project_id: str,
+    body: CityProjectContributeBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return city_development.contribute_to_city_project(db, auth_user_id, project_id, body.amount)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _translate(exc) from exc
+    finally:
+        db.commit()
+        db.close()

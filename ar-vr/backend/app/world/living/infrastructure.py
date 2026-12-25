@@ -101,6 +101,15 @@ def construct_public_building(
     row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
     if row is not None:
         row.total_player_contributions = int(row.total_player_contributions or 0) + 1
+    from .. import city_development
+
+    city_development.register_public_building(
+        db,
+        building_id=building_id,
+        destination_id=destination_id,
+        owner_user_id=user_id,
+        description=description,
+    )
     db.flush()
     return {"building_id": building_id, "destination_id": destination_id, "cost": int(cost), "replayed": False}
 

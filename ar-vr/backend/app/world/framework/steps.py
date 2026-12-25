@@ -31,4 +31,13 @@ def step_economy(ctx):
     return result
 
 
-__all__ = ["step_economy", "step_environment", "step_events"]
+@register_step("city.development", order=40, domains=("city", "development"))
+def step_city_development(ctx):
+    from .. import city_development
+
+    result = city_development.advance_city(ctx.db, ctx.day)
+    ctx.publish("city.day_advanced", result)
+    return result
+
+
+__all__ = ["step_city_development", "step_economy", "step_environment", "step_events"]

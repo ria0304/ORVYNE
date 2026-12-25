@@ -699,6 +699,7 @@ from .models.accounts import *  # noqa: F403
 from .models.companion import *  # noqa: F403
 from .models.core import *  # noqa: F403
 from .models.creation import *  # noqa: F403
+from .models.city_development import *  # noqa: F403
 from .models.echoes import *  # noqa: F403
 from .models.fashion import *  # noqa: F403
 from .models.fashion_professional import *  # noqa: F403

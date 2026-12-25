@@ -25,6 +25,9 @@ class CityProjectCreateBody(BaseModel):
 class CityProjectContributeBody(BaseModel):
     amount: int
 
+class ZoneSettingBody(BaseModel):
+    zone: str
+
 
 def _translate(exc: BaseException) -> HTTPException:
     if isinstance(exc, LookupError):
@@ -130,6 +133,38 @@ def city_project_contribute(
     db = database.get_db_session()
     try:
         return city_development.contribute_to_city_project(db, auth_user_id, project_id, body.amount)
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/api/world/city/districts/{district_id}/zone", tags=["world"])
+def set_district_zone(district_id: str, body: ZoneSettingBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        from ..world.city_development import _zone_effects
+        district = city_development._find_district(db, district_id)
+        if district is None:
+            raise LookupError(f"unknown city district: {district_id}")
+        valid_zones = ("downtown", "industrial", "cultural", "residential_suburb", "waterfront", "garden", "mixed_zone")
+        if body.zone not in valid_zones:
+            raise ValueError(f"invalid zone: {body.zone}, valid: {valid_zones}")
+        district.zone_type = body.zone
+        db.flush()
+        zone_effects = _zone_effects(district)
+        return {
+            "district_id": district.district_id,
+            "zone_type": district.zone_type,
+            "name": district.name,
+            "message": f"District zone set to {body.zone}",
+            "growth_bonus": zone_effects["growth_bonus"],
+            "attractiveness_bonus": zone_effects["attractiveness_bonus"],
+            "land_value_multiplier": zone_effects["land_value_multiplier"],
+        }
     except HTTPException:
         raise
     except Exception:

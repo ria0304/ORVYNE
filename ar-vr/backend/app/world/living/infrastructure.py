@@ -22,6 +22,8 @@ VOTE_WEIGHTS: Dict[str, int] = {
     "icon": 12,
 }
 
+CONSTRUCTION_MATERIALS = ("timber", "steel", "concrete", "glass", "brick", "insulation", "electrical", "plumbing")
+
 
 def _voter_weight(db: Session, user_id: str) -> float:
     from ... import reputation
@@ -278,11 +280,12 @@ def estimate_construction_cost(building_type: str, level: int = 1, materials: Op
     return int(base * level_multiplier)
 
 __all__ = [
-    "record_construction_materials",
-    "estimate_construction_cost",
     "cast_community_vote",
     "construct_public_building",
     "contribute_to_project",
     "create_community_project",
     "record_player_action",
     "tally_proposal",
+    "record_construction_materials",
+    "estimate_construction_cost",
+]

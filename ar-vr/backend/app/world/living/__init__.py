@@ -6,7 +6,7 @@ tables, with durable job handlers wired into the world tick loop.
 """
 from __future__ import annotations
 
-from . import core, economy, environment, events, infrastructure, transit
+from . import core, economy, environment, events, infrastructure, transit, services
 
 __all__ = [
     "core",

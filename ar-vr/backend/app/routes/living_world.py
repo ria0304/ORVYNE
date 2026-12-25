@@ -6,13 +6,14 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Path, Query, HTTPException
 from pydantic import BaseModel
 
-from .. import database, permissions
+from .. import database, permissions, mall
 from ..auth import get_current_user
 from ..gateway_helpers import _is_admin_user
-from ..world import living as living_world
+from ..world.living import services as living_services
+from ..world import city_development
 
 router = APIRouter()
 
@@ -614,7 +615,93 @@ def living_land_transfer(
         db.close()
 
 
-@router.get("/api/world/living/transit", tags=["world"])
+# ── Public services ─────────────────────────────────────────────────────────────
+
+
+@router.get("/api/world/living/utilities", tags=["world"])
+def living_utilities_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"services": living_world.services.list_utilities(db, user_id=auth_user_id)}
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.post("/api/world/living/utilities/{utility_type}/install", tags=["world"])
+def living_utility_install(
+    utility_type: str = Path(...),
+    auth_user_id: str = Depends(get_current_user),
+    destination_id: str = Query(default=""),
+    cost: int = Query(default=100),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return living_world.services.install_utility(
+            db, auth_user_id, utility_type=utility_type, destination_id=destination_id, cost=cost,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _payload_from(exc) from exc
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.post("/api/world/living/healthcare/provide", tags=["world"])
+def living_healthcare_provide(
+    auth_user_id: str = Depends(get_current_user),
+    destination_id: str = Query(default=""),
+    service_type: str = Query(default="general"),
+    cost: int = Query(default=50),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return living_world.services.provide_healthcare(
+            db, auth_user_id, destination_id=destination_id, service_type=service_type, cost=cost,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _payload_from(exc) from exc
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.post("/api/world/living/education/enrol", tags=["world"])
+def living_education_enrol(
+    auth_user_id: str = Depends(get_current_user),
+    destination_id: str = Query(default=""),
+    program: str = Query(...),
+    cost: int = Query(default=80),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return living_world.services.enroll_education(
+            db, auth_user_id, destination_id=destination_id, program=program, cost=cost,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _payload_from(exc) from exc
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.get("/api/world/living/governance", tags=["world"])
+def living_governance_overview(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return living_world.services.city_governance_overview(db)
+    finally:
+        db.commit()
+        db.close()
+
+
+@router.post("/api/world/living/transit", tags=["world"])
 def living_transit_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:

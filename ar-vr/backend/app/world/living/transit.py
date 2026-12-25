@@ -21,6 +21,8 @@ TRANSIT_SEED: tuple[Dict[str, Any], ...] = (
 
 FARE_BY_KIND: Dict[str, int] = {"bus": 2, "metro": 5, "train": 10}
 
+POPULATION_MIGRATION = {"bus": 0.3, "metro": 0.5, "train": 0.8}
+
 TRANSIT_SEED_JOB = "living_transit_seed"
 
 DEPARTURE_HOURS: tuple[int, ...] = (6, 8, 10, 12, 14, 16, 18, 20, 22)

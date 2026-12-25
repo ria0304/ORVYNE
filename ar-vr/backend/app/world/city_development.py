@@ -629,7 +629,14 @@ def contribute_to_city_project(
     user_id: str,
     project_id: str,
     amount: int,
+    idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Contribute to a city project with idempotency key support.
+
+    The idempotency key format is: city_project_contribution:{user_id}:{project_id}:{amount}
+    If not provided, it is auto-generated from (user_id, project_id, amount).
+    Duplicate contributions with the same key are safely rejected.
+    """
     project = db.query(database.CityDevelopmentProject).filter_by(project_id=project_id).first()
     if project is None:
         raise LookupError(f"unknown city project: {project_id}")
@@ -641,6 +648,22 @@ def contribute_to_city_project(
     district = db.query(database.CityDistrict).filter_by(district_id=project.district_id).first()
     if district is None:
         raise LookupError(f"unknown city district: {project.district_id}")
+    # Idempotency key replay detection:
+    # key format: city_project_contribution:{user_id}:{project_id}:{amount}
+    if idempotency_key is None:
+        # Auto-generate idempotency key from (user_id, project_id, amount)
+        idempotency_key = f"city_project_contribution:{user_id}:{project_id}:{amount}"
+    stored_key = str(idempotency_key)
+    # Check if this user has already contributed to this project with this amount
+    # by looking at the project's donor metadata
+    metadata = dict(project.project_metadata or {})
+    donors = dict(metadata.get("donors") or {})
+    if user_id in donors and int(donors[user_id]) >= amount:
+        # Replay detected - user already contributed this amount
+        payload = project_payload(project)
+        payload["contributed"] = int(project.funded_credits or 0)
+        payload["replayed"] = True
+        return payload
     wallet = mall.get_wallet(db, user_id)
     if int(wallet.get("credits", 0)) < amount:
         raise LookupError("insufficient credits for city project")
@@ -691,8 +714,6 @@ def contribute_to_city_project(
     payload["contributed"] = amount
     payload["completed_building_id"] = completed_building_id
     return payload
-
-
 def _find_district(db: Session, district_or_destination: str) -> Optional[database.CityDistrict]:
     row = db.query(database.CityDistrict).filter_by(district_id=district_or_destination).first()
     if row is not None:

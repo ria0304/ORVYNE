@@ -145,6 +145,7 @@ def living_events_list(auth_user_id: str = Depends(get_current_user)) -> Dict[st
     try:
         return {"events": living_world.events.list_world_events(db)}
     finally:
+        db.commit()
         db.close()
 
 
@@ -165,6 +166,7 @@ def living_events_create(body: WorldEventCreateBody, auth_user_id: str = Depends
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -177,6 +179,7 @@ def living_event_get(event_id: str, auth_user_id: str = Depends(get_current_user
             raise HTTPException(status_code=404, detail="Unknown world event")
         return {"event": living_world.events._event_payload(event)}
     finally:
+        db.commit()
         db.close()
 
 
@@ -190,6 +193,7 @@ def living_event_register(event_id: str, auth_user_id: str = Depends(get_current
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -206,6 +210,7 @@ def living_event_attendance(event_id: str, body: EventAttendanceBody, auth_user_
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -219,6 +224,7 @@ def living_event_claim_reward(event_id: str, auth_user_id: str = Depends(get_cur
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -228,6 +234,7 @@ def living_event_registrations(event_id: str, auth_user_id: str = Depends(get_cu
     try:
         return {"registrations": living_world.events.list_event_registrations(db, event_id=event_id)}
     finally:
+        db.commit()
         db.close()
 
 
@@ -252,6 +259,7 @@ def living_environment_list(auth_user_id: str = Depends(get_current_user)) -> Di
             for row in rows
         ]}
     finally:
+        db.commit()
         db.close()
 
 
@@ -265,6 +273,7 @@ def living_environment_advance(body: EnvironmentAdvanceBody, auth_user_id: str =
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -278,6 +287,7 @@ def living_environment_cleanup(body: EnvironmentCleanupBody, auth_user_id: str =
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -307,6 +317,7 @@ def living_memory(auth_user_id: str = Depends(get_current_user)) -> Dict[str, An
             ],
         }
     finally:
+        db.commit()
         db.close()
 
 
@@ -323,6 +334,7 @@ def living_buildings_create(body: BuildingCreateBody, auth_user_id: str = Depend
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -333,6 +345,7 @@ def living_buildings_list() -> Dict[str, Any]:
         rows = db.query(database.BuildingHistory).all()
         return {"buildings": [_building_history_payload(row) for row in rows]}
     finally:
+        db.commit()
         db.close()
 
 
@@ -349,6 +362,7 @@ def living_projects_create(body: ProjectCreateBody, auth_user_id: str = Depends(
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -362,6 +376,7 @@ def living_project_contribute(project_id: str, body: ProjectContributeBody, auth
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -375,6 +390,7 @@ def living_proposal_vote(proposal_id: str, body: VoteBody, auth_user_id: str = D
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -389,6 +405,7 @@ def living_proposal_tally(proposal_id: str, auth_user_id: str = Depends(get_curr
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -401,6 +418,7 @@ def living_properties_list(auth_user_id: str = Depends(get_current_user)) -> Dic
     try:
         return {"properties": living_world.economy.list_properties(db, user_id=auth_user_id)}
     finally:
+        db.commit()
         db.close()
 
 
@@ -414,6 +432,7 @@ def living_property_acquire(property_id: str, auth_user_id: str = Depends(get_cu
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()
 
 
@@ -424,6 +443,7 @@ def living_transit_list(auth_user_id: str = Depends(get_current_user)) -> Dict[s
         living_world.transit.seed_transit(db)
         return {"lines": living_world.transit.list_transit_lines(db), "stations": living_world.transit.list_transit_stations(db)}
     finally:
+        db.commit()
         db.close()
 
 
@@ -440,4 +460,5 @@ def living_transit_ride(body: TransitRideBody, auth_user_id: str = Depends(get_c
     except Exception as exc:
         raise _payload_from(exc) from exc
     finally:
+        db.commit()
         db.close()

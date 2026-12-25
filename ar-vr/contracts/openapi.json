@@ -7315,6 +7315,28 @@
       },
       "TransitRideBody": {
         "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "day_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Index"
+          },
           "from_station": {
             "title": "From Station",
             "type": "string"
@@ -7326,6 +7348,17 @@
           "to_station": {
             "title": "To Station",
             "type": "string"
+          },
+          "trip_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trip Id"
           }
         },
         "required": [
@@ -46503,6 +46536,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Living Environment Advance",
         "tags": [
           "world"
@@ -46546,6 +46584,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Living Environment Cleanup",
         "tags": [
           "world"
@@ -47159,6 +47202,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Living Proposal Tally",
         "tags": [
           "world"

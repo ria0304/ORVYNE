@@ -56,6 +56,6 @@ def grant_item(
 def seed_wallet(db, user_id: str, amount: int = 1000):
     mall.apply_credit_delta(
         db, user_id, amount=amount, kind="test_seed", description="seed",
-        idempotency_key=f"seed:{user_id}:{uuid.uuid4().hex}",
+        idempotency_key=f"seed:{user_id}",
     )
     return mall.get_wallet(db, user_id)

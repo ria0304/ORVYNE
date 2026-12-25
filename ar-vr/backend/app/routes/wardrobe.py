@@ -573,6 +573,11 @@ class ShareWardrobeBody(BaseModel):
     target_user_id: str = Field(..., description="User ID to share wardrobe with")
     can_modify: bool = Field(False, description="Allow target to modify the wardrobe")
 
+class ShareOutfitBody(BaseModel):
+    outfit_id: str = Field(..., description="Outfit ID to share")
+    target_user_id: str = Field(..., description="User ID to share with")
+    allow_modify: bool = Field(False, description="Allow target to modify the outfit")
+
 
 class UnshareWardrobeBody(BaseModel):
     target_user_id: str = Field(..., description="User ID to unshare wardrobe with")
@@ -639,6 +644,67 @@ async def wardrobe_unshare(body: UnshareWardrobeBody, auth_user_id: str = Depend
         raise HTTPException(status_code=500, detail=f"Failed to unshare wardrobe: {str(e)[:120]}") from e
     finally:
         db.close()
+
+
+@router.post("/api/wardrobe/outfit/share", tags=["wardrobe"], summary="Share an outfit with another user")
+async def wardrobe_share_outfit(body: ShareOutfitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        # Verify source outfit exists and belongs to auth user
+        source = db.query(database.FashionOutfitPreset).filter_by(user_id=auth_user_id, outfit_id=body.outfit_id).first()
+        if source is None:
+            raise HTTPException(status_code=404, detail="Outfit not found or not yours")
+        
+        # Verify target user exists
+        target = db.query(database.Account).filter_by(id=body.target_user_id).first()
+        if target is None:
+            raise HTTPException(status_code=404, detail="Target user not found")
+        
+        # Check target has room in wardrobe
+        target_count = db.query(database.FashionOutfitPreset).filter_by(user_id=body.target_user_id, archived=False).count()
+        if target_count >= 10:  # MAX_OUTFITS
+            raise HTTPException(status_code=409, detail="Target user's wardrobe is full")
+        
+        # Create shared copy
+        copy = database.FashionOutfitPreset(
+            outfit_id=f"shared:{body.outfit_id}:{body.target_user_id}",
+            user_id=body.target_user_id,
+            name=source.name,
+            items=list(source.items or []),
+            layers=dict(source.layers or {}),
+            tags=list(source.tags or []),
+            occasion=source.occasion,
+            season=source.season,
+            favorite=False,
+            archived=False,
+            shared=True,
+            source_outfit_id=source.outfit_id,
+            preview=dict(source.preview or {}),
+        )
+        db.add(copy)
+        db.commit()
+        db.refresh(copy)
+        
+        # Record the share activity
+        _record_activity(auth_user_id, "outfit_shared", {"outfit_id": source.outfit_id, "to": body.target_user_id}, db=db)
+        _record_activity(body.target_user_id, "outfit_received", {"outfit_id": copy.outfit_id, "from": auth_user_id}, db=db)
+        
+        return {
+            "success": True, 
+            "shared_outfit_id": copy.outfit_id,
+            "outfit_name": source.name,
+            "shared_with": body.target_user_id,
+            "message": f"Outfit '{source.name}' shared with {body.target_user_id}"
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to share outfit: {str(e)[:120]}") from e
+    finally:
+        db.close()
+
 
 
 @router.get("/api/wardrobe/permissions", tags=["wardrobe"], summary="Get wardrobe sharing permissions")

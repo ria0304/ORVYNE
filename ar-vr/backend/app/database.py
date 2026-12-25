@@ -706,6 +706,7 @@ from .models.fashion_system import *  # noqa: F403
 from .models.game import *  # noqa: F403
 from .models.inventory import *  # noqa: F403
 from .models.journey import *  # noqa: F403
+from .models.living_world import *  # noqa: F403
 from .models.luna_state import *  # noqa: F403
 from .models.multiplayer import *  # noqa: F403
 from .models.npc_depth import *  # noqa: F403
@@ -717,7 +718,6 @@ from .models.style import *  # noqa: F403
 from .models.world import *  # noqa: F403
 from .models.world_history import *  # noqa: F403
 from .models.world_objects import *  # noqa: F403
-from .models.living_world import *  # noqa: F403
 
 # ── Engine helpers ────────────────────────────────────────────────────────────
 

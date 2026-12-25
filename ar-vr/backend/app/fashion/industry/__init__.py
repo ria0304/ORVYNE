@@ -55,9 +55,9 @@ from .shows import _show_payload, _show_row  # noqa: F401
 from .studio import *  # noqa: F403
 from .studio import _production_payload, _studio_payload  # noqa: F401
 from .styling import *  # noqa: F403
-from .upkeep import *  # noqa: F403
 from .support import *  # noqa: F403
 from .support import _day, _ensure_wallet_row, _iso, _new_id, _settle_credits  # noqa: F401
+from .upkeep import *  # noqa: F403
 
 __all__ = [
     "CAREER_SPECIALISATIONS",

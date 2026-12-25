@@ -15,10 +15,10 @@ import pytest
 fakeredis = pytest.importorskip("fakeredis")
 
 from app.presence.store import (  # noqa: E402
+    SESSION_TTL_SECONDS,
     DatabasePresenceStore,
     FallbackPresenceStore,
     RedisPresenceStore,
-    SESSION_TTL_SECONDS,
 )
 
 

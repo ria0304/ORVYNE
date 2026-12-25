@@ -300,6 +300,7 @@ from . import destination_commissions as destination_commissions_router
 from .routes import communities as communities_router
 from .routes import creations as creations_router
 from .routes import echoes as echoes_router
+from .routes import living_world as living_world_router
 from .routes import marketplace as marketplace_router
 from .routes import memories as memories_router
 from .routes import multiplayer as multiplayer_router
@@ -308,7 +309,6 @@ from .routes import photo_albums as albums_router
 from .routes import stories as stories_router
 from .routes import world_objects as world_objects_router
 from .routes import world_parties as parties_router
-from .routes import living_world as living_world_router
 
 app.include_router(communities_router.router)
 app.include_router(creations_router.router)

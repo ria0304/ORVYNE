@@ -9,10 +9,9 @@ database - the SQLite suite exercises behaviour.
 
 from __future__ import annotations
 
+from app.database import Base
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
-
-from app.database import Base
 
 
 def test_every_table_and_index_compiles_for_postgresql():

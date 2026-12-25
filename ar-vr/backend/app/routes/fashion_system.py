@@ -19,11 +19,11 @@ from pydantic import BaseModel, ConfigDict
 
 from .. import database
 from ..auth import get_current_user
-from ..game import clock as game_clock
 from ..fashion import industry as fashion_industry
 from ..fashion import society as fashion_society
 from ..fashion import wardrobe as fashion_wardrobe
 from ..fashion.common import FashionSystemError
+from ..game import clock as game_clock
 
 router = APIRouter(prefix="/api/fashion", tags=["fashion-system"])
 

@@ -230,7 +230,7 @@ def _compact_tool_result(payload: Dict[str, Any]) -> Dict[str, Any]:
         data = payload["data"]
         try:
             encoded = json.dumps(data, default=str)
-        except Exception:
+        except (TypeError, ValueError, RecursionError):
             encoded = str(data)
         if len(encoded) <= _MAX_TOOL_RESULT_CHARS:
             out["data"] = data

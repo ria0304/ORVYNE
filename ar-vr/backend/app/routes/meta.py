@@ -12,9 +12,9 @@ from sqlalchemy import text
 
 from .. import capabilities as capabilities_mod
 from .. import config, database, job_worker
+from .. import metrics as metrics_mod
 from ..auth import get_current_user
 from ..gateway_helpers import _require_admin
-from .. import metrics as metrics_mod
 from ..schemas import IntegrationHealth
 from ..services.batisse_service import get_batisse_service
 from ..services.tryon_service import get_tryon_service

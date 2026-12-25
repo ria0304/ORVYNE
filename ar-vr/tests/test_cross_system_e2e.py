@@ -16,6 +16,7 @@ from app.luna.context import build_luna_context
 from app.main import app
 from app.npc import life as npc_life
 from app.npc import runtime as npc_runtime
+from app.presence import store as presence_store
 from app.presence.core import core as presence
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
@@ -43,6 +44,12 @@ def e2e_client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CAPTURES_DIR", str(tmp_path / "captures"), raising=True)
     monkeypatch.setattr(auth, "link_wya", AsyncMock(return_value="unavailable"), raising=True)
     monkeypatch.setattr(auth, "link_tryon", AsyncMock(return_value="unavailable"), raising=True)
+    monkeypatch.setattr(
+        presence_store,
+        "create_presence_store",
+        presence_store.DatabasePresenceStore,
+        raising=True,
+    )
     database.init_db()
     with TestClient(app) as client:
         yield client

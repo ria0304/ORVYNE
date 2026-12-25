@@ -347,3 +347,45 @@ def test_world_context_includes_shared_world_awareness(monkeypatch, tmp_path):
         assert ctx.service_status["world"] == "available"
     finally:
         db.close()
+
+
+def test_world_context_reads_shared_presence_store(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+
+        from app.presence import core as presence
+
+        class SharedPresenceStore:
+            def recent_session(self, user_id, now=None):
+                return {"user_id": user_id, "scope": "mall", "closed": False}
+
+            def list_sessions(self, scope, now=None):
+                return [
+                    {"user_id": "ctx-user", "display_name": "Aria", "state": {}},
+                    {
+                        "user_id": "peer-user",
+                        "display_name": "Milo",
+                        "state": {"room": "central-plaza", "vehicle": {"id": "v1"}},
+                    },
+                ]
+
+        monkeypatch.setattr(
+            presence,
+            "_hub",
+            presence.PresenceHub(store=SharedPresenceStore()),
+            raising=True,
+        )
+        ctx = asyncio.run(build_luna_context("ctx-user", db, wya_token=None))
+        world = ctx.world.value
+        assert world["presence_scope"] == "mall"
+        assert world["nearby_players"] == [
+            {
+                "user_id": "peer-user",
+                "display_name": "Milo",
+                "room": "central-plaza",
+                "in_vehicle": True,
+            }
+        ]
+    finally:
+        db.close()

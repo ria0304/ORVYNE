@@ -696,10 +696,10 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
 
 # ─── Engine helpers ──────────────────────────────────────────────────────────
 from .models.accounts import *  # noqa: F403
+from .models.city_development import *  # noqa: F403
 from .models.companion import *  # noqa: F403
 from .models.core import *  # noqa: F403
 from .models.creation import *  # noqa: F403
-from .models.city_development import *  # noqa: F403
 from .models.echoes import *  # noqa: F403
 from .models.fashion import *  # noqa: F403
 from .models.fashion_professional import *  # noqa: F403
@@ -711,6 +711,7 @@ from .models.living_world import *  # noqa: F403
 from .models.luna_state import *  # noqa: F403
 from .models.multiplayer import *  # noqa: F403
 from .models.npc_depth import *  # noqa: F403
+from .models.npc_families import *  # noqa: F403
 from .models.npc_life import *  # noqa: F403
 from .models.parties import *  # noqa: F403
 from .models.presence import *  # noqa: F403

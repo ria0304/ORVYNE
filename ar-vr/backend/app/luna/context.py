@@ -24,6 +24,7 @@ from .. import database
 from ..game import clock as game_clock
 from ..game import events as game_events
 from ..game.missions import MISSIONS
+from ..presence import core as presence
 from ..services.wya_service import get_wya_service
 
 logger = logging.getLogger(__name__)
@@ -338,35 +339,52 @@ class LunaContextEngine:
         movement_state: Optional[str] = None
 
         try:
-            own_presence = (
-                db.query(database.PresenceSessions)
-                .filter(
-                    database.PresenceSessions.user_id == self.user_id,
-                    database.PresenceSessions.closed_epoch.is_(None),
-                )
-                .first()
-            )
-            if own_presence is not None:
-                presence_scope = own_presence.scope
-                movement_state = "in_world"
-                peers = (
+            store = presence.get_presence_hub().shared_store
+            if store is not None:
+                own_presence = store.recent_session(self.user_id)
+                if own_presence and not own_presence.get("closed") and own_presence.get("scope"):
+                    presence_scope = own_presence["scope"]
+                    movement_state = "in_world"
+                    for peer in store.list_sessions(presence_scope):
+                        if peer.get("user_id") == self.user_id or len(nearby_players) >= 12:
+                            continue
+                        state = peer.get("state") if isinstance(peer.get("state"), dict) else {}
+                        nearby_players.append({
+                            "user_id": peer.get("user_id"),
+                            "display_name": peer.get("display_name"),
+                            "room": state.get("room"),
+                            "in_vehicle": bool(state.get("vehicle")),
+                        })
+            else:
+                own_presence_row = (
                     db.query(database.PresenceSessions)
                     .filter(
-                        database.PresenceSessions.scope == own_presence.scope,
-                        database.PresenceSessions.user_id != self.user_id,
+                        database.PresenceSessions.user_id == self.user_id,
                         database.PresenceSessions.closed_epoch.is_(None),
                     )
-                    .limit(12)
-                    .all()
+                    .first()
                 )
-                for peer in peers:
-                    state = peer.state if isinstance(peer.state, dict) else {}
-                    nearby_players.append({
-                        "user_id": peer.user_id,
-                        "display_name": peer.display_name,
-                        "room": state.get("room"),
-                        "in_vehicle": bool(state.get("vehicle")),
-                    })
+                if own_presence_row is not None:
+                    presence_scope = own_presence_row.scope
+                    movement_state = "in_world"
+                    peers = (
+                        db.query(database.PresenceSessions)
+                        .filter(
+                            database.PresenceSessions.scope == own_presence_row.scope,
+                            database.PresenceSessions.user_id != self.user_id,
+                            database.PresenceSessions.closed_epoch.is_(None),
+                        )
+                        .limit(12)
+                        .all()
+                    )
+                    for peer in peers:
+                        state = peer.state if isinstance(peer.state, dict) else {}
+                        nearby_players.append({
+                            "user_id": peer.user_id,
+                            "display_name": peer.display_name,
+                            "room": state.get("room"),
+                            "in_vehicle": bool(state.get("vehicle")),
+                        })
         except Exception:
             logger.warning("unexpected error reading presence in _fetch_world", exc_info=True)
 

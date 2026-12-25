@@ -1,7 +1,7 @@
 """Dynamic city development: districts, buildings and development projects."""
 from __future__ import annotations
 
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text, UniqueConstraint, func
 
 from ..db_base import Base, Column
 

@@ -177,6 +177,11 @@ class PresenceHub(ActivityMixin):
     def attach_store(self, store: Any) -> None:
         self._store = store
 
+    @property
+    def shared_store(self) -> Any:
+        """The attached cross-process presence transport, if any."""
+        return self._store
+
     def local_user_ids(self) -> List[str]:
         return list(self._sockets)
 

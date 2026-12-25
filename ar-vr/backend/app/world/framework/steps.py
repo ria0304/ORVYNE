@@ -40,4 +40,19 @@ def step_city_development(ctx):
     return result
 
 
-__all__ = ["step_city_development", "step_economy", "step_environment", "step_events"]
+@register_step("npc.families", order=50, domains=("npc", "family", "generations"))
+def step_npc_families(ctx):
+    from ...npc import families
+
+    result = families.advance_families(ctx.db, ctx.day)
+    ctx.publish("npc.families.advanced", result)
+    return result
+
+
+__all__ = [
+    "step_city_development",
+    "step_economy",
+    "step_environment",
+    "step_events",
+    "step_npc_families",
+]

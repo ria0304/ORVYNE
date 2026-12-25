@@ -247,10 +247,10 @@ def living_environment_advance(body: EnvironmentAdvanceBody) -> Dict[str, Any]:
 
 
 @router.post("/api/world/living/environment/cleanup", tags=["world"])
-def living_environment_cleanup(body: EnvironmentCleanupBody) -> Dict[str, Any]:
+def living_environment_cleanup(body: EnvironmentCleanupBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_world.environment.cleanup_environment(db, body.destination_id, cost=body.cost)
+        return living_world.environment.cleanup_environment(db, auth_user_id, body.destination_id, cost=body.cost)
     except HTTPException:
         raise
     except Exception as exc:

@@ -290,9 +290,9 @@ def claim_world_event_reward(db: Session, user_id: str, event_id: str) -> Dict[s
         raise LookupError(f"not registered for event {event_id}")
     if registration.reward_claimed:
         return {"claimed": False, "replayed": True, "event": _event_payload(event)}
-    rewards = DEFAULT_EVENT_REWARDS
+    rewards: list[dict[str, Any]] = [dict(r) for r in DEFAULT_EVENT_REWARDS]
     if isinstance(event.event_data, dict) and isinstance(event.event_data.get("rewards"), list):
-        rewards = [r for r in event.event_data["rewards"] if isinstance(r, dict)]
+        rewards = [dict(r) for r in event.event_data["rewards"] if isinstance(r, dict)]
     for reward in rewards:
         rtype = str(reward.get("type") or "coins")
         amount = max(0, int(reward.get("amount") or 0))

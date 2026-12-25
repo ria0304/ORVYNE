@@ -728,7 +728,6 @@ AvatarOutfitSlot = Literal[
     "necklace", "ring", "earrings", "bracelet", "watch",
 ]
 AvatarOutfitSource = Literal["wya", "tryon", "velaris", "crafted", "custom"]
-AvatarOutfitSource = Literal["wya", "tryon", "velaris", "crafted", "custom"]
 
 _JEWELLERY_SLOTS = frozenset({"necklace", "ring", "earrings", "bracelet", "watch"})
 _AVATAR_SLOT_CATEGORIES: dict[str, frozenset[str]] = {

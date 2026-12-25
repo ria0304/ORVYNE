@@ -91,25 +91,16 @@ def run_due_ticks(
 def _activate_scheduled_events(db: Any, day: int) -> int:
     """Flip ``world_event_management.is_active`` for events scheduled on ``day``.
 
-    Events are single-day unless their ``description``/metadata says otherwise;
-    cancellations are respected. Idempotent: only real transitions are written.
+    Delegates to the living-world event activation (idempotent, side effects
+    included) so scheduler/day-tick and the living-world API stay consistent.
     """
-    changed = 0
     try:
-        rows = db.query(database.WorldEventManagement).filter(
-            database.WorldEventManagement.cancelled_at.is_(None)
-        ).all()
+        from .living import events as living_events
+
+        return int(living_events.activate_scheduled_events(db, int(day)) or 0)
     except Exception:  # table may be absent in minimal deployments
         logger.debug("scheduled world events unavailable", exc_info=True)
         return 0
-    for row in rows:
-        should_be_active = int(row.scheduled_day or 0) == int(day)
-        if bool(row.is_active) != should_be_active:
-            row.is_active = should_be_active
-            changed += 1
-    if changed:
-        db.commit()
-    return changed
 
 
 @register_handler(DAY_TICK_JOB)

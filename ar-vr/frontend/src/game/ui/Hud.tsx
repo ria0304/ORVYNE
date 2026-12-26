@@ -40,6 +40,9 @@ interface Props {
   mood?: number
   energy?: number
   relationship?: string
+  onPresentLook?: () => void
+  canPresentLook?: boolean
+  missionSecondsLeft?: number | null
 }
 
 const EMOTES: { id: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit'; label: string; icon: string; angle: number }[] = [
@@ -130,7 +133,7 @@ function Minimap({ player, distance, completed, waypoint }: { player: Props['pla
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker, mood, energy, relationship = 'neutral' }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker, mood, energy, relationship = 'neutral', onPresentLook, canPresentLook = false, missionSecondsLeft = null }: Props) {
   const prompt = nearLabel
     ? 'E · ' + nearLabel
     : near === 'mirror'
@@ -168,6 +171,9 @@ export function Hud({ objective, luna, near, player, distance, completed, waypoi
         <small>Current objective{distance > 0 ? ` · ${distance} m` : ''}</small>
         <strong>{objective}</strong>
         <span className="ory-clock" aria-label="Lane time and weather">{clockLine(laneTime)}</span>
+        {typeof missionSecondsLeft === 'number' && missionSecondsLeft > 0 && (
+          <span className="ory-clock" aria-label="Time left">⏱ {Math.floor(missionSecondsLeft/60)}:{String(missionSecondsLeft%60).padStart(2,'0')}</span>
+        )}
         {statusText && <span className="ory-status" aria-label="Player status">{statusText}</span>}
       </div>
       <Minimap player={player} distance={distance} completed={completed} waypoint={waypoint} />
@@ -176,6 +182,9 @@ export function Hud({ objective, luna, near, player, distance, completed, waypoi
         <p>{luna}</p>
       </div>
       {prompt && cameraMode !== 'photo' && <button type="button" className="ory-interact" onClick={onInteract}>{prompt}</button>}
+      {canPresentLook && cameraMode !== 'photo' && (
+        <button type="button" className="ory-interact ory-interact--present" onClick={onPresentLook}>P · Present look</button>
+      )}
       <button
         type="button"
         className={`ory-emote-btn${emoteOpen ? ' ory-emote-btn--open' : ''}`}

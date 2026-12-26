@@ -85,6 +85,7 @@ export async function submitLook(id: string, look: Look, context?: SubmitContext
     rating: Rating
     rewards: RewardResult
     xp_awarded?: number
+    client_reaction?: { giver: string; line: string; mood: string; stars: number }
   }>(`/api/game/missions/${encodeURIComponent(id)}/complete`, {
     method: 'POST',
     body: JSON.stringify({

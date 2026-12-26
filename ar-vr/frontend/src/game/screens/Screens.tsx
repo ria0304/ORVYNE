@@ -998,15 +998,19 @@ export function MissionBriefing({ mission, onOpenMission, onExplore }: {
   onOpenMission: () => void
   onExplore: () => void
 }) {
+  const limit = mission.time_limit_seconds ?? 180
+  const mins = Math.floor(limit / 60)
+  const secs = String(limit % 60).padStart(2, '0')
   return (
     <div className="ory-briefing" role="dialog" aria-label="New mission">
       <div className="ory-briefing-card">
-        <p className="ory-eyebrow">New mission · {mission.giver}</p>
+        <p className="ory-eyebrow">Client request · {mission.giver}</p>
         <h2>{mission.title}</h2>
         <p>{mission.description}</p>
         <div className="ory-code">Dress code · {mission.dress_code}</div>
+        <p className="ory-note">Present at {mission.location_label} · Time {mins}:{secs}</p>
         <div className="ory-briefing-rewards">
-          <span>★ Stars</span><span>⛁ Coins</span><span>✧ Style XP</span><span>▤ Amber floor lamp</span>
+          <span>★ Stars</span><span>⛁ Coins</span><span>✧ Style XP</span><span>▤ Unlock</span>
         </div>
         <div className="ory-row">
           <button type="button" className="ory-btn ory-btn--primary" onClick={onOpenMission}>Open mission</button>

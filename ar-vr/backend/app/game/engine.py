@@ -122,6 +122,7 @@ def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[
         "theme_tags": mission.get("theme_tags") or [],
         "location_id": mission["location_id"],
         "location_label": mission["location_label"],
+        "time_limit_seconds": int(mission.get("time_limit_seconds", 180) or 180),
         "requires": mission.get("requires"),
         "min_rank_index": int(mission.get("min_rank_index") or 0),
         "locked_reason": locked_reason,
@@ -701,15 +702,25 @@ def complete_mission(
                 user_id=auth_user_id, mission_id=mission_id
             ).all()
             by_kind = {grant.reward_kind: grant for grant in grants}
+            rating = row.score or {}
+            stars = int(rating.get("stars") or 0)
+            giver = str(mission.get("giver") or "Client")
             return {
                 "success": True,
                 "replayed": True,
                 "mission": _mission_payload(row, mission),
-                "rating": row.score or {},
+                "rating": rating,
                 "rewards": {
                     "coins": int(by_kind["coins"].coins) if "coins" in by_kind else 0,
                     "xp": int(by_kind["xp"].xp) if "xp" in by_kind else 0,
                     "unlock": by_kind["unlock"].unlock_key if "unlock" in by_kind else None,
+                    "unlock_label": mission.get("unlock_label"),
+                },
+                "client_reaction": {
+                    "giver": giver,
+                    "line": f"{giver} already rated this look.",
+                    "mood": "pleased",
+                    "stars": stars,
                 },
             }
         if body.location_id != mission["location_id"]:
@@ -808,6 +819,17 @@ def complete_mission(
         _grant_unlock(db, auth_user_id, mission, unlock_key)
         db.commit()
 
+        giver = str(mission.get("giver") or "Client")
+        if stars >= 3:
+            reaction_line = f"{giver} loves the look. It fits the brief perfectly."
+            reaction_mood = "delighted"
+        elif stars == 2:
+            reaction_line = f"{giver} likes the look, but sees room to sharpen the brief."
+            reaction_mood = "pleased"
+        else:
+            reaction_line = f"{giver} wants a bolder take on the brief. Try again with the dress code in mind."
+            reaction_mood = "unsure"
+
         return {
             "success": True,
             "replayed": False,
@@ -815,6 +837,7 @@ def complete_mission(
             "mission": _mission_payload(row, mission),
             "rating": rating,
             "rewards": {"coins": coins, "xp": xp, "unlock": unlock_key, "unlock_label": unlock_label},
+            "client_reaction": {"giver": giver, "line": reaction_line, "mood": reaction_mood, "stars": stars},
         }
     except HTTPException:
         db.rollback()

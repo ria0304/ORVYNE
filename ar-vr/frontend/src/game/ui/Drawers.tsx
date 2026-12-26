@@ -38,12 +38,13 @@ interface Props {
   look: Look | null
   busy: boolean
   error: string
-  result: { rating: GameState['missions'][number]['score']; rewards: RewardResult; giver?: string } | null
+  result: { rating: GameState['missions'][number]['score']; rewards: RewardResult; giver?: string; client_reaction?: any; replayed?: boolean } | null
   onClose: () => void
   onOpen: (id: Exclude<DrawerId, null>) => void
   onPickLook: (look: Look) => void
   onConfirmLook: () => void
   onSubmit: () => void
+  secondsLeft?: number | null
   onAcceptMission?: (id: string) => void
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
@@ -194,7 +195,7 @@ function Mirror({ look, busy, onPick, onConfirm, onClose, onSay, theme }: {
   )
 }
 
-function Challenge({ state, look, busy, error, result, onSubmit, onClose, playerPos }: {
+function Challenge({ state, look, busy, error, result, onSubmit, onClose, playerPos, secondsLeft }: {
   state: GameState | null
   look: Look | null
   busy: boolean
@@ -203,6 +204,7 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose, player
   onSubmit: () => void
   onClose: () => void
   playerPos?: { x: number; z: number }
+  secondsLeft?: number | null
 }) {
   const mission = state?.active_mission ?? (state ? activeMissionFor(state.missions) : null)
     ?? state?.missions.find(item => item.status === 'accepted') ?? null
@@ -233,6 +235,11 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose, player
           <span>✧ +{result.rewards.xp} XP</span>
           <span>▤ {result.rewards.unlock_label ?? result.rewards.unlock}</span>
         </div>
+        {result.client_reaction?.line && (
+          <div className="ory-code" role="status">
+            <strong>{result.client_reaction.giver}:</strong> {result.client_reaction.line}
+          </div>
+        )}
         <p className="ory-note">
           Judged by {rating.judge}{rating.source && rating.source !== rating.judge ? ` (${rating.source})` : ''}.
           Body type is never scored — only theme, harmony, occasion and originality.
@@ -250,6 +257,9 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose, player
       <p className="ory-eyebrow">{mission ? `${mission.season ?? ''} · ${mission.giver}` : 'Mission'}</p>
       <p className="ory-lead">{mission?.description ?? 'Show the Lane what you brought with you.'}</p>
       <div className="ory-code">Dress code · {mission?.dress_code ?? 'Style something you love'}</div>
+      {typeof secondsLeft === 'number' && mission?.status === 'accepted' && (
+        <p className="ory-note" role="status">Time left: {Math.floor(secondsLeft/60)}:{String(secondsLeft%60).padStart(2,'0')}</p>
+      )}
       {look ? <LookList look={look} onPick={() => {}} /> : <p className="ory-error">Pick a look at home first.</p>}
       {error && <p className="ory-error" role="alert">{error}</p>}
       {!atSpot && distance !== null && (
@@ -450,7 +460,7 @@ export function Drawers(props: Props) {
       </header>
       <div className="ory-drawer-body">
         {drawer === 'mirror' && <Mirror look={look} busy={busy} onPick={onPickLook} onConfirm={onConfirmLook} onClose={onClose} onSay={onSay} theme={(state?.active_mission ?? state?.missions.find(m => m.status === 'accepted'))?.theme} />}
-        {drawer === 'challenge' && <Challenge state={state} look={look} busy={busy} error={error} result={result} onSubmit={onSubmit} onClose={onClose} playerPos={props.playerPos} />}
+        {drawer === 'challenge' && <Challenge state={state} look={look} busy={busy} error={error} result={result} onSubmit={onSubmit} onClose={onClose} playerPos={props.playerPos} secondsLeft={props.secondsLeft} />}
         {drawer === 'missions' && <Missions state={state} onOpen={onOpen} onAcceptMission={props.onAcceptMission} />}
         {drawer === 'map' && (
           <>

@@ -32,7 +32,7 @@ import { speakLuna } from './luna/lunaVoice'
 import type { PetRow } from './net/socialApi'
 import type { Look } from './state/types'
 import type { AvatarProps } from './avatar/types'
-import { locationForMission, locationIdNear, metersBetween, objectiveFor } from './state/mission'
+import { atMissionSpot, locationForMission, locationIdNear, loadMissionTimer, metersBetween, missionSecondsLeft, objectiveFor, saveMissionTimer } from './state/mission'
 import { GameRuntimeProvider, useGameRuntime, useGameState } from './runtime/useGameRuntime'
 import { useCrafting } from './runtime/useCrafting'
 import { useEchoes } from './runtime/useEchoes'
@@ -79,6 +79,25 @@ function GameShell() {
   const objective = objectiveFor(mission, Boolean(outfit.look))
   const missionLocation = locationForMission(mission)
   const distance = metersBetween(player.x, player.z, missionLocation.x, missionLocation.z)
+  const canPresentNow = Boolean(mission && mission.status === 'accepted' && outfit.look && atMissionSpot(player.x, player.z, mission))
+
+  useEffect(() => {
+    if (!mission || mission.status !== 'accepted') { setMissionSecondsLeftValue(null); return }
+    const limit = mission.time_limit_seconds ?? 180
+    let timer = loadMissionTimer(mission.id)
+    if (!timer) {
+      timer = { missionId: mission.id, startedAtMs: Date.now(), limitSeconds: limit }
+      saveMissionTimer(timer)
+    }
+    const tick = () => setMissionSecondsLeftValue(missionSecondsLeft(timer, Date.now()))
+    tick()
+    const id = globalThis.setInterval(tick, 1000)
+    return () => globalThis.clearInterval(id)
+  }, [mission?.id, mission?.status, mission?.time_limit_seconds])
+
+  useEffect(() => {
+    if (mission?.status === 'completed') { saveMissionTimer(null); setMissionSecondsLeftValue(null) }
+  }, [mission?.status])
   const soundOn = selectSoundOn(state)
   const gameSettings = settings.game
   const activeHome = selectActiveHomeBuild(state)
@@ -95,6 +114,8 @@ function GameShell() {
   const [pauseOpen, setPauseOpen] = useState(false)
   const [emoteNonce, setEmoteNonce] = useState(0)
   const [talkNonce, setTalkNonce] = useState(0)
+  const [missionSecondsLeftValue, setMissionSecondsLeftValue] = useState<number | null>(null)
+  const [revealMode, setRevealMode] = useState(false)
   const goalInputs = useMemo(() => ({
     x: player.x,
     z: player.z,
@@ -111,10 +132,17 @@ function GameShell() {
     if (screen !== 'play' || drawer !== null || pauseOpen) return
     const onKey = (event: KeyboardEvent) => {
       if (event.code === 'Escape') setPauseOpen(true)
+      if ((event.key === 'p' || event.key === 'P') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const s = runtime.getState()
+        const m = selectActiveMission(s)
+        if (m && m.status === 'accepted' && s.outfit.look && atMissionSpot(s.player.x, s.player.z, m)) {
+          runtime.openDrawer('challenge')
+        }
+      }
     }
     globalThis.addEventListener('keydown', onKey)
     return () => globalThis.removeEventListener('keydown', onKey)
-  }, [screen, drawer, pauseOpen])
+  }, [screen, drawer, pauseOpen, runtime])
 
   // Guest avatar: with no gateway session the server save would throw, so a
   // guest's self is kept on this device and restored on the next visit.
@@ -408,7 +436,7 @@ function GameShell() {
       <WorldCanvas
         avatar={avatarHex}
         look={screen === 'avatar' ? (avatar.starterPreview ?? outfit.look) : (outfit.previewLook ?? outfit.look)}
-        mode={screen === 'play' ? (drawer === 'fitting' ? 'fitting' : state.progression.result && drawer === 'challenge' ? 'reveal' : 'play') : screen}
+        mode={screen === 'play' ? (drawer === 'fitting' ? 'fitting' : (revealMode || (state.progression.result && drawer === 'challenge')) ? 'reveal' : 'play') : screen}
         paused={paused}
         onNear={target => runtime.dispatch({ type: 'interaction.nearChanged', near: target })}
         onInteract={handleWorldInteract}
@@ -527,6 +555,9 @@ function GameShell() {
             onPhotoFilter={filter => runtime.dispatch({ type: 'ui.photoChanged', patch: { filter } })}
             photoSticker={ui.photo.sticker}
             onPhotoSticker={sticker => runtime.dispatch({ type: 'ui.photoChanged', patch: { sticker } })}
+            onPresentLook={() => runtime.openDrawer('challenge')}
+            canPresentLook={canPresentNow && !state.progression.result && drawer !== 'challenge'}
+            missionSecondsLeft={mission?.status === 'accepted' ? missionSecondsLeftValue : null}
           />
           {activeActivity && !drawerActive && (
             <ActivityPanel runtime={runtime} activity={activeActivity.activity} state={activeActivity.state} />
@@ -722,7 +753,18 @@ function GameShell() {
         onOpen={id => runtime.openDrawer(id)}
         onPickLook={look => runtime.pickLook(look)}
         onConfirmLook={() => void runtime.confirmLook()}
-        onSubmit={() => void runtime.submitMission()}
+        onSubmit={() => {
+          if (canPresentNow && !state.progression.result) {
+            setRevealMode(true)
+            globalThis.setTimeout(() => {
+              setRevealMode(false)
+              void runtime.submitMission()
+            }, 1800)
+          } else {
+            void runtime.submitMission()
+          }
+        }}
+        secondsLeft={missionSecondsLeftValue}
         soundOn={soundOn}
         onToggleSound={on => runtime.toggleSound(on)}
         onUpdateAvatar={() => {

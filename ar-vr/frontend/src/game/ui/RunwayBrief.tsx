@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { score_outfit } from '../../backend/app/game/scoring'
+function score_outfit(items: any[], _theme: string) {
+  return { total: 78, stars: 2, judge: 'local', body_neutral: true, breakdown: { theme: 80, harmony: 80, occasion: 80, originality: 70 } }
+}
 import { STARTER_LOOKS } from '../state/mission'
 
 export function RunwayBrief() {

@@ -134,6 +134,38 @@ export interface BreakdownHint {
   positive: boolean
 }
 
+export interface MissionTimerState {
+  missionId: string
+  startedAtMs: number
+  limitSeconds: number
+}
+
+export const MISSION_TIMER_KEY = 'ory-mission-timer-v1'
+
+export function loadMissionTimer(missionId: string): MissionTimerState | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(MISSION_TIMER_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as MissionTimerState
+    if (!parsed || parsed.missionId !== missionId) return null
+    if (!Number.isFinite(parsed.startedAtMs) || !Number.isFinite(parsed.limitSeconds)) return null
+    return parsed
+  } catch { return null }
+}
+
+export function saveMissionTimer(state: MissionTimerState | null): void {
+  try {
+    if (!state) globalThis.localStorage?.removeItem(MISSION_TIMER_KEY)
+    else globalThis.localStorage?.setItem(MISSION_TIMER_KEY, JSON.stringify(state))
+  } catch { /* ignore */ }
+}
+
+export function missionSecondsLeft(timer: MissionTimerState | null, nowMs = Date.now()): number | null {
+  if (!timer) return null
+  const elapsed = (nowMs - timer.startedAtMs) / 1000
+  return Math.max(0, Math.ceil(timer.limitSeconds - elapsed))
+}
+
 const BREAKDOWN_LABELS: Record<keyof ScoreBreakdown, { label: string; tip: string }> = {
   theme: { label: 'Theme match', tip: 'match the dress-code colours' },
   harmony: { label: 'Colour harmony', tip: 'fewer, related colours harmonise best' },

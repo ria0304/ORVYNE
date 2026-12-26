@@ -36,6 +36,7 @@ export interface Mission {
   theme_tags?: string[]
   location_id: string
   location_label: string
+  time_limit_seconds?: number
   requires?: string | null
   min_rank_index?: number
   locked_reason?: string | null
@@ -115,11 +116,19 @@ export interface Look {
   items: LookItem[]
 }
 
+export interface ClientReaction {
+  giver: string
+  line: string
+  mood: 'delighted' | 'pleased' | 'unsure' | string
+  stars: number
+}
+
 export interface RewardResult {
   coins: number
   xp: number
   unlock: string | null
   unlock_label?: string
+  client_reaction?: ClientReaction | null
 }
 
 export type Screen = 'title' | 'avatar' | 'arrive' | 'play'

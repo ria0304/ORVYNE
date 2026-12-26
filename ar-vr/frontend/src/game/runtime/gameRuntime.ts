@@ -985,7 +985,13 @@ export class GameRuntime {
       })
       this.dispatch({
         type: 'progression.result',
-        result: { rating: response.rating, rewards: response.rewards, giver: mission.giver },
+        result: {
+          rating: response.rating,
+          rewards: response.rewards,
+          giver: mission.giver,
+          client_reaction: (response as { client_reaction?: unknown }).client_reaction as any ?? null,
+          replayed: (response as { replayed?: boolean }).replayed,
+        },
       })
       await this.refreshProgression()
       playChime((response as { replayed?: boolean }).replayed ? 'interact' : 'mission', !soundOn)
@@ -993,9 +999,10 @@ export class GameRuntime {
         this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
         rumbleGamepad('reward')
       }
+      const reaction = (response as { client_reaction?: { line?: string } }).client_reaction?.line
       this.luna((response as { replayed?: boolean }).replayed
         ? `${mission.giver} already rated this look. The reward stays paid once.`
-        : `${mission.giver} loved it. The stars, coins, XP and unlock are saved.`)
+        : `${reaction || `${mission.giver} loved it.`} The stars, coins, XP and unlock are saved.`)
     } catch (err) {
       this.fail(err, `${mission.giver} could not rate the look.`)
     } finally {

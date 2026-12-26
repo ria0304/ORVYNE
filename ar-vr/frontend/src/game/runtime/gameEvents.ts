@@ -35,6 +35,8 @@ export interface MissionResult {
   rating: GameState['missions'][number]['score']
   rewards: RewardResult
   giver?: string
+  client_reaction?: { giver: string; line: string; mood: string; stars: number } | null
+  replayed?: boolean
 }
 export interface MorningForecast { headline: string; palette: string[] }
 export interface PhotoState {

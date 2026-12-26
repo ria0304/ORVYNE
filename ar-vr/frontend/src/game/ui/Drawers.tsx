@@ -580,17 +580,7 @@ export function Drawers(props: Props) {
         {drawer === 'more' && (
           <section className="ory-more">
             <h3>More</h3>
-            <p className="ory-note">Every corner of the Lane in one place.</p>
-            {MORE_GROUPS.map(group => (
-              <div key={group.label}>
-                <h4>{group.label}</h4>
-                <div className="ory-chip-row">
-                  {group.ids.map(id => (
-                    <button key={id} type="button" onClick={() => onOpen(id)}>{TITLES[id] ?? id}</button>
-                  ))}
-                </div>
-              </div>
-            ))}
+            <p className="ory-note">Use Missions, Map, Wardrobe, Phone, or Settings.</p>
           </section>
         )}
         {drawer === 'settings' && (

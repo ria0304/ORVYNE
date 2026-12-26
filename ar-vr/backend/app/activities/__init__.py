@@ -20,7 +20,7 @@ from ..world.player_progression import (
     record_tryon_activity, record_social_activity, record_achievement
 )
 from ..game.events import MINIGAME_KEYS, _grant_xp, _grant_coins, season_for_day, RANK_THRESHOLDS
-from .npc.friendship import level_for_points, FRIENDSHIP_LEVELS
+from backend.app.npc.friendship import level_for_points, FRIENDSHIP_LEVELS
 
 
 router = APIRouter(prefix="/activities", tags=["life-activities"])

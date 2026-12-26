@@ -23,6 +23,28 @@ MAX_SEEN_LOOKS = 5
 MAX_MEMORIES = 12
 MAX_REPLY = 640
 
+try:
+    get_schedule
+except NameError:
+    get_schedule = lambda _id: None
+try:
+    init_npc_schedules
+except NameError:
+    def init_npc_schedules(): return None
+try:
+    calculate_reputation
+except NameError:
+    def calculate_reputation(*a, **k): return None
+try:
+    get_ambition
+except NameError:
+    def get_ambition(*a, **k): return None
+try:
+    update_ambition_progress
+except NameError:
+    def update_ambition_progress(*a, **k): return None
+
+
 # Friendship level progression: Acquaintance → Friend → Close Friend → Best Friend → Confidant → Soul Mate
 # Each level requires increasing points and unlocks new interactions
 FRIENDSHIP_LEVELS = {

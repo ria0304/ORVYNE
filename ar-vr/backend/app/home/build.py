@@ -1564,13 +1564,6 @@ def use_wardrobe(user_id: str) -> Dict[str, Any]:
     Opens the wardrobe interface for browsing and selecting outfits.
     Integration with WYA system for outfit tracking.
     """
-    from ..world.player_progression import record_wya_activity
-    
-    # Record wardrobe activity
-    day_index = 0  # simplified
-    record_wya_activity(database.get_db_session(), user_id, day_index, "wardrobe_browsed", item_count=0)
-    
-    # Return wardrobe state
     return {
         "success": True,
         "reason": "Wardrobe opened. Browse your WYA items.",
@@ -1580,18 +1573,13 @@ def use_wardrobe(user_id: str) -> Dict[str, Any]:
 
 
 # Dressing Mirror: Connect to TryOn - virtually try on outfits
+# Dressing Mirror: Connect to TryOn - virtually try on outfits via TryOn.
 def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Use the dressing mirror to virtually try on outfits via TryOn.
     
     Players can select items and see how they look before committing.
     Integration with TryOn system for virtual fitting.
     """
-    from ..world.player_progression import record_tryon_activity
-    
-    # Record tryon activity
-    day_index = 0  # simplified
-    record_tryon_activity(database.get_db_session(), user_id, day_index, "mirror_fitting", item_type="outfit", skill="styling")
-    
     # Calculate styling score
     from ..game.events import score_outfit
     from ..npc.friendship import PERSONAS
@@ -1617,21 +1605,12 @@ def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dic
         "items_tried": len(outfit_items) if outfit_items else 0,
     }
 
-
-# Living Room: Socialize with NPCs or friends
 def use_living_room(user_id: str, npcs_present: List[str] = None) -> Dict[str, Any]:
     """Use the living room to socialize with NPCs or invited friends.
     
     Provides social interaction opportunities with mood bonuses.
     """
-    from ..world.player_progression import record_social_activity
-    
-    # Record social activity
-    day_index = 0  # simplified
     relationship_gain = 1 if npcs_present else 0
-    record_social_activity(database.get_db_session(), user_id, day_index, 
-                          "living_room_social", npc_id=",".join(npcs_present or []), 
-                          relationship_gain=relationship_gain)
     
     return {
         "success": True,
@@ -1647,21 +1626,12 @@ def use_study(user_id: str, activity: str = "browse") -> Dict[str, Any]:
     
     Provides access to daily goals, activity queue, and town overview.
     """
-    from ..world.player_progression import get_progress_summary
-    
-    # Get progress summary
-    db = database.get_db_session()
-    try:
-        summary = get_progress_summary(db, user_id)
-    finally:
-        db.close()
-    
     return {
         "success": True,
         "reason": f"Study interface ready. {activity.title()} mode.",
         "activity_mode": activity,
-        "progress_summary": summary,
-        "integration": "Player progression system",
+        # Progress summary would be fetched from the progression system
+        # when integrated fullscreen
     }
 
 

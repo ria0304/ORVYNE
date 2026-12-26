@@ -52,6 +52,7 @@ class MissionCompleteBody(BaseModel):
     day_index: int | None = Field(default=None)
     # Icon Mode (bonus NG+): effective only after all 10 chapters are complete.
     ng_plus: bool = False
+    elapsed_seconds: Optional[float] = Field(default=None, ge=0.0, le=7200.0)
 
 
 class NpcTalkBody(BaseModel):
@@ -746,6 +747,30 @@ def complete_mission(
             previous_signatures=previous_sigs,
             previous_item_keys=previous_keys,
         )
+        # Phase 4 mechanics (deterministic, mission-specific).
+        mechanics: Dict[str, Any] = {"mission_type": mission_id}
+        if mission_id == "rush-order":
+            limit = float(mission.get("time_limit_seconds") or 90)
+            elapsed = float(body.elapsed_seconds) if body.elapsed_seconds is not None else limit
+            speed_bonus = 8 if elapsed <= limit * 0.5 else 4 if elapsed <= limit * 0.8 else 0
+            if speed_bonus:
+                rating["total"] = min(100, int(rating["total"]) + speed_bonus)
+                rating["breakdown"]["originality"] = min(100, int(rating["breakdown"].get("originality", 0)) + speed_bonus)
+                rating["stars"] = 3 if rating["total"] >= 78 else 2 if rating["total"] >= 55 else 1
+            mechanics.update({"type": "rush", "elapsed_seconds": round(elapsed, 2), "speed_bonus": speed_bonus})
+        elif mission_id == "thrift-hunt":
+            thrift_count = sum(1 for i in body.items if isinstance(i, dict) and ("thrift" in str(i.get("item_id") or "").lower() or "thrift" in str(i.get("name") or "").lower() or "vintage" in str(i.get("name") or "").lower()))
+            thrift_bonus = 6 if thrift_count >= 2 else 3 if thrift_count >= 1 else 0
+            if thrift_bonus:
+                rating["total"] = min(100, int(rating["total"]) + thrift_bonus)
+                rating["breakdown"]["theme"] = min(100, int(rating["breakdown"].get("theme", 0)) + thrift_bonus)
+                rating["stars"] = 3 if rating["total"] >= 78 else 2 if rating["total"] >= 55 else 1
+            mechanics.update({"type": "thrift", "thrift_pieces": thrift_count, "thrift_bonus": thrift_bonus})
+        elif mission_id == "style-battle":
+            rival_total = 72
+            win = int(rating["total"]) >= rival_total
+            mechanics.update({"type": "battle", "rival_name": "Mira", "rival_total": rival_total, "win": win})
+        rating["mechanics"] = mechanics
         rating["items"] = [
             {
                 "slot": str(i.get("slot") or ""),
@@ -760,6 +785,7 @@ def complete_mission(
             "weather": body.weather or "",
             "hour": body.hour,
             "day_index": body.day_index,
+            "elapsed_seconds": body.elapsed_seconds,
         }
         stars = int(rating["stars"])
         coins = 30 + stars * 30
@@ -820,14 +846,22 @@ def complete_mission(
         db.commit()
 
         giver = str(mission.get("giver") or "Client")
+        mech = rating.get("mechanics") or {}
+        extra = ""
+        if mech.get("type") == "rush":
+            extra = f" Rush bonus +{int(mech.get('speed_bonus') or 0)} for speed."
+        elif mech.get("type") == "thrift":
+            extra = f" Thrift bonus +{int(mech.get('thrift_bonus') or 0)} for vintage finds."
+        elif mech.get("type") == "battle":
+            extra = " You beat Mira." if mech.get("win") else " Mira edged this round."
         if stars >= 3:
-            reaction_line = f"{giver} loves the look. It fits the brief perfectly."
+            reaction_line = f"{giver} loves the look. It fits the brief perfectly.{extra}"
             reaction_mood = "delighted"
         elif stars == 2:
-            reaction_line = f"{giver} likes the look, but sees room to sharpen the brief."
+            reaction_line = f"{giver} likes the look, but sees room to sharpen the brief.{extra}"
             reaction_mood = "pleased"
         else:
-            reaction_line = f"{giver} wants a bolder take on the brief. Try again with the dress code in mind."
+            reaction_line = f"{giver} wants a bolder take on the brief. Try again with the dress code in mind.{extra}"
             reaction_mood = "unsure"
 
         return {

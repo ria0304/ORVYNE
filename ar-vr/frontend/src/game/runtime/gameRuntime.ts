@@ -976,12 +976,15 @@ export class GameRuntime {
     this.setBusy(true)
     this.dispatch({ type: 'ui.errorRaised', message: '' })
     try {
+      const timer = (await import('../state/mission')).loadMissionTimer(mission.id)
+      const elapsedSeconds = timer ? Math.max(0, (Date.now() - timer.startedAtMs) / 1000) : undefined
       const response = await this.gateway.progression.submitLook(mission.id, look, {
         location_id: mission.location_id,
         weather: state.clock?.weather ?? '',
         hour: state.clock?.hour,
         day_index: state.clock?.dayIndex,
         ngPlus,
+        elapsedSeconds,
       })
       this.dispatch({
         type: 'progression.result',

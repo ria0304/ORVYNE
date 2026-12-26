@@ -75,6 +75,7 @@ export interface SubmitContext {
   hour?: number
   day_index?: number
   ngPlus?: boolean
+  elapsedSeconds?: number
 }
 
 export async function submitLook(id: string, look: Look, context?: SubmitContext) {
@@ -94,6 +95,7 @@ export async function submitLook(id: string, look: Look, context?: SubmitContext
       hour: context?.hour ?? null,
       day_index: context?.day_index ?? null,
       ng_plus: context?.ngPlus ?? false,
+      elapsed_seconds: context?.elapsedSeconds ?? null,
       items: look.items.map(item => ({
         slot: item.slot,
         source: item.source ?? 'custom',

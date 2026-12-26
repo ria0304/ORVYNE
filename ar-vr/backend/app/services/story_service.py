@@ -803,6 +803,31 @@ def _book_of_fate_signal(
     contributes to the Stories & Book of Fate feature signal.
     """
     story = _story(story_id)
+    # Read current user's fate chapters
+    row = db.query(database.StoryProgress).filter_by(user_id=user_id, story_id=story["story_id"]).first()
+    fate_entries: Dict[str, Any] = row.fate_chapters if row and isinstance(row.fate_chapters, dict) else {}
+    # Add this objective as a completed chapter entry
+    chapter_key = objective_id
+    # Determine the chapter title from the story
+    story_obj = _STORY_INDEX.get(story_id)
+    chapter_title = story_obj.get("title", "") if story_obj else ""
+    # Find the chapter narration key for this objective
+    objectives = _objectives(story_obj) if story_obj else []
+    narration_key = ""
+    for obj in objectives:
+        if obj.get("objective_id") == objective_id:
+            narration_key = obj.get("activity", "")
+            break
+    # Store the entry
+    fate_entries[chapter_key] = {
+        "title": chapter_title,
+        "narration_key": narration_key,
+        "completed_at": detail.get("completed_at") if detail else _now().isoformat(),
+    }
+    # Update the row's fate_chapters field
+    if row is not None:
+        row.fate_chapters = fate_entries
+        db.merge(row)
     # Record the signal in the world events system
     progression_service.emit_world_event(
         db, user_id, "book_of_fate_chapter",

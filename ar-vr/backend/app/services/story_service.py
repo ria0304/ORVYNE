@@ -476,6 +476,11 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
             dedupe_key=f"story_objective:{story['story_id']}:{objective_id}",
         )
         if completed_story:
+            # Emit Book of Fate chapter signal
+            _book_of_fate_signal(
+                db, user_id, story["story_id"], objective_id,
+                detail={"story_id": story["story_id"], "objective_id": objective_id},
+            )
             progression_service.emit_world_event(
                 db, user_id, "story_completed",
                 detail={"story_id": story["story_id"]},
@@ -756,7 +761,46 @@ def check_ambient(
             advanced.append(advance(db, user_id, story_id, objective_id, {"source": "ambient"}))
         except StoryError:
             continue
+    # Emit Book of Fate ambient signals for each advanced ambient objective
+    for story_id, objective_id in ready:
+        try:
+            _book_of_fate_signal(
+                db, user_id, story_id, objective_id,
+                detail={"source": "ambient", "story_id": story_id, "objective_id": objective_id},
+            )
+        except Exception:
+            pass
     return advanced
+
+
+def _book_of_fate_signal(
+    db: Session,
+    user_id: str,
+    story_id: str,
+    objective_id: str,
+    *,
+    detail: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Emit a Book of Fate signal when a story objective is completed.
+
+    The Book of Fate records the player's journey across all ORVYNE services:
+    wardrobe (WYA), fitting (TryOn), home design (BATISSE), jewellery (VELARIS),
+    and Luna AI companionship. Each story completion writes a chapter to the
+    player's personal Book of Fate, which is visible on their profile and
+    contributes to the Stories & Book of Fate feature signal.
+    """
+    story = _story(story_id)
+    # Record the signal in the world events system
+    progression_service.emit_world_event(
+        db, user_id, "book_of_fate_chapter",
+        detail=detail or {
+            "story_id": story["story_id"],
+            "story_title": story["title"],
+            "objective_id": objective_id,
+            "kind": story["kind"],
+        },
+        dedupe_key=f"book_of_fate:{story['story_id']}:{objective_id}",
+    )
 
 
 def reset(db: Session, user_id: str, story_id: str) -> Dict[str, Any]:

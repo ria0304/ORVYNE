@@ -219,7 +219,14 @@ class CreatorProfiles(BaseModelMixin, Base):
 
 
 class StoryProgress(BaseModelMixin, Base):
-    """Per-user progress through one optional ORVYNE story experience."""
+    """Per-user progress through one optional ORVYNE story experience.
+
+    The Book of Fate tracks the player's journey across all ORVYNE services:
+    wardrobe (WYA), fitting (TryOn), home design (BATISSE), jewellery (VELARIS),
+    and Luna AI companionship. Each completed story chapter writes a entry
+    to the player's personal Book of Fate, visible on their profile and
+    contributing to the Stories & Book of Fate feature signal.
+    """
 
     __tablename__ = "story_progress"
 
@@ -228,6 +235,7 @@ class StoryProgress(BaseModelMixin, Base):
     status = Column(String(16), nullable=False, default="active")  # active | completed
     objective_index = Column(Integer, nullable=False, default=0)
     progress = Column(JSON, nullable=False, default=dict)
+    fate_chapters = Column(JSON, nullable=False, default=dict)
     started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     last_played_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

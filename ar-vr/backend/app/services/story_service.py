@@ -347,6 +347,18 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
     current_payload = None
     if current is not None:
         current_payload = {**current, "hint": OBJECTIVE_HINTS.get(current["objective_id"])}
+    # Build Book of Fate chapters summary from fate_chapters store
+    fate_entries: Dict[str, Any] = row.fate_chapters if isinstance(row.fate_chapters, dict) else {}
+    # Compact summary: list of completed story chapter IDs with their narration variants
+    fate_summary: List[Dict[str, Any]] = []
+    for chapter_id, chapter_data in fate_entries.items():
+        if isinstance(chapter_data, dict) and "narration_key" in chapter_data:
+            fate_summary.append({
+                "chapter_id": chapter_id,
+                "title": chapter_data.get("title", ""),
+                "narration_key": chapter_data.get("narration_key", ""),
+                "completed_at": chapter_data.get("completed_at"),
+            })
     return {
         "story_id": story["story_id"],
         "title": story["title"],
@@ -365,6 +377,7 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
         "last_played_at": row.last_played_at.isoformat() if row and row.last_played_at else None,
         "choices": choices,
         "replayable": True,
+        "fate_summary": fate_summary,
     }
 
 

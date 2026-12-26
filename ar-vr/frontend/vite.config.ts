@@ -30,6 +30,8 @@ export default defineConfig({
           if (id.includes('/node_modules/three/')) return 'three-core'
           if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('/node_modules/scheduler/')) return 'react'
           if (id.includes('/node_modules/')) return 'vendor'
+          if (id.includes('/src/game/world/')) return 'world'
+          if (id.includes('/src/game/ui/')) return 'ui'
           return undefined
         },
       },

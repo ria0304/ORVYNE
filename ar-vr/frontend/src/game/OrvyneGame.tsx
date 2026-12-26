@@ -8,11 +8,11 @@
  * This file wires the shell (screens, HUD, drawers, presence transport)
  * and the WorldCanvas port — it owns no feature state of its own.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
 import { audioEngine, playChime } from '../lib/audioEngine'
 import { garmentKind } from '../lib/garment'
-import { WorldCanvas } from './world/WorldCanvas'
+const WorldCanvas = lazy(() => import('./world/WorldCanvas').then(m => ({ default: m.WorldCanvas })))
 import { SideBar } from './ui/SideBar'
 import { CoinArc, EdgeGlow, Hud, IntroCards, SeasonCard } from './ui/Hud'
 import { clockState } from './world/laneClock'
@@ -433,6 +433,7 @@ function GameShell() {
         </defs>
       </svg>
       {/* One renderer for every screen — the world never unmounts. */}
+      <Suspense fallback={null}>
       <WorldCanvas
         avatar={avatarHex}
         look={screen === 'avatar' ? (avatar.starterPreview ?? outfit.look) : (outfit.previewLook ?? outfit.look)}
@@ -520,6 +521,7 @@ function GameShell() {
           || (activeHome?.rooms ?? []).some(room => room.function === 'studio')}
         npcDepth={state.npcDepth}
       />
+      </Suspense>
       {screen === 'play' && (
         <>
           <SideBar state={server} active={drawer} onOpen={id => runtime.openDrawer(id)} />

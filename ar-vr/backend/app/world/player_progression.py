@@ -66,7 +66,7 @@ def record_progress_event(db: Session, *, user_id: str, day: int, kind: str, tit
         legacy[str(day)] = {"kind": kind, "title": title}
         row.legacy = {k: legacy[k] for k in sorted(legacy.keys())[-100:]}
         db.flush()
-    return progression_payload(db, user_id)
+    return ensure_progression(db, user_id)
 
 
 def record_wya_activity(db: Session, user_id: str, day: int, activity: str, item_count: int = 1, skill: str = "fashion") -> Dict[str, Any]:

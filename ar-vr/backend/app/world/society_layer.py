@@ -5,11 +5,12 @@ import hashlib
 import logging
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger(__name__)
 from sqlalchemy.orm import Session
 
 from .. import database
 from .living import core
+
+logger = logging.getLogger(__name__)
 
 SOCIETY_LAYER_DAY_JOB = "world_society_layer_day"
 

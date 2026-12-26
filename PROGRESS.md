@@ -18,8 +18,15 @@
 - Phase 4: PARTIALLY VERIFIED (code) — added mission mechanics in backend (`game/engine.py`): thrift-hunt gives deterministic thrift/vintage-piece bonus; rush-order gives speed bonus from elapsed time (90s limit, `elapsed_seconds` wired from frontend timer); style-battle scores against rival Mira (win/lose in reaction). Mission briefs updated (`missions.py`). Client reaction includes mechanic outcome. Existing systems kept: thrift market endpoint (`style/thrift.py`), NPC friendship memory (`npc/friendship.py`), events/commissions. NOT IMPLEMENTED: full weekly runway live event loop, boutique growth economy loop, deep NPC like/dislike profile model, new UI for all three modes beyond brief+reaction.
 - Phase 5: VERIFIED (code/build) — side menu is exactly Missions/Map/Wardrobe/Phone/Settings (`ui/SideBar.tsx`, mobile same). Agents/admin not exposed in menu; "More" no longer exposes admin groups. Fitting/shops/jewellery open by walking/interact via existing venue interactions (`runtime.handleInteract` opens fitting/jewellery/shop). Build/tsc pass. NOT TESTED: browser/manual walk-in UX.
 - Phase 6: VERIFIED (procedural, in-repo; no external assets) — rigged procedural characters + animations in `ar-vr/frontend/src/lib/avatar.ts` + `game/avatar/animationState.ts` + `game/world/characterLife.ts`, used by player/NPCs/remote/venue/echo. States: idle/walk/run/sit/emote (wave/twirl/pose/dance)/converse/turn/driver/passenger/airborne. No external CC0 files imported; licences recorded in `report/ASSET_LICENCES.md`. NOT TESTED: visual QA in browser/GPU.
-- Phase 7: PARTIALLY VERIFIED — frontend build/tsc/vitest green (162 files, 1249 tests). Backend targeted suites green. Full e2e not rerun here; frame-rate/load-time not measured (no browser perf run); phone/VR NOT TESTED (no real devices).
+- Phase 7: PARTIALLY VERIFIED
+  - Frontend: `tsc --noEmit` clean; `npm run build` passes. Bundle split improved (lazy `WorldCanvas` + manual chunks: `world` 156kB, `ui` 736kB, `three-addons` 820kB, `react` 219kB; main smaller). Vitest: 162 files / 1249 tests pass.
+  - Backend: targeted suites pass (`test_game_pack3.py`, `test_game_pack5.py`, `test_style_features.py`; earlier fixed npc society/sim/npc talk regressions).
+  - E2E: Playwright lists 148 tests/70 files and smoke 10/4; execution attempted but blocked by local runner env error (`Unknown system error -122` / no-project resolution) — NOT RUN.
+  - Frame rate/load time: NOT MEASURED (no browser perf harness). Phone/VR: NOT TESTED (no real devices).
 
-## Next
-- Manual browser playtest of Phase 1 brief loop on desktop + touch device.
-- Phase 4 needs explicit design choices for new mechanics/NPC memory; Phase 6 needs licensed CC0 assets.
+## Phase 8 (not in spec) / Final
+- No Phase 8 specified. Final pass: confirmed build/tsc/vitest green and core brief loop code present. Remaining items BLOCKED/NOT TESTED (no browser/device/CC0 art pipeline/design decisions).
+
+## Done status (honest)
+- New player path is implemented in code: sign up/auth screens exist, Luna guides first brief, brief loop (request+constraints+timer, look selection, walk/present at stage, reveal, score breakdown, client reaction, reward) and save/reload (server mission/outfit + local timer/resume). NOT VERIFIED by live manual playthrough.
+- Tests: frontend vitest 162/1249 PASS; backend targeted PASS (game_pack3/5/style_features + repaired regressions). Full Playwright e2e NOT RUN (local runner env error). Frame rate/load time NOT MEASURED. Phone/VR NOT TESTED.

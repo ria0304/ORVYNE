@@ -1128,3 +1128,69 @@ def _reputation_description(level: str) -> str:
         "unknown": "Not enough interaction data yet",
     }
     return descriptions.get(level, "Unknown reputation level")
+
+
+# NPC Expressions & Gestures
+# Each NPC has a set of expressions and gestures they can display based on
+# their relationship level, mood, and situation
+NPC_EXPRESSIONS: Dict[str, Dict[int, List[str]]] = {
+    # Expressions by level: 0=Acquaintance, 1=Friend, 2=Close Friend, 3=Best Friend, 4=Confidant, 5=Soul Mate
+    "ines": {
+        0: ["neutral", "polite", "observant"],
+        1: ["friendly", "interested", "warm"],
+        2: ["engaged", "attentive", "curious"],
+        3: ["enthusiastic", "deeply_connect", "intimate"],
+        4: ["profound", "trusted", "soulful"],
+        5: ["transcendent", "eternal", "bonded"],
+    },
+    "mara": {
+        0: ["neutral", "reserved", "focused"],
+        1: ["bright", "engaging", "warm"],
+        2: ["enthusiastic", "playful", "interested"],
+        3: ["charmed", "deeply_care", "connected"],
+        4: ["mesmerized", "soulfully_care", "bonded"],
+        5: [" eternally_care", "destined", "one_with"],
+    },
+    # ... (other NPCs would follow the same pattern)
+}
+
+# NPC Gestures by level
+NPC_GESTURES: Dict[str, Dict[int, List[str]]] = {
+    "ines": {
+        0: ["nod", "smile", "eye_contact"],
+        1: ["warm_handshake", "friendly_arm_around", "shared_laugh"],
+        2: ["deep_conversation", "shared_secret", "inside_joke"],
+        3: ["heartfelt_hug", "life_sharing", "spiritual_connection"],
+        4: ["lifetime_commitment", "eternal_partner", "soul_bond"],
+        5: ["transcendental_union", "forever_bond", "one_with"],
+    },
+    # ... (other NPCs)
+}
+
+# Mood-based expression selection
+MOOD_EXPRESSIONS: Dict[str, Dict[str, List[str]]] = {
+    "happy": {
+        "ines": ["bright", "beaming", "joyful"],
+        "mara": ["smiling", "laughing", "energetic"],
+    },
+    "sad": {
+        "ines": ["downcast", "melancholy", "quiet"],
+        "mara": ["sad", "teary", "withdrawn"],
+    },
+    "excited": {
+        "ines": ["eager", "animated", "spontaneous"],
+        "mara": ["bubbly", "animated", "eager"],
+    },
+    "neutral": {
+        "ines": ["calm", "composed", "balanced"],
+        "mara": ["relaxed", "content", "at_ease"],
+    },
+    "angry": {
+        "ines": ["frustrated", "impatient", "sharp"],
+        "mara": ["cross", "testy", "short_fused"],
+    },
+    "surprised": {
+        "ines": ["startled", "wide_eyed", "astonished"],
+        "mara": ["shocked", " amazed", "taken_aback"],
+    },
+}

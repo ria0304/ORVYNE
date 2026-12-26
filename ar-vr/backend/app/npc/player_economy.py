@@ -201,8 +201,8 @@ def _buy_one(
     budget: int,
     hour: Optional[float] = None,
 ) -> Dict[str, Any]:
-    from ..fashion.industry import boutiques
     from ..economy_health import snapshot as economy_snapshot
+    from ..fashion.industry import boutiques
 
     rows = (
         db.query(database.FashionBoutique)

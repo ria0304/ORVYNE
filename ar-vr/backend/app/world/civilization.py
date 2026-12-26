@@ -228,12 +228,14 @@ def civilization_overview(db: Session) -> Dict[str, Any]:
     }
     district_details = {}
     for d in districts:
-        sid = d.district_id
+        if not isinstance(d, dict):
+            d = city_development.district_payload(d)
+        sid = str(d.get("district_id") or "")
         sig = economic_signals.get(sid, {})
         district_details[sid] = {
-            "population": int(d.population or 0),
-            "attractiveness": float(d.attractiveness or 0.5),
-            "growth_rate": float(d.growth_rate or 0.0),
+            "population": int(d.get("population") or 0),
+            "attractiveness": float(d.get("attractiveness") or 0.5),
+            "growth_rate": float(d.get("growth_rate") or 0.0),
             "housing_vacancy_rate": sig.get("residential_vacancy_rate", 0.0),
             "jobs_vacancy_rate": sig.get("commercial_vacancy_rate", 0.0),
             "avg_wage": sig.get("avg_wage", 1000.0),

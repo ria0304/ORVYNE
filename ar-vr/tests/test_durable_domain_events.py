@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from app import database
 from app.world import tick_loop
 from app.world.framework.coordinator import SimulationCoordinator
@@ -123,7 +125,7 @@ def test_concurrent_simulation_day_claims_dont_conflict(db_session):
 
 def test_stale_lease_reclamaton_under_concurrency(db_session):
     """A stale running lease should be reclaimed by a new gateway via CAS."""
-    from app.world.framework.coordinator import SimulationCoordinator, RUN_LEASE_SECONDS
+    from app.world.framework.coordinator import RUN_LEASE_SECONDS, SimulationCoordinator
 
     registry = StepRegistry()
     bus = WorldEventBus()
@@ -131,7 +133,6 @@ def test_stale_lease_reclamaton_under_concurrency(db_session):
     coordinator = SimulationCoordinator(registry=registry, bus=bus)
 
     # Create a stale running run
-    from datetime import datetime, timedelta
     stale_time = datetime.now(timezone.utc) - timedelta(seconds=RUN_LEASE_SECONDS + 60)
     db_session.add(database.WorldSimulationRun(
         run_id="stale-run", tick_key="stale-day-3", day_index=3, status="running",
@@ -141,11 +142,12 @@ def test_stale_lease_reclamaton_under_concurrency(db_session):
     db_session.commit()
 
     # New gateway should be able to claim and complete the day
-    outcome = coordinator.run_day(db_session, 3)
+    outcome = coordinator.run_day(db_session, 3, tick_key="stale-day-3")
     assert outcome["status"] == "completed"
     assert outcome["replayed"] is False
 
     # The stale run should be reclassified
+    db_session.expire_all()
     run = db_session.query(database.WorldSimulationRun).filter_by(tick_key="stale-day-3").one()
     assert run.status == "completed"
 
@@ -173,8 +175,8 @@ def test_historical_reconcile_with_mixed_states(db_session):
 
     outcome = coordinator.historical_reconcile(db_session, 50, max_days=30)
     assert outcome["status"] == "partial"
-    assert 46 in outcome["failed"]
-    assert 48 in outcome["reconciled"]
+    assert any(item.get("day") == 46 for item in outcome["failed"])
+    assert 48 in outcome["skipped"]
     # Days 47 and 49-50 should be reconciled (newly run)
-    assert 47 in outcome["reconciled"] or outcome["actual_max"] >= 47
+    assert 47 in outcome["reconciled"]
 

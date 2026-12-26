@@ -20,10 +20,11 @@ import importlib
 import inspect
 import logging
 import re
-import httpx
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List
+
+import httpx
 
 from . import config, feature_flags, model_readiness
 from .presence import store as presence_store

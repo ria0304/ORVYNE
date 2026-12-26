@@ -13,11 +13,13 @@ to the broader world economy.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from .. import database, mall
 from . import life as npc_life
-from ..economy_health import snapshot as economy_snapshot
+
+logger = logging.getLogger(__name__)
 
 MAX_PATRONAGE_CREDITS = 500
 MAX_NPC_SHOPPING_CREDITS = 100
@@ -228,7 +230,8 @@ def _buy_one(
         else:
             # Healthy circulation - NPCs spend 15% more as stimulus
             effective_budget = int(budget * 1.15)
-    except Exception:
+    except Exception as e:
+        logger.warning(f"Budget calculation error: {e}")
         effective_budget = budget
 
     candidates: List[tuple] = []

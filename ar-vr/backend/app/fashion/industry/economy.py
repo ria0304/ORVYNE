@@ -98,7 +98,6 @@ def apply_boutique_sale_to_world_economy(
     - Triggers NPC economic responses based on sale volume
     """
     from . import database
-    from ..economy_health import wallet_ledger_drift
     now_epoch = time.time() if now is None else now.timestamp()
     
     # Find the boutique and its owner

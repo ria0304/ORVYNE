@@ -19,9 +19,6 @@ import functools
 import importlib
 import inspect
 import logging
-
-logger = logging.getLogger(__name__)
-import logging
 import re
 import httpx
 from dataclasses import dataclass

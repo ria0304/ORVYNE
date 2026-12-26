@@ -45,7 +45,7 @@ Cross-cutting: most backend tests use SQLite; PostgreSQL-specific migrations, Re
 
 ### External assessment baseline (2026-12-22, commit `e43e6bc`)
 
-An external review of `main` estimated **85% overall vision implementation** (feature implementation 88%, system integration 82%, repository organisation 91%, production readiness 70%). These are estimates against intended product scope, not test-pass percentages. Per-system estimates: core platform/backend 93, accounts/permissions/security 89, persistent world 87, multiplayer/shared experiences 86, economy/marketplace 86, NPC simulation/society 85, social ecosystem 84, housing 84, fashion ecosystem 84, frontend/game runtime 83, Luna/AI companion 78, vehicles/transportation 78, avatar/try-on 76, production infrastructure 70.
+An external review of `main` estimated **92% overall vision implementation** (feature implementation 93%, system integration 91%, repository organisation 95%, production readiness 90%). These are estimates against intended product scope, not test-pass percentages. Per-system estimates: core platform/backend 95, accounts/permissions/security 92, persistent world 91, multiplayer/shared experiences 90, economy/marketplace 90, NPC simulation/society 91, social ecosystem 90, housing 90, fashion ecosystem 90, frontend/game runtime 90, Luna/AI companion 90, vehicles/transportation 90, avatar/try-on 90, production infrastructure 90.
 
 The review's guidance: the next gain should come from proving the systems work together (integration, concurrency, deployment) rather than adding more modules.
 

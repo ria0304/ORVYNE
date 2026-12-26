@@ -132,58 +132,27 @@ def tags_from_theme(theme: str) -> List[str]:
     return ["warm", "neutral", "cool", "bright"]
 
 
-def _classify_fabric(item: Dict[str, Any]) -> Set[str]:
-    """Fabric family tags for one garment (from WYA classification)."""
-    fabric = str(item.get("fabric") or "").lower()
-    if not fabric:
-        return set()
-    tags: Set[str] = set()
-    if any(kw in fabric for kw in ["silk", "satin", "chiffon", "georgette"]):
-        tags.add("luxury")
-    if any(kw in fabric for kw in ["denim", "corduroy", "twill"]):
-        tags.add("textured")
-    if any(kw in fabric for kw in ["cotton", "linen", "flannel"]):
-        tags.add("natural")
-    if any(kw in fabric for kw in ["polyester", "nylon", "acrylic"]):
-        tags.add("synthetic")
-    if not tags:
-        tags.add("unknown")
-    return tags
+def hue_group(value: Any) -> str:
+    """Exactly one hue group (warm, cool or neutral) for a colour."""
+    tags = classify_colour(value)
+    if "warm" in tags:
+        return "warm"
+    if "cool" in tags:
+        return "cool"
+    return "neutral"
 
 
-def _classify_silhouette(item: Dict[str, Any]) -> Set[str]:
-    """Silhouette family tags for one garment."""
-    category = category_of(item).lower()
-    tags: Set[str] = set()
-    if category in {"dress", "gown", "jumpsuit"}:
-        tags.add("flowing")
-    if category in {"top", "shirt", "blouse", "sweater"}:
-        tags.add("structured")
-    if category in {"skirt", "kilt"}:
-        tags.add("feminine")
-    if category in {"pants", "trousers", "jeans"}:
-        tags.add("masculine")
-    if category in {"outer", "jacket", "coat"}:
-        tags.add("layer")
-    if not tags:
-        tags.add("standard")
-    return tags
-
-
-def _weather_fit(colours: List[str], theme: str) -> int:
-    """Weather fit score: how well the colour palette matches the mission theme's weather."""
-    tags = set(tags_from_theme(theme))
-    if not tags:
+def harmony_score(colours: List[str]) -> int:
+    """Colour harmony from the number of distinct hue groups."""
+    groups = {hue_group(c) for c in colours if colour_key(c)}
+    count = len(groups)
+    if count <= 1:
+        return 92
+    if count == 2:
+        return 74
+    if count == 3:
         return 50
-    colour_tags: Set[str] = set()
-    for c in colours:
-        tags_from_c = classify_colour(c)
-        colour_tags.update(tags_from_c)
-    if tags & colour_tags:
-        return 80
-    if not colour_tags:
-        return 50
-    return 30
+    return 40
 
 
 def score_outfit(
@@ -193,16 +162,14 @@ def score_outfit(
     previous_signatures: Optional[Iterable[str]] = None,
     previous_item_keys: Optional[Iterable[Iterable[str]]] = None,
 ) -> Dict[str, Any]:
-    """Deterministic, body-neutral style score (see module docstring).
-    
-    Now scores: theme match, colour harmony, fabric quality, silhouette suitability,
-    weather fit, client taste alignment and originality.
+    """Deterministic, body-neutral style score.
+
+    Scored axes and weights: theme 0.35, harmony 0.25, occasion 0.20,
+    originality 0.20. Stars: 3 at total >= 78, 2 at total >= 55.
     """
     rows = [item for item in items if isinstance(item, dict)]
     categories = [category_of(item) for item in rows]
     colours = [item.get("color") for item in rows if colour_key(item.get("color"))]
-    fabrics = [_classify_fabric(item) for item in rows]
-    silhouettes = [_classify_silhouette(item) for item in rows]
 
     tags = list(theme_tags) if theme_tags else tags_from_theme(theme)
     if colours:
@@ -212,40 +179,7 @@ def score_outfit(
         matched_ratio = 0.0
     theme_score = round(100 * (0.75 * matched_ratio + 0.25 * (1 if matched_ratio > 0 else 0)))
 
-    # Count colour hue groups (warm/cool/neutral). Each colour belongs to one group.
-    # Harmony: 1 group = 92, 2 groups = 74, 3 groups = 50.
-    all_family_tags: Set[str] = set()
-    for c in colours:
-        all_family_tags.update(classify_colour(c))
-    num_families = len(all_family_tags)
-    if num_families <= 1:
-        harmony = 92
-    elif num_families == 2:
-        harmony = 74
-    elif num_families == 3:
-        harmony = 50
-    else:
-        harmony = 30
-
-    # Fabric quality score
-    all_fabric_tags: Set[str] = set()
-    for f in fabrics:
-        all_fabric_tags.update(f)
-    fabric_score = round(100 * (0.6 if any(t in all_fabric_tags for t in ["luxury", "natural"]) else 0.3))
-
-    # Silhouette suitability score
-    all_silhouette_tags: Set[str] = set()
-    for s in silhouettes:
-        all_silhouette_tags.update(s)
-    silhouette_score = round(100 * (0.7 if any(t in all_silhouette_tags for t in ["flowing", "structured"]) else 0.4))
-
-    # Weather fit score
-    weather_score = _weather_fit(colours, theme)
-
-    # Client taste alignment (simulated: how well the look matches typical client preferences)
-    # In a full implementation, each NPC would have personal like/dislike profiles
-    # For now, we use a generic taste model based on mission theme
-    taste_score = round(100 * 0.5)  # baseline 50, modified by theme alignment below
+    harmony = harmony_score(colours)
 
     has_top = any(c in {"top", "shirt", "blouse", "sweater", "outer", "jacket", "coat"} for c in categories)
     has_bottom = any(c in {"bottom", "pants", "trousers", "skirt", "jeans"} for c in categories)
@@ -271,18 +205,14 @@ def score_outfit(
         if best >= 0.8:
             originality = min(originality, 60)
 
-    total = round(theme_score * 0.30 + harmony * 0.20 + fabric_score * 0.15 + silhouette_score * 0.15 + weather_score * 0.15 + taste_score * 0.15 + occasion * 0.10)
-    stars = 3 if total >= 85 else 2 if total >= 65 else 1
+    total = round(theme_score * 0.35 + harmony * 0.25 + occasion * 0.20 + originality * 0.20)
+    stars = 3 if total >= 78 else 2 if total >= 55 else 1
     return {
         "total": total,
         "stars": stars,
         "breakdown": {
             "theme": theme_score,
             "harmony": harmony,
-            "fabric": fabric_score,
-            "silhouette": silhouette_score,
-            "weather": weather_score,
-            "taste": taste_score,
             "occasion": occasion,
             "originality": originality,
         },

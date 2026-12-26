@@ -49,8 +49,8 @@ def test_score_preview_grants_nothing(client: TestClient):
     rating = preview.json()["rating"]
     assert rating["source"] == "local-deterministic"
     assert rating["body_neutral"] is True
-    # Breakdown now includes theme, harmony, fabric, silhouette, weather, taste, occasion and originality
-    expected_keys = {"theme", "harmony", "fabric", "silhouette", "weather", "taste", "occasion", "originality"}
+    # Phase 0: breakdown is theme, harmony, occasion, originality (fabric/silhouette/weather/taste removed)
+    expected_keys = {"theme", "harmony", "occasion", "originality"}
     assert set(rating["breakdown"]) == expected_keys
     after = client.get("/api/game/state", headers=headers(user)).json()
     assert after["wallet"]["credits"] == before["wallet"]["credits"]

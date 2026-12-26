@@ -33,6 +33,7 @@ export function useShellEffects(): void {
   const hydratedRef = useRef(false)
   const prevLunaRef = useRef<string | null>(null)
   const prevUnlockedRef = useRef<number | null>(null)
+  const prevLevelRef = useRef<number | null>(null)
   const prevSeasonRef = useRef<string | null>(null)
   const prevWeatherRef = useRef<string | null>(null)
   const briefedDayRef = useRef<number | null>(null)
@@ -84,6 +85,19 @@ export function useShellEffects(): void {
       rumbleGamepad('tap')
     }
   }, [unlockedCount, runtime])
+
+  // Level-up moment.
+  const styleLevel = state.progression.server?.player?.style_level ?? null
+  useEffect(() => {
+    const prev = prevLevelRef.current
+    prevLevelRef.current = styleLevel
+    if (prev !== null && styleLevel !== null && styleLevel > prev) {
+      runtime.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
+      audioEngine.playChime('levelup')
+      runtime.dispatch({ type: 'luna.spoke', text: `Luna: "Level up! You're now Style Level ${styleLevel}. New looks, new confidence."` })
+      rumbleGamepad('reward')
+    }
+  }, [styleLevel, runtime])
 
   // Accessibility text scale on the document root.
   useEffect(() => {
@@ -273,6 +287,54 @@ export function useShellEffects(): void {
       runtime.dispatch({ type: 'luna.spoke', text: `${mission.location_label} is your stage. Head there and present the look.` })
     }
   }, [missionStatus, hasLook, mission?.title, mission?.giver, mission?.dress_code, mission?.location_label, runtime]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Phase 2: first-15-minutes guided onboarding (in-game only, no external instructions).
+  const guidedRef = useRef<Record<string, boolean>>({})
+  useEffect(() => {
+    if (screen !== 'play') return
+    try {
+      const raw = globalThis.localStorage?.getItem('ory-guide-v1')
+      if (raw) guidedRef.current = JSON.parse(raw) as Record<string, boolean>
+    } catch { /* ignore */ }
+  }, [screen])
+  const markGuide = (key: string, text: string) => {
+    if (guidedRef.current[key]) return
+    guidedRef.current[key] = true
+    try { globalThis.localStorage?.setItem('ory-guide-v1', JSON.stringify(guidedRef.current)) } catch { /* ignore */ }
+    runtime.dispatch({ type: 'luna.spoke', text })
+  }
+  useEffect(() => {
+    if (screen !== 'play' || !state.progression.server) return
+    const missions = state.progression.server.missions ?? []
+    const completedCount = missions.filter(m => m.status === 'completed').length
+    const accepted = missions.find(m => m.status === 'accepted')
+    const available = missions.find(m => m.status === 'available' && !m.locked_reason)
+    const hasUnlock = (state.progression.server.unlocks ?? []).length > 0
+    // 1) Home/welcome
+    if (completedCount === 0 && !hasLook) {
+      markGuide('home', 'Luna: "Welcome home. This is your place — home, wardrobe, mirror. Step to the mirror/wardrobe on your left to choose your first look."')
+    }
+    // 2) Wardrobe/look
+    if (completedCount === 0 && hasLook && !accepted?.status) {
+      markGuide('wardrobe', 'Luna: "Great look saved in your wardrobe. Open Missions to meet your first client."')
+    }
+    // 3) First client
+    if (completedCount === 0 && accepted) {
+      markGuide('first-client', `Luna: "Your first client is ${accepted.giver}. Dress code: ${accepted.dress_code.toLowerCase()}. When you're ready, walk to ${accepted.location_label} and present the look."`)
+    }
+    // 4) First reward
+    if (completedCount >= 1) {
+      markGuide('first-reward', 'Luna: "First reward earned. Stars, coins, and XP are yours — check your progress in the HUD."')
+    }
+    // 5) First unlock
+    if (hasUnlock) {
+      markGuide('first-unlock', 'Luna: "You unlocked something new. Open your inventory or home to see it."')
+    }
+    // Nudge to next mission after first completion
+    if (completedCount >= 1 && !accepted && available) {
+      markGuide('next-brief', `Luna: "A new client is waiting: ${available.giver}. Open Missions when you're ready."`)
+    }
+  }, [screen, state.progression.server, hasLook, missionStatus, runtime]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // audioSettings kept referenced so its identity stays part of the slice contract.
   void audioSettings

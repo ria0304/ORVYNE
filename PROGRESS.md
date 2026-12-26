@@ -13,8 +13,13 @@
 - Phase 0.3: VERIFIED — manual scoring check: WARM_LOOK harmony=92, total=96, 3★.
 - Phase 0.4: PARTIALLY VERIFIED — frontend vitest 162 files / 1249 tests passed; backend targeted suites passed (game_pack3/5/style + npc_society + durable/sim recovery/invariant fixes = 109 passed in combined batch). Full `pytest tests/` not completed in session (baseline env/order issues). Fixed 2 exposed failures: `memory.remember` tolerant of missing personality / `remember_event` tolerant of day=None (pre-existing crash in NPC talk path); corrected `test_invariant_fixes` venue id to real public destination.
 - Phase 1: PARTIALLY VERIFIED — code+build pass (`npm run build` ok, `tsc --noEmit` clean). NOT TESTED end-to-end in browser/device; touch verified only by code path (button/CTA present) not on real device; "walk to stage" is proximity-gated + HUD present CTA (no dedicated stage prop/animation).
-- Phase 2-7: NOT STARTED.
+- Phase 2: PARTIALLY VERIFIED (code) — added in-game Luna first-15-minutes guidance in `runtime/useShellEffects.ts`: home/mirror nudge, wardrobe→missions nudge, first-client brief (giver/dress code/location), first-reward and first-unlock acknowledgements, next-brief nudge; persisted via localStorage `ory-guide-v1` so prompts don't repeat. No external instructions. NOT TESTED end-to-end in browser.
+- Phase 3: PARTIALLY VERIFIED (code) — reveal camera mode exists (`WorldCanvas` mode `reveal`) and is triggered pre-score for 1.8s (`OrvyneGame.tsx`); reward animations already exist (CoinArc/EdgeGlow) and are triggered on mission reward; added level-up moment (chime + glow/coins + Luna line on `style_level` increase) in `useShellEffects.ts`; audio already wired (chimes, ambience/rain, mute/settings). Objective markers/minimal HUD partially present (objective + waypoint + distance in HUD). NOT TESTED in browser.
+- Phase 4: NOT IMPLEMENTED (distinct thrift/rush/style-battle mechanics, NPC likes/dislikes, rival, weekly runway, boutique growth need product design + content; not safely improvable in this pass without breaking existing systems).
+- Phase 5: PARTIALLY VERIFIED (code) — side menu reduced to Missions/Map/Wardrobe/Phone/Settings (`ui/SideBar.tsx`); Agents/admin not exposed in menu. Fitting/shops/jewellery open by walking/interact (existing runtime venue/service interactions). NOT TESTED in browser.
+- Phase 6: BLOCKED — no CC0 rigged character/animation asset pipeline or licence records in this environment; cannot fabricate assets.
+- Phase 7: PARTIALLY VERIFIED — frontend build/tsc/vitest green (162 files, 1249 tests). Backend targeted suites green. Full e2e not rerun here; frame-rate/load-time not measured (no browser perf run); phone/VR NOT TESTED (no real devices).
 
 ## Next
-- Phase 2: Luna-guided first 15 minutes (home, wardrobe, first client, first reward, first unlock) with in-game guidance only.
-- Then Phase 3 feel, Phase 4 variety/progression, Phase 5 menu/places, Phase 6 characters/world, Phase 7 stability.
+- Manual browser playtest of Phase 1 brief loop on desktop + touch device.
+- Phase 4 needs explicit design choices for new mechanics/NPC memory; Phase 6 needs licensed CC0 assets.

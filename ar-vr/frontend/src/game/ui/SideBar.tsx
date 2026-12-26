@@ -12,24 +12,11 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'missions', label: 'Missions', icon: '▣', accent: 'var(--ory-gold)' },
   { id: 'map', label: 'Map', icon: '◈', accent: 'var(--ory-gold)' },
   { id: 'wardrobe', label: 'Wardrobe', icon: '⌂', accent: 'var(--ory-wya)' },
-  { id: 'style', label: 'Style Passport', icon: '✧', accent: 'var(--ory-gold)' },
-  { id: 'fitting', label: 'Fitting Room', icon: '✦', accent: 'var(--ory-tryon)' },
-  { id: 'jewellery', label: 'Jewellery', icon: '◇', accent: 'var(--ory-velaris)' },
-  { id: 'home', label: 'Home Build', icon: '▤', accent: 'var(--ory-gold)' },
-  { id: 'shop', label: 'Shop & Inventory', icon: '▦', accent: 'var(--ory-gold)' },
-  { id: 'crafting', label: 'Crafting', icon: '🛠', accent: 'var(--ory-gold)' },
-  { id: 'friends', label: 'Friends', icon: '♡', accent: 'var(--ory-luna)' },
-  { id: 'stories', label: 'Stories', icon: '❖', accent: 'var(--ory-gold)' },
-  { id: 'memories', label: 'Memories', icon: '▧', accent: 'var(--ory-gold)' },
-  { id: 'events', label: 'Events', icon: '✿', accent: 'var(--ory-gold)' },
-  { id: 'studio', label: 'Studio', icon: '⌘', accent: 'var(--ory-gold)' },
-  { id: 'luna', label: 'Luna', icon: '❋', accent: 'var(--ory-luna)' },
-  { id: 'agents', label: 'Agents', icon: '◎', accent: 'var(--ory-gold)' },
-  { id: 'settings', label: 'Settings', icon: '⚙', accent: 'var(--ory-muted)' },
   { id: 'phone', label: 'Phone', icon: '▣', accent: 'var(--ory-luna)' },
+  { id: 'settings', label: 'Settings', icon: '⚙', accent: 'var(--ory-muted)' },
 ]
 
-const MOBILE_MAIN = NAV_ITEMS.slice(0, 5)
+const MOBILE_MAIN = NAV_ITEMS
 
 interface Props {
   state: GameState | null
@@ -111,10 +98,7 @@ export function SideBar({ state, active, onOpen }: Props) {
             <small>{item.label.split(' ')[0]}</small>
           </button>
         ))}
-        <button type="button" className={active === 'more' ? 'active' : ''} onClick={() => onOpen('more')} aria-label="More menu">
-          <span aria-hidden>⋯</span>
-          <small>More</small>
-        </button>
+
       </nav>
     </>
   )

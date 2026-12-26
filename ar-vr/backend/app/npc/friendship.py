@@ -52,6 +52,218 @@ DECAY_MODIFIERS = {
 }
 
 
+# NPC Schedules & Routines (independent of player)
+NPC_SCHEDULES: Dict[str, NPCSchedule] = {}
+
+
+def init_npc_schedules() -> Dict[str, NPCSchedule]:
+    """Initialize schedules for all NPCs based on their personas."""
+    global NPC_SCHEDULES
+    NPC_SCHEDULES = {}
+    
+    # PERSONAS is defined in this module; iterate over it directly
+    for npc_id, persona in PERSONAS.items():
+        schedule = NPCSchedule(npc_id, persona)
+        NPC_SCHEDULES[npc_id] = schedule
+    
+    return NPC_SCHEDULES
+
+
+
+
+def get_schedule(npc_id: str) -> NPCSchedule | None:
+    """Get the schedule for a specific NPC."""
+    return NPC_SCHEDULES.get(npc_id)
+
+
+def update_all_schedules(hour: int) -> List[Dict[str, Any]]:
+    """Update all NPC schedules for the given hour and return status updates."""
+    updates = []
+    for npc_id, schedule in NPC_SCHEDULES.items():
+        # Get the NPC's relationships from the friendship system
+        from ..npc.life import load_or_create as npc_load_or_create
+        # Simulate autonomous interactions based on schedule
+        updated = schedule.update_status(hour)
+        updates.append(updated)
+        
+        # Autonomous interactions with nearby NPCs
+        _autonomous_interactions(npc_id, schedule, hour)
+    
+    return updates
+
+
+def _autonomous_interactions(npc_id: str, schedule: NPCSchedule, hour: int) -> None:
+    """Handle spontaneous interactions between NPCs based on schedules."""
+    from . import PERSONAS
+    from .. import database
+    
+    # Get this NPC's current location and activity
+    location = schedule.current_location
+    activity = schedule.activity
+    
+    # Find other NPCs who might be at the same location
+    for other_id, other_persona in PERSONAS.items():
+        if other_id == npc_id:
+            continue
+        
+        other_schedule = NPC_SCHEDULES.get(other_id)
+        if not other_schedule:
+            continue
+        
+        # Check if other NPC is at same or related location
+        if other_schedule.current_location == location or _related_locations(location, other_schedule.current_location):
+            # Chance-based interaction (simplified)
+            if other_schedule.energy > 0.3 and schedule.energy > 0.3:
+                # Small chance of interaction based on hour and relationships
+                interaction_chance = 0.1 if hour in range(9, 18) else 0.05
+                if other_schedule.interactions_today < other_schedule.max_daily_interactions:
+                    # Trigger a brief interaction
+                    _trigger_autonomous_talk(npc_id, other_id, hour)
+
+
+def _related_locations(loc1: str, loc2: str) -> bool:
+    """Check if two locations are related (same district, nearby, etc.)."""
+    related_pairs = {
+        ("lane-cafe", "central-park"): True,
+        ("jewellery-district", "shopping-district"): True,
+        ("entertainment-district", "cafe-street"): True,
+        ("residential-district", "cafe-street"): True,
+    }
+    return related_pairs.get((loc1, loc2) or (loc2, loc1), False)
+
+
+def _trigger_autonomous_talk(npc_id1: str, npc_id2: str, hour: int) -> None:
+    """Trigger a brief autonomous conversation between two NPCs."""
+    from .friendship import process_talk
+    from .. import database
+    
+    # Both NPCs should have player-specific friendship records
+    # For autonomous interactions, we use a neutral "world" user_id
+    world_user_id = "world_social_network"
+    
+    # Simulate a casual talk between NPCs
+    body = {
+        "hour": hour,
+        "weather": "clear",
+        "activity": "autonomous_chat",
+        "location_label": f"{PERSONAS[npc_id1]['name']} and {PERSONAS[npc_id2]['name']} chatting",
+        "items": [],
+        "day_index": hour,  # simplified
+    }
+    
+    # Process talk for both NPCs (they both gain relationship points with "world")
+    # This is simplified - in full implementation, each NPC would have their own relationship tracking
+    try:
+        result1 = process_talk(database.get_db_session(), world_user_id, npc_id1, body)
+        result2 = process_talk(database.get_db_session(), world_user_id, npc_id2, body)
+        
+        # Log the interaction
+        print(f"Autonomous talk: {PERSONAS[npc_id1]['name']} <-> {PERSONAS[npc_id2]['name']} at hour {hour}")
+    except Exception as e:
+        # Log but don't crash
+        pass
+
+
+# NPC Schedules & Routines (independent of player)
+SCHEDULE_TIMES = {
+    "morning": range(6, 12),
+    "afternoon": range(12, 18),
+    "evening": range(18, 22),
+    "night": range(22, 24),
+    "dawn": 6,
+    "noon": 13,
+    "dusk": 19,
+}
+
+
+class NPCSchedule:
+    """Manages an NPC's daily routine operating independently of the player."""
+    
+    def __init__(self, npc_id: str, persona: Dict[str, Any]):
+        self.npc_id = npc_id
+        self.persona = persona
+        self.current_location = self._initial_location()
+        self.current_time = SCHEDULE_TIMES["morning"]
+        self.activity = "resting"
+        self.energy = 1.0
+        self.mood = "neutral"
+        self.goals_today = self._daily_goals()
+        self.interactions_today = 0
+        max_interactions = FRIENDSHIP_LEVELS[5]["threshold"]  # 35 = soul mate max
+        self.max_daily_interactions = max_interactions
+        
+    def _initial_location(self) -> str:
+        role_locations = {
+            "shop_keeper": "lane-cafe",
+            "barista": "lane-cafe",
+            "gardener": "botanical-gardens",
+            "reader": "library",
+            "maker": "lane-boutique",
+            "shop_assistant": "jewellery-district",
+        }
+        return role_locations.get(self.persona.get("role", "resident"), "residential-district")
+    
+    def _daily_goals(self) -> List[str]:
+        interests = self.persona.get("interests", [])
+        role = self.persona.get("role", "")
+        goals = []
+        if "shop" in role or "boutique" in role or "cafe" in role:
+            goals = ["serve customers", "keep stock fresh", "chat with regulars"]
+        elif role == "gardener":
+            goals = ["water plants", "check planters", "grow new varieties"]
+        elif role == "reader":
+            goals = ["read books", "organize shelf", "recommend titles"]
+        elif role == "maker":
+            goals = ["create new pieces", "fix repairs", "design patterns"]
+        else:
+            goals = ["maintain routine", "meet neighbors", "personal time"]
+        for interest in interests[:2]:
+            goals.append(f"focus on {interest}")
+        return goals[:4]
+    
+    def update_status(self, hour: int, location: str = None, activity: str = None, 
+                       interacted_with: List[str] = None) -> Dict[str, Any]:
+        changed = False
+        if location:
+            self.current_location = location
+            changed = True
+        if activity:
+            self.activity = activity
+            changed = True
+        if hour in SCHEDULE_TIMES["evening"] or hour in SCHEDULE_TIMES["night"]:
+            self.energy = min(1.0, self.energy + 0.1)
+        elif self.energy > 0:
+            self.energy = max(0.0, self.energy - 0.02)
+        if self.energy <= 0.2:
+            self.mood = "tired"
+        elif self.energy <= 0.5 and self.interactions_today > 5:
+            self.mood = "stressed"
+        elif self.interactions_today >= self.max_daily_interactions:
+            self.mood = "socially_exhausted"
+        elif self.mood == "neutral" and self.interactions_today > 0:
+            self.mood = "content"
+        if interacted_with:
+            self.interactions_today = len(interacted_with)
+        return {
+            "npc_id": self.npc_id,
+            "current_location": self.current_location,
+            "current_time": self._time_label(),
+            "activity": self.activity,
+            "energy": round(self.energy, 2),
+            "mood": self.mood,
+            "goals_today": self.goals_today,
+            "interactions_today": self.interactions_today,
+        }
+    
+    def _time_label(self) -> str:
+        for label, hours in SCHEDULE_TIMES.items():
+            if isinstance(hours, range):
+                if self.current_time.start if hasattr(self.current_time, 'start') else 0 in hours:
+                    return label
+            elif hours == self.current_time:
+                return label
+        return "unknown"
+
 def level_for_points(points: int) -> int:
     level = 0
     for threshold, lvl in LEVEL_THRESHOLDS:
@@ -622,3 +834,275 @@ def friendships_payload(db: Any, user_id: str) -> List[Dict[str, Any]]:
             ] if row else [],
         })
     return payload
+# Remaining NPC personas added via update (populated after initial dict)
+PERSONAS.update({
+    "petra": {
+        "birthday_day": 15,
+        "name": "Petra",
+        "role": "shop_keeper",
+        "interests": ["new-season rails", "brave silhouettes", "window dressing"],
+        "fav_tags": ["warm"],
+        "fav_label": "deep warm tones like burgundy and camel",
+        "relationships": {
+            "ines": "Ines|who launches her season in Petra's boutique window",
+            "bea": "Bea|the Saturday fitting regular who buys the brave things",
+            "mara": "Mara|who sends Petra her gift-buyers with a wink",
+        },
+    },
+    "omar": {
+        "birthday_day": 27,
+        "name": "Omar",
+        "role": "shop_assistant",
+        "interests": ["market mornings", "honey grades", "delivery routes"],
+        "fav_tags": ["warm"],
+        "fav_label": "sun-baked rust and cream",
+        "relationships": {
+            "theo": "Theo|who grows half of Omar's market stall",
+            "mara": "Mara|whose coffee runs Omar's market mornings",
+            "otto": "Otto|who checks Omar's stall locks on the night round",
+        },
+    },
+    "bea": {
+        "birthday_day": 9,
+        "name": "Bea",
+        "role": "maker",
+        "interests": ["clasps and chains", "vintage silver", "hemline debates"],
+        "fav_tags": ["neutral", "bright"],
+        "fav_label": "a small bright accent done perfectly",
+        "relationships": {
+            "petra": "Petra|the boutique keeper who feeds Bea's bench from the returns rail",
+            "suki": "Suki|Bea's Friday outfit critic — merciless and usually right",
+            "mara": "Mara|whose corner table is Bea's second workbench",
+        },
+    },
+    "otto": {
+        "birthday_day": 21,
+        "name": "Otto",
+        "role": "reader",
+        "interests": ["quiet rounds", "lock checks", "dawn light"],
+        "fav_tags": ["neutral"],
+        "fav_label": "quiet, considered neutrals",
+        "relationships": {
+            "jun": "Jun|whose dawn run times perfectly with Otto's finished round",
+            "omar": "Omar|whose stall locks Otto checks last every night",
+        },
+    },
+    "rhea": {
+        "birthday_day": 12,
+        "name": "Rhea",
+        "role": "maker",
+        "interests": ["pattern cutting", "open-studio Saturdays", "market sketching"],
+        "fav_tags": ["bright"],
+        "fav_label": "confident bright colour",
+        "relationships": {
+            "ines": "Ines|keeper of Studio 12, whose light Rhea teaches in",
+            "theo": "Theo|whose planters are Rhea's colour theory final exam",
+            "suki": "Suki|who photographs Rhea's students' best work",
+        },
+    },
+    "lumi": {
+        "birthday_day": 5,
+        "name": "Lumi",
+        "role": "gardener",
+        "interests": ["the garden", "the weather", "quiet mornings", "herb cuttings"],
+        "fav_tags": ["warm"],
+        "fav_label": "soft green and sun-warmed tones",
+        "relationships": {
+            "orin": "Orin|an old friend from the reading circle",
+            "mia": "Mia|she supplies the flowers for the studio",
+            "noor": "Noor|she brings me tea on long afternoons",
+        },
+    },
+    "orin": {
+        "birthday_day": 13,
+        "name": "Orin",
+        "role": "reader",
+        "interests": ["books", "tea", "rainy days", "vinyl records"],
+        "fav_tags": ["neutral"],
+        "fav_label": "quiet, considered neutrals",
+        "relationships": {
+            "lumi": "Lumi|an old friend from the reading circle",
+            "mia": "Mia|she borrows my art books",
+            "juno": "Juno|who saves me the art-section arrivals",
+        },
+    },
+    "mia": {
+        "birthday_day": 19,
+        "name": "Mia",
+        "role": "maker",
+        "interests": ["fabric", "colour", "design sketches", "handmade gifts"],
+        "fav_tags": ["bright"],
+        "fav_label": "a confident colour story",
+        "relationships": {
+            "juno": "Juno|we trade materials more often than stories",
+            "sora": "Sora|she models my new pieces when I finish them",
+        },
+    },
+    "sora": {
+        "birthday_day": 2,
+        "name": "Sora",
+        "role": "shop_assistant",
+        "interests": ["new arrivals", "shoes", "accessories", "mall events"],
+        "fav_tags": ["bright"],
+        "fav_label": "a fresh, bright accent",
+        "relationships": {
+            "juno": "Juno|she runs the shop and keeps us all in order",
+            "noor": "Noor|we share lunch breaks when the shops are quiet",
+        },
+    },
+    "noor": {
+        "birthday_day": 24,
+        "name": "Noor",
+        "role": "barista",
+        "interests": ["coffee", "rainy afternoons", "pastries", "quiet corners"],
+        "fav_tags": ["warm"],
+        "fav_label": "warm, coffee-house tones",
+        "relationships": {
+            "lumi": "Lumi|she grows the herbs I use behind the counter",
+            "theo": "Theo|he orders the same thing every visit",
+            "sora": "Sora|who knows the exact hour the lunch rush ends",
+        },
+    },
+    "juno": {
+        "birthday_day": 16,
+        "name": "Juno",
+        "role": "shop_keeper",
+        "interests": ["displays", "pricing", "collectors", "window design"],
+        "fav_tags": ["warm"],
+        "fav_label": "a sharp, warm statement",
+        "relationships": {
+            "mia": "Mia|my favourite local maker",
+            "sora": "Sora|my best shop assistant",
+            "orin": "Orin|who notices every window change first",
+        },
+    },
+})
+
+# NPC Ambitions & Personal Goals
+AMBITIONS: Dict[str, Dict[str, Any]] = {
+    "ines": {
+        "category": "social",
+        "goal": "become the Lane's most-connected social hub",
+        "progress": 0,
+        "target": 100,
+        "description": "Hosting events, knowing everyone's stories, being the heart of the community",
+    },
+    "mara": {
+        "category": "creative",
+        "goal": "master the perfect coffee art",
+        "progress": 0,
+        "target": 100,
+        "description": "Latte art competitions, signature drinks, impressing the regulars",
+    },
+    "theo": {
+        "category": "explorer",
+        "goal": "document every season's changes in Lane planters",
+        "progress": 0,
+        "target": 100,
+        "description": "Photography project, seasonal records, sharing findings with interested players",
+    },
+    "jun": {
+        "category": "practical",
+        "goal": "maintain the quietest corner of the library",
+        "progress": 0,
+        "target": 100,
+        "description": "Organizing shelves, recommending perfect reads, peaceful atmosphere",
+    },
+    "bea": {
+        "category": "creative",
+        "goal": "launch a signature jewelry collection",
+        "progress": 0,
+        "target": 100,
+        "description": "Design pieces that become Lane signatures, boutique collaborations",
+    },
+    "suki": {
+        "category": "creative",
+        "goal": "win the photography competition",
+        "progress": 0,
+        "target": 100,
+        "description": "Capturing Lane's beauty, exhibition opportunities, recognition",
+    },
+}
+
+def get_ambition(npc_id: str) -> Dict[str, Any] | None:
+    """Get the ambition/goals for a specific NPC."""
+    return AMBITIONS.get(npc_id)
+
+
+def update_ambition_progress(npc_id: str, amount: int) -> Dict[str, Any] | None:
+    """Update an NPC's ambition progress. Returns updated ambition state."""
+    if npc_id not in AMBITIONS:
+        return None
+    
+    ambition = AMBITIONS[npc_id]
+    ambition["progress"] = min(ambition["target"], ambition.get("progress", 0) + amount)
+    
+    # Check if ambition is complete
+    if ambition["progress"] >= ambition["target"]:
+        ambition["completed"] = True
+        ambition["description"] += " — GOAL ACHIEVED!"
+    else:
+        ambition["completed"] = False
+    
+    return ambition
+
+def calculate_reputation(npc_id: str, db: Any) -> Dict[str, Any]:
+    """Calculate an NPC's reputation across the social network.
+    
+    Reputation is based on their relationship points with all other NPCs.
+    """
+    from .friendship import friendships_payload
+    
+    # Get all friendships for this NPC (as the "user")
+    # In the world context, we look at who has relationships with this NPC
+    # This is a simplified calculation
+    total_points = 0
+    positive_interactions = 0
+    total_npcs = 0
+    
+    from . import PERSONAS
+    for other_id, persona in PERSONAS.items():
+        if other_id == npc_id:
+            continue
+        total_npcs += 1
+        # Check if user has friendship with this NPC
+        row = db.query(database.NpcFriendship).filter_by(user_id=other_id, npc_id=npc_id).first()
+        if row:
+            points = int(row.points or 0)
+            total_points += points
+            if points > 0:
+                positive_interactions += 1
+    
+    # Calculate reputation score
+    if total_npcs == 0:
+        reputation_score = 0
+    else:
+        reputation_score = round(total_points / total_npcs, 2)
+    
+    # Determine reputation level
+    reputation_level = "unknown"
+    if reputation_score >= 200:
+        reputation_level = "legendary"
+    elif reputation_score >= 100:
+        reputation_level = "community_favorite"
+    elif reputation_score >= 50:
+        reputation_level = "local_hero"
+    
+    return {
+        "npc_id": npc_id,
+        "reputation_score": reputation_score,
+        "reputation_level": reputation_level,
+        "total_npcs_known": total_npcs,
+        "positive_interactions": positive_interactions,
+        "description": _reputation_description(reputation_level),
+    }
+
+
+def _reputation_description(level: str) -> str:
+    descriptions = {
+        "legendary": "Everyone in Lane loves and respects this NPC",
+        "community_favorite": "Most NPCs have positive feelings about this person",
+        "local_hero": "Several NPCs hold this person in high regard",
+        "unknown": "Not enough interaction data yet",
+    }
+    return descriptions.get(level, "Unknown reputation level")

@@ -46,46 +46,45 @@ def _rgb(value: Any) -> Optional[tuple[int, int, int]]:
 
 
 def classify_colour(value: Any) -> Set[str]:
-    """Colour families for one garment colour (hex or word)."""
+    """Colour hue group for one garment colour (hex or word).
+    
+    Each colour gets exactly one hue group: warm, cool, or neutral.
+    pale/bright/dark are ignored.
+    """
     text = colour_key(value)
     if not text:
         return set()
     rgb = _rgb(text)
     if rgb is not None:
         r, g, b = rgb
-        tags: Set[str] = set()
+        # Determine dominant hue group from RGB values
         if r - b >= 18 and r >= g - 10:
-            tags.add("warm")
+            return {"warm"}
         if b - r >= 18 and b >= g - 10:
-            tags.add("cool")
+            return {"cool"}
         if g - r >= 18 and g >= b - 15:
-            tags.add("cool")
+            return {"cool"}
         if max(r, g, b) - min(r, g, b) <= 30:
-            tags.add("neutral")
-        if min(r, g, b) >= 150 and max(r, g, b) - min(r, g, b) <= 110:
-            tags.add("pale")
-        if max(r, g, b) - min(r, g, b) >= 55:
-            tags.add("bright")
-        if max(r, g, b) <= 110:
-            tags.add("dark")
-        if not tags:
-            tags.add("neutral")
-        return tags
+            return {"neutral"}
+        # Default based on lightness: warmer if red dominates, cooler if blue dominates
+        if r > b:
+            return {"warm"}
+        return {"cool"}
     words = set(text.replace("-", " ").replace("_", " ").split())
-    tags = set()
     if words & WARM_WORDS:
-        tags.add("warm")
+        return {"warm"}
     if words & COOL_WORDS:
-        tags.add("cool")
+        return {"cool"}
     if words & NEUTRAL_WORDS:
-        tags.add("neutral")
-    if words & PALE_WORDS:
-        tags.add("pale")
-    if words & BRIGHT_WORDS:
-        tags.add("bright")
-    if words & DARK_WORDS:
-        tags.add("dark")
-    return tags or {"neutral"}
+        return {"neutral"}
+    # Default: warm if more warm words, else cool, else neutral
+    warm_count = sum(1 for w in words if w in WARM_WORDS)
+    cool_count = sum(1 for w in words if w in COOL_WORDS)
+    if warm_count > cool_count:
+        return {"warm"}
+    if cool_count > warm_count:
+        return {"cool"}
+    return {"neutral"}
 
 
 def _is_warm(value: Any) -> Optional[bool]:
@@ -162,7 +161,7 @@ def _classify_silhouette(item: Dict[str, Any]) -> Set[str]:
         tags.add("structured")
     if category in {"skirt", "kilt"}:
         tags.add("feminine")
-    if category in {" pants", "trousers", "jeans"}:
+    if category in {"pants", "trousers", "jeans"}:
         tags.add("masculine")
     if category in {"outer", "jacket", "coat"}:
         tags.add("layer")
@@ -213,22 +212,20 @@ def score_outfit(
         matched_ratio = 0.0
     theme_score = round(100 * (0.75 * matched_ratio + 0.25 * (1 if matched_ratio > 0 else 0)))
 
-    # Count colour families (not hex codes). A colour can belong to several families
-    # (e.g. a warm red is both "warm" and potentially "bright"), so we take the union
-    # of all family tags across all colours. Four warm shades should NOT score as four
-    # clashing colours — they’d have num_families=1 and harmony=92.
+    # Count colour hue groups (warm/cool/neutral). Each colour belongs to one group.
+    # Harmony: 1 group = 92, 2 groups = 74, 3 groups = 50.
     all_family_tags: Set[str] = set()
     for c in colours:
         all_family_tags.update(classify_colour(c))
     num_families = len(all_family_tags)
-    if num_families <= 2:
+    if num_families <= 1:
         harmony = 92
-    elif num_families == 3:
+    elif num_families == 2:
         harmony = 74
-    elif num_families == 4:
-        harmony = 58
+    elif num_families == 3:
+        harmony = 50
     else:
-        harmony = 40
+        harmony = 30
 
     # Fabric quality score
     all_fabric_tags: Set[str] = set()

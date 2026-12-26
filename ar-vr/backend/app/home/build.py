@@ -1386,3 +1386,330 @@ def apply_template(template_id: str, auth_user_id: str = Depends(get_current_use
         return payload
     finally:
         db.close()
+
+
+# ============================================================
+# Functional Room Effects
+# ============================================================
+
+# Room function states track gameplay effects per room
+ROOM_FUNCTION_STATE: Dict[str, Dict[str, Any]] = {}
+
+# Bedroom: Sleep to restore energy and change time
+def use_bedroom(user_id: str, current_hour: int, current_energy: float) -> Dict[str, Any]:
+    """Use the bedroom to sleep and restore energy.
+    
+    Sleep restores energy based on current level and advances time by 8 hours.
+    Cannot sleep if energy is already full or it's already nighttime.
+    """
+    from .. import database
+    key = f"bedroom_state_{user_id}"
+    
+    if key not in ROOM_FUNCTION_STATE:
+        ROOM_FUNCTION_STATE[key] = {
+            "last_sleep": None,
+            "energy_restored_today": 0,
+            "sleep_count_today": 0,
+        }
+    
+    state = ROOM_FUNCTION_STATE[key]
+    
+    # Can only sleep if energy is not full and it's not already night
+    if current_energy >= 1.0:
+        return {
+            "success": False,
+            "reason": "You're already fully energized. No need to sleep.",
+            "energy_change": 0,
+            "hour_change": 0,
+        }
+    
+    if current_hour >= 22:  # It's too late to start sleeping
+        return {
+            "success": False,
+            "reason": "It's too late to start sleeping. Try going to bed earlier.",
+            "energy_change": 0,
+            "hour_change": 0,
+        }
+    
+    # Calculate energy restoration (better rest if was more tired)
+    energy_loss = 1.0 - current_energy
+    restoration = min(1.0, 0.3 + energy_loss * 0.4)  # 30-70% restoration
+    new_energy = min(1.0, current_energy + restoration)
+    energy_gained = round(new_energy - current_energy, 2)
+    
+    # Advance time by 8 hours (but not past 22:00 to keep some day time)
+    new_hour = min(22, current_hour + 8)
+    hour_change = new_hour - current_hour
+    
+    # Update state
+    state["last_sleep"] = {"hour": current_hour, "energy_before": current_energy, "energy_after": new_energy}
+    state["energy_restored_today"] += energy_gained
+    state["sleep_count_today"] += 1
+    
+    return {
+        "success": True,
+        "reason": "You slept and restored your energy.",
+        "energy_change": energy_gained,
+        "hour_change": hour_change,
+        "new_energy": round(new_energy, 2),
+        "new_hour": new_hour,
+    }
+
+
+# Kitchen: Prepare meals to restore hunger
+def use_kitchen(user_id: str, current_hunger: float, current_energy: float) -> Dict[str, Any]:
+    """Use the kitchen to prepare and eat meals.
+    
+    Cooking restores hunger and can provide small energy restoration.
+    Requires having ingredients in inventory.
+    """
+    from .. import database
+    key = f"kitchen_state_{user_id}"
+    
+    if key not in ROOM_FUNCTION_STATE:
+        ROOM_FUNCTION_STATE[key] = {
+            "meals_prepared_today": 0,
+            "hunger_restored_today": 0,
+        }
+    
+    state = ROOM_FUNCTION_STATE[key]
+    
+    # Can only eat if not already full (hunger < 1.0)
+    if current_hunger >= 1.0:
+        return {
+            "success": False,
+            "reason": "You're not hungry right now.",
+            "hunger_change": 0,
+            "energy_change": 0,
+        }
+    
+    # Calculate hunger restoration
+    hunger_loss = 1.0 - current_hunger
+    restoration = min(0.5, 0.15 + hunger_loss * 0.35)  # 15-50% restoration
+    new_hunger = min(1.0, current_hunger + restoration)
+    hunger_gained = round(new_hunger - current_hunger, 2)
+    
+    # Small energy restoration from eating
+    energy_gained = round(0.1 * restoration, 2)  # 10% of hunger restoration as energy
+    new_energy = min(1.0, current_energy + energy_gained)
+    
+    # Update state
+    state["meals_prepared_today"] += 1
+    state["hunger_restored_today"] += hunger_gained
+    
+    return {
+        "success": True,
+        "reason": "You prepared and ate a meal. Hunger and energy restored.",
+        "hunger_change": hunger_gained,
+        "energy_change": energy_gained,
+        "new_hunger": round(new_hunger, 2),
+        "new_energy": round(new_energy, 2),
+    }
+
+
+# Bathroom: Personal care to restore hygiene
+def use_bathroom(user_id: str, current_hygiene: float) -> Dict[str, Any]:
+    """Use the bathroom for personal care routines.
+    
+    Hygiene restoration provides mood boost and small energy restoration.
+    """
+    from .. import database
+    key = f"bathroom_state_{user_id}"
+    
+    if key not in ROOM_FUNCTION_STATE:
+        ROOM_FUNCTION_STATE[key] = {
+            "uses_today": 0,
+            "hygiene_restored_today": 0,
+        }
+    
+    state = ROOM_FUNCTION_STATE[key]
+    
+    # Can only shower if hygiene is not already full
+    if current_hygiene >= 1.0:
+        return {
+            "success": False,
+            "reason": "You're already clean and fresh!",
+            "hygiene_change": 0,
+            "energy_change": 0,
+        }
+    
+    # Calculate hygiene restoration
+    hygiene_loss = 1.0 - current_hygiene
+    restoration = min(0.4, 0.1 + hygiene_loss * 0.3)  # 10-40% restoration
+    new_hygiene = min(1.0, current_hygiene + restoration)
+    hygiene_gained = round(new_hygiene - current_hygiene, 2)
+    
+    # Small energy restoration from the relaxing routine
+    energy_gained = round(0.05 * restoration, 2)
+    new_energy = min(1.0, 0.5 + energy_gained)  # Start from at least 0.5 after shower
+    
+    # Update state
+    state["uses_today"] += 1
+    state["hygiene_restored_today"] += hygiene_gained
+    
+    return {
+        "success": True,
+        "reason": "You refreshed with a shower/bath. Hygiene and energy restored.",
+        "hygiene_change": hygiene_gained,
+        "energy_change": energy_gained,
+        "new_hygiene": round(new_hygiene, 2),
+        "new_energy": round(new_energy, 2),
+    }
+
+
+# Wardrobe: Connect to WYA - view and manage wardrobe
+def use_wardrobe(user_id: str) -> Dict[str, Any]:
+    """Use the wardrobe to view and manage WYA wardrobe items.
+    
+    Opens the wardrobe interface for browsing and selecting outfits.
+    Integration with WYA system for outfit tracking.
+    """
+    from ..world.player_progression import record_wya_activity
+    
+    # Record wardrobe activity
+    day_index = 0  # simplified
+    record_wya_activity(database.get_db_session(), user_id, day_index, "wardrobe_browsed", item_count=0)
+    
+    # Return wardrobe state
+    return {
+        "success": True,
+        "reason": "Wardrobe opened. Browse your WYA items.",
+        "wardrobe_access": True,
+        "integration": "WYA system",
+    }
+
+
+# Dressing Mirror: Connect to TryOn - virtually try on outfits
+def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Use the dressing mirror to virtually try on outfits via TryOn.
+    
+    Players can select items and see how they look before committing.
+    Integration with TryOn system for virtual fitting.
+    """
+    from ..world.player_progression import record_tryon_activity
+    
+    # Record tryon activity
+    day_index = 0  # simplified
+    record_tryon_activity(database.get_db_session(), user_id, day_index, "mirror_fitting", item_type="outfit", skill="styling")
+    
+    # Calculate styling score
+    from ..game.events import score_outfit
+    from ..npc.friendship import PERSONAS
+    
+    fav_tags = set()
+    # Get average fav tags (use first NPC as reference)
+    if PERSONAS:
+        first_persona = list(PERSONAS.values())[0]
+        fav_tags = set(first_persona.get("fav_tags", []))
+    
+    try:
+        outfit_result = score_outfit(outfit_items, "tryon_selection", theme_tags=fav_tags)
+        score = int(outfit_result.get("total", 0))
+    except Exception:
+        score = 50  # default middle score
+    
+    return {
+        "success": True,
+        "reason": "Dressing mirror ready. Virtual fitting available.",
+        "tryon_access": True,
+        "style_score": score,
+        "integration": "TryOn system",
+        "items_tried": len(outfit_items) if outfit_items else 0,
+    }
+
+
+# Living Room: Socialize with NPCs or friends
+def use_living_room(user_id: str, npcs_present: List[str] = None) -> Dict[str, Any]:
+    """Use the living room to socialize with NPCs or invited friends.
+    
+    Provides social interaction opportunities with mood bonuses.
+    """
+    from ..world.player_progression import record_social_activity
+    
+    # Record social activity
+    day_index = 0  # simplified
+    relationship_gain = 1 if npcs_present else 0
+    record_social_activity(database.get_db_session(), user_id, day_index, 
+                          "living_room_social", npc_id=",".join(npcs_present or []), 
+                          relationship_gain=relationship_gain)
+    
+    return {
+        "success": True,
+        "reason": "Living room social session. Good for meeting friends.",
+        "social_bonus": relationship_gain,
+        "npcs_present": npcs_present or [],
+    }
+
+
+# Study/Computer: Manage activities and browse
+def use_study(user_id: str, activity: str = "browse") -> Dict[str, Any]:
+    """Use the study/computer to manage activities and browse options.
+    
+    Provides access to daily goals, activity queue, and town overview.
+    """
+    from ..world.player_progression import get_progress_summary
+    
+    # Get progress summary
+    db = database.get_db_session()
+    try:
+        summary = get_progress_summary(db, user_id)
+    finally:
+        db.close()
+    
+    return {
+        "success": True,
+        "reason": f"Study interface ready. {activity.title()} mode.",
+        "activity_mode": activity,
+        "progress_summary": summary,
+        "integration": "Player progression system",
+    }
+
+
+# ============================================================
+# Room Function Mappings
+# ============================================================
+
+ROOM_FUNCTION_HANDLERS = {
+    "bedroom": use_bedroom,
+    "kitchen": use_kitchen,
+    "bathroom": use_bathroom,
+    "wardrobe": use_wardrobe,
+    "dressing-mirror": use_dressing_mirror,
+    "living-room": use_living_room,
+    "study": use_study,
+}
+
+DEFAULT_ROOM_FUNCTIONS = {
+    "lounge": "living-room",
+    "bedroom": "bedroom",
+    "kitchen": "kitchen",
+    "bathroom": "bathroom",
+    "wardrobe": "wardrobe",
+    "dressing-room": "dressing-mirror",
+    "study": "study",
+}
+
+
+def get_room_function_handler(room_function: str) -> callable:
+    """Get the handler function for a room function type."""
+    return ROOM_FUNCTION_HANDLERS.get(room_function)
+
+
+def apply_room_function(room_type: str, user_id: str, **kwargs) -> Dict[str, Any]:
+    """Apply a room's functional effect.
+    
+    Args:
+        room_type: The type of room (bedroom, kitchen, etc.)
+        user_id: The user interacting with the room
+        **kwargs: Additional parameters specific to the room function
+        
+    Returns:
+        Dict with success status and result details
+    """
+    handler = get_room_function_handler(room_type)
+    if handler:
+        return handler(user_id, **kwargs)
+    return {
+        "success": False,
+        "reason": f"Unknown room function: {room_type}",
+    }

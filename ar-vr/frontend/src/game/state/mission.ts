@@ -50,7 +50,7 @@ export function objectiveFor(mission: Mission | null, hasLook: boolean): string 
   }
   if (!hasLook) return 'Pick a look at the mirror'
   const undone = mission.objectives?.find(item => !item.done && item.id !== 'accept')
-  return undone ? undone.label : `Walk to ${mission.location_label}`
+  return undone ? undone.label : `Walk to ${mission.location_label} and present the look`
 }
 
 export function canSubmit(mission: Mission | null, hasLook: boolean, atMission: boolean): boolean {

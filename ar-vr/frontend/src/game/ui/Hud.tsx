@@ -167,8 +167,8 @@ export function Hud({ objective, luna, near, player, distance, completed, waypoi
   const statusText = mood !== undefined && energy !== undefined ? `${relLabels[relationship] ?? relationship} · ${energy > 0.7 ? 'energetic' : energy < 0.3 ? 'tired' : 'rested'}` : ''
   return (
     <div className="ory-hud">
-      <div className="ory-objective">
-        <small>Current objective{distance > 0 ? ` · ${distance} m` : ''}</small>
+      <div className="ory-objective" aria-live="polite">
+        <small>Objective{distance > 0 ? ` · ${distance} m` : ''}</small>
         <strong>{objective}</strong>
         <span className="ory-clock" aria-label="Lane time and weather">{clockLine(laneTime)}</span>
         {typeof missionSecondsLeft === 'number' && missionSecondsLeft > 0 && (

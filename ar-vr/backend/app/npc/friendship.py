@@ -189,7 +189,7 @@ class NPCSchedule:
         self.mood = "neutral"
         self.goals_today = self._daily_goals()
         self.interactions_today = 0
-        max_interactions = FRIENDSHIP_LEVELS[5]["threshold"]  # 35 = soul mate max
+        max_interactions = FRIENDSHIP_LEVELS[4]["threshold"]  # 35 = soul mate max
         self.max_daily_interactions = max_interactions
         
     def _initial_location(self) -> str:

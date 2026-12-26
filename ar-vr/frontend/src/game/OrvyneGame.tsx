@@ -756,6 +756,8 @@ function GameShell() {
         onSubmit={() => {
           if (canPresentNow && !state.progression.result) {
             setRevealMode(true)
+            playChime('interact', !soundOn)
+            runtime.dispatch({ type: 'luna.spoke', text: 'Luna: "Runway reveal… hold that pose."' })
             globalThis.setTimeout(() => {
               setRevealMode(false)
               void runtime.submitMission()

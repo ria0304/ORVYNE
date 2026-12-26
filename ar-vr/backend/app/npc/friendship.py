@@ -23,6 +23,17 @@ MAX_SEEN_LOOKS = 5
 MAX_MEMORIES = 12
 MAX_REPLY = 640
 
+# Friendship level progression: Acquaintance → Friend → Close Friend → Best Friend
+# Each level requires increasing points and unlocks new interactions
+FRIENDSHIP_LEVELS = {
+    0: {"name": "Acquaintance", "threshold": 0, "description": "Just met, polite conversation"},
+    1: {"name": "Friend", "threshold": 1, "description": "Regular conversation, building rapport"},
+    2: {"name": "Close Friend", "threshold": 4, "description": "Deep conversations, shared interests"},
+    3: {"name": "Best Friend", "threshold": 10, "description": "Intimate friendship, frequent interactions"},
+    4: {"name": "Confidant", "threshold": 20, "description": "Trusted companion, personal secrets"},
+    5: {"name": "Soul Mate", "threshold": 35, "description": "Deepest bond, life-long friend"},
+}
+
 # Level thresholds in friendship points (talk = +1 base via build_npc_reply,
 # outfit bonuses on top). Level 0 = not met yet.
 LEVEL_THRESHOLDS = ((1, 1), (4, 2), (10, 3), (20, 4), (35, 5))
@@ -361,6 +372,44 @@ def _memory_ack(events: List[Dict[str, Any]]) -> str:
     return ""
 
 
+def _record_friendship_activity(db: Any, row: Any, npc_id: str, activity: str, day_index: Optional[int]) -> None:
+    """Record a friendship activity for tracking and progression."""
+    from ..npc.life import remember_event
+    
+    activity_types = {
+        "coffee": "Had coffee together",
+        "shopping": "Went shopping together",
+        "photograph": "Took photographs together",
+        "house_visit": "Visited each other's houses",
+        "event": "Attended an event together",
+        "gift": "Exchanged gifts",
+    }
+    
+    activity_label = activity_types.get(activity, activity)
+    
+    # Remember the activity event
+    remember_event(
+        row, kind="friendship_activity", content=activity_label, day=day_index if isinstance(day_index, int) else None,
+        importance=0.3, valence=0.1,
+    )
+    
+    # Update memories bound to the friendship row
+    memories = row.memories or []
+    new_entry = {
+        "kind": "friendship_activity",
+        "label": activity_label,
+        "day": day_index if isinstance(day_index, int) else None,
+    }
+    # Check for duplicate
+    is_duplicate = any(
+        str(e.get("kind") or "") == "friendship_activity" and str(e.get("label") or "") == activity_label
+        for e in memories
+    )
+    if not is_duplicate:
+        memories = memories + [new_entry]
+        row.memories = memories[-MAX_MEMORIES:]
+
+
 def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     persona = PERSONAS[npc_id]
     row = _row(db, user_id, npc_id)
@@ -378,6 +427,11 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
         sentence = f"Today is my birthday — you remembered. That counts for a lot. {sentence}".strip()
         bonus += 2
         kind = "birthday" if kind == "none" else kind
+
+    # Track friendship activities
+    activity = body.get("activity")
+    if activity:
+        _record_friendship_activity(db, row, npc_id, activity, day_index)
 
     npc_payload = {
         "npc_id": npc_id,
@@ -430,6 +484,7 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
         "bonus_points": bonus,
         "points": int(row.points),
         "level": level_for_points(int(row.points)),
+        "level_name": FRIENDSHIP_LEVELS.get(level_for_points(int(row.points)), FRIENDSHIP_LEVELS[0])["name"],
         "talks": int(row.talks),
         "tier": base.get("tier"),
         "memories": [

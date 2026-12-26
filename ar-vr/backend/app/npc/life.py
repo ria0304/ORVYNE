@@ -602,7 +602,7 @@ def decide(
 # ── Offline simulation ──────────────────────────────────────────────────
 
 def _daily_life(state: Any, t: float) -> List[Dict[str, Any]]:
-    """Deterministic once-a-day life beats (birthdays, milestones)."""
+    """Deterministic once-a-day life beats (birthdays, milestones, random encounters)."""
     events: List[Dict[str, Any]] = []
     day = day_of(t)
     identity = state.identity or {}
@@ -619,7 +619,37 @@ def _daily_life(state: Any, t: float) -> List[Dict[str, Any]]:
         events.append({"day": day, "kind": "goal_abandoned", "objective": dropped.get("objective_id")})
     npc_goals.resolve_objective_conflicts(state, now=t)
     npc_habits.decay_habits(state, days=1.0, now=t)
+    # Random encounter check (deterministic based on state)
+    _check_random_encounters(state, day, events, t)
     return events
+
+
+def _check_random_encounters(state: Any, day: int, events: List[Dict[str, Any]], t: float) -> None:
+    """Check for deterministic random encounters based on NPC state."""
+    from . import goals as npc_goals
+    # Encounter chance based on social need and time of day
+    social_need = float(state.needs.get("social", 0.6))
+    hour = hour_of(t)
+    # Higher social need and evening hours increase encounter chance
+    encounter_chance = min(0.15, social_need * 0.05 + (1.0 if 18 <= hour % 24 <= 22 else 0.0))
+    if encounter_chance > 0.0 and day % 7 in (0, 3):  # Every week, on specific days
+        # Choose nearby NPC based on relationships
+        nearby = list((state.relationships or {}).keys())[:4]
+        if nearby and social_need > 0.5:
+            # Deterministic encounter: two NPCs meeting
+            event_kind = "random_encounter"
+            encounter_partner = nearby[day % len(nearby)]
+            events.append({
+                "day": day,
+                "kind": event_kind,
+                "label": f"Met {state.name}'s acquaintance {encounter_partner}",
+                "participant": encounter_partner,
+            })
+            # Record the encounter memory
+            remember_event(
+                state, kind="social", content=f"Random encounter with {encounter_partner}",
+                day=t, importance=0.2, valence=0.1,
+            )
 
 
 def simulate(

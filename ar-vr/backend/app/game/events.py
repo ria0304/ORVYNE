@@ -388,7 +388,9 @@ def battle_vote(body: LookBody, auth_user_id: str = Depends(get_current_user)):
 
 # ── Pack 10: mini-games, side quests, travel packing, secrets ─────────────
 
-MINIGAME_KEYS = ("colour-match", "fabric-touch", "tailoring", "sparkle", "latte", "daily-muse")
+MINIGAME_KEYS = ("colour-match", "fabric-touch", "tailoring", "sparkle", "latte", "daily-muse",
+                  "cooking-challenge", "fashion-styling", "jewellery-design", "gardening",
+                  "photography-contest", "dance-competition", "interior-design")
 TRAVEL_CLIMATES = ("sunny", "rainy", "snowy")
 _CLIMATE_NEEDS = {
     "sunny": {"dress", "top", "shoes", "bag"},
@@ -427,6 +429,21 @@ QUEST_TEMPLATES: List[Dict[str, Any]] = [
     {"kind": "destination", "title": "Wellness reset, gallery ready", "venue_id": "wellness-centre",
      "venue_label": "Wellness Centre", "giver_id": "rhea",
      "theme_tags": ["pale", "neutral"], "prompt": "Rhea books the wellness centre before gallery evenings. Pale, calm, considered."},
+    # New activity quests - Phase 3
+    {"kind": "activity", "title": "Café order challenge", "venue_id": "lane-cafe", "venue_label": "The Lane café",
+     "theme_tags": ["warm"], "prompt": "Mara is testing a new seasonal drink. Prepare and serve it correctly.", "giver_id": "mara"},
+    {"kind": "activity", "title": "Fashion styling challenge", "venue_id": "lane-boutique", "venue_label": "Lane Boutique frontage",
+     "theme_tags": ["bright", "dark"], "prompt": "Petra needs an outfit styled for the season's bold theme.", "giver_id": "petra"},
+    {"kind": "activity", "title": "Jewellery design challenge", "venue_id": "jewellery-district", "venue_label": "Jewellery District",
+     "theme_tags": ["neutral", "warm"], "prompt": "Bea is launching a new clasp design. Submit your sketch.", "giver_id": "bea"},
+    {"kind": "activity", "title": "Gardening challenge", "venue_id": "botanical-gardens", "venue_label": "Botanical Gardens",
+     "theme_tags": ["warm", "bright"], "prompt": "Jun needs help arranging the spring flower beds.", "giver_id": "jun"},
+    {"kind": "activity", "title": "Photography contest", "venue_id": "orvyne-beach", "venue_label": "ORVYNE Beach",
+     "theme_tags": ["pale", "bright"], "prompt": "Ines is hosting a sunset photography contest.", "giver_id": "ines"},
+    {"kind": "activity", "title": "Dance competition", "venue_id": "entertainment-complex", "venue_label": "Entertainment Complex",
+     "theme_tags": ["bright", "dark"], "prompt": "Suki is holding a dance-off. Show your best moves.", "giver_id": "suki"},
+    {"kind": "activity", "title": "Interior design challenge", "venue_id": "home-mirror", "venue_label": "Your home",
+     "theme_tags": ["warm", "neutral"], "prompt": "Design a room layout using BATISSE furniture.", "giver_id": "luna"},
 ]
 
 
@@ -564,6 +581,146 @@ def minigame_submit(body: Pack10Body, auth_user_id: str = Depends(get_current_us
                                {"game": game, "score": score, "day_index": day})
         db.commit()
         return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/cooking-challenge", summary="Cooking café order challenge mini-game")
+def minigame_cooking_challenge(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "cooking-challenge"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 10, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(15 + score * 5), f"game:minigame-{game}-day{day}:coins",
+                             f"Cooking challenge reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/fashion-styling", summary="Fashion styling challenge mini-game")
+def minigame_fashion_styling(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "fashion-styling"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 10, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(15 + score * 5), f"game:minigame-{game}-day{day}:coins",
+                             f"Fashion styling reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/jewellery-design", summary="Jewellery design challenge mini-game")
+def minigame_jewellery_design(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "jewellery-design"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 10, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(15 + score * 5), f"game:minigame-{game}-day{day}:coins",
+                             f"Jewellery design reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/gardening", summary="Gardening and flower arranging mini-game")
+def minigame_gardening(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "gardening"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 8, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(10 + score * 3), f"game:minigame-{game}-day{day}:coins",
+                             f"Gardening reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/photography-contest", summary="Photography contest mini-game")
+def minigame_photography_contest(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "photography-contest"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 12, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(20 + score * 10), f"game:minigame-{game}-day{day}:coins",
+                             f"Photography contest reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/dance-competition", summary="Dance competition mini-game")
+def minigame_dance_competition(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "dance-competition"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 10, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(15 + score * 5), f"game:minigame-{game}-day{day}:coins",
+                             f"Dance competition reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
+    finally:
+        db.close()
+
+
+@router.post("/minigame/interior-design", summary="Interior design challenge mini-game")
+def minigame_interior_design(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    game = "interior-design"
+    score = max(0, min(100, int(body.score or 0)))
+    if score < 60:
+        return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        xp_awarded = _grant_xp(db, auth_user_id, 10, f"game:minigame-{game}-day{day}:xp",
+                               {"game": game, "score": score, "day_index": day})
+        coins = _grant_coins(db, auth_user_id, round(15 + score * 5), f"game:minigame-{game}-day{day}:coins",
+                             f"Interior design reward · day {day}")
+        db.commit()
+        return {"success": True, "scored": True, "xp_awarded": xp_awarded, "replayed": xp_awarded == 0,
+                "rewards": {"coins": coins, "xp": xp_awarded}}
     finally:
         db.close()
 

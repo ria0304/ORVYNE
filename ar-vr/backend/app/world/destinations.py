@@ -42,7 +42,7 @@ class DestinationInfo:
 
 # Curated from the frontend destination catalogue plus the backend-known ids.
 _RAW: Dict[str, Dict[str, Any]] = {
-    # frontend/src/lib/worldDestinations.ts
+    #frontend/src/lib/worldDestinations.ts
     "luxury-residences": {"name": "Luxury Residential District", "kind": "exterior", "category": "residential"},
     "apartment-towers": {"name": "Modern Apartment Complex", "kind": "interior", "category": "residential"},
     "waterfront-residences": {"name": "Waterfront Residences", "kind": "exterior", "category": "residential"},
@@ -67,16 +67,48 @@ _RAW: Dict[str, Dict[str, Any]] = {
     "concert-venues": {"name": "Concert Venues", "kind": "interior", "category": "cultural"},
     "theatres": {"name": "Theatres", "kind": "interior", "category": "cultural"},
     "cultural-festivals": {"name": "Cultural Festivals", "kind": "exterior", "category": "cultural"},
-    # backend-known ids
-    "home": {"name": "Home", "kind": "home", "category": "residential"},
-    "orvyne-home": {"name": "ORVYNE Home", "kind": "home", "category": "residential"},
-    "orvyne-lane": {"name": "ORVYNE Lane", "kind": "exterior", "category": "commercial"},
-    "orvyne-galleria": {"name": "Orvyne Galleria", "kind": "interior", "category": "commercial"},
-    "galleria-ground": {"name": "The Galleria (ground floor)", "kind": "interior", "category": "cultural"},
-    "galleria-level-1": {"name": "The Galleria (level 1)", "kind": "interior", "category": "cultural"},
-    "galleria-level-2": {"name": "The Galleria (level 2)", "kind": "interior", "category": "cultural"},
-    "orvyne-fleet": {"name": "ORVYNE Fleet", "kind": "exterior", "category": "recreational"},
-    "orvyne-exterior-exit": {"name": "Exterior Exit", "kind": "exterior", "category": "residential"},
+    # Town districts (Phase 1)
+    "residential-district": {"name": "Residential District", "kind": "exterior", "category": "residential"},
+    "shopping-district": {"name": "Shopping District", "kind": "exterior", "category": "commercial"},
+    "jewellery-district": {"name": "Jewellery District", "kind": "exterior", "category": "commercial"},
+    "entertainment-district": {"name": "Entertainment District", "kind": "exterior", "category": "commercial"},
+    "central-park": {"name": "Central Park", "kind": "exterior", "category": "recreational"},
+    "cafe-street": {"name": "Café and Restaurant Street", "kind": "exterior", "category": "commercial"},
+    "community-centre": {"name": "Community Centre", "kind": "interior", "category": "community"},
+    # Landmarks (Phase 1)
+    "town-square": {"name": "Town Square", "kind": "exterior", "category": "landmark"},
+    "clock-tower": {"name": "Clock Tower", "kind": "exterior", "category": "landmark"},
+    "fountain-plaza": {"name": "Fountain Plaza", "kind": "exterior", "category": "landmark"},
+    "central-plaza": {"name": "Central Plaza", "kind": "exterior", "category": "landmark"},
+    "public-garden": {"name": "Public Garden", "kind": "exterior", "category": "landmark"},
+    # Enterable buildings (Phase 1)
+    "city-hall": {"name": "City Hall", "kind": "interior", "category": "public"},
+    "town-library": {"name": "Town Library", "kind": "interior", "category": "public"},
+    "community-club": {"name": "Community Club", "kind": "interior", "category": "public"},
+    "mayors-office": {"name": "Mayor's Office", "kind": "interior", "category": "public"},
+    "post-office": {"name": "Post Office", "kind": "interior", "category": "public"},
+    "police-station": {"name": "Police Station", "kind": "interior", "category": "public"},
+    "fire-station": {"name": "Fire Station", "kind": "interior", "category": "public"},
+    "bank": {"name": "Bank", "kind": "interior", "category": "public"},
+    "pharmacy": {"name": "Pharmacy", "kind": "interior", "category": "public"},
+    "city-park-pavilion": {"name": "City Park Pavilion", "kind": "interior", "category": "recreational"},
+    # Apartment/residential buildings (Phase 1)
+    "river-view-apartments": {"name": "River View Apartments", "kind": "interior", "category": "residential"},
+    "hillside-villas": {"name": "Hillside Villas", "kind": "interior", "category": "residential"},
+    "cottage-estate": {"name": "Cottage Estate", "kind": "interior", "category": "residential"},
+    # Discoverable locations (Phase 1)
+    "secret-garden": {"name": "Secret Garden", "kind": "exterior", "category": "recreational", "hidden": True},
+    "hidden-coffeeshop": {"name": "Hidden Coffee Shop", "kind": "interior", "category": "commercial", "hidden": True},
+    "attic-room": {"name": "Attic Room", "kind": "interior", "category": "residential", "hidden": True},
+    "rooftop-garden": {"name": "Rooftop Garden", "kind": "exterior", "category": "recreational", "hidden": True},
+    # Transportation (Phase 1)
+    "bus-stop": {"name": "Bus Stop", "kind": "exterior", "category": "transportation"},
+    "taxi-stand": {"name": "Taxi Stand", "kind": "exterior", "category": "transportation"},
+    "bicycle-station": {"name": "Bicycle Station", "kind": "exterior", "category": "transportation"},
+    # Seasonal/occasional (Phase 1)
+    "winter-market": {"name": "Winter Market", "kind": "exterior", "category": "commercial", "seasonal": "winter"},
+    "summer-festival-grounds": {"name": "Summer Festival Grounds", "kind": "exterior", "category": "recreational", "seasonal": "summer"},
+    "halloween-court": {"name": "Halloween Court", "kind": "exterior", "category": "recreational", "seasonal": "halloween"},
 }
 
 DESTINATIONS: Dict[str, DestinationInfo] = {
@@ -149,3 +181,82 @@ def check_access(destination: DestinationInfo, user_id: str | None = None) -> bo
         logger.debug("Destination access check opened no presence database", exc_info=True)
         return False
     return bool(row is not None and str(row.scope or "").find("personal") >= 0)
+
+
+def is_district(destination_id: str) -> bool:
+    """Check if a destination id belongs to a town district."""
+    district_ids = {
+        "residential-district",
+        "shopping-district",
+        "jewellery-district",
+        "entertainment-district",
+        "cafe-street",
+    }
+    return destination_id in district_ids
+
+
+def is_landmark(destination_id: str) -> bool:
+    """Check if a destination id is a town landmark."""
+    landmark_ids = {
+        "town-square",
+        "clock-tower",
+        "fountain-plaza",
+        "central-plaza",
+        "public-garden",
+    }
+    return destination_id in landmark_ids
+
+
+def is_enterable(destination_id: str) -> bool:
+    """Check if a destination represents an enterable building."""
+    enterable_ids = {
+        "city-hall",
+        "town-library",
+        "community-club",
+        "mayors-office",
+        "post-office",
+        "police-station",
+        "fire-station",
+        "bank",
+        "pharmacy",
+        "city-park-pavilion",
+        "river-view-apartments",
+        "hillside-villas",
+        "cottage-estate",
+    }
+    return destination_id in enterable_ids
+
+
+def is_hidden(destination_id: str) -> bool:
+    """Check if a destination is a hidden/secret location."""
+    hidden_ids = {
+        "secret-garden",
+        "hidden-coffeeshop",
+        "attic-room",
+        "rooftop-garden",
+    }
+    return destination_id in hidden_ids
+
+
+def get_district(destination_id: str) -> str | None:
+    """Get the district name for a destination, if it belongs to one."""
+    district_names = {
+        "residential-district": "Residential Neighbourhood",
+        "shopping-district": "Shopping District",
+        "jewellery-district": "Jewellery District",
+        "entertainment-district": "Entertainment District",
+        "cafe-street": "Café and Restaurant Street",
+    }
+    return district_names.get(destination_id)
+
+
+def get_landmark_name(destination_id: str) -> str | None:
+    """Get the display name for a landmark destination."""
+    landmark_names = {
+        "town-square": "Town Square",
+        "clock-tower": "Clock Tower",
+        "fountain-plaza": "Fountain Plaza",
+        "central-plaza": "Central Plaza",
+        "public-garden": "Public Garden",
+    }
+    return landmark_names.get(destination_id)

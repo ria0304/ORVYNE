@@ -40,14 +40,14 @@ SEASONS = ("spring", "summer", "autumn", "winter")
 WEATHER_TYPES = ("clear", "cloudy", "rain", "snow", "storm")
 
 # World event types
-EVENT_TYPES = ("festival", "market", "holiday", "none")
+EVENT_TYPES = ("festival", "market", "holiday", "concert", "exhibition", "none")
 
 # Event probability per season (chance per sim day)
 EVENT_PROBS: dict[str, dict[str, float]] = {
-    "spring": {"festival": 0.05, "market": 0.08, "holiday": 0.02, "none": 0.85},
-    "summer": {"festival": 0.08, "market": 0.10, "holiday": 0.05, "none": 0.77},
-    "autumn": {"festival": 0.06, "market": 0.07, "holiday": 0.04, "none": 0.83},
-    "winter": {"festival": 0.10, "market": 0.05, "holiday": 0.15, "none": 0.70},
+    "spring": {"festival": 0.05, "market": 0.08, "holiday": 0.02, "concert": 0.03, "exhibition": 0.04, "none": 0.76},
+    "summer": {"festival": 0.08, "market": 0.10, "holiday": 0.05, "concert": 0.05, "exhibition": 0.03, "none": 0.74},
+    "autumn": {"festival": 0.06, "market": 0.07, "holiday": 0.04, "concert": 0.03, "exhibition": 0.05, "none": 0.75},
+    "winter": {"festival": 0.10, "market": 0.05, "holiday": 0.15, "concert": 0.05, "exhibition": 0.05, "none": 0.60},
 }
 # Season-to-weather probabilities (changes per season)
 SEASON_WEATHER_PROBS: dict[str, dict[str, float]] = {
@@ -69,6 +69,8 @@ _EVENT_TITLES = {
     "festival": "Lane Festival",
     "market": "Market Day",
     "holiday": "Neighbourhood Holiday",
+    "concert": "Town Concert",
+    "exhibition": "Gallery Exhibition",
 }
 
 

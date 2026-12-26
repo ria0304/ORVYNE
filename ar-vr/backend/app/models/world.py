@@ -206,6 +206,14 @@ class WorldStates(Base):
     admin_notes = Column(Text, nullable=True)
     last_admin_action = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    # Town district tracking
+    current_district = Column(String(64), nullable=True, default=None)
+    current_landmark = Column(String(64), nullable=True, default=None)
+    building_states = Column(JSON, nullable=False, default=dict)
+    # Environmental interactions tracking
+    interacted_objects = Column(JSON, nullable=False, default=dict)
+    # Unlock progress
+    unlocked_locations = Column(JSON, nullable=False, default=dict)
 
 class VehicleSessions(Base):
     """Authoritative session for a shared world vehicle (not per-user).

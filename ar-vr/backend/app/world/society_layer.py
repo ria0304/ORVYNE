@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Any, Dict, List, Optional
 
+logger = logging.getLogger(__name__)
 from sqlalchemy.orm import Session
 
 from .. import database

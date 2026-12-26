@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy.exc import IntegrityError
-
 from app import database
 from app.npc import life as npc_life
 from app.presence.sanitize import validate_presence_access
 from app.world import framework
+from sqlalchemy.exc import IntegrityError
 
 
 def _npc(db_session):

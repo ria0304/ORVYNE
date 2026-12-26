@@ -82,7 +82,7 @@ def remember(state: Any, memory: Dict[str, Any], *, now: Optional[float] = None)
         reinforce_memory(state, existing["id"], now=now if now is not None else float(memory.get("day", 0.0)))
         return {"stored": False, "reinforced": True, "memory_id": existing["id"]}
 
-    p = state.personality or {}
+    p = getattr(state, "personality", None) or {}
     importance = float(memory.get("importance", 0.4))
     if memory.get("participants"):
         importance += 0.10 * float(p.get("empathy", 0.5))
@@ -101,7 +101,7 @@ def remember_event(
     *,
     kind: str,
     content: str,
-    day: float,
+    day: Optional[float],
     subject: str = "",
     participants: Iterable[str] = (),
     importance: Optional[float] = None,
@@ -110,10 +110,11 @@ def remember_event(
     shareable: bool = False,
 ) -> Dict[str, Any]:
     base = MEMORY_KIND_BASE_IMPORTANCE.get(kind, 0.35)
+    day_value = 0.0 if day is None else float(day)
     memory = make_memory(
         kind=kind,
         content=content,
-        day=day,
+        day=day_value,
         subject=subject,
         participants=participants,
         importance=base if importance is None else importance,
@@ -121,7 +122,7 @@ def remember_event(
         source=source,
         shareable=shareable,
     )
-    return remember(state, memory, now=day)
+    return remember(state, memory, now=day_value)
 
 
 def reinforce_memory(state: Any, memory_id: str, *, now: float) -> bool:

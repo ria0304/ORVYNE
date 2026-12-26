@@ -74,6 +74,54 @@ _EVENT_TITLES = {
 }
 
 
+def _get_district_event(district: str, season: str) -> Dict[str, Any]:
+    """Get a town-appropriate event based on district and season.
+    
+    This is a standalone function (not a method) to avoid indentation issues
+    with the WorldSimulation class."""
+    event_map = {
+        "shopping-district": {
+            "spring": "Spring Market",
+            "summer": "Summer Sale",
+            "autumn": "Harvest Sale",
+            "winter": "Winter Clearance",
+        },
+        "jewellery-district": {
+            "spring": "Spring Blossom Exhibition",
+            "summer": "Summer Sparkle",
+            "autumn": "Autumn Gems",
+            "winter": "Winter Diamonds",
+        },
+        "entertainment-district": {
+            "spring": "Spring Performance",
+            "summer": "Summer Concert Series",
+            "autumn": "Autumn Theatre",
+            "winter": "Winter Festival Stage",
+        },
+        "residential-district": {
+            "spring": "Neighbourhood Clean-up",
+            "summer": "Summer Block Party",
+            "autumn": "Autumn Harvest Gathering",
+            "winter": "Winter Warmth Drive",
+        },
+        "cafe-street": {
+            "spring": "Café Spring Festival",
+            "summer": "Summer BBQ Days",
+            "autumn": "Autumn Coffee Festival",
+            "winter": "Winter Warmth Café",
+        },
+    }
+    district_events = event_map.get(district, event_map.get("shopping-district", {}))
+    event_name = district_events.get(season, "Community Market")
+    
+    return {
+        "id": f"district_{district}_{season}:0",
+        "type": "festival",
+        "title": event_name,
+        "active": False,
+    }
+
+
 def _as_utc(value: Any) -> Optional[datetime]:
     if value is None:
         return None

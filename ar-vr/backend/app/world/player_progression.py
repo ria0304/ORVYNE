@@ -123,3 +123,45 @@ def record_economy_activity(db: Session, user_id: str, day: int, activity: str, 
         db, user_id=user_id, day=day, kind=ActivityKinds.ECONOMY_EARN,
         title=f"Economy: {activity}", details={"amount": amount, "skill": skill}
     )
+
+
+def record_achievement(db: Session, user_id: str, day: int, achievement_id: str, title: str, reputation_delta: float = 0.01, influence_delta: float = 0.01, skill: str = "civic") -> Dict[str, Any]:
+    """Record an achievement unlock."""
+    return record_progress_event(
+        db, user_id=user_id, day=day, kind="achievement_unlocked",
+        title=f"Achievement: {title}", details={
+            "achievement_id": achievement_id,
+            "reputation_delta": reputation_delta,
+            "influence_delta": influence_delta,
+            "skill": skill
+        }
+    )
+
+
+def get_progress_summary(db: Session, user_id: str) -> Dict[str, Any]:
+    """Get a comprehensive progress summary across all five systems."""
+    from ..world.player_progression import ensure_progression
+    row = ensure_progression(db, user_id)
+    
+    # Count activities by kind
+    activities_by_kind = {}
+    if row.achievements:
+        # Get the last 100 achievement events
+        events = db.query(database.PlayerProgressionEvent).filter_by(user_id=user_id).order_by(database.PlayerProgressionEvent.day_index.desc()).limit(100).all()
+        for event in events:
+            kind = event.kind
+            if kind not in activities_by_kind:
+                activities_by_kind[kind] = 0
+            activities_by_kind[kind] += 1
+    
+    return {
+        "user_id": user_id,
+        "level": int(row.level or 1),
+        "reputation": round(float(row.reputation or 0.0), 4),
+        "social_influence": round(float(row.social_influence or 0.0), 4),
+        "career": row.career,
+        "skills": dict(row.skills or {}),
+        "achievements": list(row.achievements or [])[-20:],
+        "activities_by_kind": activities_by_kind,
+        "total_activities": sum(activities_by_kind.values()),
+    }

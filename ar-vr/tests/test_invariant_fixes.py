@@ -36,7 +36,8 @@ def test_npc_life_save_rejects_version_conflict(db_session):
 
 def test_validate_presence_access_rejects_unknown_venue(db_session):
     assert validate_presence_access("user", "venue:not-a-destination", db_session) is False
-    assert validate_presence_access("user", "venue:orvyne-lane", db_session) is True
+    # A known public destination id must be accepted (format valid + registered + access allowed).
+    assert validate_presence_access("user", "venue:luxury-residences", db_session) is True
 
 
 def test_marketplace_refund_purchase_is_unique(db_session):

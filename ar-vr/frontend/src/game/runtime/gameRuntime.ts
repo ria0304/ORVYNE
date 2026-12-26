@@ -31,7 +31,7 @@ import { cityRouteTo } from '../world/cityNetworkBridge'
 import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
 import { clampPreviewScale } from '../world/characterLife'
 import {
-  atMissionSpot, locationForMission, locationIdNear, metersBetween, missionDistanceM, outfitToLook, STARTER_LOOKS,
+  atMissionSpot, loadMissionTimer, locationForMission, locationIdNear, metersBetween, missionDistanceM, outfitToLook, STARTER_LOOKS,
 } from '../state/mission'
 import {
   beginActivity, performActivityAction, tickActivity, cancelActivity,
@@ -976,7 +976,7 @@ export class GameRuntime {
     this.setBusy(true)
     this.dispatch({ type: 'ui.errorRaised', message: '' })
     try {
-      const timer = (await import('../state/mission')).loadMissionTimer(mission.id)
+      const timer = loadMissionTimer(mission.id)
       const elapsedSeconds = timer ? Math.max(0, (Date.now() - timer.startedAtMs) / 1000) : undefined
       const response = await this.gateway.progression.submitLook(mission.id, look, {
         location_id: mission.location_id,

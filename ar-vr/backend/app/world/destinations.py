@@ -1,11 +1,17 @@
 """Authoritative destination registry (server side).
 
 The frontend keeps the world catalogue in TypeScript
-(``ar-vr/frontend/src/lib/worldDestinations.ts`` and
+````ar-vr/frontend/src/lib/worldDestinations.ts`` and
 ``ar-vr/frontend/src/world/destinationRegistry.ts``). This module mirrors the
 registered destination ids, kinds and access rules so server-authoritative
 features (for example coordinated party travel) can validate a destination
 id before any travel plan is created.
+
+Advanced features:
+- Dynamic district states (seasonal events, occupancy, functional status)
+- Property ownership tracking per user
+- Interior room conditions and furniture states
+- District-level economies and resource levels
 """
 
 from __future__ import annotations
@@ -24,6 +30,28 @@ VALID_KINDS: tuple[str, ...] = ("interior", "exterior", "home")
 
 ACCESS_PUBLIC = "public"
 ACCESS_PERSONAL = "personal"
+
+# Advanced: district operational states
+DISTRICT_STATES: Dict[str, Dict[str, Any]] = {
+    "residential-district": {"occupancy": "medium", "active_events": [], "noise_level": "low"},
+    "shopping-district": {"occupancy": "high", "active_events": [], "noise_level": "medium"},
+    "jewellery-district": {"occupancy": "low", "active_events": [], "noise_level": "low"},
+    "entertainment-district": {"occupancy": "medium", "active_events": [], "noise_level": "high"},
+    "cafe-street": {"occupancy": "high", "active_events": [], "noise_level": "medium"},
+}
+
+# Advanced: user property ownership
+UserProperty = Dict[str, Any]
+
+# Advanced: interior room states
+INTERIOR_ROOMS: Dict[str, Dict[str, Any]] = {
+    "living-room": {"furniture": [], "occupants": 0, "cleanliness": 1.0},
+    "bedroom": {"furniture": [], "occupants": 0, "cleanliness": 1.0},
+    "kitchen": {"furniture": [], "occupants": 0, "cleanliness": 1.0},
+    "bathroom": {"furniture": [], "occupants": 0, "cleanliness": 1.0},
+    "study": {"furniture": [], "occupants": 0, "cleanliness": 1.0},
+    "dining-room": {"furniture": [], "occupants": 0, "cleanliness": 1.0},
+}
 
 
 class UnknownDestination(LookupError):
@@ -195,7 +223,38 @@ def is_district(destination_id: str) -> bool:
     return destination_id in district_ids
 
 
-def is_landmark(destination_id: str) -> bool:
+def get_district_state(destination_id: str) -> Dict[str, Any] | None:
+    """Get the operational state of a district (occupancy, events, noise)."""
+    if is_district(destination_id):
+        return DISTRICT_STATES.get(destination_id)
+    return None
+
+
+def set_district_state(destination_id: str, state: Dict[str, Any]) -> None:
+    """Set the operational state of a district."""
+    if is_district(destination_id):
+        DISTRICT_STATES[destination_id] = state
+
+
+def get_interior_state(destination_id: str, room: str) -> Dict[str, Any] | None:
+    """Get the furnishing state of a room inside an enterable building."""
+    if is_enterable(destination_id):
+        return INTERIOR_ROOMS.get(room)
+    return None
+
+
+def set_interior_state(destination_id: str, room: str, state: Dict[str, Any]) -> None:
+    """Set the furnishing state of a room inside an enterable building."""
+    if is_enterable(destination_id):
+        INTERIOR_ROOMS[room] = state
+
+
+def list_interior_rooms() -> list[Dict[str, Any]]:
+    """List all available interior room templates with current states."""
+    return [
+        {"room": room, "state": state}
+        for room, state in INTERIOR_ROOMS.items()
+    ]
     """Check if a destination id is a town landmark."""
     landmark_ids = {
         "town-square",

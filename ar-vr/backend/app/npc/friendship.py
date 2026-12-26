@@ -23,20 +23,33 @@ MAX_SEEN_LOOKS = 5
 MAX_MEMORIES = 12
 MAX_REPLY = 640
 
-# Friendship level progression: Acquaintance → Friend → Close Friend → Best Friend
+# Friendship level progression: Acquaintance → Friend → Close Friend → Best Friend → Confidant → Soul Mate
 # Each level requires increasing points and unlocks new interactions
 FRIENDSHIP_LEVELS = {
     0: {"name": "Acquaintance", "threshold": 0, "description": "Just met, polite conversation"},
     1: {"name": "Friend", "threshold": 1, "description": "Regular conversation, building rapport"},
     2: {"name": "Close Friend", "threshold": 4, "description": "Deep conversations, shared interests"},
-    3: {"name": "Best Friend", "threshold": 10, "description": "Intimate friendship, frequent interactions"},
-    4: {"name": "Confidant", "threshold": 20, "description": "Trusted companion, personal secrets"},
-    5: {"name": "Soul Mate", "threshold": 35, "description": "Deepest bond, life-long friend"},
+    2: {"name": "Best Friend", "threshold": 10, "description": "Intimate friendship, frequent interactions"},
+    3: {"name": "Confidant", "threshold": 20, "description": "Trusted companion, personal secrets"},
+    4: {"name": "Soul Mate", "threshold": 35, "description": "Deepest bond, life-long friend"},
 }
 
 # Level thresholds in friendship points (talk = +1 base via build_npc_reply,
 # outfit bonuses on top). Level 0 = not met yet.
 LEVEL_THRESHOLDS = ((1, 1), (4, 2), (10, 3), (20, 4), (35, 5))
+
+# Relationship decay constants: points lost per day without interaction
+DECAY_RATE_PER_DAY = 0.05
+MAX_DECAY_DAYS = 30  # After 30 days of no interaction, max decay applied
+# Decay is softened at higher friendship levels
+DECAY_MODIFIERS = {
+    0: 1.0,  # Acquaintance decays fastest
+    1: 0.8,  # Friend
+    2: 0.6,  # Close Friend
+    3: 0.4,  # Best Friend
+    4: 0.2,  # Confidant
+    5: 0.1,  # Soul Mate (most resistant)
+}
 
 
 def level_for_points(points: int) -> int:
@@ -45,6 +58,29 @@ def level_for_points(points: int) -> int:
         if int(points or 0) >= threshold:
             level = lvl
     return level
+
+
+def relationship_decay(points: int, talks_last_day: int, level: int) -> int:
+    """Apply relationship decay based on days since last interaction.
+    
+    Returns the adjusted points after decay.
+    Higher friendship levels decay more slowly.
+    """
+    import math
+    modifier = DECAY_MODIFIERS.get(level, 1.0)
+    # Decay increases with days since last talk; talks_last_day = 0 means no interaction
+    if talks_last_day <= 0:
+        # No interaction today - apply decay
+        decay_amount = DECAY_RATE_PER_DAY * modifier
+    else:
+        # Recent interaction - no decay, possibly slight recovery
+        decay_amount = -0.02 * modifier  # slight positive drift
+    
+    # Cap decay over maximum days
+    effective_decay = min(decay_amount, 0.5 * modifier)  # max 50% of modifier per call
+    
+    new_points = max(0, int(points or 0) + effective_decay)
+    return new_points
 
 
 PERSONAS: Dict[str, Dict[str, Any]] = {
@@ -410,6 +446,62 @@ def _record_friendship_activity(db: Any, row: Any, npc_id: str, activity: str, d
         row.memories = memories[-MAX_MEMORIES:]
 
 
+def _apply_decay_and_check_conflicts(row: Any, current_hour: int) -> Dict[str, Any]:
+    """Apply relationship decay and detect conflict/resolution opportunities.
+    
+    Returns dict with updated points, conflict status, and resolution suggestions.
+    """
+    from ..npc.life import load_or_create as npc_load_or_create
+    
+    # Get days since last interaction (simplified: use talks count as proxy)
+    talks = int(row.talks or 0)
+    points = int(row.points or 0)
+    level = level_for_points(points)
+    
+    # Apply decay based on interaction frequency
+    if talks > 0:
+        # Decay based on how long since last talk (approximate)
+        days_since_last = max(1, 7 - (talks % 7))  # rough estimate
+        points = relationship_decay(points, talks, level)
+    else:
+        # First interaction or no talks - no decay
+        points = max(0, points)
+    
+    # Check for conflict opportunities based on level
+    conflict_status = "none"
+    resolution_suggestions = []
+    
+    if level <= 1:  # Acquaintance or Friend - minor misunderstandings
+        conflict_status = "minor_misunderstanding"
+        resolution_suggestions = [
+            "Share more about your interests",
+            "Find common activities",
+        ]
+    elif level <= 3:  # Close Friend or Best Friend - relationship tests
+        conflict_status = "relationship_test"
+        resolution_suggestions = [
+            "Talk about your feelings openly",
+            "Plan a special activity together",
+        ]
+    elif level >= 4:  # Confidant or Soul Mate - deep conflicts rare
+        conflict_status = "deep_conflict"
+        resolution_suggestions = [
+            "Write a letter expressing your thoughts",
+            "Plan a significant shared experience",
+        ]
+    
+    # Decay softening at higher levels already applied in relationship_decay()
+    # but we ensure points never go below 0
+    points = max(0, points)
+    
+    return {
+        "points": points,
+        "level": level,
+        "conflict_status": conflict_status,
+        "resolution_suggestions": resolution_suggestions,
+    }
+
+
 def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     persona = PERSONAS[npc_id]
     row = _row(db, user_id, npc_id)
@@ -433,6 +525,12 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
     if activity:
         _record_friendship_activity(db, row, npc_id, activity, day_index)
 
+    # Apply decay and check for conflicts
+    decay_info = _apply_decay_and_check_conflicts(row, float(body.get("hour") or 12))
+    points_after_decay = decay_info["points"]
+    conflict_status = decay_info["conflict_status"]
+    resolution_suggestions = decay_info["resolution_suggestions"]
+
     npc_payload = {
         "npc_id": npc_id,
         "name": persona["name"],
@@ -447,8 +545,8 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
         weather=str(body.get("weather") or "clear"),
         activity=str(body.get("activity") or "on the Lane"),
         interaction_count=int(row.talks or 0),
-        familiarity=int(row.points or 0),
-        affinity=int(row.points or 0),
+        familiarity=int(points_after_decay),
+        affinity=int(points_after_decay),
         topics=list(row.topics or []),
         luna_present=True,
         history=history,
@@ -460,7 +558,7 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
     if memory_ack:
         reply = f"{reply} {memory_ack}"
 
-    row.points = int(base.get("familiarity") or 0) + bonus
+    row.points = points_after_decay + bonus
     row.talks = int(row.talks or 0) + 1
     row.topics = list(base.get("topics") or [])
 
@@ -487,6 +585,8 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
         "level_name": FRIENDSHIP_LEVELS.get(level_for_points(int(row.points)), FRIENDSHIP_LEVELS[0])["name"],
         "talks": int(row.talks),
         "tier": base.get("tier"),
+        "conflict_status": conflict_status,
+        "resolution_suggestions": resolution_suggestions,
         "memories": [
             {key: entry.get(key) for key in ("kind", "label", "day", "location")}
             for entry in (row.memories or [])[-MAX_MEMORIES:]

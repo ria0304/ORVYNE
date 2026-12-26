@@ -1,0 +1,98 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Logs and temporary files
+*.log
+.pytest_cache/
+.mypy_cache/
+/ar-vr/backend/arvr_integration.db
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+# Runtime integration DBs (already tracked copies need `git rm --cached` by owner)
+/ar-vr/*.db
+/ar-vr/*.db-wal
+/ar-vr/*.db-shm
+/ar-vr/backend/*.db
+/ar-vr/backend/*.db-wal
+/ar-vr/backend/*.db-shm
+
+# Python testing and linting
+.coverage
+htmlcov/
+.ruff_cache/
+.pytest-tmp/pytest-of-user/
+
+# Frontend tooling
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Generated test reports and artifacts
+test-results/
+playwright-report/
+blob-report/
+
+# Backup and temporary files
+*.backup
+*.bak
+*.orig
+*.tmp
+*~
+
+# Generated logs
+logs/
+.dev-runtime/
+
+# OS files
+Thumbs.db
+
+# TryOn generated runtime data — never commit
+/TryOn-main/backend/storage/uploads/*
+/TryOn-main/backend/storage/cutouts/*
+/TryOn-main/backend/storage/warped/*
+
+# ORVYNE generated files and temporary directories
+ar-vr/frontend/.tmp-e2e/
+# Agent build outputs and temporary Playwright configs are never source.
+ar-vr/frontend/dist-agent*/
+ar-vr/frontend/playwright.*.agent*.config.ts
+ar-vr/frontend/playwright.local.tmp.config.ts
+WYA-Whats-Your-Aesthetic-main/screenshots/*.gif
+/scripts/
+ar-vr/orvyne_snapshots/
+ar-vr/reports/
+ar-vr/assets_incoming/
+ar-vr/SESSION_STATE.json
+
+# SQLite temporary database files
+arvr_integration.db-wal
+arvr_integration.db-shm
+
+# Runtime screen captures (keep locally, never commit)
+/ar-vr/backend/app/assets/captures/
+**/migrations/backups/

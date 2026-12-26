@@ -1,0 +1,7 @@
+# Quality and security tooling used by CI (see .github/workflows/ci.yml).
+-r requirements.txt
+ruff==0.17.0
+mypy==2.5.0
+pytest-cov==7.1.0
+bandit==1.9.4
+pip-audit==2.10.1

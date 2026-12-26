@@ -1,0 +1,113 @@
+:root {
+  /* ---- Surfaces ---- */
+  --ory-void: #06070a;
+  --ory-obsidian: #0a0b10;
+  --ory-charcoal: #11131a;
+  --ory-elevated: #161922;
+  --ory-panel: rgba(16, 18, 25, 0.74);
+  --ory-panel-solid: #12141c;
+  --ory-glass: rgba(18, 21, 30, 0.56);
+  --ory-glass-strong: rgba(20, 23, 32, 0.86);
+  --ory-overlay: rgba(5, 6, 9, 0.72);
+
+  /* ---- Hairlines & metal ---- */
+  --ory-line: rgba(216, 185, 138, 0.16);
+  --ory-line-strong: rgba(216, 185, 138, 0.38);
+  --ory-gold: #d8b98a;
+  --ory-gold-bright: #f0d9b5;
+  --ory-gold-soft: rgba(216, 185, 138, 0.12);
+  --ory-gold-glow: rgba(216, 185, 138, 0.32);
+
+  /* ---- Type ---- */
+  --ory-ivory: #f4efe7;
+  --ory-text: #e9e4da;
+  --ory-muted: #a6a7b0;
+  --ory-dim: #71737f;
+
+  /* ---- Status ---- */
+  --ory-success: #86c8a8;
+  --ory-warn: #e0b06a;
+  --ory-danger: #e2908f;
+  --ory-info: #8fb8e0;
+
+  /* ---- Domain accents ---- */
+  --ory-wya: #7fbfa8;
+  --ory-wya-soft: rgba(127, 191, 168, 0.14);
+  --ory-tryon: #e0a86a;
+  --ory-tryon-soft: rgba(224, 168, 106, 0.14);
+  --ory-velaris: #b49ae0;
+  --ory-velaris-soft: rgba(180, 154, 224, 0.14);
+  --ory-luna: #e08aa8;
+  --ory-luna-soft: rgba(224, 138, 168, 0.14);
+  --ory-avatar: #c9b8a3;
+  --ory-avatar-soft: rgba(201, 184, 163, 0.14);
+
+  /* ---- Fonts ---- */
+  --ory-font-display: 'Fraunces', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --ory-font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ory-font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, monospace;
+
+  /* ---- Type scale ---- */
+  --ory-text-xs: 0.72rem;
+  --ory-text-sm: 0.82rem;
+  --ory-text-base: 0.95rem;
+  --ory-text-md: 1.1rem;
+  --ory-text-lg: 1.35rem;
+  --ory-text-xl: 1.9rem;
+  --ory-text-2xl: 2.6rem;
+  --ory-text-3xl: clamp(2.4rem, 5vw, 4.2rem);
+  --ory-tracking-eyebrow: 0.22em;
+  --ory-leading-tight: 1.12;
+  --ory-leading-body: 1.6;
+
+  /* ---- Spacing ---- */
+  --ory-space-1: 4px;
+  --ory-space-2: 8px;
+  --ory-space-3: 12px;
+  --ory-space-4: 16px;
+  --ory-space-5: 24px;
+  --ory-space-6: 32px;
+  --ory-space-7: 48px;
+  --ory-space-8: 64px;
+  --ory-space-9: 96px;
+
+  /* ---- Radii ---- */
+  --ory-radius-xs: 6px;
+  --ory-radius-sm: 10px;
+  --ory-radius-md: 14px;
+  --ory-radius-lg: 20px;
+  --ory-radius-xl: 28px;
+  --ory-radius-pill: 999px;
+
+  /* ---- Elevation ---- */
+  --ory-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --ory-shadow-md: 0 14px 40px rgba(0, 0, 0, 0.45);
+  --ory-shadow-lg: 0 28px 80px rgba(0, 0, 0, 0.6);
+  --ory-shadow-gold: 0 0 0 1px var(--ory-line-strong), 0 18px 60px rgba(0, 0, 0, 0.55);
+  --ory-glow-gold: 0 0 24px rgba(216, 185, 138, 0.18);
+
+  /* ---- Glass ---- */
+  --ory-blur: 18px;
+  --ory-blur-strong: 28px;
+
+  /* ---- Motion ---- */
+  --ory-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ory-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ory-dur-fast: 160ms;
+  --ory-dur-base: 280ms;
+  --ory-dur-slow: 520ms;
+
+  /* ---- Layout ---- */
+  --ory-dock-w: 88px;
+  --ory-drawer-w: 400px;
+  --ory-max-content: 1280px;
+  --ory-header-h: 64px;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --ory-dock-w: 0px;
+    --ory-drawer-w: 100%;
+    --ory-blur: 14px;
+  }
+}

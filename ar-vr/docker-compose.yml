@@ -1,0 +1,75 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orvyne}
+      POSTGRES_USER: ${POSTGRES_USER:-orvyne}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orvyne} -d ${POSTGRES_DB:-orvyne}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Optional shared-presence transport: `docker compose --profile redis up`
+  # plus REDIS_URL=redis://redis:6379/0 in the gateway environment (below,
+  # passed through when set). Without it the DB outbox transport is used.
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+
+  gateway:
+    build:
+      # ar-vr/ context: the gateway reads shared/mall_products.json, which
+      # must be inside the build context (the image places it at /shared).
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ORVYNE_ENV: production
+      # Presence identity: the instance id is the stable gateway identity and
+      # the delivery id is the durable outbox-consumer identity. When running
+      # more than one gateway replica, set both uniquely per replica.
+      ORVYNE_INSTANCE_ID: ${ORVYNE_INSTANCE_ID:-gateway-1}
+      ORVYNE_DELIVERY_ID: ${ORVYNE_DELIVERY_ID:-}
+      REDIS_URL: ${REDIS_URL:-}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-orvyne}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orvyne}
+      INTEGRATION_JWT_SECRET: ${INTEGRATION_JWT_SECRET:?Set a 32+ char INTEGRATION_JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      BATISSE_BASE_URL: ${BATISSE_BASE_URL:-http://host.docker.internal:9001}
+      WYA_BASE_URL: ${WYA_BASE_URL:-http://host.docker.internal:9002}
+      TRYON_BASE_URL: ${TRYON_BASE_URL:-http://host.docker.internal:9003}
+      VELARIS_BASE_URL: ${VELARIS_BASE_URL:-http://host.docker.internal:9004}
+      LUNA_CHAT_MODE: ${LUNA_CHAT_MODE:-live}
+    # Production schema is Alembic-managed: migrate, then serve.
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8001"]
+    volumes:
+      - gateway_data:/app/data
+    ports:
+      - "${GATEWAY_PORT:-8001}:8001"
+
+  frontend:
+    build:
+      # ar-vr/ context: the frontend imports shared/mall_products.json.
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
+volumes:
+  pgdata:
+  gateway_data:

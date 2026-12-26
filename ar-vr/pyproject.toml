@@ -1,0 +1,118 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "ar-vr"
+version = "0.1.0"
+description = "Integration layer for ORVYNE personal virtual home"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend"]
+# Do not retain per-test tmp dirs: the suite creates a database per test and
+# retained dirs of failing runs filled /tmp (disk-full errors masqueraded as
+# hundreds of unrelated test errors).
+tmp_path_retention_policy = "all"
+tmp_path_retention_count = 1
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "backend"
+explicit_package_bases = true
+files = ["backend/app"]
+exclude = ["^backend/app/main\\.py$"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+
+# Modules not fully typed yet. mypy still checks them for syntax/imports, but
+# their errors are quarantined so CI catches regressions in typed modules while
+# this list is burned down. Remove a module once it is clean.
+[[tool.mypy.overrides]]
+module = [
+    "app.services.album_service",
+    "app.services.appearance_service",
+    "app.auth",
+    "app.avatar.cpu_provider",
+    "app.avatar.generation",
+    "app.avatar.reconstruction",
+    "app.careers",
+    "app.services.commission_service",
+    "app.communities",
+    "app.services.crafting_service",
+    "app.creation_studio",
+    "app.echoes",
+    "app.services.fitting_service",
+    "app.game.engine",
+    "app.game.engine.achievements",
+    "app.game.engine.events",
+    "app.game.engine.social",
+    "app.services.harmony_service",
+    "app.home.build",
+    "app.home.glb_export",
+    "app.services.inventory_service",
+    "app.luna.chat_actions",
+    "app.luna.companion",
+    "app.luna.context",
+    "app.luna.intent",
+    "app.luna.local_replies",
+    "app.luna.memory",
+    "app.luna.proactive",
+    "app.luna.reminders",
+    "app.luna.tools",
+    "app.mall",
+    "app.services.memory_service",
+    "app.metrics",
+    "app.npc.autonomy",
+    "app.npc.depth",
+    "app.services.pet_service",
+    "app.presence.core",
+    "app.services.progression_service",
+    "app.rate_limiter",
+    "app.routes.avatar",
+    "app.routes.batisse",
+    "app.routes.collections",
+    "app.routes.crafting",
+    "app.routes.economy",
+    "app.routes.furniture",
+    "app.routes.identity",
+    "app.routes.integration",
+    "app.routes.inventory_state",
+    "app.routes.luna",
+    "app.routes.luna_memory",
+    "app.routes.luna_state",
+    "app.routes.mall",
+    "app.routes.meta",
+    "app.routes.navigation",
+    "app.routes.npcs",
+    "app.routes.room",
+    "app.routes.social",
+    "app.routes.velaris",
+    "app.routes.wardrobe",
+    "app.routes.world",
+    "app.services.batisse_service",
+    "app.services.garment_geometry",
+    "app.services.tryon_service",
+    "app.services.velaris_service",
+    "app.services.wya_service",
+    "app.session_manager",
+    "app.services.story_service",
+    "app.style.colour",
+    "app.style.costume",
+    "app.style.dance",
+    "app.style.photo",
+    "app.style.showcase",
+    "app.style.thrift",
+    "app.vehicle_rules",
+    "app.vehicle_sessions",
+    "app.presence.core.activity",
+    "app.velaris_catalogue",
+    "app.velaris_image_classifier",
+    "app.world.objects",
+    "app.world.sessions",
+]
+ignore_errors = true

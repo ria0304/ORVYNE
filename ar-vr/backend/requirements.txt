@@ -1,0 +1,25 @@
+# ORVYNE ar-vr integration backend — Python dependencies (pinned)
+# Pins verified against the development workspace on 2026-12-18.
+# Python: >=3.12 (see pyproject.toml); CI runs 3.12.
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+pydantic==2.13.5
+httpx[http2]==0.28.1
+sqlalchemy==2.1.1
+alembic==1.20.1
+psycopg2-binary==2.9.13
+python-dotenv==1.2.3
+slowapi==0.1.10
+PyJWT==2.15.0
+python-multipart==0.0.32
+trimesh==5.2.1
+# Optional shared-presence transport (code guards on import; DB outbox is default)
+redis==8.2.1
+numpy==2.5.3
+scipy==1.18.1
+Pillow==13.0.0
+# test
+pytest==9.1.1
+
+# CPU avatar reconstruction quality gate / segmentation
+opencv-python-headless==5.1.0.95

@@ -1,0 +1,321 @@
+name: ORVYNE CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Full Playwright suite runs nightly; pull requests run the smoke subset.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install gateway dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: 'Lint (blocking: syntax, undefined names, runtime errors)'
+        run: python -m ruff check backend/app --select E9,F63,F7,F82
+      - name: Lint report (advisory while the existing baseline is burned down)
+        continue-on-error: true
+        run: python -m ruff check backend/app --output-format concise
+      - name: Type-check (ratchet against the existing baseline)
+        run: |
+          # Existing annotations carry known debt; this gate stops it growing.
+          python -m mypy backend/app --ignore-missing-imports --follow-imports=skip \
+            --python-version 3.12 --no-error-summary > mypy.out || true
+          errors=$(grep -c ' error: ' mypy.out || true)
+          echo "mypy errors: $errors (allowed baseline: 250)"
+          test "$errors" -le 250
+      - name: Run gateway pytest suite with coverage
+        env:
+          ORVYNE_ENV: test
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+          # Real-broker verification: the Redis presence/activity contract +
+          # two-process multiprocess suite run against the service above.
+          REDIS_URL: redis://localhost:6379/0
+        run: |
+          # 70 is a floor, not a target: new route modules land faster than
+          # their tests. Raise it as the suite catches up.
+          PYTHONPATH=backend python3 -m pytest -q \
+            --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=70
+      - name: Upload gateway coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-coverage
+          path: ar-vr/coverage.xml
+          if-no-files-found: warn
+      - name: Security scan (bandit)
+        run: python -m bandit -q -r backend/app -ll
+      - name: Dependency audit (pip-audit)
+        run: python -m pip_audit -r backend/requirements.txt --progress-spinner off
+      - name: Check shared contract is current
+        run: |
+          python3 scripts/export_openapi.py
+          git diff --exit-code contracts/openapi.json
+
+  production-validation:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: orvyne
+          POSTGRES_PASSWORD: orvyne
+          POSTGRES_DB: orvyne
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U orvyne"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ar-vr/backend/requirements-dev.txt
+      - name: Install gateway dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Validate PostgreSQL migrations + Redis presence + multi-process worlds
+        env:
+          DATABASE_URL: postgresql+psycopg2://orvyne:orvyne@127.0.0.1:5432/orvyne
+          REDIS_URL: redis://127.0.0.1:6379/0
+          ORVYNE_ENV: test
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: python scripts/validate_production.py
+      - name: Gateway load smoke (readiness + health latency baseline)
+        env:
+          DATABASE_URL: postgresql+psycopg2://orvyne:orvyne@127.0.0.1:5432/orvyne
+          REDIS_URL: redis://127.0.0.1:6379/0
+          ORVYNE_ENV: test
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+          ENABLE_JOB_WORKER: "false"
+        run: |
+          PYTHONPATH=backend uvicorn app.main:app --host 127.0.0.1 --port 8001 >/tmp/gateway.log 2>&1 &
+          gateway_pid=$!
+          trap 'kill $gateway_pid 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8001/livez >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8001/readyz >/dev/null
+          python scripts/load_test.py --base-url http://127.0.0.1:8001             --path /api/health --path /livez --path /readyz             --requests 90 --concurrency 10 --p95-ms 2000 --max-error-rate 0.0
+
+  # Every sub-project's own test suite, so no service ships untested.
+  # Suites verified locally on 2026-12-18: WYA 76, VELARIS 53, TryOn 126,
+  # Luna Stylist 12 passing.
+  subproject-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: wya
+            workdir: WYA-Whats-Your-Aesthetic-main
+          - name: velaris
+            workdir: Velaris-From-Inspiration-to-Jewellery-Design-main
+          - name: tryon
+            workdir: TryOn-main/backend
+          - name: batisse
+            workdir: batisse/backend
+          - name: luna-stylist
+            workdir: luna-stylist-main/server
+    name: subproject-tests (${{ matrix.name }})
+    defaults:
+      run:
+        working-directory: ${{ matrix.workdir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.workdir }}/requirements.txt
+      - name: Install ${{ matrix.name }} dependencies
+        run: |
+          # Prefer the resolved lockfile for reproducible installs; fall back
+          # to the hand-maintained requirements for projects without one.
+          installed=""
+          for f in requirements-dev.lock requirements.lock requirements-dev.txt requirements.txt; do
+            if [ -f "$f" ]; then
+              echo "Installing from $f"
+              python -m pip install -r "$f"
+              installed=1
+              break
+            fi
+          done
+          if [ -z "$installed" ]; then
+            echo "No requirements file found in $(pwd)" >&2
+            exit 1
+          fi
+          python -c "import pytest" 2>/dev/null || python -m pip install pytest
+      - name: Run ${{ matrix.name }} tests
+        run: python -m pytest -q
+
+  frontend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ar-vr/frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: TypeScript check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test -- --run
+      - name: Production build
+        run: npm run build
+
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose configuration
+        working-directory: ar-vr
+        env:
+          POSTGRES_PASSWORD: ci-postgres-password
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: docker compose config -q
+      - name: Build gateway image
+        run: docker build -f ar-vr/backend/Dockerfile -t orvyne-gateway:ci ar-vr
+      - name: Build frontend image
+        run: docker build -f ar-vr/frontend/Dockerfile -t orvyne-frontend:ci ar-vr
+
+  batisse-frontend-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: batisse/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: batisse/frontend/package-lock.json
+      - name: Install BATISSE frontend dependencies
+        run: npm ci
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  python-lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ar-vr/backend/requirements-dev.txt
+      - name: Install lint tooling
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Ruff (repo-wide)
+        working-directory: .
+        run: ruff check .
+      - name: mypy (gateway, excluding main.py)
+        run: mypy
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gateway
+            requirements: ar-vr/backend/requirements.txt
+          - name: batisse
+            requirements: batisse/backend/requirements.lock
+          - name: wya
+            requirements: WYA-Whats-Your-Aesthetic-main/requirements.lock
+          - name: tryon
+            requirements: TryOn-main/backend/requirements.lock
+          - name: velaris
+            requirements: Velaris-From-Inspiration-to-Jewellery-Design-main/requirements.lock
+          - name: luna-stylist
+            requirements: luna-stylist-main/server/requirements.lock
+    name: dependency-audit (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit ${{ matrix.name }} dependencies
+        run: |
+          # Pillow 13.0.0 is the latest release and has one open advisory with
+          # no fixed version yet (GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940).
+          # Ignore exactly that advisory until a fixed Pillow ships; every
+          # other vulnerability still fails the job.
+          pip-audit -r "${{ matrix.requirements }}" --progress-spinner off \
+            --ignore-vuln CVE-2026-137940
+
+  docker-compose-validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate docker-compose configuration
+        env:
+          POSTGRES_PASSWORD: ci-placeholder-password
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: |
+          docker compose config -q
+          docker compose --profile redis config -q
+

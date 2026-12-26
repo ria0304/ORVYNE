@@ -1,0 +1,199 @@
+/* Wardrobe/shop/briefing/friends panels, split out of game.css tail.
+   Content unchanged; imported after game.css (it was the file tail).
+   Owned by the concurrent fashion-panels work - append new panel styles
+   HERE instead of growing game.css past ~500 lines again. */
+
+/* ---------- Wardrobe ---------- */
+.ory-wardrobe-panel, .ory-shop-panel { display: flex; flex-direction: column; gap: 18px; }
+.ory-wearing { display: flex; flex-direction: column; gap: 10px; }
+.ory-slot-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ory-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: var(--ory-radius-sm);
+  background: var(--ory-glass);
+  border: 1px solid var(--ory-line);
+  min-width: 0;
+}
+.ory-slot small { font-size: 8px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ory-dim); }
+.ory-slot span { width: 100%; height: 26px; border-radius: 5px; outline: 1px solid rgba(255,255,255,0.12); }
+.ory-slot em { font-style: normal; font-size: 9px; line-height: 1.25; color: var(--ory-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ory-slot.filled { border-color: rgba(216,185,138,0.4); }
+.ory-slot.filled em { color: var(--ory-ivory); }
+.ory-filter-row { gap: 6px; }
+.ory-filter-row button { padding: 6px 11px; font-size: 10px; }
+.ory-empty-wardrobe { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: var(--ory-radius-md); border: 1px dashed var(--ory-line-strong); background: rgba(216,185,138,0.04); }
+.ory-empty-wardrobe .ory-note { margin: 0; }
+.ory-wardrobe-group { display: flex; flex-direction: column; gap: 8px; }
+.ory-wardrobe-group h3 { font-size: 1.1rem; color: var(--ory-gold-bright); }
+.ory-starter-capsule { padding: 12px; border-radius: var(--ory-radius-md); border: 1px solid var(--ory-line); background: linear-gradient(140deg, rgba(216,185,138,0.08), rgba(127,191,168,0.04)); }
+.ory-starter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ory-starter-head small { font-size: 9px; color: var(--ory-dim); letter-spacing: 0.06em; text-transform: uppercase; }
+.ory-look-grid { display: flex; flex-direction: column; gap: 8px; }
+.ory-look-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line);
+  background: var(--ory-glass);
+  cursor: pointer;
+}
+.ory-look-card:hover { border-color: var(--ory-gold); background: var(--ory-gold-soft); }
+.ory-look-card.worn { border-color: var(--ory-wya); background: var(--ory-wya-soft); }
+.ory-look-swatches { display: grid; grid-template-columns: repeat(2, 18px); grid-auto-rows: 18px; gap: 3px; }
+.ory-look-swatches i { border-radius: 4px; outline: 1px solid rgba(255,255,255,0.14); }
+.ory-look-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ory-look-copy strong { font-size: 12px; font-weight: 500; }
+.ory-look-copy small { font-size: 9px; color: var(--ory-dim); line-height: 1.3; }
+.ory-look-card em { font-style: normal; font-size: 9px; color: var(--ory-gold); white-space: nowrap; }
+.ory-garment-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ory-garment {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px;
+  text-align: left;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line);
+  background: var(--ory-glass);
+  cursor: pointer;
+  min-width: 0;
+}
+.ory-garment:hover { border-color: var(--ory-gold); background: var(--ory-gold-soft); }
+.ory-garment.worn { border-color: var(--ory-wya); background: var(--ory-wya-soft); }
+.ory-garment > span:not(.ory-garment-tile) { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ory-garment strong { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ory-garment small { font-size: 9px; color: var(--ory-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ory-garment em { font-style: normal; font-size: 9px; color: var(--ory-gold); white-space: nowrap; }
+/* A garment on a hanger: hook + angled arms over a shirt-silhouette body. */
+.ory-garment-tile {
+  position: relative;
+  width: 44px;
+  height: 56px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding-top: 10px;
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--ory-garment) 92%, white), var(--ory-garment) 60%, color-mix(in srgb, var(--ory-garment) 80%, black));
+  clip-path: polygon(22% 14%, 78% 14%, 100% 34%, 86% 45%, 86% 100%, 14% 100%, 14% 45%, 0 34%);
+  filter: drop-shadow(0 4px 8px rgba(0,0,0,0.35));
+}
+.ory-hanger-hook {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 9px;
+  height: 12px;
+  margin-left: -4.5px;
+  border: 2px solid #c9a24a;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+}
+.ory-hanger-arm {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 30px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #c9a24a;
+  transform-origin: left center;
+}
+.ory-hanger-arm--left { transform: rotate(155deg); }
+.ory-hanger-arm--right { transform: rotate(25deg); }
+.ory-garment-tile b { position: relative; align-self: center; margin-top: 16px; font-family: var(--ory-font-display); font-weight: 500; font-size: 15px; color: rgba(255,255,255,0.88); text-shadow: 0 1px 4px rgba(0,0,0,0.45); }
+.ory-tryon-panel { display: flex; flex-direction: column; gap: 14px; }
+.ory-tryon-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid rgba(224,138,168,0.45);
+  background: rgba(224,138,168,0.12);
+  color: var(--ory-ivory);
+  font-size: var(--ory-text-xs);
+}
+
+/* ---------- Shop ---------- */
+.ory-shop-head { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.ory-shop-grid { display: flex; flex-direction: column; gap: 10px; }
+.ory-shop-card {
+  display: flex;
+  gap: 12px;
+  padding: 11px;
+  border-radius: var(--ory-radius-md);
+  border: 1px solid var(--ory-line);
+  background: var(--ory-glass);
+}
+.ory-shop-card .ory-garment-tile { width: 62px; height: 78px; }
+.ory-shop-card .ory-hanger-arm { width: 44px; }
+.ory-shop-card.owned { opacity: 0.62; }
+.ory-shop-copy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.ory-shop-copy small { font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ory-dim); }
+.ory-shop-copy h3 { font-size: 1rem; }
+.ory-shop-copy p { font-size: 10px; line-height: 1.45; color: var(--ory-muted); }
+.ory-shop-buy { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.ory-shop-buy strong { color: var(--ory-gold-bright); font-size: var(--ory-text-sm); font-weight: 500; }
+.ory-shop-buy .ory-btn { padding: 7px 13px; font-size: 10px; }
+.ory-shop-message { padding: 9px 12px; border-radius: var(--ory-radius-sm); background: var(--ory-wya-soft); border: 1px solid rgba(127,191,168,0.3); color: var(--ory-success); font-size: var(--ory-text-xs); }
+
+@media (max-width: 560px) {
+  .ory-slot-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ory-garment-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Mission briefing ---------- */
+.ory-briefing {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: radial-gradient(circle at 50% 40%, rgba(8,9,13,0.4), rgba(5,6,9,0.82));
+  backdrop-filter: blur(3px);
+}
+.ory-briefing-card {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: clamp(22px, 4vw, 38px);
+  border-radius: var(--ory-radius-xl);
+  border: 1px solid var(--ory-line-strong);
+  background: linear-gradient(165deg, rgba(24,27,37,0.98), rgba(11,12,18,0.99));
+  box-shadow: var(--ory-shadow-lg), 0 0 60px rgba(216,185,138,0.08);
+}
+.ory-briefing-card h2 { font-size: clamp(2rem, 4vw, 2.9rem); }
+.ory-briefing-card > p { color: var(--ory-muted); line-height: 1.65; }
+.ory-briefing-rewards { display: flex; flex-wrap: wrap; gap: 7px; }
+.ory-briefing-rewards span { padding: 5px 10px; border-radius: var(--ory-radius-pill); background: var(--ory-gold-soft); border: 1px solid var(--ory-line); font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ory-gold-bright); }
+
+/* ---------- Friends ---------- */
+.ory-friends-panel { display: flex; flex-direction: column; gap: 14px; }
+.ory-friend-list { display: flex; flex-direction: column; gap: 9px; }
+.ory-friend { display: flex; gap: 10px; padding: 12px; border-radius: var(--ory-radius-md); border: 1px solid var(--ory-line); background: var(--ory-glass); }
+.ory-friend-dot { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font-family: var(--ory-font-display); color: #17131a; font-size: 15px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.25); }
+.ory-friend-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ory-friend-copy strong { font-size: var(--ory-text-sm); }
+.ory-friend-copy small { font-size: 9px; color: var(--ory-dim); letter-spacing: 0.04em; }
+.ory-friend-copy p { font-size: 10px; line-height: 1.45; color: var(--ory-muted); margin: 3px 0; }
+.ory-bonds { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ory-bonds > span { color: var(--ory-luna); letter-spacing: 0.12em; font-size: 12px; }
+.ory-bonds .ory-btn { padding: 5px 10px; font-size: 9px; }
+/* Priority 3: wardrobe garment management (fit / edit / delete actions) */
+.ory-garment-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ory-garment-card > .ory-row { gap: 4px; flex-wrap: wrap; }
+.ory-garment-card > .ory-row .ory-btn { padding: 4px 8px; font-size: 9px; }
+.ory-edit-form { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--ory-line); border-radius: var(--ory-radius-md); background: var(--ory-glass); }
+.ory-edit-form input { width: 100%; }

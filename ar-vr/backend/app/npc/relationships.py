@@ -36,6 +36,62 @@ RELATIONSHIP_TIERS: Tuple[Tuple[str, float, float], ...] = (
 )
 
 
+# ── Persistent milestones ───────────────────────────────────────────────
+# Milestones are durable kind transitions that are recorded once per change,
+# capped and decay-driven. They appear in the social network and provide
+# long-term relationship memory beyond trust/respect/affection scores.
+MAX_RELATIONSHIP_MILESTONES = 20
+
+MILESTONE_KINDS: Tuple[str, ...] = (
+    "first_chat",
+    "first_gift",
+    "first_help",
+    "first_conflict",
+    "reconciled",
+    "estranged",
+    "married",     # NPC-to-NPC only
+    "partnership", # NPC-to-NPC only
+    "business_partner",
+)
+
+
+def _add_milestone(
+    record: Dict[str, Any],
+    milestone_kind: str,
+    now_epoch: float,
+) -> Dict[str, Any]:
+    """Add a milestone to a relationship record, capped and deduped."""
+    milestones: List[Dict[str, Any]] = record.get("milestones", [])
+    # Check for duplicate (same kind within 24h)
+    day_ms = 86400.0
+    for m in milestones:
+        if m.get("kind") == milestone_kind:
+            if now_epoch - float(m.get("at_epoch", 0)) < day_ms:
+                return record  # Duplicate within 24h, skip
+    # Add new milestone, capped
+    milestones.append({
+        "kind": milestone_kind,
+        "at_epoch": now_epoch,
+    })
+    milestones = milestones[-MAX_RELATIONSHIP_MILESTONES:]
+    record["milestones"] = milestones
+    return record
+
+
+def relationship_has_milestone(
+    record: Dict[str, Any],
+    milestone_kind: str,
+    window_days: int = 30,
+) -> bool:
+    """Check if a relationship has a specific milestone within a window."""
+    milestones: List[Dict[str, Any]] = record.get("milestones", [])
+    now_epoch = time.time()
+    for m in milestones:
+        if m.get("kind") == milestone_kind:
+            if now_epoch - float(m.get("at_epoch", 0)) <= window_days * 86400.0:
+                return True
+    return False
+
 
 # ── Relationships ────────────────────────────────────────────────────────
 

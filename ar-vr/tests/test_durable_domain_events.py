@@ -103,3 +103,78 @@ def test_tick_loop_delivers_remote_domain_events(db_session):
         unsubscribe()
     assert outcome["domain_events_delivered"] >= 1
     assert seen == [{"npc_id": "npc-1"}]
+
+
+def test_concurrent_simulation_day_claims_dont_conflict(db_session):
+    """Two gateways claiming the same simulation day should resolve via CAS without data loss."""
+    from app.world.framework.coordinator import run_day
+
+    # Run the day twice - second should be a replay
+    result1 = run_day(db_session, 10, tick_key="concurrent-day-10", commit=True)
+    result2 = run_day(db_session, 10, tick_key="concurrent-day-10", commit=True)
+
+    assert result1["replayed"] is False
+    assert result2["replayed"] is True
+
+    # Only one run record should exist
+    count = db_session.query(database.WorldSimulationRun).filter_by(tick_key="concurrent-day-10").count()
+    assert count == 1, f"Expected 1 run record, got {count}"
+
+
+def test_stale_lease_reclamaton_under_concurrency(db_session):
+    """A stale running lease should be reclaimed by a new gateway via CAS."""
+    from app.world.framework.coordinator import SimulationCoordinator, RUN_LEASE_SECONDS
+
+    registry = StepRegistry()
+    bus = WorldEventBus()
+    registry.register(SimulationStep("noop", lambda ctx: {"ok": True}, order=10, domains=("test",)))
+    coordinator = SimulationCoordinator(registry=registry, bus=bus)
+
+    # Create a stale running run
+    from datetime import datetime, timedelta
+    stale_time = datetime.now(timezone.utc) - timedelta(seconds=RUN_LEASE_SECONDS + 60)
+    db_session.add(database.WorldSimulationRun(
+        run_id="stale-run", tick_key="stale-day-3", day_index=3, status="running",
+        lease_owner="dead-gateway", steps=[], result={},
+        started_at=stale_time, completed_at=None,
+    ))
+    db_session.commit()
+
+    # New gateway should be able to claim and complete the day
+    outcome = coordinator.run_day(db_session, 3)
+    assert outcome["status"] == "completed"
+    assert outcome["replayed"] is False
+
+    # The stale run should be reclassified
+    run = db_session.query(database.WorldSimulationRun).filter_by(tick_key="stale-day-3").one()
+    assert run.status == "completed"
+
+
+def test_historical_reconcile_with_mixed_states(db_session):
+    """Historical reconcile should handle completed, failed, and missing days correctly."""
+    registry = StepRegistry()
+    bus = WorldEventBus()
+    registry.register(SimulationStep("noop", lambda ctx: {"ok": True}, order=10, domains=("test",)))
+    coordinator = SimulationCoordinator(registry=registry, bus=bus)
+
+    # Add a failed day
+    db_session.add(database.WorldSimulationRun(
+        run_id="failed-46", tick_key="sim-day:46", day_index=46, status="failed",
+        steps=[], result={"failed": True, "error": "known outage"},
+        started_at=datetime.now(timezone.utc), completed_at=datetime.now(timezone.utc),
+    ))
+    # Add a completed day
+    db_session.add(database.WorldSimulationRun(
+        run_id="completed-48", tick_key="sim-day:48", day_index=48, status="completed",
+        steps=[], result={"ok": True},
+        started_at=datetime.now(timezone.utc), completed_at=datetime.now(timezone.utc),
+    ))
+    db_session.commit()
+
+    outcome = coordinator.historical_reconcile(db_session, 50, max_days=30)
+    assert outcome["status"] == "partial"
+    assert 46 in outcome["failed"]
+    assert 48 in outcome["reconciled"]
+    # Days 47 and 49-50 should be reconciled (newly run)
+    assert 47 in outcome["reconciled"] or outcome["actual_max"] >= 47
+

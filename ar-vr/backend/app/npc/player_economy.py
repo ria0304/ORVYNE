@@ -5,6 +5,11 @@ into the NPC's durable mall wallet (no credits are minted), raise the
 business's standing and deepen the owner's relationship with the patron.
 Later player-facing business features can let the NPC spend that wallet back
 into player boutiques; this module only owns the inbound side.
+
+Economy-aware NPC shopping: NPCs consider current economic conditions
+(money supply, concentration, marketplace activity) when deciding to
+spend credits at player boutiques, making their behaviour responsive
+to the broader world economy.
 """
 from __future__ import annotations
 
@@ -12,10 +17,12 @@ from typing import Any, Dict, List, Optional
 
 from .. import database, mall
 from . import life as npc_life
+from ..economy_health import snapshot as economy_snapshot
 
 MAX_PATRONAGE_CREDITS = 500
 MAX_NPC_SHOPPING_CREDITS = 100
 NPC_SHOPPING_SCAN_LIMIT = 500
+NPC_ECONOMY_SENSITIVITY = 0.3
 
 
 def _business(state: Any) -> Dict[str, Any]:
@@ -193,6 +200,7 @@ def _buy_one(
     hour: Optional[float] = None,
 ) -> Dict[str, Any]:
     from ..fashion.industry import boutiques
+    from ..economy_health import snapshot as economy_snapshot
 
     rows = (
         db.query(database.FashionBoutique)
@@ -201,6 +209,28 @@ def _buy_one(
         .limit(20)
         .all()
     )
+
+    # Get current economy state for NPC sensitivity adjustment
+    try:
+        econ_snapshot = economy_snapshot(db, window_days=7)
+        gini = econ_snapshot.get("gini", 0.5)
+        money_supply = econ_snapshot.get("money_supply", 0)
+        # Adjust NPC spending budget based on economic conditions:
+        # - In times of high concentration (wealthy few), NPCs save more
+        # - In times of healthy circulation, NPCs spend more freely
+        concentration_factor = max(0.0, min(1.0, gini))
+        if concentration_factor > 0.7:
+            # Economy concentrated - NPCs save 30% more
+            effective_budget = int(budget * 0.7)
+        elif concentration_factor > 0.5:
+            # Moderate concentration - NPCs spend normally
+            effective_budget = budget
+        else:
+            # Healthy circulation - NPCs spend 15% more as stimulus
+            effective_budget = int(budget * 1.15)
+    except Exception:
+        effective_budget = budget
+
     candidates: List[tuple] = []
     for row in rows:
         # Residents only shop while the shutters are up.
@@ -211,7 +241,7 @@ def _buy_one(
             if int(entry.get("qty", 0)) < 1:
                 continue
             price = int(round(int(entry.get("price", 0)) * multiplier))
-            if 0 < price <= budget:
+            if 0 < price <= effective_budget:
                 candidates.append((price, -int(row.reputation or 0), row.boutique_id, str(entry.get("item_id"))))
     candidates.sort()
     for price, _negative_reputation, boutique_id, item_id in candidates:

@@ -285,6 +285,20 @@ def _validate_position(previous: Dict[str, Any], proposed: Dict[str, Any], elaps
     corrected = dict(proposed)
     corrected["x"] = float(previous.get("x", 0.0)) + dx * scale
     corrected["z"] = float(previous.get("z", 0.0)) + dz * scale
+    # Add gentle interpolation based on recent history for smoother remote movement
+    history = previous.get("history", [])
+    if len(history) >= 2:
+        # Use last two history points for simple interpolation
+        t = min(1.0, elapsed / max(0.1, SPEED_WINDOW_SECONDS / 4.0)
+                if previous.get("last_seen_at") else 0.0)
+        hist_dx = float(history[-1].get("position", {}).get("x", corrected["x"])) - \
+                  float(history[-2].get("position", {}).get("x", corrected["x"]))
+        hist_dz = float(history[-1].get("position", {}).get("z", corrected["z"])) - \
+                  float(history[-2].get("position", {}).get("z", corrected["z"]))
+        # Apply historical momentum factor
+        momentum_factor = 0.1 * (1.0 - t)
+        corrected["x"] = corrected["x"] + hist_dx * momentum_factor
+        corrected["z"] = corrected["z"] + hist_dz * momentum_factor
     return corrected, True
 
 
@@ -1120,6 +1134,56 @@ def heartbeat(
         _claim_instance_for_gateway(db, session.instance_id, gateway_id, now_epoch)
     db.flush()
 
+    # Enhance reconciliation with position history and momentum
+    reconciliation = {
+        "authoritative_position": dict(session.position or {}),
+        "acked_sequence": int(session.last_acked_sequence or 0),
+        "state_sequence": int(session.last_state_sequence or 0),
+        "state_version": int(session.state_version or 0),
+        "correction": corrected,
+        "resync": corrected,
+    }
+    # Add predicted position based on recent movement history for smoother client interpolation
+    if session.last_input_sequence and session.last_input_sequence > 0:
+        input_history = member.state.get("history", []) if isinstance(member.state, dict) else []
+        if len(input_history) >= 2:
+            last_input_epoch = float(input_history[-1].get("at_epoch", now_epoch))
+            prev_input_epoch = float(input_history[-2].get("at_epoch", last_input_epoch - 1.0))
+            elapsed_since_last = max(0.0, now_epoch - last_input_epoch)
+            if elapsed_since_last > 0:
+                # Predict position based on last two inputs
+                dt = elapsed_since_last
+                velocities = []
+                for i in range(-1, -3, -1):
+                    if i >= -len(input_history):
+                        entry = input_history[i]
+                        if isinstance(entry, dict) and "position" in entry:
+                            pos = entry["position"]
+                            if i == -1:
+                                curr_pos = pos
+                            else:
+                                velocities.append({
+                                    "x": pos.get("x", 0) - input_history[i-1].get("position", {}).get("x", 0) if i-1 >= -len(input_history) else 0,
+                                    "z": pos.get("z", 0) - input_history[i-1].get("position", {}).get("z", 0) if i-1 >= -len(input_history) else 0,
+                                })
+                if velocities:
+                    avg_vx = sum(v.get("x", 0) for v in velocities) / len(velocities)
+                    avg_vz = sum(v.get("z", 0) for v in velocities) / len(velocities)
+                    pred_x = session.position.get("x", 0) + avg_vx * dt * 0.5
+                    pred_z = session.position.get("z", 0) + avg_vz * dt * 0.5
+                    reconciliation["predicted_position"] = {
+                        "x": float(_clamp(pred_x, -500.0, 500.0)),
+                        "z": float(_clamp(pred_z, -500.0, 500.0)),
+                    }
+                else:
+                    reconciliation["predicted_position"] = None
+            else:
+                reconciliation["predicted_position"] = None
+        else:
+            reconciliation["predicted_position"] = None
+    else:
+        reconciliation["predicted_position"] = None
+
     result = {
         "accepted": accepted,
         "duplicate": duplicate,
@@ -1129,14 +1193,7 @@ def heartbeat(
         "server_time": now_epoch,
         "expires_epoch": float(session.expires_epoch or 0.0),
         "quality": dict(session.quality) if session.quality else dict(DEFAULT_QUALITY),
-        "reconciliation": {
-            "authoritative_position": dict(session.position or {}),
-            "acked_sequence": int(session.last_acked_sequence or 0),
-            "state_sequence": int(session.last_state_sequence or 0),
-            "state_version": int(session.state_version or 0),
-            "correction": corrected,
-            "resync": corrected,
-        },
+        "reconciliation": reconciliation,
     }
     if commit:
         db.commit()

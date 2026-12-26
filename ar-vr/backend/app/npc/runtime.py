@@ -41,6 +41,7 @@ NPC_TICK_MAX_SECONDS = float(os.getenv("ORVYNE_NPC_TICK_MAX_SECONDS", "10"))
 NPC_TICK_MAX_STEPS_PER_NPC = int(os.getenv("ORVYNE_NPC_TICK_MAX_STEPS", "72"))
 NPC_SHOPPING_LIMIT = int(os.getenv("ORVYNE_NPC_SHOPPING_LIMIT", "5"))
 NPC_PARTNERSHIP_LIMIT = int(os.getenv("ORVYNE_NPC_PARTNERSHIP_LIMIT", "2"))
+NPC_ECONOMY_SENSITIVITY = float(os.getenv("ORVYNE_NPC_ECONOMY_SENSITIVITY", "0.3"))
 
 
 # ── Ownership leases ───────────────────────────────────────────────────

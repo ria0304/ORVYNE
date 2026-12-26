@@ -63,8 +63,8 @@ def _compute_economic_signals(db: Session, day: int) -> Dict[str, Dict[str, Any]
         wage_pressure = jobs_demand / max(1, commercial_capacity) if commercial_capacity > 0 else 0.0
 
         # Vacancy rates
-        residential_vacancy = residential_capacity > 0 and housing_supply / residential_capacity or 0.0
-        commercial_vacancy = commercial_capacity > 0 and jobs_supply / commercial_capacity or 0.0
+        residential_vacancy = (residential_capacity > 0 and housing_supply / residential_capacity) or 0.0
+        commercial_vacancy = (commercial_capacity > 0 and jobs_supply / commercial_capacity) or 0.0
 
         # Average wage signal for the district
         avg_wage = round(1000.0 * (1.0 + wage_pressure * 0.5), 2)

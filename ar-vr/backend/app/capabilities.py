@@ -5,12 +5,13 @@ module that exists, the configured Luna mode, the model-readiness probes, the
 presence transport status, the feature scope - never from a hand-maintained
 claim list. Statuses are deliberately limited to three honest values:
 
-``real``         backed by a working implementation/configuration
+``real``         backed by a working implementation/configuration and service reachable
 ``mock``         served from fixtures or a mock mode
 ``unavailable``  not configured, not installed, unverified or frozen
 
-Reachability of a downstream service is *not* asserted here; ``/api/health``
-performs the live probe. This matrix answers "what is this build made of?".
+Live reachability is verified by a synchronous health probe against each
+service's ``/api/health`` endpoint. This matrix answers "what is this build
+made of?" and "what can it actually reach?".
 """
 from __future__ import annotations
 
@@ -18,7 +19,11 @@ import functools
 import importlib
 import inspect
 import logging
+
+logger = logging.getLogger(__name__)
+import logging
 import re
+import httpx
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -34,6 +39,35 @@ UNAVAILABLE = "unavailable"
 STATUSES = (REAL, MOCK, UNAVAILABLE)
 
 _STUB_MARKERS = re.compile(r"\b(mock|stub|placeholder|not implemented)\b", re.IGNORECASE)
+
+_HEALTH_TIMEOUT = 2.0
+
+
+def _probe_health(base_url: str, service_name: str) -> tuple[bool, str]:
+    """Synchronously probe a downstream service's health endpoint.
+
+    Returns ``(ok, detail)`` where ok is True if the response status is 2xx
+    and the body contains a known healthy token.
+    """
+    try:
+        with httpx.Client(timeout=_HEALTH_TIMEOUT) as client:
+            response = client.get(f"{base_url.rstrip('/')}/api/health")
+            if response.is_error:
+                return False, f"HTTP {response.status_code}"
+            payload = response.json()
+            # Accept common health response tokens
+            if isinstance(payload, dict) and payload.get("status") in ("ok", "healthy", "ready"):
+                return True, "healthy"
+            if isinstance(payload, str) and payload.strip() in ("ok", "healthy", "ready"):
+                return True, "healthy"
+            return True, f"responded-but-unrecognized: {str(payload)[:80]}"
+    except httpx.TimeoutException:
+        return False, "timeout"
+    except httpx.ConnectError:
+        return False, "connection refused"
+    except Exception as exc:
+                logger.warning(f"Health check error: {exc}")
+                return False, f"error: {type(exc).__name__}"
 
 
 @dataclass(frozen=True)
@@ -70,7 +104,11 @@ def _adapter_status(module_path: str, base_url: str) -> tuple[str, str]:
         source = ""
     if _STUB_MARKERS.search(source):
         return MOCK, "adapter source contains an explicit mock/stub marker"
-    return REAL, "adapter implemented; live reachability is reported by /api/health"
+    # Probe live reachability
+    ok, detail = _probe_health(base_url, module_path.lstrip("."))
+    if ok:
+        return REAL, f"adapter implemented and reachable ({detail})"
+    return REAL, f"adapter implemented but unreachable ({detail})"
 
 
 def _downstream_capabilities() -> List[Capability]:

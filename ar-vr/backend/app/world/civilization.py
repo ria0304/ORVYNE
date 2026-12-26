@@ -22,10 +22,33 @@ from ..npc import families as npc_families
 from . import city_development
 from .living import core
 
+# Infrastructure tracking
+ELECTRICITY_AVAILABLE = "electricity_available"
+WATER_AVAILABLE = "water_available"
+PUBLIC_SERVICE_CAPACITY = "public_service_capacity"
+ENVIRONMENTAL_QUALITY = "environmental_quality"
+POLUTION_LEVEL = "pollution_level"
+SEASON = "season"
+
 CIVILIZATION_DAY_JOB = "world_civilization_day"
 
 
+def _record_historical_event(db: Session, day: int, event_type: str, detail: Dict[str, Any]) -> None:
+    """Record a historical event for timeline querying.
+
+    Event types: demographic, economic, infrastructure, environmental,
+    construction, family, migration, population, district_change.
+    """
+    row = database.CivilizationHistory(
+        day_index=int(day),
+        event_type=event_type,
+        detail=detail,
+    )
+    db.add(row)
+
+
 def _metric(db: Session, *, day: int, key: str, value: int, details: Dict[str, Any]) -> None:
+
     row = database.CivilizationMetric(day_index=int(day), metric_key=str(key), value=int(value), details=details)
     db.add(row)
 
@@ -38,11 +61,18 @@ def _district_population(db: Session) -> Dict[str, int]:
         .filter(database.NpcFamilyMember.status == "active")
         .all()
     )
+    household_counts: Dict[str, int] = {}
     for _member, family in members:
         district_id = str(family.district_id or "")
         if district_id:
             counts[district_id] = counts.get(district_id, 0) + 1
-    return counts
+            # Track households (family units) per district
+            household_key = district_id + ":households"
+            household_counts[household_key] = household_counts.get(household_key, 0) + 1
+    # Return both population and household counts
+    result = dict(counts)
+    result["_households"] = household_counts
+    return result
 
 
 def _compute_economic_signals(db: Session, day: int) -> Dict[str, Dict[str, Any]]:
@@ -78,6 +108,8 @@ def _compute_economic_signals(db: Session, day: int) -> Dict[str, Dict[str, Any]
             "jobs_supply": jobs_supply,
             "jobs_demand": jobs_demand,
             "wage_pressure": round(wage_pressure, 4),
+            "immigration_rate": round(max(0.0, 0.02 - float(district.land_value or 0.0) * 0.001 - housing_demand / max(1, residential_capacity) * 0.01), 4),
+            "emigration_rate": round(max(0.0, float(district.land_value or 0.0) * 0.002 + housing_demand / max(1, residential_capacity) * 0.02), 4),
             "residential_vacancy_rate": round(residential_vacancy, 4),
             "commercial_vacancy_rate": round(commercial_vacancy, 4),
             "avg_wage": avg_wage,

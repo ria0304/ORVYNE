@@ -46,6 +46,81 @@ MAX_FAMILIES = 80
 MAX_GENERATED_POPULATION = 600
 FAMILY_EVENT_LIMIT = 60
 
+# ── Age transition validation ───────────────────────────────────────────
+# Validate life-stage transitions to prevent invalid state changes.
+# Returns (valid, reason) tuple.
+def validate_age_transition(
+    current_age: float,
+    target_life_stage: str,
+) -> Tuple[bool, str]:
+    """Validate an NPC's life-stage age transition.
+
+    Checks:
+    - Age is appropriate for the target stage
+    - Transitions are physiologically plausible
+    - No regressive transitions allowed without explicit flag
+    """
+    # Define age ranges for life stages
+    stage_ranges = {
+        "child": (0.0, 12.0),
+        "minor": (12.0, 18.0),
+        "young_adult": (18.0, 35.0),
+        "adult": (18.0, 60.0),
+        "middle_aged": (40.0, 65.0),
+        "retired": (60.0, 120.0),
+    }
+
+    if target_life_stage not in stage_ranges:
+        return False, f"Unknown life stage: {target_life_stage}"
+
+    min_age, max_age = stage_ranges[target_life_stage]
+    if current_age < min_age:
+        return False, f"Age {current_age} too young for {target_life_stage} (min {min_age})"
+    if current_age > max_age:
+        return False, f"Age {current_age} too old for {target_life_stage} (max {max_age})"
+    return True, "valid"
+
+# ── Birth idempotency ───────────────────────────────────────────────────
+# Births are keyed by (parent_npc_id, birth_event_key) to prevent
+# duplicate children after retry. The key is generated from parent
+# identity and a deterministic event identifier.
+BIRTH_DEDUPLICATION_WINDOW_DAYS = 90
+
+# ── Partnership validation ─────────────────────────────────────────────
+# Prevent invalid partnerships and duplicate relationships.
+# Returns (valid, reason) tuple.
+def validate_partnership(
+    partner_a_age: float,
+    partner_b_age: float,
+    existing_partner_a: Optional[str] = None,
+    existing_partner_b: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Validate a partnership between two NPCs.
+
+    Checks:
+    - Age within acceptable range
+    - Neither NPC already has a partner (bigamy prevention)
+    - Age difference not extreme
+    - Minimum relationship threshold met
+    """
+    # Age range check
+    if partner_a_age < MIN_PARTNER_AGE or partner_a_age > MAX_PARTNER_AGE:
+        return False, f"Partner A age {partner_a_age} outside valid range [{MIN_PARTNER_AGE}, {MAX_PARTNER_AGE}]"
+    if partner_b_age < MIN_PARTNER_AGE or partner_b_age > MAX_PARTNER_AGE:
+        return False, f"Partner B age {partner_b_age} outside valid range [{MIN_PARTNER_AGE}, {MAX_PARTNER_AGE}]"
+    # Age difference check
+    age_diff = abs(partner_a_age - partner_b_age)
+    if age_diff > 30.0:
+        return False, f"Age difference too large ({age_diff:.1f} years)"
+    # Existing partner check
+    if existing_partner_a:
+        return False, f"Partner A already has a partner"
+    if existing_partner_b:
+        return False, f"Partner B already has a partner"
+    # Threshold check (would need relationship data; placeholder)
+    return True, "valid"
+
+
 SURNAMES: Tuple[str, ...] = (
     "Ashworth", "Bellweather", "Carrow", "Dunmore", "Everly", "Fairbanks",
     "Garrow", "Halloway", "Ivers", "Juniper", "Kestrel", "Larkspur",

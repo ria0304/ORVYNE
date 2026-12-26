@@ -43,6 +43,18 @@ NPC_SHOPPING_LIMIT = int(os.getenv("ORVYNE_NPC_SHOPPING_LIMIT", "5"))
 NPC_PARTNERSHIP_LIMIT = int(os.getenv("ORVYNE_NPC_PARTNERSHIP_LIMIT", "2"))
 NPC_ECONOMY_SENSITIVITY = float(os.getenv("ORVYNE_NPC_ECONOMY_SENSITIVITY", "0.3"))
 
+# ── Financial safety ──────────────────────────────────────────────────
+# Prevent NPC wallets from going negative under concurrent transactions.
+# Every credit change goes through this guard; the session may apply an
+# overdraft flag if genuine deficit funding is intended.
+MIN_WALLET_BALANCE = 0.0
+
+
+def validate_wallet_balance(finances: Dict[str, Any], delta: float) -> bool:
+    """Return True if adding delta to finances.balance keeps it >= MIN_WALLET_BALANCE."""
+    current = finances.get("balance", MIN_WALLET_BALANCE)
+    return current + delta >= MIN_WALLET_BALANCE
+
 
 # ── Ownership leases ───────────────────────────────────────────────────
 

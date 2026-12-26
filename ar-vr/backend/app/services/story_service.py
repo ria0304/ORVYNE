@@ -781,8 +781,8 @@ def check_ambient(
                 db, user_id, story_id, objective_id,
                 detail={"source": "ambient", "story_id": story_id, "objective_id": objective_id},
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Story signal failed: {e}")
     return advanced
 
 

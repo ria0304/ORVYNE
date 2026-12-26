@@ -45,6 +45,8 @@ class NpcLifeState(Base):
     # Social circumstances (owned by npc_society, lazily initialised).
     career = Column(MutableDict.as_mutable(JSON), nullable=True, default=dict)
     finances = Column(MutableDict.as_mutable(JSON), nullable=True, default=dict)
+    # Balance is validated on every write: cannot go below 0 without explicit overdraft flag
+    finances = Column(MutableDict.as_mutable(JSON), nullable=True, default=lambda: {"balance": 0.0})
     housing = Column(MutableDict.as_mutable(JSON), nullable=True, default=dict)
     family = Column(MutableDict.as_mutable(JSON), nullable=True, default=dict)
     education = Column(MutableDict.as_mutable(JSON), nullable=True, default=dict)

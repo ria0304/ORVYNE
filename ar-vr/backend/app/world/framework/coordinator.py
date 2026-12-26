@@ -5,16 +5,20 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
+
+from sqlalchemy import or_
 
 from ... import database
 from ...job_worker import register_handler
-from .events import WorldEventBus, get_event_bus
+from .durable_events import enqueue_domain_event, local_gateway_id
+from .events import DomainEvent, WorldEventBus, get_event_bus
 from .registry import StepRegistry, get_step_registry
 
 logger = logging.getLogger(__name__)
 SIMULATION_DAY_JOB = "world_simulation_day"
+RUN_LEASE_SECONDS = 1800
 
 
 @dataclass
@@ -26,12 +30,51 @@ class SimulationContext:
     bus: WorldEventBus
     results: Dict[str, Any] = field(default_factory=dict)
     after_commit_hooks: List[callable] = field(default_factory=list)
+    _event_seq: int = 0
 
-    def publish(self, event_type: str, payload: Dict[str, Any] | None = None) -> Any:
-        return self.bus.publish(event_type, payload, day=self.day)
+    def publish(self, event_type: str, payload: Dict[str, Any] | None = None) -> DomainEvent:
+        return emit_durable_event(
+            self.db,
+            self.bus,
+            self.after_commit_hooks,
+            event_type,
+            payload,
+            day=self.day,
+            event_id=f"sim:{self.run_id}:evt:{self._next_seq()}:{event_type}",
+        )
+
+    def _next_seq(self) -> int:
+        self._event_seq += 1
+        return self._event_seq
 
     def add_after_commit_hook(self, hook: callable) -> None:
         self.after_commit_hooks.append(hook)
+
+
+def emit_durable_event(
+    db: Any,
+    bus: WorldEventBus,
+    hooks: List[callable],
+    event_type: str,
+    payload: Dict[str, Any] | None,
+    *,
+    day: int,
+    event_id: str,
+) -> DomainEvent:
+    """Append an event in-transaction and dispatch locally only after commit."""
+    event = enqueue_domain_event(
+        db, event_type, payload, day=day, event_id=event_id, source=local_gateway_id()
+    )
+    hooks.append(lambda _record=None, e=event: bus.publish(e.type, e.payload, day=e.day, source=e.source))
+    return event
+
+
+def _dispatch_hooks(hooks: List[callable]) -> None:
+    for hook in hooks:
+        try:
+            hook(None)
+        except Exception:
+            logger.warning("after-commit hook failed for simulation day", exc_info=True)
 
 
 def _jsonable(value: Any) -> Any:
@@ -70,33 +113,20 @@ class SimulationCoordinator:
             "result": dict(run.result or {}),
         }
 
-    def run_day(
-        self,
-        db: Any,
-        day: int,
-        *,
-        tick_key: str | None = None,
-        domains: List[str] | None = None,
-        commit: bool = True,
-    ) -> Dict[str, Any]:
-        """Execute one simulation day transactionally.
+    def _claim_day(
+        self, db: Any, day: int, key: str, run_id: str, *, commit: bool
+    ) -> tuple[Any | None, str]:
+        """Atomically claim the day via CAS on ``tick_key`` + lease owner.
 
-        Idempotent: if a run with the same tick_key already exists, returns
-        the existing record without re-executing steps. On first execution,
-        all steps run atomically; on failure, the transaction rolls back and
-        a simulation.day_failed event is published.
-
-        After-commit hooks are invoked after a successful commit so that
-        downstream systems can react to the world change without risking
-        inconsistent state if the transaction later rolls back.
+        Returns ``(run_row, state)`` where state is one of ``completed``,
+        ``active``, ``claimed`` or ``conflict``.
         """
-        import time as _time
-        start = _time.monotonic()
-        day = max(0, int(day))
-        key = tick_key or f"sim-day:{day}"
+        from sqlalchemy.exc import IntegrityError
+
+        owner = local_gateway_id()
         existing = self._existing(db, key)
         if existing is not None and str(getattr(existing, "status", "")) == "completed":
-            return self._payload(existing, replayed=True)
+            return existing, "completed"
         if existing is not None and str(getattr(existing, "status", "")) == "running":
             started = getattr(existing, "started_at", None)
             age_seconds = None
@@ -105,102 +135,248 @@ class SimulationCoordinator:
                 if getattr(started, "tzinfo", None) is None:
                     started = started.replace(tzinfo=timezone.utc)
                 age_seconds = (now - started).total_seconds()
-            # If another worker is actively running (fresh lease), do not duplicate.
-            if age_seconds is None or age_seconds < 1800:
-                return {"run_id": existing.run_id, "tick_key": key, "day": day, "status": "running", "replayed": True, "steps": list(existing.steps or []), "result": dict(existing.result or {})}
-            # Stale/crashed running marker: reclaim.
-            existing.status = "failed"
-            existing.result = {"day": day, "tick_key": key, "failed": True, "error": "stale_running_reclaimed"}
-            existing.completed_at = datetime.now(timezone.utc)
-            db.add(existing)
-            db.flush()
+            if age_seconds is None or age_seconds < RUN_LEASE_SECONDS:
+                return existing, "active"
+            cutoff = datetime.now(timezone.utc) - timedelta(seconds=RUN_LEASE_SECONDS)
+            reclaimed = (
+                db.query(database.WorldSimulationRun)
+                .filter(
+                    database.WorldSimulationRun.id == existing.id,
+                    database.WorldSimulationRun.status == "running",
+                    or_(
+                        database.WorldSimulationRun.started_at < cutoff,
+                        database.WorldSimulationRun.lease_owner == owner,
+                    ),
+                )
+                .update(
+                    {
+                        "status": "failed",
+                        "result": {"day": day, "tick_key": key, "failed": True, "error": "stale_running_reclaimed"},
+                        "completed_at": datetime.now(timezone.utc),
+                        "version": database.WorldSimulationRun.version + 1,
+                    },
+                    synchronize_session="fetch",
+                )
+            )
+            if commit:
+                db.commit()
+            if not reclaimed:
+                return None, "conflict"
             existing = self._existing(db, key)
 
-        run_id = f"simrun-{uuid.uuid4().hex[:16]}"
-        # Claim the day atomically via unique tick_key to prevent concurrent workers.
-        from sqlalchemy.exc import IntegrityError
         if existing is not None and str(getattr(existing, "status", "")) == "failed":
-            existing.run_id = run_id
-            existing.status = "running"
-            existing.steps = []
-            existing.result = {"day": day, "tick_key": key}
-            existing.started_at = datetime.now(timezone.utc)
-            existing.completed_at = None
-            run = existing
-            try:
-                db.flush()
-            except IntegrityError:
-                db.rollback()
-                current = self._existing(db, key)
-                return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
-        else:
-            run = database.WorldSimulationRun(
-                run_id=run_id,
-                tick_key=key,
-                day_index=day,
-                status="running",
-                steps=[],
-                result={"day": day, "tick_key": key},
-                started_at=datetime.now(timezone.utc),
-                completed_at=None,
+            claimed = (
+                db.query(database.WorldSimulationRun)
+                .filter(
+                    database.WorldSimulationRun.id == existing.id,
+                    database.WorldSimulationRun.status == "failed",
+                )
+                .update(
+                    {
+                        "run_id": run_id,
+                        "status": "running",
+                        "lease_owner": owner,
+                        "steps": [],
+                        "result": {"day": day, "tick_key": key},
+                        "started_at": datetime.now(timezone.utc),
+                        "completed_at": None,
+                        "version": database.WorldSimulationRun.version + 1,
+                    },
+                    synchronize_session="fetch",
+                )
             )
-            db.add(run)
+            if not claimed:
+                if commit:
+                    db.commit()
+                return None, "conflict"
             try:
                 db.flush()
             except IntegrityError:
                 db.rollback()
-                current = self._existing(db, key)
-                return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
+                return None, "conflict"
+            return self._existing(db, key), "claimed"
+
+        run = database.WorldSimulationRun(
+            run_id=run_id,
+            tick_key=key,
+            day_index=day,
+            status="running",
+            lease_owner=owner,
+            steps=[],
+            result={"day": day, "tick_key": key},
+            started_at=datetime.now(timezone.utc),
+            completed_at=None,
+        )
+        db.add(run)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            return None, "conflict"
+        return run, "claimed"
+
+    def _record_step(
+        self,
+        db: Any,
+        key: str,
+        run_id: str,
+        day: int,
+        step_id: str,
+        *,
+        status: str,
+        attempts: int,
+        duration_ms: int,
+        result: Dict[str, Any],
+        error: str | None = None,
+    ) -> None:
+        row = (
+            db.query(database.WorldSimulationStepLedger)
+            .filter_by(tick_key=key, step_id=step_id)
+            .first()
+        )
+        if row is None:
+            db.add(
+                database.WorldSimulationStepLedger(
+                    tick_key=key,
+                    run_id=run_id,
+                    step_id=step_id,
+                    day_index=day,
+                    status=status,
+                    attempts=attempts,
+                    duration_ms=duration_ms,
+                    result=result,
+                    error=error,
+                )
+            )
+        else:
+            row.run_id = run_id
+            row.status = status
+            row.attempts = int(attempts)
+            row.duration_ms = int(duration_ms)
+            row.result = result
+            row.error = error
+            row.updated_at = datetime.now(timezone.utc)
+        db.flush()
+
+    def _finalize_step(
+        self, result: Any, step_status: str, duration_ms: int, step: Any
+    ) -> tuple[Dict[str, Any], str]:
+        result = _jsonable(result if result is not None else {})
+        if isinstance(result, dict):
+            if result.get("skipped") is True:
+                step_status = "skipped"
+            if result.get("error") and not result.get("ok", True):
+                raise RuntimeError(f"{step.step_id} reported error: {result.get('error')}")
+        return result, step_status
+
+    def _step_record(
+        self, step: Any, *, status: str, duration_ms: int, result: Any = None, error: str | None = None, resumed: bool = False
+    ) -> Dict[str, Any]:
+        record: Dict[str, Any] = {
+            "step": step.step_id,
+            "order": int(step.order),
+            "domains": list(step.domains),
+            "status": status,
+            "duration_ms": int(duration_ms),
+        }
+        if result is not None:
+            record["result"] = result
+        if error is not None:
+            record["error"] = error
+        if resumed:
+            record["resumed"] = True
+        return record
+
+    def run_day(
+        self,
+        db: Any,
+        day: int,
+        *,
+        tick_key: str | None = None,
+        domains: List[str] | None = None,
+        commit: bool = True,
+        stepwise: bool = False,
+    ) -> Dict[str, Any]:
+        """Execute one simulation day.
+
+        In the default (atomic) mode all steps share one transaction; any
+        failure rolls back every side effect and leaves a durable failed marker.
+        In stepwise mode each step commits with its own ledger entry, so a
+        resumed run skips steps that already completed without repeating their
+        side effects.
+        """
+        if stepwise:
+            return self._run_day_stepwise(db, day, tick_key=tick_key, domains=domains)
+        import time as _time
+
+        start = _time.monotonic()
+        day = max(0, int(day))
+        key = tick_key or f"sim-day:{day}"
+        run_id = f"simrun-{uuid.uuid4().hex[:16]}"
+        run, state = self._claim_day(db, day, key, run_id, commit=False)
+        if state == "completed" and run is not None:
+            return self._payload(run, replayed=True)
+        if state == "active" and run is not None:
+            return {"run_id": run.run_id, "tick_key": key, "day": day, "status": "running", "replayed": True, "steps": list(run.steps or []), "result": dict(run.result or {})}
+        if state == "conflict" or run is None:
+            current = self._existing(db, key)
+            return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
 
         context = SimulationContext(db, day, run_id, key, self.bus)
-        self.bus.publish(
+        emit_durable_event(
+            db, self.bus, context.after_commit_hooks,
             "simulation.day_started",
             {"run_id": run_id, "tick_key": key, "day": day},
             day=day,
+            event_id=f"sim:{run_id}:lifecycle:day_started",
         )
         step_results: List[Dict[str, Any]] = []
         try:
             selected_steps = self.registry.steps(domains)
-            for step in selected_steps:
+            for idx, step in enumerate(selected_steps):
                 step_started = _time.monotonic()
-                self.bus.publish(
+                emit_durable_event(
+                    db, self.bus, context.after_commit_hooks,
                     "simulation.step_started",
                     {"run_id": run_id, "step": step.step_id, "day": day},
                     day=day,
+                    event_id=f"sim:{run_id}:lifecycle:step_started:{idx}:{step.step_id}",
                 )
                 try:
                     value = step.handler(context)
                 except Exception as step_exc:
-                    step_results.append({
-                        "step": step.step_id,
-                        "order": int(step.order),
-                        "domains": list(step.domains),
-                        "status": "failed",
-                        "duration_ms": int((_time.monotonic() - step_started) * 1000),
-                        "error": str(step_exc)[:500],
-                    })
+                    step_results.append(
+                        self._step_record(
+                            step, status="failed",
+                            duration_ms=int((_time.monotonic() - step_started) * 1000),
+                            error=str(step_exc)[:500],
+                        )
+                    )
                     raise
-                result = _jsonable(value if value is not None else {})
+                duration_ms = int((_time.monotonic() - step_started) * 1000)
+                try:
+                    result, step_status = self._finalize_step(value, "completed", duration_ms, step)
+                except Exception as step_exc:
+                    step_results.append(
+                        self._step_record(
+                            step, status="failed", duration_ms=duration_ms, error=str(step_exc)[:500]
+                        )
+                    )
+                    raise
                 context.results[step.step_id] = result
-                step_status = "completed"
-                if isinstance(result, dict):
-                    if result.get("skipped") is True:
-                        step_status = "skipped"
-                    if result.get("error") and not result.get("ok", True):
-                        # Surface silent subsystem failures as failed simulation steps.
-                        raise RuntimeError(f"{step.step_id} reported error: {result.get('error')}")
-                step_results.append({
-                    "step": step.step_id,
-                    "order": int(step.order),
-                    "domains": list(step.domains),
-                    "status": step_status,
-                    "duration_ms": int((_time.monotonic() - step_started) * 1000),
-                    "result": result,
-                })
-                self.bus.publish(
+                step_results.append(
+                    self._step_record(step, status=step_status, duration_ms=duration_ms, result=result)
+                )
+                self._record_step(
+                    db, key, run_id, day, step.step_id,
+                    status=step_status, attempts=1, duration_ms=duration_ms, result=result,
+                )
+                emit_durable_event(
+                    db, self.bus, context.after_commit_hooks,
                     "simulation.step_completed",
                     {"run_id": run_id, "step": step.step_id, "day": day, "result": result, "status": step_status},
                     day=day,
+                    event_id=f"sim:{run_id}:lifecycle:step_completed:{idx}:{step.step_id}",
                 )
             result_payload = {
                 "day": day,
@@ -214,15 +390,17 @@ class SimulationCoordinator:
             run.steps = step_results
             run.result = result_payload
             run.completed_at = datetime.now(timezone.utc)
+            run.lease_owner = None
             db.add(run)
             db.flush()
         except Exception as exc:
             db.rollback()
-            # Preserve a durable failure marker for observability/idempotency.
             try:
                 failed = self._existing(db, key)
                 if failed is None:
-                    failed = database.WorldSimulationRun(run_id=run_id, tick_key=key, day_index=day)
+                    failed = database.WorldSimulationRun(
+                        run_id=run_id, tick_key=key, day_index=day, lease_owner=local_gateway_id()
+                    )
                     db.add(failed)
                 failed.status = "failed"
                 failed.steps = _jsonable(step_results)
@@ -235,70 +413,274 @@ class SimulationCoordinator:
                     "duration_ms": int((_time.monotonic() - start) * 1000),
                 }
                 failed.completed_at = datetime.now(timezone.utc)
+                duration = _time.monotonic() - start
+                failure_event = enqueue_domain_event(
+                    db,
+                    "simulation.day_failed",
+                    {"run_id": run_id, "tick_key": key, "day": day, "duration": duration, "error": str(exc)[:500]},
+                    day=day,
+                    event_id=f"sim:{run_id}:lifecycle:day_failed",
+                    source=local_gateway_id(),
+                )
                 db.commit()
             except Exception:
                 db.rollback()
-            duration = _time.monotonic() - start
-            self.bus.publish(
-                "simulation.day_failed",
-                {"run_id": run_id, "tick_key": key, "day": day, "duration": duration, "error": str(exc)[:500]},
-                day=day,
-            )
+                failure_event = None
+            if failure_event is not None:
+                self.bus.publish(failure_event.type, failure_event.payload, day=day, source=failure_event.source)
             raise
-        if commit:
-            db.commit()
         duration = _time.monotonic() - start
-        # Invoke after-commit hooks so downstream systems can react to the
-        # world change without risking inconsistency if the transaction later
-        # rolls back (which would undo the commit but the hooks would not
-        # have run since they execute after commit).
-        run_record = None
-        if context.after_commit_hooks:
-            try:
-                run_record = db.get(database.WorldSimulationRun, run.id)
-            except Exception:  # noqa: BLE001
-                run_record = None
-        for hook in context.after_commit_hooks:
-            hook(run_record)
-        self.bus.publish(
+        emit_durable_event(
+            db, self.bus, context.after_commit_hooks,
             "simulation.day_completed",
             {"run_id": run_id, "tick_key": key, "day": day, "steps": step_results, "duration": duration},
             day=day,
+            event_id=f"sim:{run_id}:lifecycle:day_completed",
         )
+        if commit:
+            db.commit()
+            _dispatch_hooks(context.after_commit_hooks)
         return self._payload(run, replayed=False)
 
-    def reconcile(self, db: Any, day: int, *, tick_key: str | None = None) -> Dict[str, Any]:
-        """Run a missing day once; an existing completed run is replayed.
+    def _run_day_stepwise(
+        self, db: Any, day: int, *, tick_key: str | None = None, domains: List[str] | None = None
+    ) -> Dict[str, Any]:
+        """Per-step transactions with a durable step ledger for safe resume."""
+        import time as _time
 
-        If no run exists for the given tick_key, this creates a new run.
-        If a run exists but was incomplete (status != 'completed'), it
-        re-executes from the last completed step.
-        """
-        existing = self._existing(db, tick_key or f"sim-day:{day}")
+        start = _time.monotonic()
+        day = max(0, int(day))
+        key = tick_key or f"sim-day:{day}"
+        run_id = f"simrun-{uuid.uuid4().hex[:16]}"
+        run, state = self._claim_day(db, day, key, run_id, commit=True)
+        if state == "completed" and run is not None:
+            return self._payload(run, replayed=True)
+        if state == "active" and run is not None:
+            return {"run_id": run.run_id, "tick_key": key, "day": day, "status": "running", "replayed": True, "steps": list(run.steps or []), "result": dict(run.result or {})}
+        if state == "conflict" or run is None:
+            current = self._existing(db, key)
+            return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
+
+        context = SimulationContext(db, day, run_id, key, self.bus)
+        emit_durable_event(
+            db, self.bus, context.after_commit_hooks,
+            "simulation.day_started",
+            {"run_id": run_id, "tick_key": key, "day": day},
+            day=day,
+            event_id=f"sim:{run_id}:lifecycle:day_started",
+        )
+        db.commit()
+        _dispatch_hooks(context.after_commit_hooks)
+        context.after_commit_hooks.clear()
+
+        completed_ledger = {
+            row.step_id: row
+            for row in db.query(database.WorldSimulationStepLedger)
+            .filter(
+                database.WorldSimulationStepLedger.tick_key == key,
+                database.WorldSimulationStepLedger.status.in_(["completed", "skipped"]),
+            )
+            .all()
+        }
+        step_results: List[Dict[str, Any]] = []
+        try:
+            for idx, step in enumerate(self.registry.steps(domains)):
+                step_started = _time.monotonic()
+                prior = completed_ledger.get(step.step_id)
+                if prior is not None:
+                    result = dict(prior.result or {})
+                    duration_ms = int(prior.duration_ms or 0)
+                    context.results[step.step_id] = result
+                    step_results.append(
+                        self._step_record(step, status=prior.status, duration_ms=duration_ms, result=result, resumed=True)
+                    )
+                    emit_durable_event(
+                        db, self.bus, context.after_commit_hooks,
+                        "simulation.step_completed",
+                        {"run_id": run_id, "step": step.step_id, "day": day, "result": result, "status": prior.status, "resumed": True},
+                        day=day,
+                        event_id=f"sim:{run_id}:lifecycle:resumed:{idx}:{step.step_id}",
+                    )
+                    db.commit()
+                    _dispatch_hooks(context.after_commit_hooks)
+                    context.after_commit_hooks.clear()
+                    continue
+                emit_durable_event(
+                    db, self.bus, context.after_commit_hooks,
+                    "simulation.step_started",
+                    {"run_id": run_id, "step": step.step_id, "day": day},
+                    day=day,
+                    event_id=f"sim:{run_id}:lifecycle:step_started:{idx}:{step.step_id}",
+                )
+                self._record_step(
+                    db, key, run_id, day, step.step_id,
+                    status="running", attempts=1, duration_ms=0, result={},
+                )
+                db.commit()
+                _dispatch_hooks(context.after_commit_hooks)
+                context.after_commit_hooks.clear()
+                try:
+                    value = step.handler(context)
+                except Exception as step_exc:
+                    step_results.append(
+                        self._step_record(
+                            step, status="failed",
+                            duration_ms=int((_time.monotonic() - step_started) * 1000),
+                            error=str(step_exc)[:500],
+                        )
+                    )
+                    raise
+                duration_ms = int((_time.monotonic() - step_started) * 1000)
+                result, step_status = self._finalize_step(value, "completed", duration_ms, step)
+                context.results[step.step_id] = result
+                self._record_step(
+                    db, key, run_id, day, step.step_id,
+                    status=step_status, attempts=1, duration_ms=duration_ms, result=result,
+                )
+                step_results.append(
+                    self._step_record(step, status=step_status, duration_ms=duration_ms, result=result)
+                )
+                emit_durable_event(
+                    db, self.bus, context.after_commit_hooks,
+                    "simulation.step_completed",
+                    {"run_id": run_id, "step": step.step_id, "day": day, "result": result, "status": step_status},
+                    day=day,
+                    event_id=f"sim:{run_id}:lifecycle:step_completed:{idx}:{step.step_id}",
+                )
+                db.commit()
+                _dispatch_hooks(context.after_commit_hooks)
+                context.after_commit_hooks.clear()
+
+            payload = {
+                "day": day,
+                "tick_key": key,
+                "steps": len(step_results),
+                "domains": list(domains or ()),
+                "step_statuses": {r["step"]: r.get("status") for r in step_results},
+                "duration_ms": int((_time.monotonic() - start) * 1000),
+            }
+            updated = (
+                db.query(database.WorldSimulationRun)
+                .filter_by(id=run.id, status="running", run_id=run_id)
+                .update(
+                    {
+                        "status": "completed",
+                        "lease_owner": None,
+                        "steps": step_results,
+                        "result": payload,
+                        "completed_at": datetime.now(timezone.utc),
+                        "version": database.WorldSimulationRun.version + 1,
+                    },
+                    synchronize_session="fetch",
+                )
+            )
+            if not updated:
+                raise RuntimeError("simulation day lease lost before completion")
+            emit_durable_event(
+                db, self.bus, context.after_commit_hooks,
+                "simulation.day_completed",
+                {"run_id": run_id, "tick_key": key, "day": day, "steps": step_results, "duration": payload["duration_ms"]},
+                day=day,
+                event_id=f"sim:{run_id}:lifecycle:day_completed",
+            )
+            db.commit()
+            _dispatch_hooks(context.after_commit_hooks)
+            return {"run_id": run_id, "tick_key": key, "day": day, "status": "completed", "replayed": False, "steps": step_results, "result": payload}
+        except Exception as exc:
+            db.rollback()
+            duration = _time.monotonic() - start
+            failure_event = None
+            try:
+                failure_payload = {
+                    "day": day,
+                    "tick_key": key,
+                    "failed": True,
+                    "error": str(exc)[:500],
+                    "step_statuses": {r.get("step"): r.get("status") for r in step_results if isinstance(r, dict)},
+                    "duration_ms": int(duration * 1000),
+                }
+                db.query(database.WorldSimulationRun).filter_by(id=run.id).update(
+                    {
+                        "status": "failed",
+                        "steps": _jsonable(step_results),
+                        "result": failure_payload,
+                        "completed_at": datetime.now(timezone.utc),
+                        "version": database.WorldSimulationRun.version + 1,
+                    },
+                    synchronize_session="fetch",
+                )
+                if step_results and step_results[-1].get("status") == "failed":
+                    failed_step = step_results[-1]["step"]
+                    ledger = (
+                        db.query(database.WorldSimulationStepLedger)
+                        .filter_by(tick_key=key, step_id=failed_step)
+                        .first()
+                    )
+                    if ledger is not None and ledger.run_id == run_id:
+                        ledger.status = "failed"
+                        ledger.error = str(exc)[:500]
+                        ledger.duration_ms = int(duration * 1000)
+                failure_event = enqueue_domain_event(
+                    db,
+                    "simulation.day_failed",
+                    {"run_id": run_id, "tick_key": key, "day": day, "duration": duration, "error": str(exc)[:500]},
+                    day=day,
+                    event_id=f"sim:{run_id}:lifecycle:day_failed",
+                    source=local_gateway_id(),
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+            if failure_event is not None:
+                self.bus.publish(failure_event.type, failure_event.payload, day=day, source=failure_event.source)
+            raise
+
+    def reconcile(
+        self, db: Any, day: int, *, tick_key: str | None = None, stepwise: bool = True
+    ) -> Dict[str, Any]:
+        """Recover a missing or failed day, resuming from completed steps."""
+        key = tick_key or f"sim-day:{max(0, int(day))}"
+        existing = self._existing(db, key)
         if existing is not None and existing.status == "completed":
             return self._payload(existing, replayed=True)
-        return self.run_day(db, day, tick_key=tick_key)
+        return self.run_day(db, day, tick_key=tick_key, stepwise=stepwise)
 
-    def historical_reconcile(self, db: Any, target_day: int) -> Dict[str, Any]:
-        """Reconcile world state to a target day by running missing days.
+    def historical_reconcile(self, db: Any, target_day: int, *, max_days: int = 30) -> Dict[str, Any]:
+        """Reconcile missed days up to ``target_day`` with a bounded catch-up window.
 
-        Iterates forward from the current maximum completed day to
-        target_day, ensuring each day runs exactly once. Returns the
-        final state after reconciliation.
+        A failed day is reported but does not block later days from advancing.
         """
+        target_day = max(0, int(target_day))
+        start = max(0, target_day - max(1, min(365, int(max_days))) + 1)
+        reconciled: List[int] = []
+        failed: List[Dict[str, Any]] = []
+        skipped: List[int] = []
+        for day in range(start, target_day + 1):
+            key = f"sim-day:{day}"
+            existing = self._existing(db, key)
+            if existing is not None and existing.status == "completed":
+                skipped.append(day)
+                continue
+            if existing is not None and existing.status == "failed":
+                failed.append({"day": day, "error": (existing.result or {}).get("error")})
+                continue
+            try:
+                self.run_day(db, day, tick_key=key, stepwise=True)
+                reconciled.append(day)
+            except Exception as exc:
+                failed.append({"day": day, "error": str(exc)[:500]})
         row = db.query(database.WorldSimulationRun.day_index).order_by(
             database.WorldSimulationRun.day_index.desc()
         ).first()
-        max_day = int(row[0] or 0) if row is not None else 0
-        if target_day <= max_day:
-            return {"status": "up-to-date", "max_day": max_day}
-        for day in range(max_day + 1, target_day + 1):
-            self.run_day(db, day)
-        final = db.query(database.WorldSimulationRun.day_index).order_by(
-            database.WorldSimulationRun.day_index.desc()
-        ).first()
-        actual_max = int(final[0] or 0) if final is not None else 0
-        return {"status": "reconciled", "target_day": target_day, "actual_max": actual_max}
+        actual_max = int(row[0] or 0) if row is not None else 0
+        return {
+            "status": "reconciled" if not failed else "partial",
+            "target_day": target_day,
+            "reconciled": reconciled,
+            "failed": failed,
+            "skipped": skipped,
+            "actual_max": actual_max,
+        }
 
 
 _DEFAULT_COORDINATOR = SimulationCoordinator()
@@ -316,7 +698,9 @@ def handle_simulation_day(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 __all__ = [
     "SIMULATION_DAY_JOB",
+    "RUN_LEASE_SECONDS",
     "SimulationContext",
     "SimulationCoordinator",
+    "emit_durable_event",
     "run_day",
 ]

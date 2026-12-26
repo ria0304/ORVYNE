@@ -71,7 +71,7 @@ def _apply_business_pressure(db: Session, day_index: int) -> Dict[str, int]:
             changed += 1
         capital = int(row.capital or 0)
         row.financial_health = "thriving" if capital > 2000 else ("stable" if capital > 500 else "strained")
-        row.last_reconciled = datetime.now()
+        row.last_updated = datetime.now()
     if changed:
         core.record_timeline(
             db,

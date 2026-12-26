@@ -438,13 +438,16 @@ def living_land_parcels_list(auth_user_id: str = Depends(get_current_user), loca
 def living_property_acquire(property_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return living_services.economy.acquire_property(db, auth_user_id, property_id)
+        result = living_services.economy.acquire_property(db, auth_user_id, property_id)
+        db.commit()
+        return result
     except HTTPException:
+        db.rollback()
         raise
     except Exception as exc:
+        db.rollback()
         raise _payload_from(exc) from exc
     finally:
-        db.commit()
         db.close()
 
 

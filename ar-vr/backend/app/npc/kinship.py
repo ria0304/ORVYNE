@@ -108,14 +108,30 @@ def inherit_estate(heir: Any, deceased: Any, *, day: float) -> Dict[str, Any]:
     """A relative's estate passes to the heir; nothing is created from thin air."""
     npc_society.ensure_society(heir)
     npc_society.ensure_society(deceased)
-    deceased_finances = dict(deceased.finances)
-    estate = round(npc_society._money(deceased_finances.get("wallet")) + npc_society._money(deceased_finances.get("savings")), 2)
+    if str(getattr(heir, "npc_id", "")) == str(getattr(deceased, "npc_id", "")):
+        return {"estate": 0.0, "business": {"inherited": False, "reason": "same-person"}}
+    deceased_finances = dict(deceased.finances or {})
+    estate = round(max(0.0, npc_society._money(deceased_finances.get("wallet"))) + max(0.0, npc_society._money(deceased_finances.get("savings"))), 2)
+    # idempotency marker
+    marker = str((deceased_finances.get("estate_settled_day") or ""))
+    if marker == str(int(day)) and estate == 0.0:
+        return {"estate": 0.0, "business": {"inherited": False, "reason": "already-settled"}}
     deceased_finances["wallet"] = 0.0
     deceased_finances["savings"] = 0.0
+    deceased_finances["estate_settled_day"] = int(day)
+    deceased_finances["estate_heir"] = str(getattr(heir, "npc_id", ""))
     deceased.finances = deceased_finances
     if estate > 0.0:
         npc_society.earn(heir, estate, day=day, reason="inheritance")
     business = npc_society.inherit_business(heir, deceased, day=day)
+    try:
+        npc_life.mark_relationship_status(heir, str(getattr(deceased, "npc_id", "")), status="deceased", now=float(day), note="inherited estate")
+    except Exception:  # noqa: BLE001,S110
+        pass
+    try:
+        deceased.life_status = "deceased"
+    except Exception:  # noqa: BLE001,S110
+        pass
     npc_goals.remember_friend_event(heir, friend_id=str(deceased.npc_id), what="Inherited from family", now=day, valence=0.4)
     npc_life.trigger_emotion(heir, "sadness", 0.2, reason="losing family", now=day)
     return {"estate": estate, "business": business}

@@ -69,9 +69,7 @@ from .relationships import (
     SOCIAL_EVENT_DELTAS,
     apply_social_event,
     decay_relationships,
-    mark_relationship_status,
     personality_compatibility,
-    prune_invalid_relationships,
     relationship_kind,
     social_network,
 )
@@ -842,19 +840,36 @@ def load_or_create(
 
 
 def save(db: Any, state: Any, *, expected_version: Optional[int] = None, commit: bool = False) -> int:
-    """Persist state, bumping the version.
+    """Persist state with an atomic compare-and-set version bump.
 
-    With ``expected_version`` the write is rejected when another gateway has
-    already advanced the row, preventing silent lost updates.
+    With ``expected_version`` the conditional UPDATE fails when another gateway
+    has already advanced the row, preventing silent lost updates on JSON state.
     """
     if expected_version is not None:
-        persisted = db.query(database.NpcLifeState.version).filter_by(npc_id=state.npc_id).scalar()
-        if persisted is not None and int(persisted) != int(expected_version):
+        next_version = int(expected_version) + 1
+        values = {
+            column.name: getattr(state, column.name)
+            for column in database.NpcLifeState.__table__.columns
+            if column.name not in {"id", "npc_id", "created_at", "updated_at", "version"}
+        }
+        values["version"] = next_version
+        updated = (
+            db.query(database.NpcLifeState)
+            .filter(
+                database.NpcLifeState.npc_id == state.npc_id,
+                database.NpcLifeState.version == int(expected_version),
+            )
+            .update(values, synchronize_session="fetch")
+        )
+        if not updated:
+            persisted = db.query(database.NpcLifeState.version).filter_by(npc_id=state.npc_id).scalar()
             raise NpcLifeConflict(
                 f"npc {state.npc_id} is at version {persisted}, expected {expected_version}"
             )
-    state.version = int(state.version or 0) + 1
-    db.add(state)
+        state.version = next_version
+    else:
+        state.version = int(state.version or 0) + 1
+        db.add(state)
     if commit:
         db.commit()
     else:

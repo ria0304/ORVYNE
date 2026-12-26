@@ -599,12 +599,67 @@ class WorldSimulationRun(Base):
     day_index = Column(Integer, nullable=False, default=0, index=True)
     version = Column(Integer, nullable=False, default=1, index=True)
     status = Column(String(16), nullable=False, default="completed")
+    lease_owner = Column(String(120), nullable=True, index=True)
     steps = Column(JSON, nullable=False, default=list)
     result = Column(JSON, nullable=False, default=dict)
     started_at = Column(DateTime, nullable=False, server_default=func.now())
     completed_at = Column(DateTime, nullable=True)
 
+
+class WorldSimulationStepLedger(Base):
+    """Per-step execution ledger for durable, replay-safe day recovery."""
+
+    __tablename__ = "world_simulation_step_ledger"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tick_key = Column(String(128), nullable=False, index=True)
+    run_id = Column(String(64), nullable=False, index=True)
+    step_id = Column(String(120), nullable=False, index=True)
+    day_index = Column(Integer, nullable=False, default=0, index=True)
+    status = Column(String(16), nullable=False, default="running")
+    attempts = Column(Integer, nullable=False, default=1)
+    duration_ms = Column(Integer, nullable=False, default=0)
+    result = Column(JSON, nullable=False, default=dict)
+    error = Column(String(500), nullable=True)
+    updated_at = Column(DateTime, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("uq_world_sim_step_ledger_tick_step", "tick_key", "step_id", unique=True),
+    )
+
+
+class WorldDomainEvent(Base):
+    """Durable, ordered domain event journal shared across gateway processes."""
+
+    __tablename__ = "world_domain_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(String(160), nullable=False, unique=True, index=True)
+    event_type = Column(String(120), nullable=False, index=True)
+    day_index = Column(Integer, nullable=False, default=0, index=True)
+    source = Column(String(120), nullable=False, index=True)
+    payload = Column(JSON, nullable=False, default=dict)
+    occurred_at = Column(DateTime, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_world_domain_events_type_day", "event_type", "day_index"),
+    )
+
+
+class WorldDomainEventCursor(Base):
+    """Per-gateway delivery cursor over the durable domain event journal."""
+
+    __tablename__ = "world_domain_event_cursors"
+
+    gateway_id = Column(String(120), primary_key=True)
+    last_event_id = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime, nullable=False, server_default=func.now())
+
+
 __all__ = [
+    "WorldDomainEvent",
+    "WorldDomainEventCursor",
+    "WorldSimulationStepLedger",
     "BuildingHistory",
     "BusinessFinances",
     "BusinessHistory",

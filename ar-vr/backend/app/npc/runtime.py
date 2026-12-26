@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import heapq
 import os
-import socket
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -379,10 +378,9 @@ def simulate_with_lease(
 
 def gateway_identity() -> str:
     """Stable owner name for leases held by this gateway process."""
-    configured = os.environ.get("ORVYNE_INSTANCE_ID", "").strip()
-    if configured:
-        return configured
-    return socket.gethostname() or "gateway"
+    from ..world.framework.durable_events import local_gateway_id
+
+    return local_gateway_id()
 
 
 def run_npc_tick(

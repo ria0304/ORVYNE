@@ -95,8 +95,9 @@ def _age_of(state: Any, day: float) -> float:
     family = state.family or {}
     birth_day = family.get("birth_day")
     if birth_day is None:
-        member_birth = None
-        return 0.0 if member_birth is None else max(0.0, (float(day) - float(member_birth)) / DAYS_PER_YEAR)
+        birth_day = (getattr(state, "member_metadata", None) or {}).get("birth_day")
+    if birth_day is None:
+        return 0.0
     return max(0.0, (float(day) - float(birth_day)) / DAYS_PER_YEAR)
 
 
@@ -1097,10 +1098,15 @@ def _advance_member_life_stages(db: Session, *, day: int) -> List[Dict[str, Any]
         age = float(npc_society.age_years(state, day))
         previous_stage = str((state.family or {}).get("life_stage") or _stage_for_age(age))
         outcome = npc_society.life_stage(state, float(day))
-        if previous_stage == "child" and outcome.get("life_stage") in ("adult", "older_adult"):
+        metadata = dict(member.member_metadata or {})
+        came_of_age = (
+            outcome.get("life_stage") in ("adult", "older_adult")
+            and age >= CHILD_AGE
+            and metadata.get("came_of_age_day") is None
+        )
+        if came_of_age:
             member.role = "heir" if bool(member.is_heir) else "adult"
             career = _prepare_adult_career(state, day=day)
-            metadata = dict(member.member_metadata or {})
             metadata["came_of_age_day"] = day
             metadata["adult_career"] = career
             member.member_metadata = metadata

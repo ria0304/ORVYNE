@@ -189,7 +189,7 @@ def prune_invalid_relationships(state: Any, *, valid_ids: Optional[set[str]] = N
             continue
         for key in ("trust", "affection", "respect", "familiarity", "gratitude", "resentment"):
             if key in record:
-                record[key] = round(_clamp(float(record.get(key, 0.0))), 4)
+                record[key] = round(clamp(float(record.get(key, 0.0))), 4)
         record["history"] = list(record.get("history") or [])[-MAX_RELATIONSHIP_HISTORY:]
         if now is not None:
             record["last_validated"] = round(float(now), 3)

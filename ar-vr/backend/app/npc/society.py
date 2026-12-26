@@ -184,8 +184,8 @@ def work_shift(state: Any, hours: float, *, day: float) -> Dict[str, Any]:
     if str(career.get("status")) != "employed" or hours <= 0:
         return {"worked": False}
     day_index = int(day)
-    # idempotency guard for accidental duplicate same-day wage postings
-    if int(career.get("last_wage_day", -1)) == day_index and round(float(career.get("last_wage_hours", 0.0)), 3) == round(float(hours), 3):
+    # idempotency guard: only one paid shift per NPC per game day
+    if int(career.get("last_wage_day", -1)) == day_index:
         return {"worked": False, "idempotent": True, "day": day_index}
     personality = state.personality or {}
     emotions = state.emotions or {}
@@ -273,17 +273,22 @@ def demote(state: Any, *, day: float, reason: str = "performance") -> Dict[str, 
 def resign(state: Any, *, day: float) -> Dict[str, Any]:
     ensure_society(state)
     career = dict(state.career)
+    day_index = int(day)
     if career.get("status") != "employed":
         return {"resigned": False}
+    history = list(career.get("history") or [])
+    if any(h.get("kind") == "resignation" and int(h.get("day", -1)) == day_index for h in history):
+        return {"resigned": False, "idempotent": True}
     previous = career.get("occupation")
     career["status"] = "unemployed"
     career["salary_per_day"] = 0.0
-    history = list(career.get("history") or [])
+    career["employer_id"] = None
     history.append({"day": round(float(day), 3), "kind": "resignation", "from": previous})
     career["history"] = history[-20:]
     state.career = career
     finances = dict(state.finances)
     finances["salary_per_day"] = 0.0
+    finances["pending_wages"] = round(max(0.0, _money(finances.get("pending_wages", 0.0))), 2)
     state.finances = finances
     npc_life.remember_event(state, kind="event", content=f"Left the job as {previous}.", day=day, valence=-0.2)
     return {"resigned": True, "previous": previous}
@@ -292,16 +297,21 @@ def resign(state: Any, *, day: float) -> Dict[str, Any]:
 def dismiss(state: Any, *, day: float, reason: str = "performance") -> Dict[str, Any]:
     ensure_society(state)
     career = dict(state.career)
+    day_index = int(day)
     if career.get("status") != "employed":
         return {"dismissed": False}
+    history = list(career.get("history") or [])
+    if any(h.get("kind") == "dismissal" and int(h.get("day", -1)) == day_index and h.get("reason") == reason for h in history):
+        return {"dismissed": False, "idempotent": True}
     career["status"] = "unemployed"
     career["salary_per_day"] = 0.0
-    history = list(career.get("history") or [])
+    career["employer_id"] = None
     history.append({"day": round(float(day), 3), "kind": "dismissal", "reason": reason})
     career["history"] = history[-20:]
     state.career = career
     finances = dict(state.finances)
     finances["salary_per_day"] = 0.0
+    finances["pending_wages"] = round(max(0.0, _money(finances.get("pending_wages", 0.0))), 2)
     state.finances = finances
     npc_life.remember_event(
         state, kind="event", content=f"Lost the job ({reason}).", day=day, importance=0.7, valence=-0.8,
@@ -419,6 +429,9 @@ def settle_day(state: Any, day: float) -> Dict[str, Any]:
     day_index = int(day)
     if day_index <= int(finances.get("last_settled_day", 0)):
         return {"settled": False, "day": day_index}
+    finances["wallet"] = round(max(0.0, _money(finances.get("wallet", 0.0))), 2)
+    finances["savings"] = round(max(0.0, _money(finances.get("savings", 0.0))), 2)
+    finances["debt"] = round(max(0.0, _money(finances.get("debt", 0.0))), 2)
     wages = _money(finances.get("pending_wages"))
     wallet = round(_money(finances.get("wallet")) + wages, 2)
     finances["pending_wages"] = 0.0
@@ -474,9 +487,6 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     day_index = int(day)
     if day_index <= int(finances.get("last_society_day", 0)):
         return {"day": day_index, "skipped": True}
-    # mark first to prevent duplicate side effects on retries
-    finances["last_society_day"] = day_index
-    state.finances = finances
     outcome: Dict[str, Any] = {"day": day_index}
     outcome["career"] = career_day(state, day)
     outcome["settlement"] = settle_day(state, day)
@@ -494,6 +504,9 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     stage = life_stage(state, day)
     if stage.get("changed"):
         outcome["life_stage"] = stage
+    finances = dict(state.finances)
+    finances["last_society_day"] = day_index
+    state.finances = finances
     return outcome
 
 
@@ -654,7 +667,15 @@ def family_gathering(state: Any, relatives: Iterable[str], *, day: float) -> Dic
 
 def daily_family(state: Any, day: float) -> Dict[str, Any]:
     ensure_society(state)
-    family = state.family or {}
+    family = dict(state.family or {})
+    # keep relationship references valid
+    for key in ("parents", "siblings", "children", "grandparents", "extended"):
+        family[key] = [str(x) for x in (family.get(key) or []) if str(x) and str(x) != str(getattr(state, "npc_id", ""))]
+    partner = family.get("partner")
+    if partner == str(getattr(state, "npc_id", "")):
+        partner = None
+    family["partner"] = partner
+    state.family = family
     relatives = (
         list(family.get("parents") or []) + list(family.get("siblings") or [])
         + ([family["partner"]] if family.get("partner") else []) + list(family.get("children") or [])
@@ -894,7 +915,11 @@ def close_business(state: Any, *, day: float, reason: str = "decision", employee
     career = dict(state.career)
     business = dict(career.get("business") or {})
     if not business:
-        return {"closed": False}
+        return {"closed": False, "reason": "no-business"}
+    day_index = int(day)
+    history = list(business.get("history") or [])
+    if any(h.get("kind") == "closed" and int(h.get("day", -1)) == day_index and h.get("reason") == reason for h in history):
+        return {"closed": False, "idempotent": True, "name": business.get("name")}
     released: List[str] = []
     for employee in employee_states:
         employee_career = dict(employee.career or {})
@@ -903,15 +928,21 @@ def close_business(state: Any, *, day: float, reason: str = "decision", employee
         employee_career["status"] = "unemployed"
         employee_career["employer_id"] = None
         employee_career["salary_per_day"] = 0.0
+        emp_fin = dict(employee.finances or {})
+        emp_fin["salary_per_day"] = 0.0
+        employee.finances = emp_fin
         employee.career = employee_career
         released.append(str(employee.npc_id))
-    history = list(business.get("history") or [])
     history.append({"day": round(float(day), 3), "kind": "closed", "reason": reason, "released": released})
     business["history"] = history[-20:]
     business["closed_day"] = round(float(day), 3)
     career["business"] = None
     career["status"] = "unemployed"
+    career["salary_per_day"] = 0.0
     state.career = career
+    finances = dict(state.finances)
+    finances["salary_per_day"] = 0.0
+    state.finances = finances
     npc_life.remember_event(
         state, kind="event", content=f"Closed {business.get('name')} ({reason}).", day=day,
         importance=0.75, valence=-0.5,
@@ -923,21 +954,34 @@ def close_business(state: Any, *, day: float, reason: str = "decision", employee
 def sell_business(owner: Any, buyer: Any, *, day: float, price: float = 200.0) -> Dict[str, Any]:
     ensure_society(owner)
     ensure_society(buyer)
+    if str(getattr(owner, "npc_id", "")) == str(getattr(buyer, "npc_id", "")):
+        return {"sold": False, "reason": "same-person"}
     owner_career = dict(owner.career)
     business = dict(owner_career.get("business") or {})
     if not business:
         return {"sold": False, "reason": "no-business"}
+    buyer_career = dict(buyer.career)
+    if buyer_career.get("business"):
+        return {"sold": False, "reason": "buyer-already-owns-business"}
+    day_index = int(day)
+    history = list(business.get("history") or [])
+    if any(h.get("kind") == "sold" and int(h.get("day", -1)) == day_index and h.get("to") == str(getattr(buyer, "npc_id", "")) for h in history):
+        return {"sold": False, "idempotent": True, "name": business.get("name")}
     if not transfer(buyer, owner, price, day=day, reason=f"bought {business.get('name')}"):
         return {"sold": False, "reason": "buyer-cannot-afford"}
-    buyer_career = dict(buyer.career)
-    buyer_career["business"] = business
-    buyer_career["status"] = "business_owner"
-    buyer.career = buyer_career
     owner_career["business"] = None
     owner_career["status"] = "unemployed"
     owner.career = owner_career
-    _record(owner, {"day": round(float(day), 3), "kind": "business_sold", "name": business.get("name")})
-    _record(buyer, {"day": round(float(day), 3), "kind": "business_bought", "name": business.get("name")})
+    sold = dict(business)
+    sold["owner_id"] = str(getattr(buyer, "npc_id", ""))
+    history = list(sold.get("history") or [])
+    history.append({"day": round(float(day), 3), "kind": "sold", "from": str(getattr(owner, "npc_id", "")), "to": str(getattr(buyer, "npc_id", "")), "price": _money(price)})
+    sold["history"] = history[-20:]
+    buyer_career["business"] = sold
+    buyer_career["status"] = "business_owner"
+    buyer.career = buyer_career
+    _record(owner, {"day": round(float(day), 3), "kind": "business_sold", "name": business.get("name"), "to": str(getattr(buyer, "npc_id", ""))})
+    _record(buyer, {"day": round(float(day), 3), "kind": "business_bought", "name": business.get("name"), "from": str(getattr(owner, "npc_id", ""))})
     return {"sold": True, "name": business.get("name"), "price": _money(price)}
 
 
@@ -952,7 +996,7 @@ def inherit_business(heir: Any, predecessor: Any, *, day: float) -> Dict[str, An
         return {"inherited": False, "reason": "same-person"}
     heir_career = dict(heir.career)
     existing = dict(heir_career.get("business") or {})
-    if existing and str(existing.get("name")) == str(business.get("name")):
+    if existing:
         return {"inherited": False, "reason": "already-owned", "name": business.get("name")}
     # Transfer ownership atomically in state: remove from predecessor first.
     predecessor_career["business"] = None

@@ -248,8 +248,16 @@ def ensure_society(state: Any) -> None:
 
 def _life_stage(state: Any) -> str:
     """Return the NPC's life stage from their family/age."""
-    age = npc_life.age_years(state, float(npc_life.simulated_until or 0.0))
-    return npc_life._stage_for_age(age)
+    from . import society as npc_society
+
+    family = getattr(state, "family", None) or {}
+    if family.get("life_stage"):
+        return str(family["life_stage"])
+    try:
+        age = npc_society.age_years(state, float(getattr(state, "simulated_until", 0.0) or 0.0))
+        return str(npc_society._stage_for_age(age))
+    except Exception:  # noqa: BLE001,S110
+        return "adult"
 
 
 def _financial_pressure(state: Any) -> float:
@@ -261,24 +269,42 @@ def _financial_pressure(state: Any) -> float:
     return npc_life.clamp(debt / 200.0 + max(0.0, 50.0 - wallet) / 100.0)
 
 
-    pass
+def _district_options(db: Any, current_place: str) -> List[str]:
+    """Candidate destination place keys connected to real city districts."""
+    district_ids = {
+        str(row.district_id)
+        for row in db.query(database.CityDistrict.district_id).all()
+    }
+    places = [value[9:] for value in sorted(district_ids) if value.startswith("district:")]
+    candidates = [place for place in (places or list(POPULATION_PROFILES)) if place != current_place]
+    return candidates or [place for place in POPULATION_PROFILES if place != current_place]
 
 
 def sync_district_population_counts(db: Any) -> Dict[str, Any]:
-    """Recompute district population counts from NPC home places."""
-    rows = db.query(database.NPCState).all()
+    """Recompute district population counts from all persistent NPC home places."""
+    homes: Dict[str, str] = {}
+    for row in db.query(database.NPCState).all():
+        npc_id = str(getattr(row, "npc_id", "") or "")
+        if npc_id:
+            homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
+    if hasattr(database, "NpcLifeState"):
+        for row in db.query(database.NpcLifeState).all():
+            npc_id = str(getattr(row, "npc_id", "") or "")
+            if npc_id:
+                homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
     counts: Dict[str, int] = {}
-    for npc in rows:
-        home = str(getattr(npc, "home_place", "") or "lane")
+    for home in homes.values():
         counts[home] = counts.get(home, 0) + 1
+    district_ids = {str(row.district_id) for row in db.query(database.CityDistrict.district_id).all()}
     updated = 0
-    districts = db.query(database.CityDistrict).all()
-    for district in districts:
-        desired = int(counts.get(str(district.district_id), 0))
-        if int(district.population or 0) != desired:
+    for district in db.query(database.CityDistrict).all():
+        identifier = str(district.district_id)
+        place = identifier[9:] if identifier.startswith("district:") and identifier[9:] in counts else identifier
+        desired = int(counts.get(place, 0))
+        if identifier in district_ids and int(district.population or 0) != desired:
             district.population = desired
             updated += 1
-    return {"updated": updated, "counts": counts, "total": len(rows)}
+    return {"updated": updated, "counts": counts, "total": len(homes)}
 
 
 def migrate_npcs_between_districts(
@@ -329,7 +355,7 @@ def migrate_npcs_between_districts(
             # Check for guaranteed migration on life stage transition
             if stage == "older_adult" and (npc.career or {}).get("status") == "employed":
                 # Retirement migration - guaranteed
-                target_districts = [d for d in POPULATION_PROFILES if d != home_place]
+                target_districts = _district_options(db, home_place)
                 if target_districts:
                     target = target_districts[_seed("retire-mig", npc.npc_id, int(day)) % len(target_districts)]
                     # Record the migration
@@ -337,6 +363,7 @@ def migrate_npcs_between_districts(
                         npc, kind="location", content=f"Migrated to {target} for retirement.",
                         day=day, importance=0.8, valence=0.4,
                     )
+                    npc_life.apply_social_event(npc, "city", "moved", now=day, note=f"retired to {target}")
                     # Update home place
                     npc.home_place = target
                     npc.current_place = target
@@ -349,7 +376,7 @@ def migrate_npcs_between_districts(
             # Check for economic migration
             if not migrated_away and pressure > 0.7:
                 # Economic pressure may drive migration
-                target_districts = [d for d in POPULATION_PROFILES if d != home_place]
+                target_districts = _district_options(db, home_place)
                 if target_districts:
                     # 50% chance of migrating under economic pressure
                     if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
@@ -383,7 +410,7 @@ def migrate_npcs_between_districts(
                         migration_chance *= 0.6
                 
                 if _unit("migration-roll", npc.npc_id, stage, int(day)) < migration_chance:
-                    target_districts = [d for d in POPULATION_PROFILES if d != home_place]
+                    target_districts = _district_options(db, home_place)
                     if target_districts:
                         target = target_districts[_unit("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
                         npc_life.remember_event(
@@ -524,8 +551,15 @@ def advance_population(
     # refresh after migration
     all_npcs = list(db.query(database.NPCState).all())
     valid_ids = {str(getattr(n, "npc_id", "")) for n in all_npcs if str(getattr(n, "npc_id", ""))}
+    life_states = list(db.query(database.NpcLifeState).all()) if hasattr(database, "NpcLifeState") else []
+    living_ids = {
+        str(getattr(state, "npc_id", ""))
+        for state in life_states
+        if str(getattr(state, "npc_id", "")) and str(getattr(state, "life_status", "alive") or "alive") not in {"dead", "deceased"}
+    }
+    valid_ids.update(living_ids)
     relationship_cleanup = 0
-    for state in all_npcs:
+    for state in [*all_npcs, *life_states]:
         try:
             result = npc_life.relationships.prune_invalid_relationships(state, valid_ids=valid_ids, now=float(day))
             relationship_cleanup += len(result.get("removed") or [])

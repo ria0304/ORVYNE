@@ -41,6 +41,15 @@ class WorldTickLoop:
         from ..npc import runtime as npc_runtime
         from . import scheduler as world_scheduler
 
+        delivery = None
+        try:
+            from .framework import durable_events
+            from .framework.events import get_event_bus
+
+            delivery = durable_events.pump_domain_events(db, bus=get_event_bus())
+        except Exception:
+            logger.warning("World domain event delivery failed", exc_info=True)
+            db.rollback()
         game_now = npc_runtime.world_game_time(db)
         game_hour = int(game_now * 24.0)
         game_day = int(game_now)
@@ -106,6 +115,7 @@ class WorldTickLoop:
             "economy_job": simulation_job.get("job_id"),
             "transit_seed_job": transit_seed_job.get("job_id"),
             "parked_vehicles": parked_vehicles,
+            "domain_events_delivered": (delivery or {}).get("delivered", 0),
         }
         return self.last_outcome
 

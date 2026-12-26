@@ -58,14 +58,10 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
                     db.flush()
             except Exception:
                 logger.warning("NPC friendship update failed during credit gift", exc_info=True)
-            db2 = database.get_db_session()
-            try:
-                if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
-                    db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="credits", amount=body.amount, note=(body.note or "")[:240], status="completed"))
-                    _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"{body.amount} ORV credits", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "credits", "amount": body.amount})
-                    db2.commit()
-            finally:
-                db2.close()
+            if db.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
+                db.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="credits", amount=body.amount, note=(body.note or "")[:240], status="completed"))
+                _create_notification(db, body.receiver_user_id, "gift_received", "You received a gift", f"{body.amount} ORV credits", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "credits", "amount": body.amount})
+            db.commit()
             return {"success": True, "gift_id": gift_id, "kind": "credits", "amount": body.amount, **transfer}
         # item
         if not body.product_id:
@@ -84,14 +80,10 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
                 db.flush()
         except Exception:
             logger.warning("NPC friendship update failed during item gift", exc_info=True)
-        db2 = database.get_db_session()
-        try:
-            if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
-                db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))
-                _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"Item: {body.product_id}", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "item", "product_id": body.product_id})
-                db2.commit()
-        finally:
-            db2.close()
+        if db.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
+            db.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))
+            _create_notification(db, body.receiver_user_id, "gift_received", "You received a gift", f"Item: {body.product_id}", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "item", "product_id": body.product_id})
+        db.commit()
         return {"success": True, "gift_id": gift_id, "kind": "item", "product_id": body.product_id, **transfer}
     except HTTPException:
         raise
@@ -236,6 +228,7 @@ def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cur
             details={"date": today, "reward_type": "daily"},
             dedupe_key=key,
         )
+        db.commit()
         return {"success": True, "amount": amount, "date": today, **result}
     except mall.MallError as e:
         _raise_mall_error(e)
@@ -260,6 +253,7 @@ def economy_weekly_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cu
             details={"week": this_week, "reward_type": "weekly"},
             dedupe_key=key,
         )
+        db.commit()
         return {"success": True, "amount": amount, "week": this_week, **result}
     except mall.MallError as e:
         _raise_mall_error(e)

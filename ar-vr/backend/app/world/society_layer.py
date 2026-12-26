@@ -206,8 +206,8 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
                     description=f"Spawned by governance proposal {proposal_id}.",
                     metadata={"source": "governance", "proposal_id": proposal_id},
                 )
-        except Exception:
-            pass
+        except Exception as e:
+                logger.warning(f"Failed governance operation: {e}")
         core.record_timeline(
             db,
             event_id=f"gov:{proposal_id}",

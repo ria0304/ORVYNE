@@ -9,12 +9,11 @@ from .. import database
 from ..auth import get_current_user
 from ..gateway_helpers import _record_activity
 from ..schemas import WorldStateBody
+from ..world import city_development, player_progression
+from ..world import civilization as world_civilization
 from ..world import history as world_history
 from ..world import simulation as world_simulation
-from ..world import civilization as world_civilization
 from ..world import society_layer as world_society
-from ..world import city_development
-from ..world import player_progression
 from .inventory_state import _normalize_visited_rooms
 from .room import _bool_map, _npc_destinations, _vehicle_state_payload, _venue_npc_state, _world_row
 from .social import _require_visit_context, _resolve_home_owner

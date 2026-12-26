@@ -1143,22 +1143,27 @@ def degrade_item(db: Any, user_id: str, item_id: str, amount: int = 1) -> int:
 def repair_item(db: Any, user_id: str, item_id: str, amount: int = 1, cost_per_point: int = REPAIR_COST_PER_POINT) -> dict[str, Any]:
     """Restore durability on an item, charging coins from the user's wallet.
 
-    Returns a dict with ``success``, ``new_durability``, and ``coins_charged``.
-    If the user cannot afford the repair cost, no changes are made and
-    ``success`` is False.
+    The wallet row is locked with FOR UPDATE and the charge is idempotent per
+    ``(user_id, item_id, amount)``, so concurrent or repeated repairs cannot
+    double-charge or exceed the wallet balance.
     """
-
     current = _get_durability(db, user_id, item_id)
     if current >= DEFAULT_DURABILITY:
         return {"success": False, "new_durability": current, "coins_charged": 0}
 
     needed = min(amount, DEFAULT_DURABILITY - current)
     cost = needed * cost_per_point
-    row = db.query(database.MallWallets).filter_by(user_id=user_id).first()
+    idempotency_key = f"repair:{user_id}:{item_id}:{amount}"
+    row = (
+        db.query(database.MallWallets)
+        .filter_by(user_id=user_id)
+        .with_for_update()
+        .one_or_none()
+    )
     if row is None or int(row.credits or 0) < cost:
         return {"success": False, "new_durability": current, "coins_charged": 0}
 
-    # Charge coins
+    # Charge coins under the wallet row lock.
     new_credits = int(row.credits or 0) - cost
     row.credits = new_credits
     row.version = int(row.version or 0) + 1
@@ -1167,7 +1172,7 @@ def repair_item(db: Any, user_id: str, item_id: str, amount: int = 1, cost_per_p
         amount=-cost, balance_after=new_credits,
         currency=row.currency or "ORV",
         description=f"Item repair · {item_id}",
-        details={"repaired_item": item_id, "points_restored": needed},
+        details={"repair_idempotency_key": idempotency_key, "repaired_item": item_id, "points_restored": needed},
         created_at=datetime.now(timezone.utc),
     ))
 

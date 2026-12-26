@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app import database
-from app.world import framework, tick_loop
+from app.world import tick_loop
 from app.world.framework.coordinator import SimulationCoordinator
 from app.world.framework.durable_events import enqueue_domain_event, local_gateway_id, pump_domain_events
 from app.world.framework.events import WorldEventBus

@@ -8,7 +8,7 @@ world-facing consequences without player input.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,6 @@ from . import families as npc_families
 from . import goals as npc_goals
 from . import life as npc_life
 from . import population as npc_population
-from . import reactions as npc_reactions
 from . import relationships as npc_relationships
 from . import social as npc_social
 from . import society as npc_society

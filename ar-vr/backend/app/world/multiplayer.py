@@ -1190,14 +1190,40 @@ def apply_state(
     else:
         next_sequence = current + 1
 
+    expected_version = int(session.state_version or 0)
+    session_state_version = expected_version + 1
+    updated = (
+        db.query(database.PlayerWorldSessions)
+        .filter_by(id=session.id)
+        .filter(database.PlayerWorldSessions.state_version == expected_version)
+        .update(
+            {
+                "state_version": session_state_version,
+                "last_state_sequence": next_sequence,
+                "state": clean,
+                "last_heartbeat_at": _now(),
+                "expires_epoch": now_epoch + SESSION_TTL_SECONDS,
+            },
+            synchronize_session="fetch",
+        )
+    )
+    if not updated:
+        # Another writer advanced the version: reject the stale revision.
+        return {
+            "accepted": False,
+            "reason": "version_mismatch",
+            "server_state_version": int(session.state_version or 0),
+            "resync": True,
+            "server_time": now_epoch,
+        }
+    session.state_version = session_state_version
     session.last_state_sequence = next_sequence
-    session.state_version = int(session.state_version or 0) + 1
     session.state = clean
     session.last_heartbeat_at = _now()
     session.expires_epoch = now_epoch + SESSION_TTL_SECONDS
     member.last_seen_at = session.last_heartbeat_at
     member.sequence = next_sequence
-    member.state_version = int(session.state_version or 0)
+    member.state_version = session_state_version
     member_state = dict(member.state or {})
     member_state["authoritative"] = clean
     member_state["updated_epoch"] = now_epoch

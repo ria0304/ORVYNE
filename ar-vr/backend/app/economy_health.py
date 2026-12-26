@@ -197,7 +197,24 @@ def snapshot(
         "price_outliers": price_outliers,
         "alerts": alerts,
         "healthy": not any(alert["severity"] in ("critical", "warning") for alert in alerts),
+        "wallet_ledger_drift": wallet_ledger_drift(db),
     }
 
 
-__all__ = ["snapshot"]
+def wallet_ledger_drift(db: Session) -> Dict[str, Any]:
+    """Verify each wallet's credits against its transaction ledger sum."""
+    wallets = db.query(database.MallWallets).all()
+    tx_by_wallet: Dict[Any, int] = {}
+    for row in db.query(database.MallTransactions).all():
+        if row.wallet_id is not None:
+            tx_by_wallet[row.wallet_id] = tx_by_wallet.get(row.wallet_id, 0) + int(row.amount or 0)
+    drift = []
+    for row in wallets:
+        expected = int(row.credits or 0)
+        actual = int(tx_by_wallet.get(row.id, 0))
+        if expected != actual:
+            drift.append({"wallet_id": str(row.id), "credits": expected, "ledger_sum": actual})
+    return {"drift": drift, "wallets": len(wallets)}
+
+
+__all__ = ["snapshot", "wallet_ledger_drift"]

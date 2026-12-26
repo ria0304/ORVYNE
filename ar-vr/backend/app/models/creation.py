@@ -195,6 +195,7 @@ class MarketplaceRefunds(Base):
 
     __table_args__ = (
         Index("ix_marketplace_refund_purchase", "purchase_id", "status"),
+        Index("ux_marketplace_refund_purchase_status", "purchase_id", "status", unique=True),
     )
 
 

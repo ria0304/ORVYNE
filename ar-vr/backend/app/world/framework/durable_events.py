@@ -58,11 +58,12 @@ def enqueue_domain_event(
     key = str(event_id or f"evt:{uuid.uuid4().hex}")
     existing = db.query(database.WorldDomainEvent).filter_by(event_id=key).first()
     if existing is not None:
+        occurred_at = event.occurred_at
         return DomainEvent(
             type=existing.event_type,
             payload=dict(existing.payload or {}),
             day=int(existing.day_index),
-            occurred_at=existing.occurred_at.isoformat() if existing.occurred_at else event.occurred_at,
+            occurred_at=occurred_at,
             source=existing.source,
         )
     from sqlalchemy.exc import IntegrityError
@@ -132,7 +133,7 @@ def pump_domain_events(
             type=row.event_type,
             payload=dict(row.payload or {}),
             day=int(row.day_index),
-            occurred_at=row.occurred_at.isoformat() if row.occurred_at else None,
+            occurred_at=str(row.occurred_at) if row.occurred_at is not None else "",
             source=row.source,
         )
         target_bus.publish(event.type, event.payload, day=event.day, source=event.source)

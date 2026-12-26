@@ -256,7 +256,7 @@ def _life_stage(state: Any) -> str:
     try:
         age = npc_society.age_years(state, float(getattr(state, "simulated_until", 0.0) or 0.0))
         return str(npc_society._stage_for_age(age))
-    except Exception:  # noqa: BLE001,S110
+    except Exception:  # noqa: BLE001
         return "adult"
 
 

@@ -353,9 +353,24 @@ def validate_presence_access(user_id: str, scope: str, db: Any = None) -> bool:
             return True
         return bool(_home_visit_access(user_id, scope[5:], db))
     if scope.startswith("venue:"):
-        return _venue_access(user_id, scope)
+        from ..world import destinations as _destinations
+
+        venue_id = scope[6:]
+        if not _destinations.is_known(venue_id):
+            return False
+        if db is None:
+            return True
+        return bool(_destinations.check_access(_destinations.require(venue_id), user_id))
     if scope.startswith("studio:"):
-        return _studio_access(user_id, scope)
+        from .. import creation_studio as cs
+
+        if db is None:
+            return _studio_access(user_id, scope)
+        try:
+            row = cs._creation_row(db, scope[7:])
+        except Exception:  # noqa: BLE001
+            return False
+        return cs._role(db, row, user_id) is not None
     return False
 
 

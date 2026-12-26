@@ -6,7 +6,6 @@ simulation events, and records each day exactly once.
 from __future__ import annotations
 
 from . import steps as _steps  # noqa: F401 - registers built-in steps
-from .durable_events import enqueue_domain_event, local_gateway_id, pump_domain_events
 from .coordinator import (
     SIMULATION_DAY_JOB,
     SimulationContext,
@@ -14,6 +13,7 @@ from .coordinator import (
     handle_simulation_day,
     run_day,
 )
+from .durable_events import enqueue_domain_event, local_gateway_id, pump_domain_events
 from .events import DomainEvent, WorldEventBus, get_event_bus, publish, subscribe
 from .registry import SimulationStep, StepRegistry, get_step_registry, register_step
 

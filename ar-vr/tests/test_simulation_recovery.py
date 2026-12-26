@@ -56,10 +56,14 @@ def test_stepwise_recovery_resumes_after_failed_step_without_repeating_side_effe
     assert steps["third"]["status"] == "completed"
     assert db_session.query(database.WorldSimulationRun).filter_by(tick_key="resume-day-9").count() == 1
     final_ledger = {
-        row.step_id: row.status
+        row.step_id: row
         for row in db_session.query(database.WorldSimulationStepLedger).filter_by(tick_key="resume-day-9").all()
     }
-    assert final_ledger == {"first": "completed", "second": "completed", "third": "completed"}
+    assert set(final_ledger) == {"first", "second", "third"}
+    assert final_ledger["first"].attempts == 1
+    assert final_ledger["second"].attempts == 2
+    assert final_ledger["third"].attempts == 1
+    assert {row.status for row in final_ledger.values()} == {"completed"}
 
 
 def test_skipped_and_failed_steps_are_recorded_for_observability(db_session):

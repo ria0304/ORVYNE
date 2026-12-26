@@ -341,19 +341,16 @@ async def world_presence(
                     # Deliver chat message with block/mute checks
                     chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": chat_text, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
-                    dead: list[str] = []
+                    allowed: list[str] = []
                     for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
                             if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
                                 continue
+                            allowed.append(rid)
                         finally:
                             db2.close()
-                    for rid in dead:
-                        removed_d, ds, _ = await hub.leave(rid)
-                        if removed_d and ds is not None:
-                            await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
-                    await hub.publish(chat_msg, scope=safe_scope, kind="chat")
+                    await hub.send_to_users(allowed, chat_msg)
                 continue
             if kind == "emote":
                 if time.time() - last_emote_at < 0.3:
@@ -363,19 +360,16 @@ async def world_presence(
                 if emote is not None:
                     emote_msg = {"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
-                    dead_emote: list[str] = []
+                    allowed_emote: list[str] = []
                     for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
                             if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
                                 continue
+                            allowed_emote.append(rid)
                         finally:
                             db2.close()
-                    for rid in dead_emote:
-                        removed_d, ds, _ = await hub.leave(rid)
-                        if removed_d and ds is not None:
-                            await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
-                    await hub.publish(emote_msg, scope=safe_scope, kind="emote")
+                    await hub.send_to_users(allowed_emote, emote_msg)
                 continue
             if kind == "studio":
                 payload = presence.sanitize_studio_message(message)

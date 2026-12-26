@@ -1,10 +1,10 @@
 from app import database
-from app.world import society_layer, player_progression
-from app.world.framework import coordinator as framework
 from app.npc import families as npc_families
 from app.npc import life as npc_life
 from app.npc import society as npc_society
 from app.npc.society_profiles import DAYS_PER_YEAR
+from app.world import player_progression, society_layer
+from app.world.framework import coordinator as framework
 
 
 def _adult(db, npc_id: str, age: float = 30.0):

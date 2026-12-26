@@ -1100,7 +1100,8 @@ def _advance_member_life_stages(db: Session, *, day: int) -> List[Dict[str, Any]
         outcome = npc_society.life_stage(state, float(day))
         metadata = dict(member.member_metadata or {})
         came_of_age = (
-            outcome.get("life_stage") in ("adult", "older_adult")
+            previous_stage == "child"
+            and outcome.get("life_stage") in ("adult", "older_adult")
             and age >= CHILD_AGE
             and metadata.get("came_of_age_day") is None
         )
@@ -1287,7 +1288,7 @@ def _register_birth(
     for row in existing_birth:
         details = dict(row.details or {})
         pids = sorted(str(x) for x in (details.get("parent_ids") or []))
-        if pids == sorted([x for x in pair if x]):
+        if sorted(pids) == sorted([x for x in pair if x]):
             child_id_existing = str(details.get("child_id") or "")
             if child_id_existing:
                 return {"born": False, "reason": "already-registered", "family_id": family.family_id, "child_id": child_id_existing, "event_id": row.event_id}

@@ -14,10 +14,10 @@ from typing import Any, Dict, List
 from sqlalchemy.orm import Session
 
 from .. import database
+from ..npc import autonomous as npc_autonomous
+from ..npc import families as npc_families
 from . import city_development
 from .living import core
-from ..npc import families as npc_families
-from ..npc import autonomous as npc_autonomous
 
 CIVILIZATION_DAY_JOB = "world_civilization_day"
 
@@ -35,7 +35,7 @@ def _district_population(db: Session) -> Dict[str, int]:
         .filter(database.NpcFamilyMember.status == "active")
         .all()
     )
-    for member, family in members:
+    for _member, family in members:
         district_id = str(family.district_id or "")
         if district_id:
             counts[district_id] = counts.get(district_id, 0) + 1

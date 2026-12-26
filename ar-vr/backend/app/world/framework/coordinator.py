@@ -258,6 +258,84 @@ class SimulationCoordinator:
             row.updated_at = datetime.now(timezone.utc)
         db.flush()
 
+    def _claim_step_ledger(
+        self,
+        db: Any,
+        key: str,
+        run_id: str,
+        day: int,
+        step_id: str,
+    ) -> Any:
+        """Return the step's ledger row, (re)opening a failed/pending attempt."""
+        row = (
+            db.query(database.WorldSimulationStepLedger)
+            .filter_by(tick_key=key, step_id=step_id)
+            .first()
+        )
+        if row is None:
+            row = database.WorldSimulationStepLedger(
+                tick_key=key,
+                run_id=run_id,
+                step_id=step_id,
+                day_index=day,
+                status="running",
+                attempts=1,
+                duration_ms=0,
+                result={},
+            )
+            db.add(row)
+        else:
+            row.run_id = run_id
+            row.status = "running"
+            row.attempts = int(row.attempts or 1) + 1 if str(row.status) in ("failed", "running") else 1
+            row.duration_ms = 0
+            row.result = {}
+            row.error = None
+        db.flush()
+        return row
+
+    def _finish_step_ledger(
+        self,
+        db: Any,
+        key: str,
+        run_id: str,
+        day: int,
+        step_id: str,
+        *,
+        status: str,
+        attempts: int,
+        duration_ms: int,
+        result: Dict[str, Any],
+        error: str | None = None,
+    ) -> None:
+        row = (
+            db.query(database.WorldSimulationStepLedger)
+            .filter_by(tick_key=key, step_id=step_id)
+            .first()
+        )
+        if row is None:
+            row = database.WorldSimulationStepLedger(
+                tick_key=key,
+                run_id=run_id,
+                step_id=step_id,
+                day_index=day,
+                status=status,
+                attempts=attempts,
+                duration_ms=int(duration_ms),
+                result=result,
+                error=error,
+            )
+            db.add(row)
+        else:
+            row.run_id = run_id
+            row.status = status
+            row.attempts = int(attempts)
+            row.duration_ms = int(duration_ms)
+            row.result = result
+            row.error = error
+            row.updated_at = datetime.now(timezone.utc)
+        db.flush()
+
     def _finalize_step(
         self, result: Any, step_status: str, duration_ms: int, step: Any
     ) -> tuple[Dict[str, Any], str]:
@@ -423,8 +501,9 @@ class SimulationCoordinator:
                     source=local_gateway_id(),
                 )
                 db.commit()
-            except Exception:
+            except Exception as e:  # noqa: BLE001
                 db.rollback()
+                logger.warning("Failed to commit simulation failure marker: %s", e)
                 failure_event = None
             if failure_event is not None:
                 self.bus.publish(failure_event.type, failure_event.payload, day=day, source=failure_event.source)
@@ -512,16 +591,20 @@ class SimulationCoordinator:
                     day=day,
                     event_id=f"sim:{run_id}:lifecycle:step_started:{idx}:{step.step_id}",
                 )
-                self._record_step(
-                    db, key, run_id, day, step.step_id,
-                    status="running", attempts=1, duration_ms=0, result={},
-                )
+                step_row = self._claim_step_ledger(db, key, run_id, day, step.step_id)
                 db.commit()
                 _dispatch_hooks(context.after_commit_hooks)
                 context.after_commit_hooks.clear()
                 try:
                     value = step.handler(context)
                 except Exception as step_exc:
+                    self._finish_step_ledger(
+                        db, key, run_id, day, step.step_id,
+                        status="failed", attempts=int(step_row.attempts or 1),
+                        duration_ms=int((_time.monotonic() - step_started) * 1000),
+                        result={}, error=str(step_exc)[:500],
+                    )
+                    db.commit()
                     step_results.append(
                         self._step_record(
                             step, status="failed",
@@ -531,11 +614,27 @@ class SimulationCoordinator:
                     )
                     raise
                 duration_ms = int((_time.monotonic() - step_started) * 1000)
-                result, step_status = self._finalize_step(value, "completed", duration_ms, step)
+                try:
+                    result, step_status = self._finalize_step(value, "completed", duration_ms, step)
+                except Exception as step_exc:
+                    self._finish_step_ledger(
+                        db, key, run_id, day, step.step_id,
+                        status="failed", attempts=int(step_row.attempts or 1),
+                        duration_ms=duration_ms, result={},
+                        error=str(step_exc)[:500],
+                    )
+                    db.commit()
+                    step_results.append(
+                        self._step_record(
+                            step, status="failed", duration_ms=duration_ms, error=str(step_exc)[:500]
+                        )
+                    )
+                    raise
                 context.results[step.step_id] = result
-                self._record_step(
+                self._finish_step_ledger(
                     db, key, run_id, day, step.step_id,
-                    status=step_status, attempts=1, duration_ms=duration_ms, result=result,
+                    status=step_status, attempts=int(step_row.attempts or 1),
+                    duration_ms=duration_ms, result=result,
                 )
                 step_results.append(
                     self._step_record(step, status=step_status, duration_ms=duration_ms, result=result)
@@ -629,8 +728,9 @@ class SimulationCoordinator:
                     source=local_gateway_id(),
                 )
                 db.commit()
-            except Exception:
+            except Exception as e:  # noqa: BLE001
                 db.rollback()
+                logger.warning("Failed to publish day_failed event: %s", e)
             if failure_event is not None:
                 self.bus.publish(failure_event.type, failure_event.payload, day=day, source=failure_event.source)
             raise
@@ -667,7 +767,8 @@ class SimulationCoordinator:
             try:
                 self.run_day(db, day, tick_key=key, stepwise=True)
                 reconciled.append(day)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to run day %s: %s", day, exc)
                 failed.append({"day": day, "error": str(exc)[:500]})
         row = db.query(database.WorldSimulationRun.day_index).order_by(
             database.WorldSimulationRun.day_index.desc()
@@ -697,8 +798,8 @@ def handle_simulation_day(db: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 __all__ = [
-    "SIMULATION_DAY_JOB",
     "RUN_LEASE_SECONDS",
+    "SIMULATION_DAY_JOB",
     "SimulationContext",
     "SimulationCoordinator",
     "emit_durable_event",

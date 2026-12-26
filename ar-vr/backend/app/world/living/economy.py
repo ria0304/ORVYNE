@@ -229,9 +229,11 @@ def acquire_property(db: Session, user_id: str, property_id: str) -> Dict[str, A
         commit=False,
     )
     if debit.get("replayed"):
-        # If debit already happened, ensure ownership reflects it.
-        if row.user_id == user_id:
-            return {"property_id": property_id, "price": int(price or 0), "buyer": user_id, "replayed": True}
+        # Debit already applied by a concurrent/replayed call: make sure
+        # ownership is recorded once and do not charge again.
+        if row.user_id != user_id:
+            row.user_id = user_id
+        return {"property_id": property_id, "price": int(price or 0), "buyer": user_id, "replayed": True}
     row.user_id = user_id
     row.last_sold = datetime.now()
     history = row.sale_history if isinstance(row.sale_history, list) else []

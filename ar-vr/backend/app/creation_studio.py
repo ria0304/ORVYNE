@@ -1319,13 +1319,15 @@ def request_refund(db: Session, user_id: str, purchase_id: str, reason: str = ""
         purchase_id=purchase_id, status="pending",
     ).first()
     if pending is not None:
-        raise StudioError(409, "A refund request for this purchase is already pending")
+        raise StudioError(409, "A refund request for this purchase is already pending") from None
     created = purchase.created_at
     if created is not None:
         if created.tzinfo is None:
             created = created.replace(tzinfo=timezone.utc)
         if datetime.now(timezone.utc) - created > timedelta(days=REFUND_WINDOW_DAYS):
             raise StudioError(409, "The refund window for this purchase has closed")
+    from sqlalchemy.exc import IntegrityError
+
     row = database.MarketplaceRefunds(
         refund_id=f"ref_{uuid.uuid4().hex[:16]}",
         purchase_id=purchase.purchase_id,
@@ -1337,8 +1339,13 @@ def request_refund(db: Session, user_id: str, purchase_id: str, reason: str = ""
         reason=_clean_text(reason, 500),
         status="pending",
     )
-    db.add(row)
-    db.commit()
+    try:
+        db.add(row)
+        db.commit()
+    except IntegrityError:
+        # Another concurrent request created the pending refund first.
+        db.rollback()
+        raise StudioError(409, "A refund request for this purchase is already pending") from None
     db.refresh(row)
     return _refund_payload(row)
 

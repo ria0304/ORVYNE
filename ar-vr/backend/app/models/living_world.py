@@ -581,7 +581,10 @@ class TransitRide(Base):
     fare = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
 
-    __table_args__ = (Index("ix_transit_rides_user", "user_id"),)
+    __table_args__ = (
+        Index("ix_transit_rides_user", "user_id"),
+        Index("ux_transit_rides_trip_id", "trip_id", unique=True),
+    )
 
 
 
@@ -657,9 +660,6 @@ class WorldDomainEventCursor(Base):
 
 
 __all__ = [
-    "WorldDomainEvent",
-    "WorldDomainEventCursor",
-    "WorldSimulationStepLedger",
     "BuildingHistory",
     "BusinessFinances",
     "BusinessHistory",
@@ -679,6 +679,8 @@ __all__ = [
     "TransitLine",
     "TransitRide",
     "TransitStation",
+    "WorldDomainEvent",
+    "WorldDomainEventCursor",
     "WorldEconomyStatistics",
     "WorldEvent",
     "WorldEventHistory",
@@ -687,6 +689,7 @@ __all__ = [
     "WorldMilestone",
     "WorldNotification",
     "WorldSimulationRun",
+    "WorldSimulationStepLedger",
     "WorldStatistics",
     "WorldTimelineEntry",
 ]

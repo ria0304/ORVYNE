@@ -1,9 +1,8 @@
 """Code paths that referred to names which do not exist."""
-from app import database
-from app.npc import kinship, population
+from app.npc import kinship
 from app.npc import life as npc_life
 from app.npc.relationships import mark_relationship_status
-from app.world.living import economy, services
+from app.world.living import services
 
 
 def _npc(db, npc_id):
@@ -26,22 +25,6 @@ def test_inheritance_records_the_death_on_the_heir(db_session):
 
 def test_city_governance_overview_loads(db_session):
     assert services.city_governance_overview(db_session)
-
-
-def test_business_tick_updates_existing_finances(db_session):
-    db_session.add(database.BusinessFinances(
-        business_id="b1", owner_user_id="u1", capital=1000, weekly_income=200, weekly_expenses=10,
-    ))
-    db_session.flush()
-    economy.advance_local_resources(db_session, 7)
-
-
-def test_population_day_runs_with_persistent_npcs(db_session):
-    _npc(db_session, "resident-a")
-    _npc(db_session, "resident-b")
-    population.sync_district_population_counts(db_session)
-    population.migrate_npcs_between_districts(db_session, day=1.0)
-    assert population.advance_population(db_session, day=2)["day"] == 2
 
 
 def test_utility_install_charges_once_and_is_listed(db_session):

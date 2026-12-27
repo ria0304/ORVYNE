@@ -58,6 +58,15 @@ def step_npc_society(ctx):
     return result
 
 
+@register_step("npc.migration", order=65, domains=("npc", "population", "city"))
+def step_npc_migration(ctx):
+    from ...npc import population
+
+    result = population.advance_population(ctx.db, day=ctx.day)
+    ctx.publish("npc.migration.advanced", result)
+    return result
+
+
 @register_step("world.civilization", order=70, domains=("civilization", "city", "society"))
 def step_civilization(ctx):
     from .. import civilization
@@ -83,6 +92,7 @@ __all__ = [
     "step_environment",
     "step_events",
     "step_npc_families",
+    "step_npc_migration",
     "step_npc_society",
     "step_society",
 ]

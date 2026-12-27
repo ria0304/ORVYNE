@@ -345,7 +345,7 @@ class LunaContextEngine:
                 "civilization": world_civilization.civilization_overview(db),
                 "society": world_society.society_layer_overview(db),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - overview is optional context
             logger.warning(f"Failed to get simulation overview: {e}")
             world_simulation = {}
 

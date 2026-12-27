@@ -10,16 +10,13 @@ from pathlib import Path
 from app import database
 
 APP = Path(__file__).resolve().parents[1] / "backend" / "app"
-# Not registered with the app and still broken; remove from here once fixed or deleted.
-SKIP = {"activities/__init__.py"}
 # Guarded by hasattr() at the call site.
 OPTIONAL_MODELS = {"CreatedAssets"}
 
 
 def _sources():
     for path in APP.rglob("*.py"):
-        if path.relative_to(APP).as_posix() not in SKIP:
-            yield path, ast.parse(path.read_text(encoding="utf-8"))
+        yield path, ast.parse(path.read_text(encoding="utf-8"))
 
 
 def test_every_database_model_reference_exists():

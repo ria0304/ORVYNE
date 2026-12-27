@@ -169,7 +169,7 @@ def score_outfit(
     """
     rows = [item for item in items if isinstance(item, dict)]
     categories = [category_of(item) for item in rows]
-    colours = [item.get("color") for item in rows if colour_key(item.get("color"))]
+    colours = [str(item["color"]) for item in rows if colour_key(item.get("color"))]
 
     tags = list(theme_tags) if theme_tags else tags_from_theme(theme)
     if colours:

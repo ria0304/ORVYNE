@@ -341,16 +341,16 @@ async def world_presence(
                     # Deliver chat message with block/mute checks
                     chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": chat_text, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
-                    allowed: list[str] = []
+                    chat_recipients: list[str] = []
                     for rid, _ws in recipients:
                         db2 = database.get_db_session()
                         try:
                             if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
                                 continue
-                            allowed.append(rid)
+                            chat_recipients.append(rid)
                         finally:
                             db2.close()
-                    await hub.send_to_users(allowed, chat_msg)
+                    await hub.send_to_users(chat_recipients, chat_msg)
                     # Other gateway workers deliver (with their own block/mute filter).
                     await hub.publish_event("chat", safe_scope, chat_msg)
                 continue

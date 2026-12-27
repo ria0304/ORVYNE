@@ -641,6 +641,12 @@ class PresenceHub(ActivityMixin):
         await self.broadcast(message, exclude=exclude, scope=scope)
         await self.publish_event(kind, scope, message)
 
+    async def announce(self, message: Dict[str, Any]) -> None:
+        """Send one notice to every player connected to this process."""
+        async with self._lock:
+            connected = list(self._sockets)
+        await self.send_to_users(connected, message)
+
     async def send_to_users(self, user_ids: List[str], message: Dict[str, Any]) -> None:
         """Send a targeted payload to locally connected users only."""
         targets = {uid for uid in user_ids if isinstance(uid, str)}

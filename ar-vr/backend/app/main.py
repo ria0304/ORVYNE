@@ -9,6 +9,7 @@ layer coordinates API communication without merging databases or business logic.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import threading
@@ -59,6 +60,7 @@ from .style import features as style_router
 from .world import history as world_history
 from .world import objects as world_objects
 from .world import sessions as world_sessions
+from .world.framework import relay as world_relay
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +207,7 @@ async def lifespan(_: FastAPI):
         bridge = None
     app.state.presence_bridge = bridge
     app.state.presence_store = store
+    detach_world_relay = world_relay.attach_world_relay(hub, asyncio.get_running_loop())
 
     # Durable job worker: register real handlers and start processing.
     from app import job_worker as jw
@@ -246,6 +249,7 @@ async def lifespan(_: FastAPI):
 
     yield
     # Shutdown
+    detach_world_relay()
     tick_loop = getattr(app.state, "tick_loop", None)
     if tick_loop is not None:
         tick_loop.stop()

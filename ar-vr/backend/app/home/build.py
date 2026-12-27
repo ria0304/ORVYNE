@@ -1590,7 +1590,7 @@ def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dic
     try:
         outfit_result = score_outfit(outfit_items, "tryon_selection", theme_tags=fav_tags)
         score = int(outfit_result.get("total", 0))
-    except Exception:
+    except Exception:  # noqa: BLE001 - scoring must not block the try-on
         score = 50  # default middle score
     
     return {
@@ -1602,7 +1602,7 @@ def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dic
         "items_tried": len(outfit_items) if outfit_items else 0,
     }
 
-def use_living_room(user_id: str, npcs_present: List[str] = None) -> Dict[str, Any]:
+def use_living_room(user_id: str, npcs_present: List[str] | None = None) -> Dict[str, Any]:
     """Use the living room to socialize with NPCs or invited friends.
     
     Provides social interaction opportunities with mood bonuses.

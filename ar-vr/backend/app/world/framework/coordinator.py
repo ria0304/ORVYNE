@@ -6,7 +6,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 from sqlalchemy import or_
 
@@ -29,7 +29,7 @@ class SimulationContext:
     tick_key: str
     bus: WorldEventBus
     results: Dict[str, Any] = field(default_factory=dict)
-    after_commit_hooks: List[callable] = field(default_factory=list)
+    after_commit_hooks: List[Callable[..., Any]] = field(default_factory=list)
     _event_seq: int = 0
 
     def publish(self, event_type: str, payload: Dict[str, Any] | None = None) -> DomainEvent:
@@ -47,14 +47,14 @@ class SimulationContext:
         self._event_seq += 1
         return self._event_seq
 
-    def add_after_commit_hook(self, hook: callable) -> None:
+    def add_after_commit_hook(self, hook: Callable[..., Any]) -> None:
         self.after_commit_hooks.append(hook)
 
 
 def emit_durable_event(
     db: Any,
     bus: WorldEventBus,
-    hooks: List[callable],
+    hooks: List[Callable[..., Any]],
     event_type: str,
     payload: Dict[str, Any] | None,
     *,
@@ -69,7 +69,7 @@ def emit_durable_event(
     return event
 
 
-def _dispatch_hooks(hooks: List[callable]) -> None:
+def _dispatch_hooks(hooks: List[Callable[..., Any]]) -> None:
     for hook in hooks:
         try:
             hook(None)

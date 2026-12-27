@@ -68,7 +68,12 @@ jobs:
       - name: Security scan (bandit)
         run: python -m bandit -q -r backend/app -ll
       - name: Dependency audit (pip-audit)
-        run: python -m pip_audit -r backend/requirements.txt --progress-spinner off
+        # Pillow 13.0.0 is the latest release and has one open advisory with
+        # no fixed version yet (CVE-2026-137940). Ignore exactly that one, as
+        # the dependency-audit job does; anything else still fails.
+        run: >-
+          python -m pip_audit -r backend/requirements.txt --progress-spinner off
+          --ignore-vuln CVE-2026-137940
       - name: Check shared contract is current
         run: |
           python3 scripts/export_openapi.py

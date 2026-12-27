@@ -781,7 +781,7 @@ def check_ambient(
                 db, user_id, story_id, objective_id,
                 detail={"source": "ambient", "story_id": story_id, "objective_id": objective_id},
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad signal must not stop the rest
             logger.warning(f"Story signal failed: {e}")
     return advanced
 

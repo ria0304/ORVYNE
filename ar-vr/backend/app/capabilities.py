@@ -63,7 +63,7 @@ def _probe_health(base_url: str, service_name: str) -> tuple[bool, str]:
         return False, "timeout"
     except httpx.ConnectError:
         return False, "connection refused"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a health check reports any failure
                 logger.warning(f"Health check error: {exc}")
                 return False, f"error: {type(exc).__name__}"
 

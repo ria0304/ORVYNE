@@ -3,9 +3,10 @@ periodic world/economy statistics."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ... import database, mall
@@ -56,32 +57,46 @@ def _apply_property_market_pressure(db: Session, day_index: int) -> Dict[str, in
     return {"properties_revalued": changed}
 
 
-def _apply_business_pressure(db: Session, day_index: int) -> Dict[str, int]:
+def _sync_business_finances(db: Session, day_index: int) -> Dict[str, int]:
+    """Refresh each player boutique's financial record from its real books.
+
+    Nothing is simulated and no wallet is touched: income is actual sales from
+    the last seven days, expenses are a week of the rent and pay that the
+    upkeep job charges.
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    existing = {row.business_id: row for row in db.query(database.BusinessFinances).all()}
     changed = 0
-    for row in db.query(database.BusinessFinances).all():
-        # Finances are not tied to a destination yet, so demand is neutral.
-        p = {"demand": 0.3}
-        income = int(row.weekly_income or 0)
-        expenses = int(row.weekly_expenses or 0)
-        delta = int(round(income * (0.05 + float(p["demand"]) * 0.05) - expenses * 0.1))
-        if delta:
-            row.capital = max(0, int(row.capital or 0) + delta)
-            changed += 1
-        capital = int(row.capital or 0)
-        row.financial_health = "thriving" if capital > 2000 else ("stable" if capital > 500 else "strained")
-        row.last_updated = datetime.now()
-    if changed:
-        core.record_timeline(
-            db,
-            event_id=f"economy-business:{day_index}",
-            event_type="economy",
-            title="Business pressure update",
-            description=f"{changed} businesses adjusted by local demand on day {day_index}.",
-            day_index=day_index,
-            metadata={"businesses_updated": changed},
+    for shop in db.query(database.FashionBoutique).all():
+        row = existing.get(shop.boutique_id)
+        if shop.status != "open":
+            if row is not None:
+                db.delete(row)
+            continue
+        if row is None:
+            row = database.BusinessFinances(business_id=shop.boutique_id, owner_user_id=shop.owner_id)
+            db.add(row)
+        income = int(
+            db.query(func.coalesce(func.sum(database.FashionBoutiqueSale.price), 0))
+            .filter(
+                database.FashionBoutiqueSale.boutique_id == shop.boutique_id,
+                database.FashionBoutiqueSale.created_at >= since,
+            )
+            .scalar()
         )
+        pay = sum(max(0, int(e.get("salary") or 0)) for e in (shop.employees or []) if isinstance(e, dict))
+        expenses = 7 * (max(0, int(shop.rent_due or 0)) + pay)
+        row.owner_user_id = shop.owner_id
+        row.capital = int(shop.revenue or 0)  # lifetime takings
+        row.weekly_income = income
+        row.weekly_expenses = expenses
+        row.financial_health = (
+            "thriving" if income > 0 and income >= 2 * expenses else "stable" if income >= expenses else "struggling"
+        )
+        row.last_updated = datetime.now()
+        changed += 1
+    db.flush()
     return {"businesses_updated": changed}
-ECONOMY_TICK_JOB = "living_economy_tick"
 
 
 def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -> Dict[str, Any]:
@@ -110,7 +125,7 @@ def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -
         if new_quantity <= 0:
             row.is_depleted = True
     market = _apply_property_market_pressure(db, day_index)
-    business = _apply_business_pressure(db, day_index)
+    business = _sync_business_finances(db, day_index)
     core.record_timeline(
         db,
         event_id=f"economy-resources:{day_index}",

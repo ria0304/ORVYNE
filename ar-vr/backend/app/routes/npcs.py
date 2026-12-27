@@ -23,7 +23,7 @@ router = APIRouter()
 
 # ── Personal identity and in-world inhabitants ────────────────────────────────
 
-NPC_CATALOG = [
+NPC_CATALOG: list[dict[str, Any]] = [
     {
         "npc_id": "lumi", "name": "Lumi", "role": "gardener", "color": "#6fbf73",
         "schedule": [

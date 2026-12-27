@@ -49,7 +49,7 @@ def test_builtin_simulation_day_is_idempotent(db_session):
 
     assert [step["step"] for step in first["steps"]] == [
         "living.events", "living.environment", "living.economy", "city.development",
-        "npc.families", "npc.society", "world.civilization", "world.society",
+        "npc.families", "npc.society", "npc.migration", "world.civilization", "world.society",
     ]
     assert second["replayed"] is True
     assert second["run_id"] == first["run_id"]

@@ -47,18 +47,11 @@ def _district_population(db: Session) -> Dict[str, int]:
         .filter(database.NpcFamilyMember.status == "active")
         .all()
     )
-    household_counts: Dict[str, int] = {}
     for _member, family in members:
         district_id = str(family.district_id or "")
         if district_id:
             counts[district_id] = counts.get(district_id, 0) + 1
-            # Track households (family units) per district
-            household_key = district_id + ":households"
-            household_counts[household_key] = household_counts.get(household_key, 0) + 1
-    # Return both population and household counts
-    result = dict(counts)
-    result["_households"] = household_counts
-    return result
+    return counts
 
 
 def _compute_economic_signals(db: Session, day: int) -> Dict[str, Dict[str, Any]]:

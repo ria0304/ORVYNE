@@ -607,7 +607,7 @@ def ensure_families(db: Session) -> Dict[str, Any]:
                     generation=int(partner_member.generation),
                     role="partner",
                     joined_day=family.founded_day,
-                    origin_family_id=(assigned.get(partner_id).member_metadata or {}).get("origin_family_id"),
+                    origin_family_id=(getattr(assigned.get(partner_id), "member_metadata", None) or {}).get("origin_family_id"),
                 )
                 _register_pair(family, partner_id, npc_id, since=int(family.founded_day))
             else:
@@ -1265,7 +1265,8 @@ def _parent_candidates(
             continue
         if not (MIN_PARENT_AGE <= second_age <= MAX_PARENT_AGE):
             continue
-        pairs.append(tuple(sorted((npc_id, partner_id))))
+        low, high = sorted((npc_id, partner_id))
+        pairs.append((low, high))
         seen.update((npc_id, partner_id))
     return sorted(pairs)
 
@@ -1523,14 +1524,14 @@ def _register_birth(
         sibling_state.family = sibling_family
     previous_generation_count = int(family.generation_count or 1)
     parent_pair_key = _pair_key(*pair)
-    parent_pairs = dict(metadata.get("parent_pairs") or {})
-    info = dict(parent_pairs.get(parent_pair_key) or {
+    pair_records = dict(metadata.get("parent_pairs") or {})
+    info = dict(pair_records.get(parent_pair_key) or {
         "since": int(family.founded_day or 0), "births": 0, "last_birth_day": None,
     })
     info["births"] = int(info.get("births") or 0) + 1
     info["last_birth_day"] = day
-    parent_pairs[parent_pair_key] = info
-    metadata["parent_pairs"] = parent_pairs
+    pair_records[parent_pair_key] = info
+    metadata["parent_pairs"] = pair_records
     metadata["births"] = births + 1
     metadata["last_birth_day"] = day
     metadata["last_child_id"] = child_npc_id

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,6 +17,7 @@ from ..routes.npcs import NPC_CATALOG, _npc_schedule_entry
 from ..world.destinations import UnknownDestination, is_district, is_known, is_landmark, require
 from ..world.simulation import WorldSimulation
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/gameplay", tags=["gameplay"])
 
 
@@ -41,7 +43,6 @@ def gameplay_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
     db = database.get_db_session()
     try:
         sim = _get_world_sim(db, auth_user_id)
-        state = sim.snapshot()
         world_state = sim.get_state()
 
         # Get current district and landmark
@@ -244,7 +245,7 @@ def _get_npc_style_insights(db: Any, user_id: str, season: str, weather: str) ->
                     "relevance": "high" if season in persona.get("interests", []) else "medium",
                 })
     except Exception:
-        pass
+        logger.warning("Could not build friend insights", exc_info=True)
     return insights
 
 
@@ -316,7 +317,7 @@ def _get_activities_for_district(
     district: Optional[str], season: str, weather: str, event: Dict[str, Any]
 ) -> List[Dict[str, Any]]:
     """Get available activities for the current district/season/weather."""
-    activities = []
+    activities: List[Dict[str, Any]] = []
 
     if not district:
         return activities

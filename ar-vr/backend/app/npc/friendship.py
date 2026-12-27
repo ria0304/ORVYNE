@@ -23,27 +23,6 @@ MAX_SEEN_LOOKS = 5
 MAX_MEMORIES = 12
 MAX_REPLY = 640
 
-try:
-    get_schedule
-except NameError:
-    get_schedule = lambda _id: None
-try:
-    init_npc_schedules
-except NameError:
-    def init_npc_schedules(): return None
-try:
-    calculate_reputation
-except NameError:
-    def calculate_reputation(*a, **k): return None
-try:
-    get_ambition
-except NameError:
-    def get_ambition(*a, **k): return None
-try:
-    update_ambition_progress
-except NameError:
-    def update_ambition_progress(*a, **k): return None
-
 
 # Friendship level progression: Acquaintance → Friend → Close Friend → Best Friend → Confidant → Soul Mate
 # Each level requires increasing points and unlocks new interactions
@@ -60,228 +39,6 @@ FRIENDSHIP_LEVELS = {
 # outfit bonuses on top). Level 0 = not met yet.
 LEVEL_THRESHOLDS = ((1, 1), (4, 2), (10, 3), (20, 4), (35, 5))
 
-# Relationship decay constants: points lost per day without interaction
-DECAY_RATE_PER_DAY = 0.05
-MAX_DECAY_DAYS = 30  # After 30 days of no interaction, max decay applied
-# Decay is softened at higher friendship levels
-DECAY_MODIFIERS = {
-    0: 1.0,  # Acquaintance decays fastest
-    1: 0.8,  # Friend
-    2: 0.6,  # Close Friend
-    3: 0.4,  # Best Friend
-    4: 0.2,  # Confidant
-    5: 0.1,  # Soul Mate (most resistant)
-}
-
-
-# NPC Schedules & Routines (independent of player)
-NPC_SCHEDULES: Dict[str, NPCSchedule] = {}
-
-
-def init_npc_schedules() -> Dict[str, NPCSchedule]:
-    """Initialize schedules for all NPCs based on their personas."""
-    global NPC_SCHEDULES
-    NPC_SCHEDULES = {}
-    
-    # PERSONAS is defined in this module; iterate over it directly
-    for npc_id, persona in PERSONAS.items():
-        schedule = NPCSchedule(npc_id, persona)
-        NPC_SCHEDULES[npc_id] = schedule
-    
-    return NPC_SCHEDULES
-
-
-
-
-def get_schedule(npc_id: str) -> NPCSchedule | None:
-    """Get the schedule for a specific NPC."""
-    return NPC_SCHEDULES.get(npc_id)
-
-
-def update_all_schedules(hour: int) -> List[Dict[str, Any]]:
-    """Update all NPC schedules for the given hour and return status updates."""
-    updates = []
-    for npc_id, schedule in NPC_SCHEDULES.items():
-        # Get the NPC's relationships from the friendship system
-        # Simulate autonomous interactions based on schedule
-        updated = schedule.update_status(hour)
-        updates.append(updated)
-        
-        # Autonomous interactions with nearby NPCs
-        _autonomous_interactions(npc_id, schedule, hour)
-    
-    return updates
-
-
-def _autonomous_interactions(npc_id: str, schedule: NPCSchedule, hour: int) -> None:
-    """Handle spontaneous interactions between NPCs based on schedules."""
-    
-    # Get this NPC's current location and activity
-    location = schedule.current_location
-    activity = schedule.activity
-    
-    # Find other NPCs who might be at the same location
-    for other_id, other_persona in PERSONAS.items():
-        if other_id == npc_id:
-            continue
-        
-        other_schedule = NPC_SCHEDULES.get(other_id)
-        if not other_schedule:
-            continue
-        
-        # Check if other NPC is at same or related location
-        if other_schedule.current_location == location or _related_locations(location, other_schedule.current_location):
-            # Chance-based interaction (simplified)
-            if other_schedule.energy > 0.3 and schedule.energy > 0.3:
-                # Small chance of interaction based on hour and relationships
-                interaction_chance = 0.1 if hour in range(9, 18) else 0.05
-                if other_schedule.interactions_today < other_schedule.max_daily_interactions:
-                    # Trigger a brief interaction
-                    _trigger_autonomous_talk(npc_id, other_id, hour)
-
-
-def _related_locations(loc1: str, loc2: str) -> bool:
-    """Check if two locations are related (same district, nearby, etc.)."""
-    related_pairs = {
-        ("lane-cafe", "central-park"): True,
-        ("jewellery-district", "shopping-district"): True,
-        ("entertainment-district", "cafe-street"): True,
-        ("residential-district", "cafe-street"): True,
-    }
-    return related_pairs.get((loc1, loc2) or (loc2, loc1), False)
-
-
-def _trigger_autonomous_talk(npc_id1: str, npc_id2: str, hour: int) -> None:
-    """Trigger a brief autonomous conversation between two NPCs."""
-    from .. import database
-    from .friendship import process_talk
-    
-    # Both NPCs should have player-specific friendship records
-    # For autonomous interactions, we use a neutral "world" user_id
-    world_user_id = "world_social_network"
-    
-    # Simulate a casual talk between NPCs
-    body = {
-        "hour": hour,
-        "weather": "clear",
-        "activity": "autonomous_chat",
-        "location_label": f"{PERSONAS[npc_id1]['name']} and {PERSONAS[npc_id2]['name']} chatting",
-        "items": [],
-        "day_index": hour,  # simplified
-    }
-    
-    # Process talk for both NPCs (they both gain relationship points with "world")
-    # This is simplified - in full implementation, each NPC would have their own relationship tracking
-    try:
-        result1 = process_talk(database.get_db_session(), world_user_id, npc_id1, body)
-        result2 = process_talk(database.get_db_session(), world_user_id, npc_id2, body)
-        
-        # Log the interaction
-        print(f"Autonomous talk: {PERSONAS[npc_id1]['name']} <-> {PERSONAS[npc_id2]['name']} at hour {hour}")
-    except Exception:
-        # Log but don't crash
-        pass
-
-
-# NPC Schedules & Routines (independent of player)
-SCHEDULE_TIMES = {
-    "morning": range(6, 12),
-    "afternoon": range(12, 18),
-    "evening": range(18, 22),
-    "night": range(22, 24),
-    "dawn": 6,
-    "noon": 13,
-    "dusk": 19,
-}
-
-
-class NPCSchedule:
-    """Manages an NPC's daily routine operating independently of the player."""
-    
-    def __init__(self, npc_id: str, persona: Dict[str, Any]):
-        self.npc_id = npc_id
-        self.persona = persona
-        self.current_location = self._initial_location()
-        self.current_time = SCHEDULE_TIMES["morning"]
-        self.activity = "resting"
-        self.energy = 1.0
-        self.mood = "neutral"
-        self.goals_today = self._daily_goals()
-        self.interactions_today = 0
-        max_interactions = FRIENDSHIP_LEVELS[4]["threshold"]  # 35 = soul mate max
-        self.max_daily_interactions = max_interactions
-        
-    def _initial_location(self) -> str:
-        role_locations = {
-            "shop_keeper": "lane-cafe",
-            "barista": "lane-cafe",
-            "gardener": "botanical-gardens",
-            "reader": "library",
-            "maker": "lane-boutique",
-            "shop_assistant": "jewellery-district",
-        }
-        return role_locations.get(self.persona.get("role", "resident"), "residential-district")
-    
-    def _daily_goals(self) -> List[str]:
-        interests = self.persona.get("interests", [])
-        role = self.persona.get("role", "")
-        goals = []
-        if "shop" in role or "boutique" in role or "cafe" in role:
-            goals = ["serve customers", "keep stock fresh", "chat with regulars"]
-        elif role == "gardener":
-            goals = ["water plants", "check planters", "grow new varieties"]
-        elif role == "reader":
-            goals = ["read books", "organize shelf", "recommend titles"]
-        elif role == "maker":
-            goals = ["create new pieces", "fix repairs", "design patterns"]
-        else:
-            goals = ["maintain routine", "meet neighbors", "personal time"]
-        for interest in interests[:2]:
-            goals.append(f"focus on {interest}")
-        return goals[:4]
-    
-    def update_status(self, hour: int, location: str = None, activity: str = None, 
-                       interacted_with: List[str] = None) -> Dict[str, Any]:
-        changed = False
-        if location:
-            self.current_location = location
-            changed = True
-        if activity:
-            self.activity = activity
-            changed = True
-        if hour in SCHEDULE_TIMES["evening"] or hour in SCHEDULE_TIMES["night"]:
-            self.energy = min(1.0, self.energy + 0.1)
-        elif self.energy > 0:
-            self.energy = max(0.0, self.energy - 0.02)
-        if self.energy <= 0.2:
-            self.mood = "tired"
-        elif self.energy <= 0.5 and self.interactions_today > 5:
-            self.mood = "stressed"
-        elif self.interactions_today >= self.max_daily_interactions:
-            self.mood = "socially_exhausted"
-        elif self.mood == "neutral" and self.interactions_today > 0:
-            self.mood = "content"
-        if interacted_with:
-            self.interactions_today = len(interacted_with)
-        return {
-            "npc_id": self.npc_id,
-            "current_location": self.current_location,
-            "current_time": self._time_label(),
-            "activity": self.activity,
-            "energy": round(self.energy, 2),
-            "mood": self.mood,
-            "goals_today": self.goals_today,
-            "interactions_today": self.interactions_today,
-        }
-    
-    def _time_label(self) -> str:
-        for label, hours in SCHEDULE_TIMES.items():
-            if isinstance(hours, range):
-                if self.current_time.start if hasattr(self.current_time, 'start') else 0 in hours:
-                    return label
-            elif hours == self.current_time:
-                return label
-        return "unknown"
 
 def level_for_points(points: int) -> int:
     level = 0
@@ -289,28 +46,6 @@ def level_for_points(points: int) -> int:
         if int(points or 0) >= threshold:
             level = lvl
     return level
-
-
-def relationship_decay(points: int, talks_last_day: int, level: int) -> int:
-    """Apply relationship decay based on days since last interaction.
-    
-    Returns the adjusted points after decay.
-    Higher friendship levels decay more slowly.
-    """
-    modifier = DECAY_MODIFIERS.get(level, 1.0)
-    # Decay increases with days since last talk; talks_last_day = 0 means no interaction
-    if talks_last_day <= 0:
-        # No interaction today - apply decay
-        decay_amount = DECAY_RATE_PER_DAY * modifier
-    else:
-        # Recent interaction - no decay, possibly slight recovery
-        decay_amount = -0.02 * modifier  # slight positive drift
-    
-    # Cap decay over maximum days
-    effective_decay = min(decay_amount, 0.5 * modifier)  # max 50% of modifier per call
-    
-    new_points = max(0, int(points or 0) + effective_decay)
-    return new_points
 
 
 PERSONAS: Dict[str, Dict[str, Any]] = {
@@ -664,24 +399,14 @@ def _record_friendship_activity(db: Any, row: Any, npc_id: str, activity: str, d
     row.memories = (memories + [new_entry])[-MAX_MEMORIES:]
 
 
-def _apply_decay_and_check_conflicts(row: Any, current_hour: int) -> Dict[str, Any]:
-    """Apply relationship decay and detect conflict/resolution opportunities.
-    
-    Returns dict with updated points, conflict status, and resolution suggestions.
+def _conflict_state(row: Any) -> Dict[str, Any]:
+    """Current points, level and the conflict prompt for that level.
+
+    Friendship points do not decay: a talk never erodes the bond.
     """
     
-    # Get days since last interaction (simplified: use talks count as proxy)
-    talks = int(row.talks or 0)
-    points = int(row.points or 0)
+    points = max(0, int(row.points or 0))
     level = level_for_points(points)
-    
-    # Apply decay based on interaction frequency
-    if talks > 0:
-        # Decay based on how long since last talk (approximate)
-        # A talk is the interaction itself, so it never erodes the bond.
-        points = max(0, points)
-    else:
-        points = max(0, points)
     
     # Check for conflict opportunities based on level
     conflict_status = "none"
@@ -705,10 +430,6 @@ def _apply_decay_and_check_conflicts(row: Any, current_hour: int) -> Dict[str, A
             "Write a letter expressing your thoughts",
             "Plan a significant shared experience",
         ]
-    
-    # Decay softening at higher levels already applied in relationship_decay()
-    # but we ensure points never go below 0
-    points = max(0, points)
     
     return {
         "points": points,
@@ -741,8 +462,7 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
     if activity:
         _record_friendship_activity(db, row, npc_id, activity, day_index)
 
-    # Apply decay and check for conflicts
-    decay_info = _apply_decay_and_check_conflicts(row, float(body.get("hour") or 12))
+    decay_info = _conflict_state(row)
     points_after_decay = decay_info["points"]
     conflict_status = decay_info["conflict_status"]
     resolution_suggestions = decay_info["resolution_suggestions"]
@@ -981,133 +701,6 @@ PERSONAS.update({
         },
     },
 })
-
-# NPC Ambitions & Personal Goals
-AMBITIONS: Dict[str, Dict[str, Any]] = {
-    "ines": {
-        "category": "social",
-        "goal": "become the Lane's most-connected social hub",
-        "progress": 0,
-        "target": 100,
-        "description": "Hosting events, knowing everyone's stories, being the heart of the community",
-    },
-    "mara": {
-        "category": "creative",
-        "goal": "master the perfect coffee art",
-        "progress": 0,
-        "target": 100,
-        "description": "Latte art competitions, signature drinks, impressing the regulars",
-    },
-    "theo": {
-        "category": "explorer",
-        "goal": "document every season's changes in Lane planters",
-        "progress": 0,
-        "target": 100,
-        "description": "Photography project, seasonal records, sharing findings with interested players",
-    },
-    "jun": {
-        "category": "practical",
-        "goal": "maintain the quietest corner of the library",
-        "progress": 0,
-        "target": 100,
-        "description": "Organizing shelves, recommending perfect reads, peaceful atmosphere",
-    },
-    "bea": {
-        "category": "creative",
-        "goal": "launch a signature jewelry collection",
-        "progress": 0,
-        "target": 100,
-        "description": "Design pieces that become Lane signatures, boutique collaborations",
-    },
-    "suki": {
-        "category": "creative",
-        "goal": "win the photography competition",
-        "progress": 0,
-        "target": 100,
-        "description": "Capturing Lane's beauty, exhibition opportunities, recognition",
-    },
-}
-
-def get_ambition(npc_id: str) -> Dict[str, Any] | None:
-    """Get the ambition/goals for a specific NPC."""
-    return AMBITIONS.get(npc_id)
-
-
-def update_ambition_progress(npc_id: str, amount: int) -> Dict[str, Any] | None:
-    """Update an NPC's ambition progress. Returns updated ambition state."""
-    if npc_id not in AMBITIONS:
-        return None
-    
-    ambition = AMBITIONS[npc_id]
-    ambition["progress"] = min(ambition["target"], ambition.get("progress", 0) + amount)
-    
-    # Check if ambition is complete
-    if ambition["progress"] >= ambition["target"]:
-        ambition["completed"] = True
-        ambition["description"] += " — GOAL ACHIEVED!"
-    else:
-        ambition["completed"] = False
-    
-    return ambition
-
-def calculate_reputation(npc_id: str, db: Any) -> Dict[str, Any]:
-    """Calculate an NPC's reputation across the social network.
-    
-    Reputation is based on their relationship points with all other NPCs.
-    """
-    
-    # Get all friendships for this NPC (as the "user")
-    # In the world context, we look at who has relationships with this NPC
-    # This is a simplified calculation
-    total_points = 0
-    positive_interactions = 0
-    total_npcs = 0
-    
-    for other_id, persona in PERSONAS.items():
-        if other_id == npc_id:
-            continue
-        total_npcs += 1
-        # Check if user has friendship with this NPC
-        row = db.query(database.NpcFriendship).filter_by(user_id=other_id, npc_id=npc_id).first()
-        if row:
-            points = int(row.points or 0)
-            total_points += points
-            if points > 0:
-                positive_interactions += 1
-    
-    # Calculate reputation score
-    if total_npcs == 0:
-        reputation_score = 0
-    else:
-        reputation_score = round(total_points / total_npcs, 2)
-    
-    # Determine reputation level
-    reputation_level = "unknown"
-    if reputation_score >= 200:
-        reputation_level = "legendary"
-    elif reputation_score >= 100:
-        reputation_level = "community_favorite"
-    elif reputation_score >= 50:
-        reputation_level = "local_hero"
-    
-    return {
-        "npc_id": npc_id,
-        "reputation_score": reputation_score,
-        "reputation_level": reputation_level,
-        "total_npcs_known": total_npcs,
-        "positive_interactions": positive_interactions,
-        "description": _reputation_description(reputation_level),
-    }
-
-
-def _reputation_description(level: str) -> str:
-    descriptions = {
-        "legendary": "Everyone in Lane loves and respects this NPC",
-        "community_favorite": "Most NPCs have positive feelings about this person",
-        "local_hero": "Several NPCs hold this person in high regard",
-        "unknown": "Not enough interaction data yet",
-    }
-    return descriptions.get(level, "Unknown reputation level")
 
 
 # NPC Expressions & Gestures

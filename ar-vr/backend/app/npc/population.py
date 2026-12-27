@@ -25,7 +25,6 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from .. import database
 from . import life as npc_life
 from .primitives import _unit
-from .relationships import prune_invalid_relationships
 
 MAX_TOTAL_POPULATION = 40
 
@@ -52,19 +51,6 @@ MIGRATION_ECONOMIC_PRESSURE = 0.15 # Additional chance if financial_pressure > 0
 MIGRATION_LIFE_STAGE_TRANSITION = {
     "child->adult": 1.0, "adult->older_adult": 1.0, "older_adult->retired": 1.0
 }  # Guaranteed on life stage change
-
-POPULATION_PROFILES: Dict[str, Dict[str, float]] = {
-    "lane": {"residential": 8, "commercial": 4, "workplace": 2, "tourist": 0.2},
-    "market": {"residential": 2, "commercial": 6, "workplace": 3, "tourist": 0.5},
-    "cafe": {"residential": 0, "commercial": 4, "workplace": 2, "tourist": 0.6},
-    "studio": {"residential": 0, "commercial": 3, "workplace": 4, "tourist": 0.3},
-    "plaza": {"residential": 0, "commercial": 2, "workplace": 1, "tourist": 0.8},
-    "park": {"residential": 0, "commercial": 0, "workplace": 0, "tourist": 0.7},
-    "garden": {"residential": 1, "commercial": 0, "workplace": 1, "tourist": 0.4},
-    "workplace": {"residential": 0, "commercial": 1, "workplace": 5, "tourist": 0.1},
-    "school": {"residential": 0, "commercial": 0, "workplace": 5, "tourist": 0.1},
-    "home": {"residential": 4, "commercial": 0, "workplace": 0, "tourist": 0.0},
-}
 
 PALETTES: Tuple[str, ...] = ("warm-neutrals", "jewel", "monochrome", "sun-washed", "cool-soft", "earth")
 AVATAR_FORMS: Tuple[str, ...] = ("human", "stylised", "robot-companion")
@@ -270,42 +256,13 @@ def _financial_pressure(state: Any) -> float:
     return npc_life.clamp(debt / 200.0 + max(0.0, 50.0 - wallet) / 100.0)
 
 
-def _district_options(db: Any, current_place: str) -> List[str]:
-    """Candidate destination place keys connected to real city districts."""
-    district_ids = {
-        str(row.district_id)
-        for row in db.query(database.CityDistrict.district_id).all()
-    }
-    places = [value[9:] for value in sorted(district_ids) if value.startswith("district:")]
-    candidates = [place for place in (places or list(POPULATION_PROFILES)) if place != current_place]
-    return candidates or [place for place in POPULATION_PROFILES if place != current_place]
-
-
-def sync_district_population_counts(db: Any) -> Dict[str, Any]:
-    """Recompute district population counts from all persistent NPC home places."""
-    homes: Dict[str, str] = {}
-    for row in db.query(database.NpcLifeState).all():
-        npc_id = str(getattr(row, "npc_id", "") or "")
-        if npc_id:
-            homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
-    if hasattr(database, "NpcLifeState"):
-        for row in db.query(database.NpcLifeState).all():
-            npc_id = str(getattr(row, "npc_id", "") or "")
-            if npc_id:
-                homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
-    counts: Dict[str, int] = {}
-    for home in homes.values():
-        counts[home] = counts.get(home, 0) + 1
-    district_ids = {str(row.district_id) for row in db.query(database.CityDistrict.district_id).all()}
-    updated = 0
-    for district in db.query(database.CityDistrict).all():
-        identifier = str(district.district_id)
-        place = identifier[9:] if identifier.startswith("district:") and identifier[9:] in counts else identifier
-        desired = int(counts.get(place, 0))
-        if identifier in district_ids and int(district.population or 0) != desired:
-            district.population = desired
-            updated += 1
-    return {"updated": updated, "counts": counts, "total": len(homes)}
+def _move_options(current_place: str) -> List[str]:
+    """Places an NPC can move home to: residential places in the NPC world."""
+    return [
+        place
+        for place, profile in POPULATION_PROFILES.items()
+        if profile["residential"] > 0 and place != current_place
+    ]
 
 
 def migrate_npcs_between_districts(
@@ -317,17 +274,9 @@ def migrate_npcs_between_districts(
 
     Migration is deterministic and recorded in the NPC's history and family events.
     """
-    day_index = int(day)
-    marker = db.query(database.NpcMigrationDay).filter_by(day_index=day_index).first() if hasattr(database, "NpcMigrationDay") else None
-    if marker is not None:
-        return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
-
     rows = db.query(database.NpcLifeState).all()
     if not rows:
         summary = {"migrated": 0, "details": []}
-        if hasattr(database, "NpcMigrationDay"):
-            db.add(database.NpcMigrationDay(day_index=day_index, summary=summary))
-            db.flush()
         return summary
     
     # Group by current home place
@@ -356,7 +305,7 @@ def migrate_npcs_between_districts(
             # Check for guaranteed migration on life stage transition
             if stage == "older_adult" and (npc.career or {}).get("status") == "employed":
                 # Retirement migration - guaranteed
-                target_districts = _district_options(db, home_place)
+                target_districts = _move_options(home_place)
                 if target_districts:
                     target = target_districts[_seed("retire-mig", npc.npc_id, int(day)) % len(target_districts)]
                     # Record the migration
@@ -377,11 +326,11 @@ def migrate_npcs_between_districts(
             # Check for economic migration
             if not migrated_away and pressure > 0.7:
                 # Economic pressure may drive migration
-                target_districts = _district_options(db, home_place)
+                target_districts = _move_options(home_place)
                 if target_districts:
                     # 50% chance of migrating under economic pressure
                     if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
-                        target = target_districts[_unit("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
+                        target = target_districts[_seed("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
                         # Emotional memory: migration creates lasting impact
                         npc_life.remember_event(
                             npc, kind="emotion", content=f"Migrated to {target} under economic pressure.",
@@ -411,9 +360,9 @@ def migrate_npcs_between_districts(
                         migration_chance *= 0.6
                 
                 if _unit("migration-roll", npc.npc_id, stage, int(day)) < migration_chance:
-                    target_districts = _district_options(db, home_place)
+                    target_districts = _move_options(home_place)
                     if target_districts:
-                        target = target_districts[_unit("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
+                        target = target_districts[_seed("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
                         npc_life.remember_event(
                             npc, kind="location", content=f"Migrated to {target}.",
                             day=day, importance=0.5, valence=0.1,
@@ -450,7 +399,7 @@ def migrate_npcs_between_districts(
                         "to": npc.home_place,
                         "reasons": reasons,
                     })
-                    npc.family["events"] = family_events[-30:]
+                    npc.family = {**npc.family, "events": family_events[-30:]}
                 
                 migrated.append({
                     "npc_id": npc.npc_id,
@@ -462,136 +411,29 @@ def migrate_npcs_between_districts(
                 })
     
     summary = {"migrated": len(migrated), "details": migrated}
-    if hasattr(database, "NpcMigrationDay"):
-        db.add(database.NpcMigrationDay(day_index=day_index, summary=summary))
-    # Keep district population counts in sync after migration.
-    try:
-        sync_district_population_counts(db)
-    except Exception:  # noqa: BLE001,S110
-        pass
     db.flush()
     return summary
 
 
-def _social_drift(states: Sequence[Any], day: float) -> int:
-    """Evolve per-NPC social relationship scores over time."""
-    changed = 0
-    for state in states:
-        rel = getattr(state, "social_relationships", None)
-        if not isinstance(rel, dict):
-            rel = {}
-            try:
-                state.social_relationships = rel
-            except Exception:  # noqa: BLE001,S112
-                continue
-        peer_ids = [str(getattr(p, "npc_id", "")) for p in states if str(getattr(p, "npc_id", "")) and str(getattr(p, "npc_id", "")) != str(getattr(state, "npc_id", ""))]
-        for peer_id in peer_ids[:4]:
-            rel.setdefault(peer_id, 0.0)
-        for peer_id, score in list(rel.items()):
-            seed = _seed("social-drift", getattr(state, "npc_id", ""), peer_id, int(day))
-            wobble = ((seed % 1000) / 1000.0 - 0.5) * 0.04
-            pull = (0.0 - float(score)) * 0.02
-            rel[peer_id] = round(max(-1.0, min(1.0, float(score) + pull + wobble)), 4)
-            changed += 1
-    return changed
+def advance_population(db: Any, *, day: float) -> Dict[str, Any]:
+    """Move NPCs between districts, once per game day.
 
-
-def advance_population(
-    db: Any,
-    *,
-    day: float,
-) -> Dict[str, Any]:
-    """Advance the population simulation by one game day, including migration.
-
-    This is the main entry point for the population tick. It includes:
-    1. Life stage transitions
-    2. Economic settling (settle_day equivalent)
-    3. Family advancement (coming_of_age, partnerships, births)
-    4. Migration between districts
-    5. Population redistribution
-    6. Social relationship drift
+    Families, careers and relationships already advance in their own tick
+    steps; this adds only migration. District head counts belong to the city
+    and civilization steps: there are far fewer named NPCs than residents.
     """
-    from . import advanced_ai as npc_advanced_ai
-    from . import families as npc_families
-    from . import society as npc_society
-
     day_index = int(day)
-    marker = db.query(database.NpcPopulationDay).filter_by(day_index=day_index).first() if hasattr(database, "NpcPopulationDay") else None
+    marker = db.query(database.NpcPopulationDay).filter_by(day_index=day_index).first()
     if marker is not None:
-        return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
-
-    # Family progression is idempotent per day (uses NpcFamilyDay marker).
-    family_summary = npc_families.advance_families(db, day_index)
-    if not family_summary.get("families") and not family_summary.get("replayed"):
-        summary = {"day": day_index, "skipped": True, "migrated": 0}
-        if hasattr(database, "NpcPopulationDay"):
-            db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
-            db.flush()
-        return summary
-
-    # Advance society (career, money, businesses) + cognition per living NPC state.
-    # society_day() is internally idempotent by last_society_day.
-    all_npcs = list(db.query(database.NpcLifeState).all())
-    society_updates = 0
-    mind_updates = 0
-    for state in all_npcs:
-        try:
-            npc_society.ensure_society(state)
-            npc_society.society_day(state, float(day))
-            npc_advanced_ai.advance_npc_mind(state, day=float(day))
-            society_updates += 1
-            mind_updates += 1
-        except Exception:  # noqa: BLE001,S112
-            continue
-    try:
-        social_plans = npc_advanced_ai.plan_social_interactions(all_npcs, day=float(day))
-    except Exception:  # noqa: BLE001
-        social_plans = []
-
-    migration = migrate_npcs_between_districts(db, day=day)
-    # refresh after migration
-    all_npcs = list(db.query(database.NpcLifeState).all())
-    valid_ids = {str(getattr(n, "npc_id", "")) for n in all_npcs if str(getattr(n, "npc_id", ""))}
-    life_states = list(db.query(database.NpcLifeState).all()) if hasattr(database, "NpcLifeState") else []
-    living_ids = {
-        str(getattr(state, "npc_id", ""))
-        for state in life_states
-        if str(getattr(state, "npc_id", "")) and str(getattr(state, "life_status", "alive") or "alive") not in {"dead", "deceased"}
-    }
-    valid_ids.update(living_ids)
-    relationship_cleanup = 0
-    for state in [*all_npcs, *life_states]:
-        try:
-            result = prune_invalid_relationships(state, valid_ids=valid_ids, now=float(day))
-            relationship_cleanup += len(result.get("removed") or [])
-        except Exception:  # noqa: BLE001,S112
-            continue
-    social_updates = _social_drift(all_npcs, float(day))
-    plan = population_plan(hour=float(day) % 1.0 * 24.0, day=int(float(day)))
-    redistribution = distribute_population(all_npcs, plan, hour=float(day) % 1.0 * 24.0, day=int(float(day)))
-    sync = sync_district_population_counts(db)
-
+        return {**dict(marker.summary or {}), "replayed": True}
+    migration = migrate_npcs_between_districts(db, day=day_index)
     summary = {
         "day": day_index,
         "migrated": migration["migrated"],
-        "migration_details": migration["details"],
-        "coming_of_age": len(family_summary.get("coming_of_age") or []),
-        "partnerships": len(family_summary.get("partnerships") or []),
-        "births": len(family_summary.get("births") or []),
-        "society_updates": society_updates,
-        "mind_updates": mind_updates,
-        "planned_social_interactions": len(social_plans),
-        "social_relationship_updates": social_updates,
-        "relationships_pruned": relationship_cleanup,
-        "redistributed": redistribution["total"],
-        "by_unassigned": len(redistribution.get("unassigned", [])),
-        "district_population_synced": sync.get("updated", 0),
-        "family_replayed": bool(family_summary.get("replayed")),
     }
-    if hasattr(database, "NpcPopulationDay"):
-        db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
-        db.flush()
-    return summary
+    db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
+    db.flush()
+    return {**summary, "replayed": False}
 
 
 # ── Uniqueness ────────────────────────────────────────────────────────

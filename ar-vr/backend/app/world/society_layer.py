@@ -53,7 +53,7 @@ def _proposal_payload(row: database.GovernanceProposal) -> Dict[str, Any]:
     }
 
 
-def ensure_default_organizations(db: Session, *, day: int = 0) -> List[Dict[str, Any]]:
+def ensure_default_organizations(db: Session, *, day: int = 0) -> List[str]:
     from . import city_development
     city_development.ensure_city(db)
     created: List[str] = []
@@ -209,8 +209,8 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
                     description=f"Spawned by governance proposal {proposal_id}.",
                     metadata={"source": "governance", "proposal_id": proposal_id},
                 )
-        except Exception as e:
-                logger.warning(f"Failed governance operation: {e}")
+        except Exception as e:  # noqa: BLE001 - one bad proposal must not stop governance
+            logger.warning(f"Failed governance operation: {e}")
         core.record_timeline(
             db,
             event_id=f"gov:{proposal_id}",

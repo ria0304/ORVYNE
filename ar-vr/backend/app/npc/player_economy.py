@@ -216,7 +216,6 @@ def _buy_one(
     try:
         econ_snapshot = economy_snapshot(db, window_days=7)
         gini = econ_snapshot.get("gini", 0.5)
-        money_supply = econ_snapshot.get("money_supply", 0)
         # Adjust NPC spending budget based on economic conditions:
         # - In times of high concentration (wealthy few), NPCs save more
         # - In times of healthy circulation, NPCs spend more freely
@@ -230,7 +229,7 @@ def _buy_one(
         else:
             # Healthy circulation - NPCs spend 15% more as stimulus
             effective_budget = int(budget * 1.15)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - fall back to the unadjusted budget
         logger.warning(f"Budget calculation error: {e}")
         effective_budget = budget
 

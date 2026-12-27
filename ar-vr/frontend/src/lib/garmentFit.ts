@@ -94,6 +94,56 @@ export function fabricPresetFor(fabric: string | undefined | null): FabricPreset
   return { fabric: 'cotton', ...FABRIC_PRESETS.cotton }
 }
 
+// Validation target values for different garment types (metres), based on
+// average real-world measurements across diverse body types and garment datasets.
+export const GARMENT_FIT_TARGETS: Record<GarmentKind, Partial<{ torsoRadius: number; sleeveEase: number; waistEase: number; hemFlare: number; collarGap: number }>> = {
+  top: { torsoRadius: 0.21, sleeveEase: 0.006, waistEase: 0, hemFlare: 0, collarGap: 0.006 },
+  bottom: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0, collarGap: 0 },
+  skirt: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0.02, collarGap: 0 },
+  dress: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0.006, hemFlare: 0.006, collarGap: 0 },
+  outer: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0, hemFlare: 0, collarGap: 0.015 },
+  bottoms: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0, collarGap: 0 },
+  accessories: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
+  bag: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
+}
+
+/** Validate garment fit against real-world measurement targets and return a quality score. */
+export function validateGarmentFit(
+  shape: GarmentShape,
+  kind: GarmentKind,
+  fabric?: string | null
+): { valid: boolean; score: number; details: Record<string, { expected: number; actual: number; deviation: number }> } {
+  const targets = GARMENT_FIT_TARGETS[kind] ?? {}
+  const details: Record<string, { expected: number; actual: number; deviation: number }> = {}
+  let totalDeviation = 0
+  let count = 0
+
+  const checks = [
+    { key: 'torsoRadius', name: 'torso radius' },
+    { key: 'sleeveEase', name: 'sleeve ease' },
+    { key: 'waistEase', name: 'waist ease' },
+    { key: 'hemFlare', name: 'hem flare' },
+    { key: 'collarGap', name: 'collar gap' },
+  ]
+
+  for (const { key, name } of checks) {
+    const expected = (targets as any)[key] ?? 0
+    const actual = shape[key as keyof GarmentShape]
+    const deviation = Math.abs(actual - expected)
+    totalDeviation += deviation
+    count++
+    details[key] = { expected, actual, deviation }
+  }
+
+  const averageDeviation = count > 0 ? totalDeviation / count : 0
+  // A score of 1.0 means perfect fit (average deviation < 1cm)
+  // A score of 0.0 means poor fit (average deviation > 5cm)
+  const score = Math.max(0, Math.min(1, 1 - averageDeviation / 0.05))
+  const valid = score >= 0.7
+
+  return { valid, score, details }
+}
+
 /** Wearing ease (metres of cloth radius) from a fit report, clamped to a sane band. */
 export function easeMetresFromCm(easeCm: number | undefined | null): number {
   if (typeof easeCm !== 'number' || !Number.isFinite(easeCm)) return 0

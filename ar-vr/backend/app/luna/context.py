@@ -822,7 +822,7 @@ class LunaContextEngine:
                 "recent_events": [],
             }
             return _slice_available(value, ContextSource.GATEWAY_DB)
-        except Exception:
+        except Exception:  # noqa: BLE001 - context fetch must degrade, not break chat
             logger.exception("unexpected error in %s", "LunaContextEngine._fetch_memory")
             return _slice_available({"relevant_facts": [], "recent_events": [], "query": query}, ContextSource.GATEWAY_DB)
 

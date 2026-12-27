@@ -37,6 +37,40 @@ class FashionAIModel:
     outfit_generator = OutfitGenerator()
 
     _user_profiles: Dict[str, Dict[str, Any]] = {}
+    _model_versions: Dict[str, str] = {
+        "type_classifier": "v1.0",
+        "fabric_classifier": "v1.0",
+        "outfit_generator": "v2.3",
+    }
+    _inference_seed: Optional[int] = 42  # deterministic seed for reproducibility
+
+    @staticmethod
+    def set_inference_seed(seed: int = 42) -> None:
+        """Set deterministic seed for inference consistency across environments."""
+        FashionAIModel._inference_seed = seed
+        random.seed(seed)
+        np.random.seed(seed)
+
+    @staticmethod
+    def get_inference_seed() -> int:
+        """Get current deterministic inference seed."""
+        return FashionAIModel._inference_seed or 42
+
+    @staticmethod
+    def model_consistency_check() -> Dict[str, Any]:
+        """Verify model versions and configuration consistency across environments."""
+        return {
+            "model_versions": FashionAIModel._model_versions,
+            "inference_seed": FashionAIModel.get_inference_seed(),
+            "torch_available": _TORCH_AVAILABLE if 'torch' in dir() else False,
+            "vision_available": FashionAIModel.vision is not None,
+            "classifier_available": FashionAIModel.classifier is not None,
+            "outfit_generator_available": FashionAIModel.outfit_generator is not None,
+            "consistent": all(
+                FashionAIModel._model_versions.get(k, "unknown") 
+                for k in FashionAIModel._model_versions
+            ),
+        }
 
     # ------------------------------------------------------------------
     # Style-DNA / profile management

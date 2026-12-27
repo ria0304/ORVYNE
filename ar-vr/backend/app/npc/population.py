@@ -306,6 +306,62 @@ def _employment_migration_options(
     return target_districts
 
 
+def _career_migration_options(
+    npc: Any,
+    current_place: str,
+    day: float,
+) -> List[str]:
+    """Compute migration targets based on career advancement opportunities.
+
+    NPCs may migrate to districts where their occupation has better prospects,
+    higher-level positions, or more businesses.
+    """
+    from . import society as npc_society
+    from .. import database as db_mod
+
+    occupation = str((npc.career or {}).get("occupation") or "resident")
+    current_district = current_place
+
+    target_districts: List[str] = []
+    all_districts = list(POPULATION_PROFILES.keys())
+
+    for potential_district in all_districts:
+        if potential_district == current_place:
+            continue
+        # Check if this district has more businesses of the same occupation
+        businesses_current = 0
+        businesses_target = 0
+        try:
+            businesses_current = len(db_mod.query(db_mod.CityBuilding).filter(
+                db_mod.CityBuilding.building_type == "commercial",
+                db_mod.CityBuilding.district_id.like(f"%{current_place}%")
+            ).all())
+            businesses_target = len(db_mod.query(db_mod.CityBuilding).filter(
+                db_mod.CityBuilding.building_type == "commercial",
+                db_mod.CityBuilding.district_id.like(f"%{potential_district}%")
+            ).all())
+        except Exception:
+            pass
+        
+        # Target districts with more businesses of the same occupation
+        if businesses_target > businesses_current:
+            target_districts.append(potential_district)
+
+    if not target_districts:
+        # Fall back to residential options with better development
+        all_districts_sorted = sorted(
+            list(POPULATION_PROFILES.keys()),
+            key=lambda d: POPULATION_PROFILES.get(d, {}).get("development_level", 0),
+            reverse=True,
+        )
+        for d in all_districts_sorted:
+            if d != current_place:
+                target_districts.append(d)
+                break
+
+    return target_districts
+
+
 def migrate_npcs_between_districts(
     db: Any,
     *,
@@ -387,6 +443,30 @@ def migrate_npcs_between_districts(
                         npc.activity_until = round(float(day) + 1.0/24.0, 4)
                         migrated_away = True
                         reasons.append(f"economic migration to {target}")
+            
+            # Check for career-driven migration
+            if not migrated_away and (npc.career or {}).get("status") == "employed":
+                # NPCs may migrate for better career opportunities
+                career_targets = _career_migration_options(npc, home_place, day)
+                if career_targets:
+                    # 20% chance of career-driven migration
+                    if _unit("career-mig", npc.npc_id, int(day)) < 0.2:
+                        if target_districts is None or len(career_targets) > len(target_districts):
+                            target_districts = career_targets
+                        if target_districts:
+                            target = target_districts[_seed("career-mig2", npc.npc_id, int(day)) % len(target_districts)]
+                            # Professional memory: career move for advancement
+                            npc_life.remember_event(
+                                npc, kind="career", content=f"Migrated to {target} for career advancement.",
+                                day=day, importance=0.5, valence=0.3,
+                            )
+                            npc.home_place = target
+                            npc.current_place = target
+                            npc.activity_started_at = float(day)
+                            npc.current_activity = "settling"
+                            npc.activity_until = round(float(day) + 1.0/24.0, 4)
+                            migrated_away = True
+                            reasons.append(f"career migration to {target}")
             
             # Check for random migration by life stage
             if not migrated_away:

@@ -213,6 +213,13 @@ def work_shift(state: Any, hours: float, *, day: float) -> Dict[str, Any]:
     result: Dict[str, Any] = {"worked": True, "wages": wages, "performance": career["performance"]}
     if float(career["experience"]) >= int(career.get("level", 1)) * 3.0 and performance >= 0.65:
         result["promotion"] = promote(state, day=day)
+    
+    # Add a subtle personal event based on work type and personality
+    work_type = str(career.get("occupation", "resident"))
+    if _unit("work-mood", state.npc_id, int(day)) > 0.5:
+        emotion = "satisfaction" if performance > 0.6 else "tiredness"
+        npc_life.trigger_emotion(state, emotion, 0.15, reason=f"worked as {work_type}", now=day)
+    
     return result
 
 
@@ -415,9 +422,33 @@ def career_day(state: Any, day: float, *, hours: float = 6.0) -> Dict[str, Any]:
     if status != "employed":
         return {"worked": False, "status": status}
     identity = state.identity or {}
+    # Weekly day off check
     if int(day) % 7 == int(identity.get("weekly_day_off", 0)):
         return {"worked": False, "day_off": True}
-    return work_shift(state, hours, day=day)
+    
+    # Time-of-day awareness: morning people vs night owls
+    time_of_day = int(day) % 24
+    morning_person = identity.get("chronotype", "normal") == "morning"
+    is_morning = 5 <= time_of_day <= 10
+    is_evening = 17 <= time_of_day <= 22
+    
+    # Adjust work efficiency based on chronotype
+    efficiency_modifier = 1.0
+    if morning_person:
+        if is_morning:
+            efficiency_modifier = 1.1  # peak productivity
+        elif is_evening:
+            efficiency_modifier = 0.8  # decreased productivity
+    else:
+        if is_evening:
+            efficiency_modifier = 1.1  # peak productivity for night owls
+        elif is_morning:
+            efficiency_modifier = 0.8  # groggy in early morning
+    
+    # Apply efficiency modifier to hours worked
+    effective_hours = hours * efficiency_modifier
+    
+    return work_shift(state, effective_hours, day=day)
 
 
 # ── Daily settlement ───────────────────────────────────────────────────
@@ -475,6 +506,69 @@ def settle_day(state: Any, day: float) -> Dict[str, Any]:
     return {"settled": True, "day": day_index, "wages": wages, "expenses": expenses, "shortfall": shortfall}
 
 
+def _leisure_activity(state: Any, day: float) -> Dict[str, Any]:
+    """Add a random leisure activity based on life stage and personality."""
+    ensure_society(state)
+    personality = state.personality or {}
+    age = npc_society.age_years(state, day)
+    activities = []
+    
+    # Different activities based on life stage
+    if age < 18:  # Young NPCs
+        if _unit("teen-activity", state.npc_id, int(day)) > 0.5:
+            activities.append("social_media")
+        if _unit("school-interest", state.npc_id, int(day)) > 0.5:
+            activities.append("studying")
+    elif age < 60:  # Adult NPCs
+        if _unit("hobby", state.npc_id, int(day)) > 0.7:
+            hobby_type = _pick(("reading", "gaming", "fitness", "music", "cooking", "art"), _seed("hobby", state.npc_id, int(day)))
+            activities.append(hobby_type)
+        if _unit("social-event", state.npc_id, int(day)) > 0.6:
+            activities.append("social_visit")
+    else:  # Older NPCs
+        if _unit("reflection", state.npc_id, int(day)) > 0.6:
+            activities.append("reflection")
+        if _unit("storytelling", state.npc_id, int(day)) > 0.5:
+            activities.append("storytelling")
+    
+    # Execute a random selected activity
+    if activities:
+        activity = _pick(activities, _unit("leisure-pick", state.npc_id, int(day)))
+        if activity == "social_media":
+            npc_life.remember_event(
+                state, kind="social", content="Browsed social media feed.", day=day,
+                importance=0.2, valence=0.1,
+            )
+        elif activity == "studying":
+            npc_life.remember_event(
+                state, kind="social", content="Reviewed notes for upcoming exam.", day=day,
+                importance=0.3, valence=0.2,
+            )
+        elif activity == "hobby":
+            hobby_type = "reading"  # simplified - in full would use the actual hobby
+            npc_life.remember_event(
+                state, kind="social", content=f"Spent time on {hobby_type}.", day=day,
+                importance=0.3, valence=0.3,
+            )
+        elif activity == "social_visit":
+            npc_life.remember_event(
+                state, kind="social", content="Visited a friend.", day=day,
+                importance=0.4, valence=0.5,
+            )
+        elif activity == "reflection":
+            npc_life.remember_event(
+                state, kind="social", content="Spent time in quiet reflection.", day=day,
+                importance=0.3, valence=0.4,
+            )
+        elif activity == "storytelling":
+            npc_life.remember_event(
+                state, kind="social", content="Shared a story from the past.", day=day,
+                importance=0.5, valence=0.6,
+            )
+    
+    return {"leisure": activities}
+
+
 def society_day(state: Any, now: float) -> Dict[str, Any]:
     """One simulated day of society: career, money, study, family, home.
 
@@ -501,6 +595,8 @@ def society_day(state: Any, now: float) -> Dict[str, Any]:
     outcome["business"] = business_day(state, day)
     outcome["economy"] = npc_economy.economy_day(state, day)
     outcome["schedule"] = npc_work.apply_occupation_schedule(state, now=day)
+    # Add leisure activity
+    outcome["leisure"] = _leisure_activity(state, day)
     stage = life_stage(state, day)
     if stage.get("changed"):
         outcome["life_stage"] = stage

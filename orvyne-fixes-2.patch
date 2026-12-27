@@ -1,0 +1,3289 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 2355f3f..f0e5920 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -68,7 +68,12 @@ jobs:
+       - name: Security scan (bandit)
+         run: python -m bandit -q -r backend/app -ll
+       - name: Dependency audit (pip-audit)
+-        run: python -m pip_audit -r backend/requirements.txt --progress-spinner off
++        # Pillow 13.0.0 is the latest release and has one open advisory with
++        # no fixed version yet (CVE-2026-137940). Ignore exactly that one, as
++        # the dependency-audit job does; anything else still fails.
++        run: >-
++          python -m pip_audit -r backend/requirements.txt --progress-spinner off
++          --ignore-vuln CVE-2026-137940
+       - name: Check shared contract is current
+         run: |
+           python3 scripts/export_openapi.py
+diff --git a/ar-vr/backend/app/activities/__init__.py b/ar-vr/backend/app/activities/__init__.py
+deleted file mode 100644
+index 4dfd8b2..0000000
+--- a/ar-vr/backend/app/activities/__init__.py
++++ /dev/null
+@@ -1,559 +0,0 @@
+-"""Core gameplay activities for ORVYNE life-simulation.
+-
+-Provides 3 substantial activities with decisions, challenges and rewards:
+-1. Café order challenge - manage café orders, earn tips and reputation
+-2. Fashion styling challenge - style NPCs or friends using WYA/TryOn/VELARIS
+-3. Jewellery design challenge - design and craft jewellery using VELARIS system
+-"""
+-from __future__ import annotations
+-
+-from typing import Any, Dict, List, Optional
+-
+-from fastapi import APIRouter, Depends, HTTPException, Query
+-
+-from .. import database
+-from ..auth import get_current_user
+-from ..game.events import MINIGAME_KEYS, RANK_THRESHOLDS, _grant_coins, _grant_xp, season_for_day
+-from ..game.scoring import classify_colour
+-from ..npc import friendship as npc_friendship
+-from ..npc.friendship import FRIENDSHIP_LEVELS, level_for_points
+-from ..npc.life import load_or_create as npc_load_or_create
+-from ..world.player_progression import (
+-    ActivityKinds,
+-    record_achievement,
+-    record_social_activity,
+-    record_tryon_activity,
+-    record_velaris_activity,
+-    record_wya_activity,
+-)
+-
+-router = APIRouter(prefix="/activities", tags=["life-activities"])
+-
+-# Activity completion tracking (dedupe per user per day)
+-_COMPLETED_ACTIVITIES: Dict[str, set] = {}
+-
+-
+-def _is_completed(user_id: str, activity_key: str, day_index: int) -> bool:
+-    """Check if activity was already completed today (deduplication)."""
+-    key = f"{user_id}:{activity_key}:{day_index}"
+-    if key not in _COMPLETED_ACTIVITIES:
+-        _COMPLETED_ACTIVITIES[key] = set()
+-    return key in _COMPLETED_ACTIVITIES
+-
+-
+-def _mark_completed(user_id: str, activity_key: str, day_index: int) -> None:
+-    """Mark activity as completed for today."""
+-    key = f"{user_id}:{activity_key}:{day_index}"
+-    if key not in _COMPLETED_ACTIVITIES:
+-        _COMPLETED_ACTIVITIES[key] = set()
+-    _COMPLETED_ACTIVITIES[key].add(activity_key)
+-
+-
+-# ============================================================
+-# Activity 1: Café Order Challenge
+-# ============================================================
+-
+-CAFE_ORDER_TEMPLATES = [
+-    {
+-        "id": "coffee-basic",
+-        "npc": "mara",
+-        "prompt": "Mara needs a regular coffee order taken. Remember her favourite: {fav_label}.",
+-        "required_items": ["drink", "pastry"],
+-        "success_message": "Thanks! Mara smiles — that's her favourite {fav_label} combo.",
+-        "fail_message": "Mara nods politely. Perhaps next time?",
+-        "reputation_gain": 1,
+-        "xp_award": 10,
+-        "coins_award": 15,
+-        "minimum_score": 60,
+-    },
+-    {
+-        "id": "cake-special",
+-        "npc": "ines",
+-        "prompt": "Ines needs help with the seasonal cake display. Choose the right flavours and decoration.",
+-        "required_items": ["ingredients", "decoration"],
+-        "success_message": "Ines beams — your display is gorgeous! The Lane will love it.",
+-        "fail_message": "Ines looks thoughtful. Perhaps a different approach?",
+-        "reputation_gain": 2,
+-        "xp_award": 15,
+-        "coins_award": 25,
+-        "minimum_score": 65,
+-    },
+-    {
+-        "id": "tea-recommendation",
+-        "npc": "mara",
+-        "prompt": "It's a rainy day — recommend a tea and pastery combo to a customer.",
+-        "required_items": ["drink", "snack"],
+-        "success_message": "The customer loved your recommendation! Mara approves.",
+-        "fail_message": "The customer was noncommittal. Perhaps try another combo?",
+-        "reputation_gain": 1,
+-        "xp_award": 8,
+-        "coins_award": 12,
+-        "minimum_score": 55,
+-    },
+-]
+-
+-
+-def _calculate_cafe_score(items: List[Dict[str, Any]], npc_id: str) -> int:
+-    """Calculate a score for a café order based on items matching NPC preferences."""
+-    from ..game.scoring import score_outfit
+-    from ..npc.friendship import PERSONAS
+-    
+-    persona = PERSONAS.get(npc_id, {})
+-    fav_tags = set(persona.get("fav_tags", []))
+-    
+-    if not items:
+-        return 0
+-    
+-    # Score based on favourite tag matching
+-    colour_scores = []
+-    for item in items:
+-        if isinstance(item, dict) and item.get("color"):
+-            colour_match = classify_colour(item["color"]) & fav_tags
+-            colour_scores.append(colour_match)
+-    
+-    # Base score from item count + colour matching
+-    base_score = min(100, len(items) * 25 + sum(colour_scores) * 10)
+-    return base_score
+-
+-
+-@router.post("/cafe/order", summary="Café order challenge")
+-def cafe_order_challenge(
+-    npc_id: str = Query(..., description="NPC who placed the order"),
+-    items: List[Dict[str, Any]] = Query(..., description="Items being ordered"),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    """Café order challenge — serve NPCs their preferred orders.
+-    
+-    Players choose items to fulfill NPC café orders. Success depends on
+-    matching the NPC's favourite colours and meeting their standards.
+-    """
+-    from .. import game as game_module
+-    from ..game import clock as game_clock
+-    
+-    # Validate NPC exists
+-    if npc_id not in npc_friendship.PERSONAS:
+-        raise HTTPException(status_code=404, detail="NPC not found")
+-    
+-    # Check daily completion limit
+-    from .. import clock as main_clock
+-    day_index = game_clock.resolve_day(db=None, user_id=auth_user_id, day_index=0)
+-    
+-    activity_key = f"cafe_order_{npc_id}"
+-    if _is_completed(auth_user_id, activity_key, day_index):
+-        # Load the NPC's template
+-        template = next((t for t in CAFE_ORDER_TEMPLATES if t["npc"] == npc_id), None)
+-        if not template:
+-            raise HTTPException(status_code=404, detail="No café template for this NPC")
+-        
+-        # Calculate score based on items
+-        score = _calculate_cafe_score(items, npc_id)
+-        
+-        # Determine success
+-        success = score >= template["minimum_score"]
+-        
+-        # Grant rewards
+-        xp_awarded = _grant_xp(
+-            database.get_db_session(), auth_user_id,
+-            template["xp_award"] if success else 0,
+-            f"activity:cafe-order:{npc_id}:day{day_index}"
+-        )
+-        coins = _grant_coins(
+-            database.get_db_session(), auth_user_id,
+-            template["coins_award"] if success else 0,
+-            f"activity:cafe-order:{npc_id}:day{day_index}"
+-        )
+-        
+-        # Record activity
+-        from ..world.player_progression import record_social_activity
+-        record_social_activity(
+-            database.get_db_session(), auth_user_id, day_index,
+-            f"cafe order with {npc_id}", npc_id=npc_id, relationship_gain=template["reputation_gain"]
+-        )
+-        
+-        # Mark completed
+-        _mark_completed(auth_user_id, activity_key, day_index)
+-        
+-        # Update NPC friendship
+-        db = database.get_db_session()
+-        try:
+-            from ..npc.friendship import process_talk
+-            # Simulate a talk about the cafe order
+-            body = {
+-                "hour": 14,
+-                "weather": "clear",
+-                "activity": "cafe_order",
+-                "items": items,
+-                "day_index": day_index,
+-                "npc_id": npc_id,
+-                "location_label": "Lane café",
+-            }
+-            # Process gives relationship points
+-            result = process_talk(db, auth_user_id, npc_id, body)
+-        finally:
+-            db.close()
+-        
+-        return {
+-            "success": True,
+-            "activity": "cafe_order",
+-            "template_id": template["id"],
+-            "npc_id": npc_id,
+-            "npc_name": npc_friendship.PERSONAS[npc_id]["name"],
+-            "prompt": template["prompt"].format(fav_label=npc_friendship.PERSONAS[npc_id].get("fav_label", "")),
+-            "score": _calculate_cafe_score(items, npc_id),
+-            "maximum_score": template["minimum_score"],
+-            "success": success,
+-            "message": template["success_message"] if success else template["fail_message"],
+-            "rewards": {
+-                "xp": template["xp_award"] if success else 0,
+-                "coins": template["coins_award"] if success else 0,
+-            },
+-            "reputation_gain": template["reputation_gain"] if success else 0,
+-        }
+-    
+-    raise HTTPException(status_code=409, detail="This activity has already been completed today")
+-
+-
+-# ============================================================
+-# Activity 2: Fashion Styling Challenge
+-# ============================================================
+-
+-STYLING_TEMPLATES = [
+-    {
+-        "id": "style-ines",
+-        "npc": "ines",
+-        "prompt": "Ines needs an outfit for tonight's event. Style her using WYA items — aim for {fav_label}.",
+-        "required_systems": ["wya", "tryon"],
+-        "success_message": "Ines looks magnificent! You have great styling intuition.",
+-        "fail_message": "Ines is hesitant. Perhaps try a different combination?",
+-        "reputation_gain": 2,
+-        "xp_award": 20,
+-        "coins_award": 30,
+-        "minimum_score": 70,
+-    },
+-    {
+-        "id": "style-theo",
+-        "npc": "theo",
+-        "prompt": "Theo needs outdoor gear for his gardening round. Blend practicality with style.",
+-        "required_systems": ["wya", "tryon", "velaris"],
+-        "success_message": "Theo loves it — you really understand the Lane lifestyle!",
+-        "fail_message": "Theo scratches his head. Perhaps more practical?",
+-        "reputation_gain": 1,
+-        "xp_award": 15,
+-        "coins_award": 20,
+-        "minimum_score": 65,
+-    },
+-    {
+-        "id": "style-bea",
+-        "npc": "bea",
+-        "prompt": "Bea needs a jewellery piece to complement her new clothing line. Show your best design.",
+-        "required_systems": ["velaris", "tryon"],
+-        "success_message": "Bea is inspired! Your design could be a Lane signature.",
+-        "fail_message": "Bea nods politely. Perhaps another approach?",
+-        "reputation_gain": 2,
+-        "xp_award": 18,
+-        "coins_award": 28,
+-        "minimum_score": 68,
+-    },
+-]
+-
+-
+-@router.post("/styling/challenge", summary="Fashion styling challenge")
+-def fashion_styling_challenge(
+-    npc_id: str = Query(..., description="NPC who needs styling"),
+-    items: List[Dict[str, Any]] = Query(..., description="WYA/TryOn/VELARIS items to style with"),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    """Fashion styling challenge — style NPCs using the integrated fashion systems.
+-    
+-    Players select items from their WARDROBE (WYA), try them on (TryOn), and
+-    consider VELARIS jewellery pieces to create complete looks for NPCs.
+-    Success depends on matching the NPC's preferences and creating harmonious looks.
+-    """
+-    from .. import game as game_module
+-    from ..game import clock as game_clock
+-    
+-    # Validate NPC exists
+-    if npc_id not in npc_friendship.PERSONAS:
+-        raise HTTPException(status_code=404, detail="NPC not found")
+-    
+-    # Check daily completion limit
+-    from .. import clock as main_clock
+-    day_index = game_clock.resolve_day(db=None, user_id=auth_user_id, day_index=0)
+-    
+-    activity_key = f"styling_{npc_id}"
+-    if _is_completed(auth_user_id, activity_key, day_index):
+-        # Load the NPC's template
+-        template = next((t for t in STYLING_TEMPLATES if t["npc"] == npc_id), None)
+-        if not template:
+-            raise HTTPException(status_code=404, detail="No styling template for this NPC")
+-        
+-        # Calculate score based on item matching
+-        from ..game.events import score_outfit
+-        from ..npc.friendship import PERSONAS
+-        
+-        persona = PERSONAS.get(npc_id, {})
+-        fav_tags = set(persona.get("fav_tags", []))
+-        fav_label = persona.get("fav_label", "")
+-        
+-        if not items:
+-            score = 0
+-        else:
+-            # Use the existing score_outfit function
+-            try:
+-                outfit_result = score_outfit(items, template["prompt"], theme_tags=fav_tags)
+-                score = int(outfit_result.get("total", 0))
+-            except Exception:
+-                # Fallback simple scoring
+-                colour_matches = sum(
+-                    1 for item in items if isinstance(item, dict) and item.get("color")
+-                    if classify_colour(item["color"]) & fav_tags
+-                )
+-                score = colour_matches * 15 + len(items) * 5
+-        
+-        # Determine success
+-        success = score >= template["minimum_score"]
+-        
+-        # Grant rewards
+-        xp_awarded = _grant_xp(
+-            database.get_db_session(), auth_user_id,
+-            template["xp_award"] if success else 0,
+-            f"activity:styling:{npc_id}:day{day_index}"
+-        )
+-        coins = _grant_coins(
+-            database.get_db_session(), auth_user_id,
+-            template["coins_award"] if success else 0,
+-            f"activity:styling:{npc_id}:day{day_index}"
+-        )
+-        
+-        # Record activity
+-        from ..world.player_progression import record_tryon_activity, record_velaris_activity, record_wya_activity
+-        
+-        # Track which systems were used
+-        systems_used = []
+-        if any("wya" in str(i).lower() or i.get("kind") == "wya_outfit" for i in items):
+-            record_wya_activity(db=None, user_id=auth_user_id, day=day_index, activity="styling_challenge", item_count=len(items))
+-            systems_used.append("wya")
+-        if any("tryon" in str(i).lower() or i.get("kind") == "tryon_fashion" for i in items):
+-            record_tryon_activity(db=None, user_id=auth_user_id, day=day_index, activity="styling_challenge", item_type="outfit", skill="styling")
+-            systems_used.append("tryon")
+-        if any("velaris" in str(i).lower() or i.get("kind") == "velaris_design" for i in items):
+-            record_velaris_activity(db=None, user_id=auth_user_id, day=day_index, activity="styling_challenge", gem_count=0, skill="jewellery")
+-            systems_used.append("velaris")
+-        
+-        # Record social activity
+-        record_social_activity(
+-            database.get_db_session(), auth_user_id, day_index,
+-            f"styling challenge with {npc_id}", npc_id=npc_id, relationship_gain=template["reputation_gain"]
+-        )
+-        
+-        # Mark completed
+-        _mark_completed(auth_user_id, activity_key, day_index)
+-        
+-        # Update NPC friendship
+-        db = database.get_db_session()
+-        try:
+-            from ..npc.friendship import process_talk
+-            body = {
+-                "hour": 18,
+-                "weather": "clear",
+-                "activity": "styling_challenge",
+-                "items": items,
+-                "day_index": day_index,
+-                "npc_id": npc_id,
+-                "location_label": f"{npc_friendship.PERSONAS[npc_id]['name']}'s fitting",
+-            }
+-            result = process_talk(db, auth_user_id, npc_id, body)
+-        finally:
+-            db.close()
+-        
+-        return {
+-            "success": True,
+-            "activity": "styling_challenge",
+-            "template_id": template["id"],
+-            "npc_id": npc_id,
+-            "npc_name": npc_friendship.PERSONAS[npc_id]["name"],
+-            "prompt": template["prompt"].format(fav_label=fav_label),
+-            "score": score,
+-            "maximum_score": 100,  # score_outfit returns total out of 100
+-            "success": success,
+-            "message": template["success_message"] if success else template["fail_message"],
+-            "rewards": {
+-                "xp": template["xp_award"] if success else 0,
+-                "coins": template["coins_award"] if success else 0,
+-            },
+-            "reputation_gain": template["reputation_gain"] if success else 0,
+-            "systems_used": systems_used,
+-        }
+-    
+-    raise HTTPException(status_code=409, detail="This activity has already been completed today")
+-
+-
+-# ============================================================
+-# Activity 3: Jewellery Design Challenge
+-# ============================================================
+-
+-JEWELLERY_TEMPLATES = [
+-    {
+-        "id": "design-basic",
+-        "npc": "bea",
+-        "prompt": "Bea is launching a new clasp design. Submit your best sketch using VELARIS gems.",
+-        "required_items": ["gem", "clasp-design"],
+-        "success_message": "Bea is inspired! This could become a Lane signature design.",
+-        "fail_message": "Bea looks it over carefully. Perhaps refine the design?",
+-        "reputation_gain": 2,
+-        "xp_award": 25,
+-        "coins_award": 40,
+-        "minimum_score": 65,
+-    },
+-    {
+-        "id": "design-seasonal",
+-        "npc": "suki",
+-        "prompt": "Suki needs a seasonal jewellery piece for the upcoming festival. Use appropriate colours.",
+-        "required_items": ["gem", "design-sketch"],
+-        "success_message": "Suki loves it! Perfect for the festival season.",
+-        "fail_message": "Suki considers it. Perhaps different seasonal colours?",
+-        "reputation_gain": 1,
+-        "xp_award": 18,
+-        "coins_award": 25,
+-        "minimum_score": 60,
+-    },
+-    {
+-        "id": "design-gift",
+-        "npc": "omar",
+-        "prompt": "Omar wants a special gift piece for his market stall's anniversary. Show your craftsmanship.",
+-        "required_items": ["gem", "gift-design"],
+-        "success_message": "Omar is delighted! This will bring good market fortune.",
+-        "fail_message": "Omar nods. Perhaps more thoughtful design?",
+-        "reputation_gain": 2,
+-        "xp_award": 22,
+-        "coins_award": 35,
+-        "minimum_score": 70,
+-    },
+-]
+-
+-
+-@router.post("/jewellery/design", summary="Jewellery design challenge")
+-def jewellery_design_challenge(
+-    npc_id: str = Query(..., description="NPC requesting the design"),
+-    items: List[Dict[str, Any]] = Query(..., description="VELARIS gem and design items"),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    """Jewellery design challenge — design and craft jewellery using the VELARIS system.
+-    
+-    Players select gemstones and design elements to create jewellery pieces for NPCs.
+-    Success depends on colour matching, design harmony, and the NPC's preferences.
+-    """
+-    from .. import game as game_module
+-    from ..game import clock as game_clock
+-    
+-    # Validate NPC exists
+-    if npc_id not in npc_friendship.PERSONAS:
+-        raise HTTPException(status_code=404, detail="NPC not found")
+-    
+-    # Check daily completion limit
+-    from .. import clock as main_clock
+-    day_index = game_clock.resolve_day(db=None, user_id=auth_user_id, day_index=0)
+-    
+-    activity_key = f"jewellery_{npc_id}"
+-    if _is_completed(auth_user_id, activity_key, day_index):
+-        # Load the NPC's template
+-        template = next((t for t in JEWELLERY_TEMPLATES if t["npc"] == npc_id), None)
+-        if not template:
+-            raise HTTPException(status_code=404, detail="No jewellery template for this NPC")
+-        
+-        # Calculate score based on gem and design matching
+-        from ..game.events import score_outfit
+-        from ..npc.friendship import PERSONAS
+-        
+-        persona = PERSONAS.get(npc_id, {})
+-        fav_tags = set(persona.get("fav_tags", []))
+-        
+-        if not items:
+-            score = 0
+-        else:
+-            # Use score_outfit with the NPC's prompt and favourite tags
+-            try:
+-                prompt = template["prompt"]
+-                outfit_result = score_outfit(items, prompt, theme_tags=fav_tags)
+-                score = int(outfit_result.get("total", 0))
+-            except Exception:
+-                # Fallback: count fav tag matches
+-                colour_matches = sum(
+-                    1 for item in items if isinstance(item, dict) and item.get("color")
+-                    if classify_colour(item["color"]) & fav_tags
+-                )
+-                design_score = sum(
+-                    1 for item in items if isinstance(item, dict) and item.get("kind") == "design"
+-                )
+-                score = colour_matches * 20 + design_score * 10 + len(items) * 5
+-        
+-        # Determine success
+-        success = score >= template["minimum_score"]
+-        
+-        # Grant rewards
+-        xp_awarded = _grant_xp(
+-            database.get_db_session(), auth_user_id,
+-            template["xp_award"] if success else 0,
+-            f"activity:jewellery:{npc_id}:day{day_index}"
+-        )
+-        coins = _grant_coins(
+-            database.get_db_session(), auth_user_id,
+-            template["coins_award"] if success else 0,
+-            f"activity:jewellery:{npc_id}:day{day_index}"
+-        )
+-        
+-        # Record activity
+-        from ..world.player_progression import record_velaris_activity
+-        record_velaris_activity(
+-            database.get_db_session(), auth_user_id, day_index,
+-            "jewellery design challenge", gem_count=len([i for i in items if isinstance(i, dict) and i.get("kind") == "gem"]),
+-            skill="jewellery"
+-        )
+-        
+-        # Record social activity
+-        from ..world.player_progression import record_social_activity
+-        record_social_activity(
+-            database.get_db_session(), auth_user_id, day_index,
+-            f"jewellery design with {npc_id}", npc_id=npc_id, relationship_gain=template["reputation_gain"]
+-        )
+-        
+-        # Mark completed
+-        _mark_completed(auth_user_id, activity_key, day_index)
+-        
+-        # Update NPC friendship
+-        db = database.get_db_session()
+-        try:
+-            from ..npc.friendship import process_talk
+-            body = {
+-                "hour": 16,
+-                "weather": "clear",
+-                "activity": "jewellery_design",
+-                "items": items,
+-                "day_index": day_index,
+-                "npc_id": npc_id,
+-                "location_label": "Jewellery District",
+-            }
+-            result = process_talk(db, auth_user_id, npc_id, body)
+-        finally:
+-            db.close()
+-        
+-        return {
+-            "success": True,
+-            "activity": "jewellery_design",
+-            "template_id": template["id"],
+-            "npc_id": npc_id,
+-            "npc_name": npc_friendship.PERSONAS[npc_id]["name"],
+-            "prompt": template["prompt"],
+-            "score": score,
+-            "maximum_score": 100,
+-            "success": success,
+-            "message": template["success_message"] if success else template["fail_message"],
+-            "rewards": {
+-                "xp": template["xp_award"] if success else 0,
+-                "coins": template["coins_award"] if success else 0,
+-            },
+-            "reputation_gain": template["reputation_gain"] if success else 0,
+-        }
+-    
+-    raise HTTPException(status_code=409, detail="This activity has already been completed today")
+-
+diff --git a/ar-vr/backend/app/audio/__init__.py b/ar-vr/backend/app/audio/__init__.py
+index 0669e0e..3d8eb73 100644
+--- a/ar-vr/backend/app/audio/__init__.py
++++ b/ar-vr/backend/app/audio/__init__.py
+@@ -5,8 +5,7 @@ Sounds enhance immersion and make the world feel more alive.
+ """
+ from __future__ import annotations
+ 
+-from datetime import datetime, timezone
+-from typing import Any, Dict, List, Optional
++from typing import Any, Dict, List
+ 
+ # Ambient sounds by location and time of day
+ LOCATION_SOUNDS: Dict[str, Dict[str, List[str]]] = {
+diff --git a/ar-vr/backend/app/capabilities.py b/ar-vr/backend/app/capabilities.py
+index 3b5268d..7c81459 100644
+--- a/ar-vr/backend/app/capabilities.py
++++ b/ar-vr/backend/app/capabilities.py
+@@ -63,7 +63,7 @@ def _probe_health(base_url: str, service_name: str) -> tuple[bool, str]:
+         return False, "timeout"
+     except httpx.ConnectError:
+         return False, "connection refused"
+-    except Exception as exc:
++    except Exception as exc:  # noqa: BLE001 - a health check reports any failure
+                 logger.warning(f"Health check error: {exc}")
+                 return False, f"error: {type(exc).__name__}"
+ 
+diff --git a/ar-vr/backend/app/database.py b/ar-vr/backend/app/database.py
+index c15d284..15779de 100644
+--- a/ar-vr/backend/app/database.py
++++ b/ar-vr/backend/app/database.py
+@@ -711,7 +711,7 @@ from .models.journey import *  # noqa: F403
+ from .models.living_world import *  # noqa: F403
+ from .models.luna_state import *  # noqa: F403
+ from .models.multiplayer import *  # noqa: F403
+-from .models.npc_communities import *  # noqa: F403
++from .models.npc_communities import *  # noqa: F403  # type: ignore[assignment]
+ from .models.npc_depth import *  # noqa: F403
+ from .models.npc_families import *  # noqa: F403
+ from .models.npc_life import *  # noqa: F403
+diff --git a/ar-vr/backend/app/game/scoring.py b/ar-vr/backend/app/game/scoring.py
+index ba0c412..32d389a 100644
+--- a/ar-vr/backend/app/game/scoring.py
++++ b/ar-vr/backend/app/game/scoring.py
+@@ -169,7 +169,7 @@ def score_outfit(
+     """
+     rows = [item for item in items if isinstance(item, dict)]
+     categories = [category_of(item) for item in rows]
+-    colours = [item.get("color") for item in rows if colour_key(item.get("color"))]
++    colours = [str(item["color"]) for item in rows if colour_key(item.get("color"))]
+ 
+     tags = list(theme_tags) if theme_tags else tags_from_theme(theme)
+     if colours:
+diff --git a/ar-vr/backend/app/home/build.py b/ar-vr/backend/app/home/build.py
+index cf00c4b..4f741f9 100644
+--- a/ar-vr/backend/app/home/build.py
++++ b/ar-vr/backend/app/home/build.py
+@@ -1590,7 +1590,7 @@ def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dic
+     try:
+         outfit_result = score_outfit(outfit_items, "tryon_selection", theme_tags=fav_tags)
+         score = int(outfit_result.get("total", 0))
+-    except Exception:
++    except Exception:  # noqa: BLE001 - scoring must not block the try-on
+         score = 50  # default middle score
+     
+     return {
+@@ -1602,7 +1602,7 @@ def use_dressing_mirror(user_id: str, outfit_items: List[Dict[str, Any]]) -> Dic
+         "items_tried": len(outfit_items) if outfit_items else 0,
+     }
+ 
+-def use_living_room(user_id: str, npcs_present: List[str] = None) -> Dict[str, Any]:
++def use_living_room(user_id: str, npcs_present: List[str] | None = None) -> Dict[str, Any]:
+     """Use the living room to socialize with NPCs or invited friends.
+     
+     Provides social interaction opportunities with mood bonuses.
+diff --git a/ar-vr/backend/app/luna/context.py b/ar-vr/backend/app/luna/context.py
+index 682178f..af67e00 100644
+--- a/ar-vr/backend/app/luna/context.py
++++ b/ar-vr/backend/app/luna/context.py
+@@ -345,7 +345,7 @@ class LunaContextEngine:
+                 "civilization": world_civilization.civilization_overview(db),
+                 "society": world_society.society_layer_overview(db),
+             }
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001 - overview is optional context
+             logger.warning(f"Failed to get simulation overview: {e}")
+             world_simulation = {}
+ 
+diff --git a/ar-vr/backend/app/main.py b/ar-vr/backend/app/main.py
+index a449104..67b228d 100644
+--- a/ar-vr/backend/app/main.py
++++ b/ar-vr/backend/app/main.py
+@@ -9,6 +9,7 @@ layer coordinates API communication without merging databases or business logic.
+ 
+ from __future__ import annotations
+ 
++import asyncio
+ import logging
+ import math
+ import threading
+@@ -59,6 +60,7 @@ from .style import features as style_router
+ from .world import history as world_history
+ from .world import objects as world_objects
+ from .world import sessions as world_sessions
++from .world.framework import relay as world_relay
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -205,6 +207,7 @@ async def lifespan(_: FastAPI):
+         bridge = None
+     app.state.presence_bridge = bridge
+     app.state.presence_store = store
++    detach_world_relay = world_relay.attach_world_relay(hub, asyncio.get_running_loop())
+ 
+     # Durable job worker: register real handlers and start processing.
+     from app import job_worker as jw
+@@ -246,6 +249,7 @@ async def lifespan(_: FastAPI):
+ 
+     yield
+     # Shutdown
++    detach_world_relay()
+     tick_loop = getattr(app.state, "tick_loop", None)
+     if tick_loop is not None:
+         tick_loop.stop()
+diff --git a/ar-vr/backend/app/multiplayer/__init__.py b/ar-vr/backend/app/multiplayer/__init__.py
+deleted file mode 100644
+index 045a467..0000000
+--- a/ar-vr/backend/app/multiplayer/__init__.py
++++ /dev/null
+@@ -1,757 +0,0 @@
+-"""Multiplayer and social activities for ORVYNE life-simulation.
+-
+-Provides functions for multiplayer activities:
+-1. Home visits and social calls
+-2. Shared cooking and dining experiences
+-3. Group shopping and fashion exploration
+-4. Party organization and attendance
+-5. Fashion competitions
+-6. Group photography
+-7. Neighborhood communities
+-8. Gift exchanges
+-9. Joint adventures
+-10. Collaborative home design
+-"""
+-from __future__ import annotations
+-
+-from datetime import datetime, timezone
+-from typing import Any, Dict, List, Optional
+-
+-from .. import database
+-from ..auth import get_current_user
+-from ..home.build import apply_room_function
+-from ..npc import friendship as npc_friendship
+-from ..world.destinations import DESTINATIONS, is_district, list_destinations
+-from ..world.player_progression import (
+-    record_achievement,
+-    record_social_activity,
+-    record_tryon_activity,
+-    record_velaris_activity,
+-    record_wya_activity,
+-)
+-
+-# ============================================================
+-# Session tracking for multiplayer activities
+-# ============================================================
+-
+-ACTIVE_SESSIONS: Dict[str, Dict[str, Any]] = {}
+-
+-
+-# ============================================================
+-# Home Visit System
+-# ============================================================
+-
+-def _create_visit_session(
+-    session_id: str,
+-    host_user_id: str,
+-    visitor_user_id: str,
+-    status: str = "pending",
+-    role: str = "visitor",
+-) -> Dict[str, Any]:
+-    """Create a new home visit session."""
+-    session = {
+-        "session_id": session_id,
+-        "host_user_id": host_user_id,
+-        "visitor_user_id": visitor_user_id,
+-        "status": status,
+-        "role": role,
+-        "created_at": datetime.now(timezone.utc).isoformat(),
+-        "visited_at": None,
+-        "ended_at": None,
+-    }
+-    ACTIVE_SESSIONS[session_id] = session
+-    return session
+-
+-
+-def _get_visit_session(session_id: str) -> Dict[str, Any] | None:
+-    """Get a visit session by ID."""
+-    return ACTIVE_SESSIONS.get(session_id)
+-
+-
+-def _update_visit_session(
+-    session_id: str,
+-    status: str = None,
+-    visited_at: str = None,
+-    ended_at: str = None,
+-) -> Dict[str, Any] | None:
+-    """Update a visit session's status."""
+-    session = _get_visit_session(session_id)
+-    if session:
+-        if status:
+-            session["status"] = status
+-        if visited_at:
+-            session["visited_at"] = visited_at
+-        if ended_at:
+-            session["ended_at"] = ended_at
+-    return session
+-
+-
+-def multiplayer_visit_request(
+-    host_user_id: str,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Request to visit another player's home."""
+-    # Check if already have active visit
+-    for session_id, session in ACTIVE_SESSIONS.items():
+-        if (session["host_user_id"] == host_user_id and 
+-            session["visitor_user_id"] == auth_user_id and
+-            session["status"] == "active"):
+-            return {
+-                "success": True,
+-                "already_visiting": True,
+-                "session_id": session_id,
+-                "message": "You are already visiting this home.",
+-            }
+-    
+-    # Check if host has a home (simplified check)
+-    # In full implementation, check database
+-    has_home = True  # Placeholder
+-    
+-    if not has_home:
+-        return {
+-            "success": False,
+-            "error": "Host does not have a home assignment.",
+-        }
+-    
+-    # Check if visitor is blocked (simplified)
+-    is_blocked = False  # Placeholder
+-    
+-    if is_blocked:
+-        return {
+-            "success": False,
+-            "error": "You are blocked from visiting this home.",
+-        }
+-    
+-    # Create visit session
+-    session_id = f"visit_{host_user_id}_{auth_user_id}_{datetime.now(timezone.utc).timestamp()}"
+-    session = _create_visit_session(session_id, host_user_id, auth_user_id, status="pending")
+-    
+-    # Record the social activity
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            "sent home visit request", 
+-            npc_id=host_user_id, 
+-            relationship_gain=1
+-        )
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "session_id": session_id,
+-        "status": "pending",
+-        "message": "Visit request sent to host. Awaiting acceptance.",
+-    }
+-
+-
+-def multiplayer_visit_accept(
+-    session_id: str,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Accept a home visit request."""
+-    session = _get_visit_session(session_id)
+-    if not session:
+-        return {
+-            "success": False,
+-            "error": "Visit session not found.",
+-        }
+-    
+-    # Check if visitor or host
+-    if session["visitor_user_id"] != auth_user_id and session["host_user_id"] != auth_user_id:
+-        return {
+-            "success": False,
+-            "error": "Not a participant in this visit.",
+-        }
+-    
+-    # Update session status
+-    _update_visit_session(session_id, status="active", visited_at=datetime.now(timezone.utc).isoformat())
+-    
+-    # Record social activity
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            "accepted home visit", 
+-            npc_id=session["host_user_id"], 
+-            relationship_gain=2
+-        )
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "session_id": session_id,
+-        "status": "active",
+-        "message": "Visit accepted! You can now explore the host's home.",
+-    }
+-
+-
+-def multiplayer_visit_end(
+-    session_id: str,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """End a home visit."""
+-    session = _get_visit_session(session_id)
+-    if not session:
+-        return {
+-            "success": False,
+-            "error": "Visit session not found.",
+-        }
+-    
+-    # Check if participant
+-    if session["visitor_user_id"] != auth_user_id and session["host_user_id"] != auth_user_id:
+-        return {
+-            "success": False,
+-            "error": "Not a participant in this visit.",
+-        }
+-    
+-    # Update session status
+-    _update_visit_session(session_id, status="ended", ended_at=datetime.now(timezone.utc).isoformat())
+-    
+-    # Record social activity
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            "ended home visit", 
+-            npc_id=session["host_user_id"], 
+-            relationship_gain=1
+-        )
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "session_id": session_id,
+-        "status": "ended",
+-        "message": "Home visit ended.",
+-    }
+-
+-
+-def list_visit_sessions(
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """List your visit sessions."""
+-    sessions = []
+-    for session_id, session in ACTIVE_SESSIONS.items():
+-        if session["host_user_id"] == auth_user_id or session["visitor_user_id"] == auth_user_id:
+-            sessions.append({
+-                "session_id": session_id,
+-                "host_user_id": session["host_user_id"],
+-                "visitor_user_id": session["visitor_user_id"],
+-                "status": session["status"],
+-                "role": session["role"],
+-                "created_at": session.get("created_at"),
+-                "visited_at": session.get("visited_at"),
+-                "ended_at": session.get("ended_at"),
+-            })
+-    
+-    return {
+-        "success": True,
+-        "sessions": sessions,
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Shared Cooking
+-# ============================================================
+-
+-def collaborative_cooking(
+-    host_user_id: str,
+-    dishes: List[str],
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Collaborative cooking session with another player."""
+-    from ..world.player_progression import record_social_activity
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            f"collaborative cooking with {host_user_id}", 
+-            npc_id=host_user_id, 
+-            relationship_gain=2
+-        )
+-        
+-        xp_awarded = 10
+-        coins = 15
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "collaborative_cooking",
+-        "dishes": dishes,
+-        "host_user_id": host_user_id,
+-        "participant": auth_user_id,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "message": f"You and {host_user_id} cooked {', '.join(dishes)} together!",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Shared Shopping
+-# ============================================================
+-
+-def shared_shopping(
+-    host_user_id: str,
+-    districts: List[str],
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Shared shopping expedition with another player."""
+-    from ..world.player_progression import record_social_activity
+-    
+-    # Validate districts
+-    valid_districts = []
+-    for district_id in districts:
+-        if is_district(district_id):
+-            valid_districts.append(district_id)
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            f"shared shopping in {', '.join(valid_districts)}", 
+-            npc_id=host_user_id, 
+-            relationship_gain=1
+-        )
+-        
+-        xp_awarded = 8
+-        coins = 12
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "shared_shopping",
+-        "districts": valid_districts,
+-        "host_user_id": host_user_id,
+-        "participant": auth_user_id,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "message": f"You and {host_user_id} explored {', '.join(valid_districts)} together!",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Fashion Competition
+-# ============================================================
+-
+-def fashion_competition(
+-    challenge_type: str,
+-    judge_npc: str,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Fashion competition between players."""
+-    
+-    # Find template
+-    template = next((t for t in STYLING_TEMPLATES if t["npc"] == judge_npc), None)
+-    if not template:
+-        template = STYLING_TEMPLATES[0] if STYLING_TEMPLATES else None
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_wya_activity(
+-            db, auth_user_id, day_index,
+-            f"fashion competition: {challenge_type}", 
+-            item_count=1, skill="styling"
+-        )
+-        
+-        xp_awarded = 20
+-        coins = 30
+-        
+-        if template:
+-            record_achievement(
+-                db, auth_user_id, day_index,
+-                "fashion_compete",
+-                f"Fashion Competition: {challenge_type}",
+-                reputation_delta=1,
+-                influence_delta=0.5,
+-                skill="fashion"
+-            )
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "fashion_competition",
+-        "challenge_type": challenge_type,
+-        "judge_npc": judge_npc,
+-        "participant": auth_user_id,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "message": f"Fashion competition: {challenge_type} submitted for judging!",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Group Photography
+-# ============================================================
+-
+-def group_photography(
+-    auth_user_id: str,
+-    location: str = "town-square",
+-    npcs_included: List[str] = None,
+-) -> Dict[str, Any]:
+-    """Group photography session."""
+-    from ..npc.friendship import PERSONAS
+-    from ..world.player_progression import record_social_activity
+-    
+-    if npcs_included is None:
+-        npcs_included = []
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        
+-        npc_list = ", ".join(npcs_included) if npcs_included else "none"
+-        
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            f"group photography at {location} with [{npc_list}]", 
+-            npc_id=", ".join(npcs_included) if npcs_included else "none", 
+-            relationship_gain=1
+-        )
+-        
+-        xp_awarded = 12
+-        coins = 18
+-    finally:
+-        db.close()
+-    
+-    # Get location info
+-    location_info = None
+-    for dest_id, dest in DESTINATIONS.items():
+-        if dest_id == location:
+-            location_info = dest
+-            break
+-    
+-    return {
+-        "success": True,
+-        "activity": "group_photography",
+-        "location": location,
+-        "npcs_included": npcs_included,
+-        "participant": auth_user_id,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "location_info": location_info,
+-        "message": f"Group photography session at {location}!)",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Neighborhood Community
+-# ============================================================
+-
+-def create_neighborhood_community(
+-    name: str,
+-    description: str,
+-    founding_members: List[str],
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Create a neighborhood community."""
+-    
+-    community_id = f"community_{name.lower().replace(' ', '_')}_{auth_user_id}"
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_achievement(
+-            db, auth_user_id, day_index,
+-            "community_created",
+-            f"Neighborhood Community: {name}",
+-            reputation_delta=2,
+-            influence_delta=1,
+-            skill="social"
+-        )
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "community_create",
+-        "community_id": community_id,
+-        "name": name,
+-        "description": description,
+-        "founder": auth_user_id,
+-        "founding_members": founding_members + [auth_user_id],
+-        "message": f"Neighborhood community '{name}' created!",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Gift Exchange
+-# ============================================================
+-
+-def gift_exchange(
+-    recipient_user_id: str,
+-    gift_type: str,
+-    gift_value: int,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Gift exchange with another player."""
+-    from ..world.player_progression import record_social_activity
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            f"gift exchange: {gift_type} worth {gift_value}", 
+-            npc_id=recipient_user_id, 
+-            relationship_gain=3
+-        )
+-        
+-        xp_awarded = 5
+-        coins_returned = gift_value
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "gift_exchange",
+-        "recipient_user_id": recipient_user_id,
+-        "gift_type": gift_type,
+-        "gift_value": gift_value,
+-        "gifter": auth_user_id,
+-        "xp_awarded": xp_awarded,
+-        "coins_returned": coins_returned,
+-        "message": f"You gave a {gift_type} worth {gift_value} to {recipient_user_id}!",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Joint Adventure
+-# ============================================================
+-
+-def joint_adventure(
+-    adventure_type: str,
+-    location: str,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Joint adventure with another player."""
+-    from ..world.destinations import is_known
+-    from ..world.player_progression import record_social_activity
+-    
+-    location_known = is_known(location)
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            f"joint {adventure_type} at {location}", 
+-            npc_id="world", 
+-            relationship_gain=2
+-        )
+-        
+-        base_xp = 25
+-        base_coins = 40
+-        
+-        if location_known:
+-            base_xp += 10
+-            base_coins += 15
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "joint_adventure",
+-        "adventure_type": adventure_type,
+-        "location": location,
+-        "location_known": location_known,
+-        "participant": auth_user_id,
+-        "xp_awarded": base_xp,
+-        "coins_awarded": base_coins,
+-        "message": f"Joint {adventure_type} at {location}!)",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Party Organization
+-# ============================================================
+-
+-def multiplayer_party_create(
+-    theme: str,
+-    host_user_id: str,
+-    guest_list: List[str],
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Create a party."""
+-    from ..world.player_progression import record_social_activity
+-    
+-    party_id = f"party_{host_user_id}_{datetime.now(timezone.utc).timestamp()}"
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            f"party created: {theme}", 
+-            npc_id="world", 
+-            relationship_gain=1
+-        )
+-        
+-        xp_awarded = 15
+-        coins = 25
+-    finally:
+-        db.close()
+-    
+-    total_participants = len(guest_list) + 1
+-    
+-    return {
+-        "success": True,
+-        "activity": "party_create",
+-        "party_id": party_id,
+-        "theme": theme or "default",
+-        "host_user_id": auth_user_id,
+-        "guest_list": guest_list,
+-        "total_participants": total_participants,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "message": f"Party created with theme '{theme}'! {total_participants} participants expected.",
+-    }
+-
+-
+-def multiplayer_party_join(
+-    party_id: str,
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Join a party."""
+-    from ..world.player_progression import record_social_activity
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            "joined a party", 
+-            npc_id="world", 
+-            relationship_gain=1
+-        )
+-        
+-        xp_awarded = 10
+-        coins = 15
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "party_join",
+-        "party_id": party_id,
+-        "participant": auth_user_id,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "message": "You joined the party!",
+-    }
+-
+-
+-# ============================================================
+-# Multiplayer Activity: Collaborative Home Design
+-# ============================================================
+-
+-def collaborative_home_design(
+-    host_user_id: str,
+-    design_changes: List[Dict[str, Any]],
+-    auth_user_id: str,
+-) -> Dict[str, Any]:
+-    """Collaborative home design with another player."""
+-    from ..world.player_progression import record_social_activity
+-    
+-    results = []
+-    for change in design_changes:
+-        room_type = change.get("room_type", "living-room")
+-        result = apply_room_function(room_type, auth_user_id, **change.get("params", {}))
+-        results.append({
+-            "room": room_type,
+-            "success": result.get("success", False),
+-            "details": result,
+-        })
+-    
+-    db = database.get_db_session()
+-    try:
+-        day_index = 0
+-        record_social_activity(
+-            db, auth_user_id, day_index,
+-            "collaborative home design", 
+-            npc_id=host_user_id, 
+-            relationship_gain=2
+-        )
+-        
+-        xp_awarded = 20
+-        coins = 35
+-    finally:
+-        db.close()
+-    
+-    return {
+-        "success": True,
+-        "activity": "collaborative_home_design",
+-        "host_user_id": host_user_id,
+-        "participant": auth_user_id,
+-        "design_changes_applied": len([r for r in results if r["success"]]),
+-        "total_design_changes": len(results),
+-        "results": results,
+-        "xp_awarded": xp_awarded,
+-        "coins_awarded": coins,
+-        "message": "Collaborative home design completed!",
+-    }
+-
+-
+-# Helper functions
+-
+-def _can_host(user_id: str) -> bool:
+-    """Check if a user can host multiplayer activities."""
+-    return True  # Placeholder - full impl checks home assignment
+-
+-
+-def _can_visit(user_id: str, target_user_id: str) -> bool:
+-    """Check if a user can visit another user's home."""
+-    return True  # Placeholder - full impl checks relationships and blocks
+-
+-# Styling templates for multiplayer use
+-STYLING_TEMPLATES = [
+-    {
+-        "id": "style-ines",
+-        "npc": "ines",
+-        "prompt": "Ines needs an outfit for tonight's event. Style her using WYA items — aim for {fav_label}.",
+-        "required_systems": ["wya", "tryon"],
+-        "success_message": "Ines looks magnificent! You have great styling intuition.",
+-        "fail_message": "Ines is hesitant. Perhaps try a different combination?",
+-        "reputation_gain": 2,
+-        "xp_award": 20,
+-        "coins_award": 30,
+-        "minimum_score": 70,
+-    },
+-    {
+-        "id": "style-theo",
+-        "npc": "theo",
+-        "prompt": "Theo needs outdoor gear for his gardening round. Blend practicality with style.",
+-        "required_systems": ["wya", "tryon", "velaris"],
+-        "success_message": "Theo loves it — you really understand the Lane lifestyle!",
+-        "fail_message": "Theo scratches his head. Perhaps more practical?",
+-        "reputation_gain": 1,
+-        "xp_award": 15,
+-        "coins_award": 20,
+-        "minimum_score": 65,
+-    },
+-    {
+-        "id": "style-bea",
+-        "npc": "bea",
+-        "prompt": "Bea needs a jewellery piece to complement her new clothing line. Show your best design.",
+-        "required_systems": ["velaris", "tryon"],
+-        "success_message": "Bea is inspired! Your design could be a Lane signature.",
+-        "fail_message": "Bea nods politely. Perhaps another approach?",
+-        "reputation_gain": 2,
+-        "xp_award": 18,
+-        "coins_award": 28,
+-        "minimum_score": 68,
+-    },
+-]
+diff --git a/ar-vr/backend/app/npc/families.py b/ar-vr/backend/app/npc/families.py
+index 3281817..0a90fb2 100644
+--- a/ar-vr/backend/app/npc/families.py
++++ b/ar-vr/backend/app/npc/families.py
+@@ -607,7 +607,7 @@ def ensure_families(db: Session) -> Dict[str, Any]:
+                     generation=int(partner_member.generation),
+                     role="partner",
+                     joined_day=family.founded_day,
+-                    origin_family_id=(assigned.get(partner_id).member_metadata or {}).get("origin_family_id"),
++                    origin_family_id=(getattr(assigned.get(partner_id), "member_metadata", None) or {}).get("origin_family_id"),
+                 )
+                 _register_pair(family, partner_id, npc_id, since=int(family.founded_day))
+             else:
+@@ -1265,7 +1265,8 @@ def _parent_candidates(
+             continue
+         if not (MIN_PARENT_AGE <= second_age <= MAX_PARENT_AGE):
+             continue
+-        pairs.append(tuple(sorted((npc_id, partner_id))))
++        low, high = sorted((npc_id, partner_id))
++        pairs.append((low, high))
+         seen.update((npc_id, partner_id))
+     return sorted(pairs)
+ 
+@@ -1523,14 +1524,14 @@ def _register_birth(
+         sibling_state.family = sibling_family
+     previous_generation_count = int(family.generation_count or 1)
+     parent_pair_key = _pair_key(*pair)
+-    parent_pairs = dict(metadata.get("parent_pairs") or {})
+-    info = dict(parent_pairs.get(parent_pair_key) or {
++    pair_records = dict(metadata.get("parent_pairs") or {})
++    info = dict(pair_records.get(parent_pair_key) or {
+         "since": int(family.founded_day or 0), "births": 0, "last_birth_day": None,
+     })
+     info["births"] = int(info.get("births") or 0) + 1
+     info["last_birth_day"] = day
+-    parent_pairs[parent_pair_key] = info
+-    metadata["parent_pairs"] = parent_pairs
++    pair_records[parent_pair_key] = info
++    metadata["parent_pairs"] = pair_records
+     metadata["births"] = births + 1
+     metadata["last_birth_day"] = day
+     metadata["last_child_id"] = child_npc_id
+diff --git a/ar-vr/backend/app/npc/friendship.py b/ar-vr/backend/app/npc/friendship.py
+index 4269e5a..1e69ede 100644
+--- a/ar-vr/backend/app/npc/friendship.py
++++ b/ar-vr/backend/app/npc/friendship.py
+@@ -23,27 +23,6 @@ MAX_SEEN_LOOKS = 5
+ MAX_MEMORIES = 12
+ MAX_REPLY = 640
+ 
+-try:
+-    get_schedule
+-except NameError:
+-    get_schedule = lambda _id: None
+-try:
+-    init_npc_schedules
+-except NameError:
+-    def init_npc_schedules(): return None
+-try:
+-    calculate_reputation
+-except NameError:
+-    def calculate_reputation(*a, **k): return None
+-try:
+-    get_ambition
+-except NameError:
+-    def get_ambition(*a, **k): return None
+-try:
+-    update_ambition_progress
+-except NameError:
+-    def update_ambition_progress(*a, **k): return None
+-
+ 
+ # Friendship level progression: Acquaintance → Friend → Close Friend → Best Friend → Confidant → Soul Mate
+ # Each level requires increasing points and unlocks new interactions
+@@ -60,228 +39,6 @@ FRIENDSHIP_LEVELS = {
+ # outfit bonuses on top). Level 0 = not met yet.
+ LEVEL_THRESHOLDS = ((1, 1), (4, 2), (10, 3), (20, 4), (35, 5))
+ 
+-# Relationship decay constants: points lost per day without interaction
+-DECAY_RATE_PER_DAY = 0.05
+-MAX_DECAY_DAYS = 30  # After 30 days of no interaction, max decay applied
+-# Decay is softened at higher friendship levels
+-DECAY_MODIFIERS = {
+-    0: 1.0,  # Acquaintance decays fastest
+-    1: 0.8,  # Friend
+-    2: 0.6,  # Close Friend
+-    3: 0.4,  # Best Friend
+-    4: 0.2,  # Confidant
+-    5: 0.1,  # Soul Mate (most resistant)
+-}
+-
+-
+-# NPC Schedules & Routines (independent of player)
+-NPC_SCHEDULES: Dict[str, NPCSchedule] = {}
+-
+-
+-def init_npc_schedules() -> Dict[str, NPCSchedule]:
+-    """Initialize schedules for all NPCs based on their personas."""
+-    global NPC_SCHEDULES
+-    NPC_SCHEDULES = {}
+-    
+-    # PERSONAS is defined in this module; iterate over it directly
+-    for npc_id, persona in PERSONAS.items():
+-        schedule = NPCSchedule(npc_id, persona)
+-        NPC_SCHEDULES[npc_id] = schedule
+-    
+-    return NPC_SCHEDULES
+-
+-
+-
+-
+-def get_schedule(npc_id: str) -> NPCSchedule | None:
+-    """Get the schedule for a specific NPC."""
+-    return NPC_SCHEDULES.get(npc_id)
+-
+-
+-def update_all_schedules(hour: int) -> List[Dict[str, Any]]:
+-    """Update all NPC schedules for the given hour and return status updates."""
+-    updates = []
+-    for npc_id, schedule in NPC_SCHEDULES.items():
+-        # Get the NPC's relationships from the friendship system
+-        # Simulate autonomous interactions based on schedule
+-        updated = schedule.update_status(hour)
+-        updates.append(updated)
+-        
+-        # Autonomous interactions with nearby NPCs
+-        _autonomous_interactions(npc_id, schedule, hour)
+-    
+-    return updates
+-
+-
+-def _autonomous_interactions(npc_id: str, schedule: NPCSchedule, hour: int) -> None:
+-    """Handle spontaneous interactions between NPCs based on schedules."""
+-    
+-    # Get this NPC's current location and activity
+-    location = schedule.current_location
+-    activity = schedule.activity
+-    
+-    # Find other NPCs who might be at the same location
+-    for other_id, other_persona in PERSONAS.items():
+-        if other_id == npc_id:
+-            continue
+-        
+-        other_schedule = NPC_SCHEDULES.get(other_id)
+-        if not other_schedule:
+-            continue
+-        
+-        # Check if other NPC is at same or related location
+-        if other_schedule.current_location == location or _related_locations(location, other_schedule.current_location):
+-            # Chance-based interaction (simplified)
+-            if other_schedule.energy > 0.3 and schedule.energy > 0.3:
+-                # Small chance of interaction based on hour and relationships
+-                interaction_chance = 0.1 if hour in range(9, 18) else 0.05
+-                if other_schedule.interactions_today < other_schedule.max_daily_interactions:
+-                    # Trigger a brief interaction
+-                    _trigger_autonomous_talk(npc_id, other_id, hour)
+-
+-
+-def _related_locations(loc1: str, loc2: str) -> bool:
+-    """Check if two locations are related (same district, nearby, etc.)."""
+-    related_pairs = {
+-        ("lane-cafe", "central-park"): True,
+-        ("jewellery-district", "shopping-district"): True,
+-        ("entertainment-district", "cafe-street"): True,
+-        ("residential-district", "cafe-street"): True,
+-    }
+-    return related_pairs.get((loc1, loc2) or (loc2, loc1), False)
+-
+-
+-def _trigger_autonomous_talk(npc_id1: str, npc_id2: str, hour: int) -> None:
+-    """Trigger a brief autonomous conversation between two NPCs."""
+-    from .. import database
+-    from .friendship import process_talk
+-    
+-    # Both NPCs should have player-specific friendship records
+-    # For autonomous interactions, we use a neutral "world" user_id
+-    world_user_id = "world_social_network"
+-    
+-    # Simulate a casual talk between NPCs
+-    body = {
+-        "hour": hour,
+-        "weather": "clear",
+-        "activity": "autonomous_chat",
+-        "location_label": f"{PERSONAS[npc_id1]['name']} and {PERSONAS[npc_id2]['name']} chatting",
+-        "items": [],
+-        "day_index": hour,  # simplified
+-    }
+-    
+-    # Process talk for both NPCs (they both gain relationship points with "world")
+-    # This is simplified - in full implementation, each NPC would have their own relationship tracking
+-    try:
+-        result1 = process_talk(database.get_db_session(), world_user_id, npc_id1, body)
+-        result2 = process_talk(database.get_db_session(), world_user_id, npc_id2, body)
+-        
+-        # Log the interaction
+-        print(f"Autonomous talk: {PERSONAS[npc_id1]['name']} <-> {PERSONAS[npc_id2]['name']} at hour {hour}")
+-    except Exception:
+-        # Log but don't crash
+-        pass
+-
+-
+-# NPC Schedules & Routines (independent of player)
+-SCHEDULE_TIMES = {
+-    "morning": range(6, 12),
+-    "afternoon": range(12, 18),
+-    "evening": range(18, 22),
+-    "night": range(22, 24),
+-    "dawn": 6,
+-    "noon": 13,
+-    "dusk": 19,
+-}
+-
+-
+-class NPCSchedule:
+-    """Manages an NPC's daily routine operating independently of the player."""
+-    
+-    def __init__(self, npc_id: str, persona: Dict[str, Any]):
+-        self.npc_id = npc_id
+-        self.persona = persona
+-        self.current_location = self._initial_location()
+-        self.current_time = SCHEDULE_TIMES["morning"]
+-        self.activity = "resting"
+-        self.energy = 1.0
+-        self.mood = "neutral"
+-        self.goals_today = self._daily_goals()
+-        self.interactions_today = 0
+-        max_interactions = FRIENDSHIP_LEVELS[4]["threshold"]  # 35 = soul mate max
+-        self.max_daily_interactions = max_interactions
+-        
+-    def _initial_location(self) -> str:
+-        role_locations = {
+-            "shop_keeper": "lane-cafe",
+-            "barista": "lane-cafe",
+-            "gardener": "botanical-gardens",
+-            "reader": "library",
+-            "maker": "lane-boutique",
+-            "shop_assistant": "jewellery-district",
+-        }
+-        return role_locations.get(self.persona.get("role", "resident"), "residential-district")
+-    
+-    def _daily_goals(self) -> List[str]:
+-        interests = self.persona.get("interests", [])
+-        role = self.persona.get("role", "")
+-        goals = []
+-        if "shop" in role or "boutique" in role or "cafe" in role:
+-            goals = ["serve customers", "keep stock fresh", "chat with regulars"]
+-        elif role == "gardener":
+-            goals = ["water plants", "check planters", "grow new varieties"]
+-        elif role == "reader":
+-            goals = ["read books", "organize shelf", "recommend titles"]
+-        elif role == "maker":
+-            goals = ["create new pieces", "fix repairs", "design patterns"]
+-        else:
+-            goals = ["maintain routine", "meet neighbors", "personal time"]
+-        for interest in interests[:2]:
+-            goals.append(f"focus on {interest}")
+-        return goals[:4]
+-    
+-    def update_status(self, hour: int, location: str = None, activity: str = None, 
+-                       interacted_with: List[str] = None) -> Dict[str, Any]:
+-        changed = False
+-        if location:
+-            self.current_location = location
+-            changed = True
+-        if activity:
+-            self.activity = activity
+-            changed = True
+-        if hour in SCHEDULE_TIMES["evening"] or hour in SCHEDULE_TIMES["night"]:
+-            self.energy = min(1.0, self.energy + 0.1)
+-        elif self.energy > 0:
+-            self.energy = max(0.0, self.energy - 0.02)
+-        if self.energy <= 0.2:
+-            self.mood = "tired"
+-        elif self.energy <= 0.5 and self.interactions_today > 5:
+-            self.mood = "stressed"
+-        elif self.interactions_today >= self.max_daily_interactions:
+-            self.mood = "socially_exhausted"
+-        elif self.mood == "neutral" and self.interactions_today > 0:
+-            self.mood = "content"
+-        if interacted_with:
+-            self.interactions_today = len(interacted_with)
+-        return {
+-            "npc_id": self.npc_id,
+-            "current_location": self.current_location,
+-            "current_time": self._time_label(),
+-            "activity": self.activity,
+-            "energy": round(self.energy, 2),
+-            "mood": self.mood,
+-            "goals_today": self.goals_today,
+-            "interactions_today": self.interactions_today,
+-        }
+-    
+-    def _time_label(self) -> str:
+-        for label, hours in SCHEDULE_TIMES.items():
+-            if isinstance(hours, range):
+-                if self.current_time.start if hasattr(self.current_time, 'start') else 0 in hours:
+-                    return label
+-            elif hours == self.current_time:
+-                return label
+-        return "unknown"
+ 
+ def level_for_points(points: int) -> int:
+     level = 0
+@@ -291,28 +48,6 @@ def level_for_points(points: int) -> int:
+     return level
+ 
+ 
+-def relationship_decay(points: int, talks_last_day: int, level: int) -> int:
+-    """Apply relationship decay based on days since last interaction.
+-    
+-    Returns the adjusted points after decay.
+-    Higher friendship levels decay more slowly.
+-    """
+-    modifier = DECAY_MODIFIERS.get(level, 1.0)
+-    # Decay increases with days since last talk; talks_last_day = 0 means no interaction
+-    if talks_last_day <= 0:
+-        # No interaction today - apply decay
+-        decay_amount = DECAY_RATE_PER_DAY * modifier
+-    else:
+-        # Recent interaction - no decay, possibly slight recovery
+-        decay_amount = -0.02 * modifier  # slight positive drift
+-    
+-    # Cap decay over maximum days
+-    effective_decay = min(decay_amount, 0.5 * modifier)  # max 50% of modifier per call
+-    
+-    new_points = max(0, int(points or 0) + effective_decay)
+-    return new_points
+-
+-
+ PERSONAS: Dict[str, Dict[str, Any]] = {
+     "ines": {
+         "birthday_day": 3,
+@@ -664,25 +399,15 @@ def _record_friendship_activity(db: Any, row: Any, npc_id: str, activity: str, d
+     row.memories = (memories + [new_entry])[-MAX_MEMORIES:]
+ 
+ 
+-def _apply_decay_and_check_conflicts(row: Any, current_hour: int) -> Dict[str, Any]:
+-    """Apply relationship decay and detect conflict/resolution opportunities.
+-    
+-    Returns dict with updated points, conflict status, and resolution suggestions.
++def _conflict_state(row: Any) -> Dict[str, Any]:
++    """Current points, level and the conflict prompt for that level.
++
++    Friendship points do not decay: a talk never erodes the bond.
+     """
+     
+-    # Get days since last interaction (simplified: use talks count as proxy)
+-    talks = int(row.talks or 0)
+-    points = int(row.points or 0)
++    points = max(0, int(row.points or 0))
+     level = level_for_points(points)
+     
+-    # Apply decay based on interaction frequency
+-    if talks > 0:
+-        # Decay based on how long since last talk (approximate)
+-        # A talk is the interaction itself, so it never erodes the bond.
+-        points = max(0, points)
+-    else:
+-        points = max(0, points)
+-    
+     # Check for conflict opportunities based on level
+     conflict_status = "none"
+     resolution_suggestions = []
+@@ -706,10 +431,6 @@ def _apply_decay_and_check_conflicts(row: Any, current_hour: int) -> Dict[str, A
+             "Plan a significant shared experience",
+         ]
+     
+-    # Decay softening at higher levels already applied in relationship_decay()
+-    # but we ensure points never go below 0
+-    points = max(0, points)
+-    
+     return {
+         "points": points,
+         "level": level,
+@@ -741,8 +462,7 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
+     if activity:
+         _record_friendship_activity(db, row, npc_id, activity, day_index)
+ 
+-    # Apply decay and check for conflicts
+-    decay_info = _apply_decay_and_check_conflicts(row, float(body.get("hour") or 12))
++    decay_info = _conflict_state(row)
+     points_after_decay = decay_info["points"]
+     conflict_status = decay_info["conflict_status"]
+     resolution_suggestions = decay_info["resolution_suggestions"]
+@@ -982,133 +702,6 @@ PERSONAS.update({
+     },
+ })
+ 
+-# NPC Ambitions & Personal Goals
+-AMBITIONS: Dict[str, Dict[str, Any]] = {
+-    "ines": {
+-        "category": "social",
+-        "goal": "become the Lane's most-connected social hub",
+-        "progress": 0,
+-        "target": 100,
+-        "description": "Hosting events, knowing everyone's stories, being the heart of the community",
+-    },
+-    "mara": {
+-        "category": "creative",
+-        "goal": "master the perfect coffee art",
+-        "progress": 0,
+-        "target": 100,
+-        "description": "Latte art competitions, signature drinks, impressing the regulars",
+-    },
+-    "theo": {
+-        "category": "explorer",
+-        "goal": "document every season's changes in Lane planters",
+-        "progress": 0,
+-        "target": 100,
+-        "description": "Photography project, seasonal records, sharing findings with interested players",
+-    },
+-    "jun": {
+-        "category": "practical",
+-        "goal": "maintain the quietest corner of the library",
+-        "progress": 0,
+-        "target": 100,
+-        "description": "Organizing shelves, recommending perfect reads, peaceful atmosphere",
+-    },
+-    "bea": {
+-        "category": "creative",
+-        "goal": "launch a signature jewelry collection",
+-        "progress": 0,
+-        "target": 100,
+-        "description": "Design pieces that become Lane signatures, boutique collaborations",
+-    },
+-    "suki": {
+-        "category": "creative",
+-        "goal": "win the photography competition",
+-        "progress": 0,
+-        "target": 100,
+-        "description": "Capturing Lane's beauty, exhibition opportunities, recognition",
+-    },
+-}
+-
+-def get_ambition(npc_id: str) -> Dict[str, Any] | None:
+-    """Get the ambition/goals for a specific NPC."""
+-    return AMBITIONS.get(npc_id)
+-
+-
+-def update_ambition_progress(npc_id: str, amount: int) -> Dict[str, Any] | None:
+-    """Update an NPC's ambition progress. Returns updated ambition state."""
+-    if npc_id not in AMBITIONS:
+-        return None
+-    
+-    ambition = AMBITIONS[npc_id]
+-    ambition["progress"] = min(ambition["target"], ambition.get("progress", 0) + amount)
+-    
+-    # Check if ambition is complete
+-    if ambition["progress"] >= ambition["target"]:
+-        ambition["completed"] = True
+-        ambition["description"] += " — GOAL ACHIEVED!"
+-    else:
+-        ambition["completed"] = False
+-    
+-    return ambition
+-
+-def calculate_reputation(npc_id: str, db: Any) -> Dict[str, Any]:
+-    """Calculate an NPC's reputation across the social network.
+-    
+-    Reputation is based on their relationship points with all other NPCs.
+-    """
+-    
+-    # Get all friendships for this NPC (as the "user")
+-    # In the world context, we look at who has relationships with this NPC
+-    # This is a simplified calculation
+-    total_points = 0
+-    positive_interactions = 0
+-    total_npcs = 0
+-    
+-    for other_id, persona in PERSONAS.items():
+-        if other_id == npc_id:
+-            continue
+-        total_npcs += 1
+-        # Check if user has friendship with this NPC
+-        row = db.query(database.NpcFriendship).filter_by(user_id=other_id, npc_id=npc_id).first()
+-        if row:
+-            points = int(row.points or 0)
+-            total_points += points
+-            if points > 0:
+-                positive_interactions += 1
+-    
+-    # Calculate reputation score
+-    if total_npcs == 0:
+-        reputation_score = 0
+-    else:
+-        reputation_score = round(total_points / total_npcs, 2)
+-    
+-    # Determine reputation level
+-    reputation_level = "unknown"
+-    if reputation_score >= 200:
+-        reputation_level = "legendary"
+-    elif reputation_score >= 100:
+-        reputation_level = "community_favorite"
+-    elif reputation_score >= 50:
+-        reputation_level = "local_hero"
+-    
+-    return {
+-        "npc_id": npc_id,
+-        "reputation_score": reputation_score,
+-        "reputation_level": reputation_level,
+-        "total_npcs_known": total_npcs,
+-        "positive_interactions": positive_interactions,
+-        "description": _reputation_description(reputation_level),
+-    }
+-
+-
+-def _reputation_description(level: str) -> str:
+-    descriptions = {
+-        "legendary": "Everyone in Lane loves and respects this NPC",
+-        "community_favorite": "Most NPCs have positive feelings about this person",
+-        "local_hero": "Several NPCs hold this person in high regard",
+-        "unknown": "Not enough interaction data yet",
+-    }
+-    return descriptions.get(level, "Unknown reputation level")
+-
+ 
+ # NPC Expressions & Gestures
+ # Each NPC has a set of expressions and gestures they can display based on
+diff --git a/ar-vr/backend/app/npc/player_economy.py b/ar-vr/backend/app/npc/player_economy.py
+index 05d849e..b654206 100644
+--- a/ar-vr/backend/app/npc/player_economy.py
++++ b/ar-vr/backend/app/npc/player_economy.py
+@@ -216,7 +216,6 @@ def _buy_one(
+     try:
+         econ_snapshot = economy_snapshot(db, window_days=7)
+         gini = econ_snapshot.get("gini", 0.5)
+-        money_supply = econ_snapshot.get("money_supply", 0)
+         # Adjust NPC spending budget based on economic conditions:
+         # - In times of high concentration (wealthy few), NPCs save more
+         # - In times of healthy circulation, NPCs spend more freely
+@@ -230,7 +229,7 @@ def _buy_one(
+         else:
+             # Healthy circulation - NPCs spend 15% more as stimulus
+             effective_budget = int(budget * 1.15)
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001 - fall back to the unadjusted budget
+         logger.warning(f"Budget calculation error: {e}")
+         effective_budget = budget
+ 
+diff --git a/ar-vr/backend/app/npc/population.py b/ar-vr/backend/app/npc/population.py
+index b0380e6..1fb8a07 100644
+--- a/ar-vr/backend/app/npc/population.py
++++ b/ar-vr/backend/app/npc/population.py
+@@ -25,7 +25,6 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+ from .. import database
+ from . import life as npc_life
+ from .primitives import _unit
+-from .relationships import prune_invalid_relationships
+ 
+ MAX_TOTAL_POPULATION = 40
+ 
+@@ -53,19 +52,6 @@ MIGRATION_LIFE_STAGE_TRANSITION = {
+     "child->adult": 1.0, "adult->older_adult": 1.0, "older_adult->retired": 1.0
+ }  # Guaranteed on life stage change
+ 
+-POPULATION_PROFILES: Dict[str, Dict[str, float]] = {
+-    "lane": {"residential": 8, "commercial": 4, "workplace": 2, "tourist": 0.2},
+-    "market": {"residential": 2, "commercial": 6, "workplace": 3, "tourist": 0.5},
+-    "cafe": {"residential": 0, "commercial": 4, "workplace": 2, "tourist": 0.6},
+-    "studio": {"residential": 0, "commercial": 3, "workplace": 4, "tourist": 0.3},
+-    "plaza": {"residential": 0, "commercial": 2, "workplace": 1, "tourist": 0.8},
+-    "park": {"residential": 0, "commercial": 0, "workplace": 0, "tourist": 0.7},
+-    "garden": {"residential": 1, "commercial": 0, "workplace": 1, "tourist": 0.4},
+-    "workplace": {"residential": 0, "commercial": 1, "workplace": 5, "tourist": 0.1},
+-    "school": {"residential": 0, "commercial": 0, "workplace": 5, "tourist": 0.1},
+-    "home": {"residential": 4, "commercial": 0, "workplace": 0, "tourist": 0.0},
+-}
+-
+ PALETTES: Tuple[str, ...] = ("warm-neutrals", "jewel", "monochrome", "sun-washed", "cool-soft", "earth")
+ AVATAR_FORMS: Tuple[str, ...] = ("human", "stylised", "robot-companion")
+ WARDROBE_STYLES: Tuple[str, ...] = ("tailored", "layered", "practical", "expressive", "minimal", "vintage")
+@@ -270,42 +256,13 @@ def _financial_pressure(state: Any) -> float:
+     return npc_life.clamp(debt / 200.0 + max(0.0, 50.0 - wallet) / 100.0)
+ 
+ 
+-def _district_options(db: Any, current_place: str) -> List[str]:
+-    """Candidate destination place keys connected to real city districts."""
+-    district_ids = {
+-        str(row.district_id)
+-        for row in db.query(database.CityDistrict.district_id).all()
+-    }
+-    places = [value[9:] for value in sorted(district_ids) if value.startswith("district:")]
+-    candidates = [place for place in (places or list(POPULATION_PROFILES)) if place != current_place]
+-    return candidates or [place for place in POPULATION_PROFILES if place != current_place]
+-
+-
+-def sync_district_population_counts(db: Any) -> Dict[str, Any]:
+-    """Recompute district population counts from all persistent NPC home places."""
+-    homes: Dict[str, str] = {}
+-    for row in db.query(database.NpcLifeState).all():
+-        npc_id = str(getattr(row, "npc_id", "") or "")
+-        if npc_id:
+-            homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
+-    if hasattr(database, "NpcLifeState"):
+-        for row in db.query(database.NpcLifeState).all():
+-            npc_id = str(getattr(row, "npc_id", "") or "")
+-            if npc_id:
+-                homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
+-    counts: Dict[str, int] = {}
+-    for home in homes.values():
+-        counts[home] = counts.get(home, 0) + 1
+-    district_ids = {str(row.district_id) for row in db.query(database.CityDistrict.district_id).all()}
+-    updated = 0
+-    for district in db.query(database.CityDistrict).all():
+-        identifier = str(district.district_id)
+-        place = identifier[9:] if identifier.startswith("district:") and identifier[9:] in counts else identifier
+-        desired = int(counts.get(place, 0))
+-        if identifier in district_ids and int(district.population or 0) != desired:
+-            district.population = desired
+-            updated += 1
+-    return {"updated": updated, "counts": counts, "total": len(homes)}
++def _move_options(current_place: str) -> List[str]:
++    """Places an NPC can move home to: residential places in the NPC world."""
++    return [
++        place
++        for place, profile in POPULATION_PROFILES.items()
++        if profile["residential"] > 0 and place != current_place
++    ]
+ 
+ 
+ def migrate_npcs_between_districts(
+@@ -317,17 +274,9 @@ def migrate_npcs_between_districts(
+ 
+     Migration is deterministic and recorded in the NPC's history and family events.
+     """
+-    day_index = int(day)
+-    marker = db.query(database.NpcMigrationDay).filter_by(day_index=day_index).first() if hasattr(database, "NpcMigrationDay") else None
+-    if marker is not None:
+-        return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
+-
+     rows = db.query(database.NpcLifeState).all()
+     if not rows:
+         summary = {"migrated": 0, "details": []}
+-        if hasattr(database, "NpcMigrationDay"):
+-            db.add(database.NpcMigrationDay(day_index=day_index, summary=summary))
+-            db.flush()
+         return summary
+     
+     # Group by current home place
+@@ -356,7 +305,7 @@ def migrate_npcs_between_districts(
+             # Check for guaranteed migration on life stage transition
+             if stage == "older_adult" and (npc.career or {}).get("status") == "employed":
+                 # Retirement migration - guaranteed
+-                target_districts = _district_options(db, home_place)
++                target_districts = _move_options(home_place)
+                 if target_districts:
+                     target = target_districts[_seed("retire-mig", npc.npc_id, int(day)) % len(target_districts)]
+                     # Record the migration
+@@ -377,11 +326,11 @@ def migrate_npcs_between_districts(
+             # Check for economic migration
+             if not migrated_away and pressure > 0.7:
+                 # Economic pressure may drive migration
+-                target_districts = _district_options(db, home_place)
++                target_districts = _move_options(home_place)
+                 if target_districts:
+                     # 50% chance of migrating under economic pressure
+                     if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
+-                        target = target_districts[_unit("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
++                        target = target_districts[_seed("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
+                         # Emotional memory: migration creates lasting impact
+                         npc_life.remember_event(
+                             npc, kind="emotion", content=f"Migrated to {target} under economic pressure.",
+@@ -411,9 +360,9 @@ def migrate_npcs_between_districts(
+                         migration_chance *= 0.6
+                 
+                 if _unit("migration-roll", npc.npc_id, stage, int(day)) < migration_chance:
+-                    target_districts = _district_options(db, home_place)
++                    target_districts = _move_options(home_place)
+                     if target_districts:
+-                        target = target_districts[_unit("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
++                        target = target_districts[_seed("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
+                         npc_life.remember_event(
+                             npc, kind="location", content=f"Migrated to {target}.",
+                             day=day, importance=0.5, valence=0.1,
+@@ -450,7 +399,7 @@ def migrate_npcs_between_districts(
+                         "to": npc.home_place,
+                         "reasons": reasons,
+                     })
+-                    npc.family["events"] = family_events[-30:]
++                    npc.family = {**npc.family, "events": family_events[-30:]}
+                 
+                 migrated.append({
+                     "npc_id": npc.npc_id,
+@@ -462,136 +411,29 @@ def migrate_npcs_between_districts(
+                 })
+     
+     summary = {"migrated": len(migrated), "details": migrated}
+-    if hasattr(database, "NpcMigrationDay"):
+-        db.add(database.NpcMigrationDay(day_index=day_index, summary=summary))
+-    # Keep district population counts in sync after migration.
+-    try:
+-        sync_district_population_counts(db)
+-    except Exception:  # noqa: BLE001,S110
+-        pass
+     db.flush()
+     return summary
+ 
+ 
+-def _social_drift(states: Sequence[Any], day: float) -> int:
+-    """Evolve per-NPC social relationship scores over time."""
+-    changed = 0
+-    for state in states:
+-        rel = getattr(state, "social_relationships", None)
+-        if not isinstance(rel, dict):
+-            rel = {}
+-            try:
+-                state.social_relationships = rel
+-            except Exception:  # noqa: BLE001,S112
+-                continue
+-        peer_ids = [str(getattr(p, "npc_id", "")) for p in states if str(getattr(p, "npc_id", "")) and str(getattr(p, "npc_id", "")) != str(getattr(state, "npc_id", ""))]
+-        for peer_id in peer_ids[:4]:
+-            rel.setdefault(peer_id, 0.0)
+-        for peer_id, score in list(rel.items()):
+-            seed = _seed("social-drift", getattr(state, "npc_id", ""), peer_id, int(day))
+-            wobble = ((seed % 1000) / 1000.0 - 0.5) * 0.04
+-            pull = (0.0 - float(score)) * 0.02
+-            rel[peer_id] = round(max(-1.0, min(1.0, float(score) + pull + wobble)), 4)
+-            changed += 1
+-    return changed
+-
+-
+-def advance_population(
+-    db: Any,
+-    *,
+-    day: float,
+-) -> Dict[str, Any]:
+-    """Advance the population simulation by one game day, including migration.
+-
+-    This is the main entry point for the population tick. It includes:
+-    1. Life stage transitions
+-    2. Economic settling (settle_day equivalent)
+-    3. Family advancement (coming_of_age, partnerships, births)
+-    4. Migration between districts
+-    5. Population redistribution
+-    6. Social relationship drift
+-    """
+-    from . import advanced_ai as npc_advanced_ai
+-    from . import families as npc_families
+-    from . import society as npc_society
++def advance_population(db: Any, *, day: float) -> Dict[str, Any]:
++    """Move NPCs between districts, once per game day.
+ 
++    Families, careers and relationships already advance in their own tick
++    steps; this adds only migration. District head counts belong to the city
++    and civilization steps: there are far fewer named NPCs than residents.
++    """
+     day_index = int(day)
+-    marker = db.query(database.NpcPopulationDay).filter_by(day_index=day_index).first() if hasattr(database, "NpcPopulationDay") else None
++    marker = db.query(database.NpcPopulationDay).filter_by(day_index=day_index).first()
+     if marker is not None:
+-        return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
+-
+-    # Family progression is idempotent per day (uses NpcFamilyDay marker).
+-    family_summary = npc_families.advance_families(db, day_index)
+-    if not family_summary.get("families") and not family_summary.get("replayed"):
+-        summary = {"day": day_index, "skipped": True, "migrated": 0}
+-        if hasattr(database, "NpcPopulationDay"):
+-            db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
+-            db.flush()
+-        return summary
+-
+-    # Advance society (career, money, businesses) + cognition per living NPC state.
+-    # society_day() is internally idempotent by last_society_day.
+-    all_npcs = list(db.query(database.NpcLifeState).all())
+-    society_updates = 0
+-    mind_updates = 0
+-    for state in all_npcs:
+-        try:
+-            npc_society.ensure_society(state)
+-            npc_society.society_day(state, float(day))
+-            npc_advanced_ai.advance_npc_mind(state, day=float(day))
+-            society_updates += 1
+-            mind_updates += 1
+-        except Exception:  # noqa: BLE001,S112
+-            continue
+-    try:
+-        social_plans = npc_advanced_ai.plan_social_interactions(all_npcs, day=float(day))
+-    except Exception:  # noqa: BLE001
+-        social_plans = []
+-
+-    migration = migrate_npcs_between_districts(db, day=day)
+-    # refresh after migration
+-    all_npcs = list(db.query(database.NpcLifeState).all())
+-    valid_ids = {str(getattr(n, "npc_id", "")) for n in all_npcs if str(getattr(n, "npc_id", ""))}
+-    life_states = list(db.query(database.NpcLifeState).all()) if hasattr(database, "NpcLifeState") else []
+-    living_ids = {
+-        str(getattr(state, "npc_id", ""))
+-        for state in life_states
+-        if str(getattr(state, "npc_id", "")) and str(getattr(state, "life_status", "alive") or "alive") not in {"dead", "deceased"}
+-    }
+-    valid_ids.update(living_ids)
+-    relationship_cleanup = 0
+-    for state in [*all_npcs, *life_states]:
+-        try:
+-            result = prune_invalid_relationships(state, valid_ids=valid_ids, now=float(day))
+-            relationship_cleanup += len(result.get("removed") or [])
+-        except Exception:  # noqa: BLE001,S112
+-            continue
+-    social_updates = _social_drift(all_npcs, float(day))
+-    plan = population_plan(hour=float(day) % 1.0 * 24.0, day=int(float(day)))
+-    redistribution = distribute_population(all_npcs, plan, hour=float(day) % 1.0 * 24.0, day=int(float(day)))
+-    sync = sync_district_population_counts(db)
+-
++        return {**dict(marker.summary or {}), "replayed": True}
++    migration = migrate_npcs_between_districts(db, day=day_index)
+     summary = {
+         "day": day_index,
+         "migrated": migration["migrated"],
+-        "migration_details": migration["details"],
+-        "coming_of_age": len(family_summary.get("coming_of_age") or []),
+-        "partnerships": len(family_summary.get("partnerships") or []),
+-        "births": len(family_summary.get("births") or []),
+-        "society_updates": society_updates,
+-        "mind_updates": mind_updates,
+-        "planned_social_interactions": len(social_plans),
+-        "social_relationship_updates": social_updates,
+-        "relationships_pruned": relationship_cleanup,
+-        "redistributed": redistribution["total"],
+-        "by_unassigned": len(redistribution.get("unassigned", [])),
+-        "district_population_synced": sync.get("updated", 0),
+-        "family_replayed": bool(family_summary.get("replayed")),
+     }
+-    if hasattr(database, "NpcPopulationDay"):
+-        db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
+-        db.flush()
+-    return summary
++    db.add(database.NpcPopulationDay(day_index=day_index, summary=summary))
++    db.flush()
++    return {**summary, "replayed": False}
+ 
+ 
+ # ── Uniqueness ────────────────────────────────────────────────────────
+diff --git a/ar-vr/backend/app/presence/core.py b/ar-vr/backend/app/presence/core.py
+index 917d921..5da4973 100644
+--- a/ar-vr/backend/app/presence/core.py
++++ b/ar-vr/backend/app/presence/core.py
+@@ -641,6 +641,12 @@ class PresenceHub(ActivityMixin):
+         await self.broadcast(message, exclude=exclude, scope=scope)
+         await self.publish_event(kind, scope, message)
+ 
++    async def announce(self, message: Dict[str, Any]) -> None:
++        """Send one notice to every player connected to this process."""
++        async with self._lock:
++            connected = list(self._sockets)
++        await self.send_to_users(connected, message)
++
+     async def send_to_users(self, user_ids: List[str], message: Dict[str, Any]) -> None:
+         """Send a targeted payload to locally connected users only."""
+         targets = {uid for uid in user_ids if isinstance(uid, str)}
+diff --git a/ar-vr/backend/app/routes/gameplay.py b/ar-vr/backend/app/routes/gameplay.py
+index ec2c1fd..ed243e8 100644
+--- a/ar-vr/backend/app/routes/gameplay.py
++++ b/ar-vr/backend/app/routes/gameplay.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations
+ 
++import logging
+ from typing import Any, Dict, List, Optional
+ 
+ from fastapi import APIRouter, Depends, HTTPException, Query
+@@ -16,6 +17,7 @@ from ..routes.npcs import NPC_CATALOG, _npc_schedule_entry
+ from ..world.destinations import UnknownDestination, is_district, is_known, is_landmark, require
+ from ..world.simulation import WorldSimulation
+ 
++logger = logging.getLogger(__name__)
+ router = APIRouter(prefix="/gameplay", tags=["gameplay"])
+ 
+ 
+@@ -41,7 +43,6 @@ def gameplay_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str,
+     db = database.get_db_session()
+     try:
+         sim = _get_world_sim(db, auth_user_id)
+-        state = sim.snapshot()
+         world_state = sim.get_state()
+ 
+         # Get current district and landmark
+@@ -244,7 +245,7 @@ def _get_npc_style_insights(db: Any, user_id: str, season: str, weather: str) ->
+                     "relevance": "high" if season in persona.get("interests", []) else "medium",
+                 })
+     except Exception:
+-        pass
++        logger.warning("Could not build friend insights", exc_info=True)
+     return insights
+ 
+ 
+@@ -316,7 +317,7 @@ def _get_activities_for_district(
+     district: Optional[str], season: str, weather: str, event: Dict[str, Any]
+ ) -> List[Dict[str, Any]]:
+     """Get available activities for the current district/season/weather."""
+-    activities = []
++    activities: List[Dict[str, Any]] = []
+ 
+     if not district:
+         return activities
+diff --git a/ar-vr/backend/app/routes/npcs.py b/ar-vr/backend/app/routes/npcs.py
+index 9d657e8..d06faca 100644
+--- a/ar-vr/backend/app/routes/npcs.py
++++ b/ar-vr/backend/app/routes/npcs.py
+@@ -23,7 +23,7 @@ router = APIRouter()
+ 
+ # ── Personal identity and in-world inhabitants ────────────────────────────────
+ 
+-NPC_CATALOG = [
++NPC_CATALOG: list[dict[str, Any]] = [
+     {
+         "npc_id": "lumi", "name": "Lumi", "role": "gardener", "color": "#6fbf73",
+         "schedule": [
+diff --git a/ar-vr/backend/app/routes/presence.py b/ar-vr/backend/app/routes/presence.py
+index f1a3b1c..be0c74a 100644
+--- a/ar-vr/backend/app/routes/presence.py
++++ b/ar-vr/backend/app/routes/presence.py
+@@ -341,16 +341,16 @@ async def world_presence(
+                     # Deliver chat message with block/mute checks
+                     chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": chat_text, "at": time.time()}
+                     recipients = await hub.recipients(scope=safe_scope)
+-                    allowed: list[str] = []
++                    chat_recipients: list[str] = []
+                     for rid, _ws in recipients:
+                         db2 = database.get_db_session()
+                         try:
+                             if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
+                                 continue
+-                            allowed.append(rid)
++                            chat_recipients.append(rid)
+                         finally:
+                             db2.close()
+-                    await hub.send_to_users(allowed, chat_msg)
++                    await hub.send_to_users(chat_recipients, chat_msg)
+                     # Other gateway workers deliver (with their own block/mute filter).
+                     await hub.publish_event("chat", safe_scope, chat_msg)
+                 continue
+diff --git a/ar-vr/backend/app/routes/social_gameplay.py b/ar-vr/backend/app/routes/social_gameplay.py
+deleted file mode 100644
+index 53edb68..0000000
+--- a/ar-vr/backend/app/routes/social_gameplay.py
++++ /dev/null
+@@ -1,419 +0,0 @@
+-"""Multiplayer and social gameplay routes."""
+-
+-from __future__ import annotations
+-
+-from datetime import datetime, timezone
+-from typing import Any, Dict
+-
+-from fastapi import APIRouter, Depends, HTTPException, Query
+-
+-from .. import database
+-from ..auth import get_current_user
+-from ..npc import friendship as npc_friendship
+-from ..npc.friendship import FRIENDSHIP_LEVELS, MAX_MEMORIES, PERSONAS, level_for_points
+-from ..routes.home import _is_blocked
+-from ..world.simulation import WorldSimulation
+-from .gameplay import _get_current_day_hour
+-
+-router = APIRouter(prefix="/social", tags=["social-gameplay"])
+-
+-
+-def _get_world_sim(db: Any, user_id: str) -> WorldSimulation:
+-    return WorldSimulation(db, user_id)
+-
+-
+-@router.get("/friends", summary="List your friends and their status")
+-def list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        friends = npc_friendship.friendships_payload(db, auth_user_id)
+-        return {
+-            "success": True,
+-            "friends": friends,
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.get("/friends/{npc_id}", summary="Get detailed friendship info with one NPC")
+-def friend_detail(npc_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        row = db.query(database.NpcFriendship).filter_by(user_id=auth_user_id, npc_id=npc_id).first()
+-        if row is None:
+-            return {
+-                "success": True,
+-                "npc_id": npc_id,
+-                "name": PERSONAS.get(npc_id, {}).get("name", npc_id),
+-                "role": PERSONAS.get(npc_id, {}).get("role", "resident"),
+-                "points": 0,
+-                "level": 0,
+-                "level_name": FRIENDSHIP_LEVELS[0]["name"],
+-                "talks": 0,
+-                "seen_looks": [],
+-                "memories": [],
+-            }
+-        
+-        persona = PERSONAS[npc_id]
+-        return {
+-            "success": True,
+-            "npc_id": npc_id,
+-            "name": persona["name"],
+-            "role": persona["role"],
+-            "points": int(row.points),
+-            "level": level_for_points(int(row.points)),
+-            "level_name": FRIENDSHIP_LEVELS.get(level_for_points(int(row.points)), FRIENDSHIP_LEVELS[0])["name"],
+-            "talks": int(row.talks),
+-            "seen_looks": [
+-                {"label": e.get("label"), "day": e.get("day"), "location": e.get("location")}
+-                for e in (row.seen_looks or []) if isinstance(e, dict)
+-            ],
+-            "memories": [
+-                {"kind": e.get("kind"), "label": e.get("label"), "day": e.get("day"), "location": e.get("location")}
+-                for e in (row.memories or [])[-MAX_MEMORIES:] if isinstance(e, dict)
+-            ],
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/invite", summary="Invite an NPC or friend to an activity")
+-def npc_invite(
+-    activity: str = Query(default="cafe", description="Activity: cafe, shopping, party, event"),
+-    target_id: str = Query(default="", description="NPC or friend user_id to invite"),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        # If target_id is a known NPC
+-        if target_id and target_id in PERSONAS:
+-            npc_id = target_id
+-            persona = PERSONAS[npc_id]
+-            
+-            # Check friendship level
+-            friend_row = db.query(database.NpcFriendship).filter_by(user_id=auth_user_id, npc_id=npc_id).first()
+-            points = int(friend_row.points) if friend_row else 0
+-            level = level_for_points(points) if friend_row else 0
+-            level_name = FRIENDSHIP_LEVELS.get(level, FRIENDSHIP_LEVELS[0])["name"]
+-            
+-            # Generate invitation based on activity and relationship
+-            invitations = {
+-                ("cafe", 0): f"{persona['name']} invites you for coffee at the café!",
+-                ("cafe", 1): f"{persona['name']} invites you to lunch at the café. Your friendship is growing!",
+-                ("shopping", 0): f"{persona['name']} needs help choosing an outfit. Want to go shopping?",
+-                ("shopping", 2): f"{persona['name']} is visiting the jewellery district. Join them?",
+-                ("party", 3): f"{persona['name']} is hosting a party at their home. You're invited!",
+-                ("event", 3): f"A town event is starting at the town square. {persona['name']} will be there!",
+-            }
+-            
+-            key = (activity, min(level, 3))
+-            invitation = invitations.get(key, f"{persona['name']} invites you for an activity!")
+-            
+-            # Record the social activity
+-            from ..world.player_progression import record_social_activity
+-            day_index = _get_current_day_hour(db, auth_user_id, None, None)[0]
+-            record_social_activity(db, auth_user_id, day_index, f"invited to {activity}", npc_id=npc_id, relationship_gain=1)
+-            
+-            return {
+-                "success": True,
+-                "invitation": invitation,
+-                "npc_id": npc_id,
+-                "friendship_level": level_name,
+-                "activity": activity,
+-            }
+-        
+-        # If target_id is a user_id, create a friend request or visit invite
+-        # For now, return a generic response
+-        return {
+-            "success": True,
+-            "invitation": f"You can invite {target_id} to an activity!",
+-            "note": "User-to-user invitations coming soon",
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/visit/request", summary="Request to visit another player's home")
+-def home_visit_request(
+-    host_user_id: str = Query(...),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        # Check if blocked
+-        if _is_blocked(db, auth_user_id, host_user_id):
+-            raise HTTPException(status_code=403, detail="Cannot visit due to block")
+-        
+-        # Check if already have active visit
+-        active_visit = db.query(database.HomeVisitSession).filter(
+-            database.HomeVisitSession.host_user_id == host_user_id,
+-            database.HomeVisitSession.visitor_user_id == auth_user_id,
+-            database.HomeVisitSession.status == "active",
+-        ).first()
+-        
+-        if active_visit:
+-            return {
+-                "success": True,
+-                "already_visiting": True,
+-                "session_id": active_visit.session_id,
+-            }
+-        
+-        # Check visit permissions
+-        from .social import _home_visit_allowed
+-        if not _home_visit_allowed(db, host_user_id, auth_user_id):
+-            raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
+-        
+-        # Create visit session
+-        session_id = f"visit_{host_user_id}_{auth_user_id}_{datetime.now(timezone.utc).timestamp()}"
+-        
+-        # Check if host has a home assignment
+-        host_assignment = db.query(database.HouseAssignments).filter_by(user_id=host_user_id).first()
+-        
+-        visit_session = database.HomeVisitSession(
+-            session_id=session_id,
+-            host_user_id=host_user_id,
+-            visitor_user_id=auth_user_id,
+-            status="pending",
+-            role="visitor",
+-        )
+-        db.add(visit_session)
+-        db.commit()
+-        
+-        return {
+-            "success": True,
+-            "session_id": session_id,
+-            "status": "pending",
+-            "message": "Visit request sent to host. Awaiting acceptance.",
+-        }
+-    except HTTPException:
+-        db.rollback()
+-        raise
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/visit/accept", summary="Accept a home visit request")
+-def home_visit_accept(
+-    session_id: str = Query(...),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        session = db.query(database.HomeVisitSession).filter_by(session_id=session_id).first()
+-        if not session:
+-            raise HTTPException(status_code=404, detail="Visit session not found")
+-        
+-        if session.visitor_user_id != auth_user_id and session.host_user_id != auth_user_id:
+-            raise HTTPException(status_code=403, detail="Not a participant in this visit")
+-        
+-        if session.status == "active":
+-            return {
+-                "success": True,
+-                "already_active": True,
+-                "message": "Already visiting this home",
+-            }
+-        
+-        session.status = "active"
+-        session.visited_at = datetime.now(timezone.utc)
+-        db.commit()
+-        
+-        # Record the social activity
+-        from ..world.player_progression import record_social_activity
+-        day_index = _get_current_day_hour(db, auth_user_id, None, None)[0]
+-        record_social_activity(db, auth_user_id, day_index, "visited friend's home", relationship_gain=2)
+-        
+-        return {
+-            "success": True,
+-            "status": "active",
+-            "message": "Visit accepted! You can now explore the host's home.",
+-        }
+-    except HTTPException:
+-        db.rollback()
+-        raise
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/visit/end", summary="End a home visit")
+-def home_visit_end(
+-    session_id: str = Query(...),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        session = db.query(database.HomeVisitSession).filter_by(session_id=session_id).first()
+-        if not session:
+-            raise HTTPException(status_code=404, detail="Visit session not found")
+-        
+-        if session.visitor_user_id != auth_user_id and session.host_user_id != auth_user_id:
+-            raise HTTPException(status_code=403, detail="Not a participant in this visit")
+-        
+-        session.status = "ended"
+-        session.ended_at = datetime.now(timezone.utc)
+-        db.commit()
+-        
+-        return {
+-            "success": True,
+-            "status": "ended",
+-            "message": "Home visit ended.",
+-        }
+-    except HTTPException:
+-        db.rollback()
+-        raise
+-    finally:
+-        db.close()
+-
+-
+-@router.get("/visit/sessions", summary="List your active home visit sessions")
+-def list_visit_sessions(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        sessions = db.query(database.HomeVisitSession).filter(
+-            (database.HomeVisitSession.host_user_id == auth_user_id) | 
+-            (database.HomeVisitSession.visitor_user_id == auth_user_id)
+-        ).order_by(database.HomeVisitSession.created_at.desc()).limit(20).all()
+-        
+-        result = []
+-        for session in sessions:
+-            result.append({
+-                "session_id": session.session_id,
+-                "host_user_id": session.host_user_id,
+-                "visitor_user_id": session.visitor_user_id,
+-                "status": session.status,
+-                "role": session.role,
+-                "created_at": session.created_at.isoformat() if session.created_at else None,
+-                "visited_at": session.visited_at.isoformat() if session.visited_at else None,
+-                "ended_at": session.ended_at.isoformat() if session.ended_at else None,
+-            })
+-        
+-        return {
+-            "success": True,
+-            "sessions": result,
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/party/create", summary="Create a private party")
+-def party_create(
+-    theme: str = Query(default="", description="Party theme"),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        day_index = _get_current_day_hour(db, auth_user_id, None, None)[0]
+-        
+-        # Record the activity
+-        from ..world.player_progression import record_social_activity
+-        record_social_activity(db, auth_user_id, day_index, "hosted a party", relationship_gain=1)
+-        
+-        # Create party record
+-        party_id = f"party_{auth_user_id}_{day_index}"
+-        
+-        return {
+-            "success": True,
+-            "party_id": party_id,
+-            "theme": theme or "default",
+-            "message": "Party created! Invite friends to join.",
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/party/join", summary="Join a party")
+-def party_join(
+-    party_id: str = Query(...),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        # Check if party exists and user can join
+-        # For now, just accept the join
+-        day_index = _get_current_day_hour(db, auth_user_id, None, None)[0]
+-        
+-        # Record the activity
+-        from ..world.player_progression import record_social_activity
+-        record_social_activity(db, auth_user_id, day_index, "joined a party", relationship_gain=1)
+-        
+-        return {
+-            "success": True,
+-            "party_id": party_id,
+-            "message": "You've joined the party!",
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.post("/showcase", summary="Submit home or outfit for showcase")
+-def showcase_submit(
+-    showcase_type: str = Query(default="home", description="Type: home, outfit, collection"),
+-    description: str = Query(default="", description="Description"),
+-    auth_user_id: str = Depends(get_current_user),
+-) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        day_index = _get_current_day_hour(db, auth_user_id, None, None)[0]
+-        
+-        # Record the activity
+-        from ..world.player_progression import record_social_activity
+-        record_social_activity(db, auth_user_id, day_index, f"submitted {showcase_type} for showcase", relationship_gain=1)
+-        
+-        # Create showcase entry
+-        showcase_id = f"showcase_{auth_user_id}_{day_index}"
+-        
+-        return {
+-            "success": True,
+-            "showcase_id": showcase_id,
+-            "type": showcase_type,
+-            "description": description,
+-            "message": "Submitted for showcase! Other players can view and rate.",
+-        }
+-    finally:
+-        db.close()
+-
+-
+-@router.get("/calendar", summary="Get town social calendar")
+-def town_calendar(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+-    db = database.get_db_session()
+-    try:
+-        sim = _get_world_sim(db, auth_user_id)
+-        state = sim.snapshot()
+-        event = state.get("event", {})
+-        season = state.get("season", "spring")
+-        
+-        # Generate calendar events based on season and current events
+-        calendar_events = []
+-        
+-        # Seasonal events
+-        season_events = {
+-            "spring": ["Spring Festival", "Market Day", "Neighbourhood Holiday"],
+-            "summer": ["Summer Festival", "Market Day", "Outdoor Concert"],
+-            "autumn": ["Harvest Festival", "Market Day", "Art Exhibition"],
+-            "winter": ["Winter Celebration", "Market Day", "Holiday Gala"],
+-        }
+-        
+-        for event_name in season_events.get(season, []):
+-            calendar_events.append({
+-                "id": f"seasonal_{event_name.lower()}",
+-                "title": event_name,
+-                "type": "seasonal",
+-                "active": False,
+-            })
+-        
+-        # Add current event if active
+-        if event.get("active") and event.get("type") != "none":
+-            calendar_events.append({
+-                "id": f"current_{event.get('id', 'event')}",
+-                "title": event.get("title", "Current Event"),
+-                "type": "current",
+-                "active": True,
+-            })
+-        
+-        return {
+-            "success": True,
+-            "calendar": calendar_events,
+-            "season": season,
+-        }
+-    finally:
+-        db.close()
+-
+diff --git a/ar-vr/backend/app/services/story_service.py b/ar-vr/backend/app/services/story_service.py
+index 07649e8..934f406 100644
+--- a/ar-vr/backend/app/services/story_service.py
++++ b/ar-vr/backend/app/services/story_service.py
+@@ -781,7 +781,7 @@ def check_ambient(
+                 db, user_id, story_id, objective_id,
+                 detail={"source": "ambient", "story_id": story_id, "objective_id": objective_id},
+             )
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001 - one bad signal must not stop the rest
+             logger.warning(f"Story signal failed: {e}")
+     return advanced
+ 
+diff --git a/ar-vr/backend/app/world/civilization.py b/ar-vr/backend/app/world/civilization.py
+index 1cec5e5..13152c3 100644
+--- a/ar-vr/backend/app/world/civilization.py
++++ b/ar-vr/backend/app/world/civilization.py
+@@ -47,18 +47,11 @@ def _district_population(db: Session) -> Dict[str, int]:
+         .filter(database.NpcFamilyMember.status == "active")
+         .all()
+     )
+-    household_counts: Dict[str, int] = {}
+     for _member, family in members:
+         district_id = str(family.district_id or "")
+         if district_id:
+             counts[district_id] = counts.get(district_id, 0) + 1
+-            # Track households (family units) per district
+-            household_key = district_id + ":households"
+-            household_counts[household_key] = household_counts.get(household_key, 0) + 1
+-    # Return both population and household counts
+-    result = dict(counts)
+-    result["_households"] = household_counts
+-    return result
++    return counts
+ 
+ 
+ def _compute_economic_signals(db: Session, day: int) -> Dict[str, Dict[str, Any]]:
+diff --git a/ar-vr/backend/app/world/framework/coordinator.py b/ar-vr/backend/app/world/framework/coordinator.py
+index 2dc49a6..8bfcbda 100644
+--- a/ar-vr/backend/app/world/framework/coordinator.py
++++ b/ar-vr/backend/app/world/framework/coordinator.py
+@@ -6,7 +6,7 @@ import logging
+ import uuid
+ from dataclasses import dataclass, field
+ from datetime import datetime, timedelta, timezone
+-from typing import Any, Dict, List
++from typing import Any, Callable, Dict, List
+ 
+ from sqlalchemy import or_
+ 
+@@ -29,7 +29,7 @@ class SimulationContext:
+     tick_key: str
+     bus: WorldEventBus
+     results: Dict[str, Any] = field(default_factory=dict)
+-    after_commit_hooks: List[callable] = field(default_factory=list)
++    after_commit_hooks: List[Callable[..., Any]] = field(default_factory=list)
+     _event_seq: int = 0
+ 
+     def publish(self, event_type: str, payload: Dict[str, Any] | None = None) -> DomainEvent:
+@@ -47,14 +47,14 @@ class SimulationContext:
+         self._event_seq += 1
+         return self._event_seq
+ 
+-    def add_after_commit_hook(self, hook: callable) -> None:
++    def add_after_commit_hook(self, hook: Callable[..., Any]) -> None:
+         self.after_commit_hooks.append(hook)
+ 
+ 
+ def emit_durable_event(
+     db: Any,
+     bus: WorldEventBus,
+-    hooks: List[callable],
++    hooks: List[Callable[..., Any]],
+     event_type: str,
+     payload: Dict[str, Any] | None,
+     *,
+@@ -69,7 +69,7 @@ def emit_durable_event(
+     return event
+ 
+ 
+-def _dispatch_hooks(hooks: List[callable]) -> None:
++def _dispatch_hooks(hooks: List[Callable[..., Any]]) -> None:
+     for hook in hooks:
+         try:
+             hook(None)
+diff --git a/ar-vr/backend/app/world/framework/relay.py b/ar-vr/backend/app/world/framework/relay.py
+new file mode 100644
+index 0000000..e0c66be
+--- /dev/null
++++ b/ar-vr/backend/app/world/framework/relay.py
+@@ -0,0 +1,53 @@
++"""Tell connected players that the shared world has moved on.
++
++Domain events reach each gateway's in-process bus (its own directly, other
++gateways' through ``pump_domain_events``). This forwards a small notice to the
++players connected to this gateway. Event payloads stay server-side: they can
++name other players, so clients refetch what they are allowed to see.
++"""
++from __future__ import annotations
++
++import asyncio
++import logging
++from typing import Any, Callable, List
++
++from .events import DomainEvent, WorldEventBus, get_event_bus
++
++logger = logging.getLogger(__name__)
++
++RELAYED_EVENTS = (
++    "world.events.ticked",
++    "world.environment.ticked",
++    "world.economy.ticked",
++    "city.day_advanced",
++    "npc.families.advanced",
++    "npc.society.advanced",
++    "npc.migration.advanced",
++    "world.civilization.advanced",
++    "world.society.advanced",
++)
++
++
++def attach_world_relay(hub: Any, loop: asyncio.AbstractEventLoop, *, bus: WorldEventBus | None = None) -> Callable[[], None]:
++    """Subscribe ``hub`` to world events; returns a function that detaches it.
++
++    Events are published from worker threads, so sends are handed to ``loop``.
++    """
++    target = bus or get_event_bus()
++
++    def forward(event: DomainEvent) -> None:
++        if loop.is_closed():
++            return
++        notice = {"type": "world_event", "event": event.type, "day": int(event.day)}
++        asyncio.run_coroutine_threadsafe(hub.announce(notice), loop)
++
++    removers: List[Callable[[], None]] = [target.subscribe(name, forward) for name in RELAYED_EVENTS]
++
++    def detach() -> None:
++        for remove in removers:
++            remove()
++
++    return detach
++
++
++__all__ = ["RELAYED_EVENTS", "attach_world_relay"]
+diff --git a/ar-vr/backend/app/world/framework/steps.py b/ar-vr/backend/app/world/framework/steps.py
+index b6aa714..8213d93 100644
+--- a/ar-vr/backend/app/world/framework/steps.py
++++ b/ar-vr/backend/app/world/framework/steps.py
+@@ -58,6 +58,15 @@ def step_npc_society(ctx):
+     return result
+ 
+ 
++@register_step("npc.migration", order=65, domains=("npc", "population", "city"))
++def step_npc_migration(ctx):
++    from ...npc import population
++
++    result = population.advance_population(ctx.db, day=ctx.day)
++    ctx.publish("npc.migration.advanced", result)
++    return result
++
++
+ @register_step("world.civilization", order=70, domains=("civilization", "city", "society"))
+ def step_civilization(ctx):
+     from .. import civilization
+@@ -83,6 +92,7 @@ __all__ = [
+     "step_environment",
+     "step_events",
+     "step_npc_families",
++    "step_npc_migration",
+     "step_npc_society",
+     "step_society",
+ ]
+diff --git a/ar-vr/backend/app/world/living/economy.py b/ar-vr/backend/app/world/living/economy.py
+index 7fed7d0..19c4c3e 100644
+--- a/ar-vr/backend/app/world/living/economy.py
++++ b/ar-vr/backend/app/world/living/economy.py
+@@ -3,9 +3,10 @@ periodic world/economy statistics."""
+ from __future__ import annotations
+ 
+ import logging
+-from datetime import datetime
++from datetime import datetime, timedelta, timezone
+ from typing import Any, Dict, List, Optional
+ 
++from sqlalchemy import func
+ from sqlalchemy.orm import Session
+ 
+ from ... import database, mall
+@@ -56,32 +57,46 @@ def _apply_property_market_pressure(db: Session, day_index: int) -> Dict[str, in
+     return {"properties_revalued": changed}
+ 
+ 
+-def _apply_business_pressure(db: Session, day_index: int) -> Dict[str, int]:
++def _sync_business_finances(db: Session, day_index: int) -> Dict[str, int]:
++    """Refresh each player boutique's financial record from its real books.
++
++    Nothing is simulated and no wallet is touched: income is actual sales from
++    the last seven days, expenses are a week of the rent and pay that the
++    upkeep job charges.
++    """
++    since = datetime.now(timezone.utc) - timedelta(days=7)
++    existing = {row.business_id: row for row in db.query(database.BusinessFinances).all()}
+     changed = 0
+-    for row in db.query(database.BusinessFinances).all():
+-        # Finances are not tied to a destination yet, so demand is neutral.
+-        p = {"demand": 0.3}
+-        income = int(row.weekly_income or 0)
+-        expenses = int(row.weekly_expenses or 0)
+-        delta = int(round(income * (0.05 + float(p["demand"]) * 0.05) - expenses * 0.1))
+-        if delta:
+-            row.capital = max(0, int(row.capital or 0) + delta)
+-            changed += 1
+-        capital = int(row.capital or 0)
+-        row.financial_health = "thriving" if capital > 2000 else ("stable" if capital > 500 else "strained")
+-        row.last_updated = datetime.now()
+-    if changed:
+-        core.record_timeline(
+-            db,
+-            event_id=f"economy-business:{day_index}",
+-            event_type="economy",
+-            title="Business pressure update",
+-            description=f"{changed} businesses adjusted by local demand on day {day_index}.",
+-            day_index=day_index,
+-            metadata={"businesses_updated": changed},
++    for shop in db.query(database.FashionBoutique).all():
++        row = existing.get(shop.boutique_id)
++        if shop.status != "open":
++            if row is not None:
++                db.delete(row)
++            continue
++        if row is None:
++            row = database.BusinessFinances(business_id=shop.boutique_id, owner_user_id=shop.owner_id)
++            db.add(row)
++        income = int(
++            db.query(func.coalesce(func.sum(database.FashionBoutiqueSale.price), 0))
++            .filter(
++                database.FashionBoutiqueSale.boutique_id == shop.boutique_id,
++                database.FashionBoutiqueSale.created_at >= since,
++            )
++            .scalar()
+         )
++        pay = sum(max(0, int(e.get("salary") or 0)) for e in (shop.employees or []) if isinstance(e, dict))
++        expenses = 7 * (max(0, int(shop.rent_due or 0)) + pay)
++        row.owner_user_id = shop.owner_id
++        row.capital = int(shop.revenue or 0)  # lifetime takings
++        row.weekly_income = income
++        row.weekly_expenses = expenses
++        row.financial_health = (
++            "thriving" if income > 0 and income >= 2 * expenses else "stable" if income >= expenses else "struggling"
++        )
++        row.last_updated = datetime.now()
++        changed += 1
++    db.flush()
+     return {"businesses_updated": changed}
+-ECONOMY_TICK_JOB = "living_economy_tick"
+ 
+ 
+ def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -> Dict[str, Any]:
+@@ -110,7 +125,7 @@ def advance_local_resources(db: Session, day_index: int, *, step: float = 1.0) -
+         if new_quantity <= 0:
+             row.is_depleted = True
+     market = _apply_property_market_pressure(db, day_index)
+-    business = _apply_business_pressure(db, day_index)
++    business = _sync_business_finances(db, day_index)
+     core.record_timeline(
+         db,
+         event_id=f"economy-resources:{day_index}",
+diff --git a/ar-vr/backend/app/world/society_layer.py b/ar-vr/backend/app/world/society_layer.py
+index 83c2fde..429ed5c 100644
+--- a/ar-vr/backend/app/world/society_layer.py
++++ b/ar-vr/backend/app/world/society_layer.py
+@@ -53,7 +53,7 @@ def _proposal_payload(row: database.GovernanceProposal) -> Dict[str, Any]:
+     }
+ 
+ 
+-def ensure_default_organizations(db: Session, *, day: int = 0) -> List[Dict[str, Any]]:
++def ensure_default_organizations(db: Session, *, day: int = 0) -> List[str]:
+     from . import city_development
+     city_development.ensure_city(db)
+     created: List[str] = []
+@@ -209,8 +209,8 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
+                     description=f"Spawned by governance proposal {proposal_id}.",
+                     metadata={"source": "governance", "proposal_id": proposal_id},
+                 )
+-        except Exception as e:
+-                logger.warning(f"Failed governance operation: {e}")
++        except Exception as e:  # noqa: BLE001 - one bad proposal must not stop governance
++            logger.warning(f"Failed governance operation: {e}")
+         core.record_timeline(
+             db,
+             event_id=f"gov:{proposal_id}",
+diff --git a/ar-vr/tests/test_missing_reference_regressions.py b/ar-vr/tests/test_missing_reference_regressions.py
+index b1a2b19..d695038 100644
+--- a/ar-vr/tests/test_missing_reference_regressions.py
++++ b/ar-vr/tests/test_missing_reference_regressions.py
+@@ -1,9 +1,8 @@
+ """Code paths that referred to names which do not exist."""
+-from app import database
+-from app.npc import kinship, population
++from app.npc import kinship
+ from app.npc import life as npc_life
+ from app.npc.relationships import mark_relationship_status
+-from app.world.living import economy, services
++from app.world.living import services
+ 
+ 
+ def _npc(db, npc_id):
+@@ -28,22 +27,6 @@ def test_city_governance_overview_loads(db_session):
+     assert services.city_governance_overview(db_session)
+ 
+ 
+-def test_business_tick_updates_existing_finances(db_session):
+-    db_session.add(database.BusinessFinances(
+-        business_id="b1", owner_user_id="u1", capital=1000, weekly_income=200, weekly_expenses=10,
+-    ))
+-    db_session.flush()
+-    economy.advance_local_resources(db_session, 7)
+-
+-
+-def test_population_day_runs_with_persistent_npcs(db_session):
+-    _npc(db_session, "resident-a")
+-    _npc(db_session, "resident-b")
+-    population.sync_district_population_counts(db_session)
+-    population.migrate_npcs_between_districts(db_session, day=1.0)
+-    assert population.advance_population(db_session, day=2)["day"] == 2
+-
+-
+ def test_utility_install_charges_once_and_is_listed(db_session):
+     from app import mall
+ 
+diff --git a/ar-vr/tests/test_no_missing_names.py b/ar-vr/tests/test_no_missing_names.py
+index 9c42b9f..006fec2 100644
+--- a/ar-vr/tests/test_no_missing_names.py
++++ b/ar-vr/tests/test_no_missing_names.py
+@@ -10,16 +10,13 @@ from pathlib import Path
+ from app import database
+ 
+ APP = Path(__file__).resolve().parents[1] / "backend" / "app"
+-# Not registered with the app and still broken; remove from here once fixed or deleted.
+-SKIP = {"activities/__init__.py"}
+ # Guarded by hasattr() at the call site.
+ OPTIONAL_MODELS = {"CreatedAssets"}
+ 
+ 
+ def _sources():
+     for path in APP.rglob("*.py"):
+-        if path.relative_to(APP).as_posix() not in SKIP:
+-            yield path, ast.parse(path.read_text(encoding="utf-8"))
++        yield path, ast.parse(path.read_text(encoding="utf-8"))
+ 
+ 
+ def test_every_database_model_reference_exists():
+diff --git a/ar-vr/tests/test_world_features.py b/ar-vr/tests/test_world_features.py
+new file mode 100644
+index 0000000..090339c
+--- /dev/null
++++ b/ar-vr/tests/test_world_features.py
+@@ -0,0 +1,91 @@
++"""Migration step, boutique books and the world-event relay."""
++import asyncio
++import threading
++
++from app import database
++from app.npc import life as npc_life
++from app.npc import population
++from app.world.framework import relay, steps  # noqa: F401  (registers the steps)
++from app.world.framework.events import WorldEventBus
++from app.world.living import economy
++
++
++def test_migration_runs_once_per_day(db_session):
++    for npc_id in ("resident-a", "resident-b"):
++        npc_life.load_or_create(db_session, npc_id, name=npc_id)
++    db_session.flush()
++    first = population.advance_population(db_session, day=3)
++    again = population.advance_population(db_session, day=3)
++    assert first["replayed"] is False and again["replayed"] is True
++    assert first["migrated"] == again["migrated"]
++
++
++def test_migration_is_part_of_the_daily_tick():
++    from app.world.framework.registry import _DEFAULT_REGISTRY
++
++    assert "npc.migration" in [step.step_id for step in _DEFAULT_REGISTRY.steps()]
++
++
++def test_boutique_books_come_from_sales_rent_and_pay(db_session):
++    db_session.add(database.FashionBoutique(
++        boutique_id="btq-books", owner_id="owner-1", name="Books", rent_due=10,
++        employees=[{"name": "A", "salary": 5}], revenue=900,
++    ))
++    db_session.add(database.FashionBoutiqueSale(boutique_id="btq-books", item_id="i1", price=300))
++    db_session.commit()
++
++    economy._sync_business_finances(db_session, 1)
++    economy._sync_business_finances(db_session, 1)
++    [row] = db_session.query(database.BusinessFinances).all()
++    assert (row.owner_user_id, row.capital, row.weekly_income, row.weekly_expenses) == ("owner-1", 900, 300, 105)
++    assert row.financial_health == "thriving"
++
++    db_session.query(database.FashionBoutique).filter_by(boutique_id="btq-books").one().status = "closed"
++    economy._sync_business_finances(db_session, 2)
++    assert db_session.query(database.BusinessFinances).count() == 0
++
++
++def test_world_events_from_a_worker_thread_reach_players():
++    received = []
++
++    class Hub:
++        async def announce(self, message):
++            received.append(message)
++
++    async def scenario():
++        bus = WorldEventBus()
++        detach = relay.attach_world_relay(Hub(), asyncio.get_running_loop(), bus=bus)
++        worker = threading.Thread(target=bus.publish, args=("city.day_advanced", {"secret": 1}), kwargs={"day": 4})
++        worker.start()
++        worker.join()
++        await asyncio.sleep(0.05)
++        detach()
++        bus.publish("city.day_advanced", {}, day=5)
++        await asyncio.sleep(0.05)
++
++    asyncio.run(scenario())
++    assert received == [{"type": "world_event", "event": "city.day_advanced", "day": 4}]
++
++
++def test_migration_moves_npcs_to_real_places_without_touching_city_population(db_session, monkeypatch):
++    from app import database
++    from app.npc import population
++    from app.npc import world as npc_world
++    from app.world import city_development
++
++    city_development.ensure_city(db_session)
++    before = {row.district_id: row.population for row in db_session.query(database.CityDistrict).all()}
++    db_session.add(database.NpcLifeState(npc_id="mover", name="Mover", home_place="lane", current_place="lane", family={"events": []}))
++    db_session.flush()
++    for name in ("MIGRATION_CHANCE_CHILD", "MIGRATION_CHANCE_ADULT", "MIGRATION_CHANCE_RETIRED"):
++        monkeypatch.setattr(population, name, 1.0)
++
++    result = population.advance_population(db_session, day=7)
++
++    moved = db_session.query(database.NpcLifeState).filter_by(npc_id="mover").one()
++    assert result["migrated"] >= 1
++    assert moved.home_place != "lane" and moved.home_place in npc_world.PLACE_GRAPH
++    db_session.expire(moved)
++    assert moved.family["events"][-1]["kind"] == "migration"
++    after = {row.district_id: row.population for row in db_session.query(database.CityDistrict).all()}
++    assert after == before
+diff --git a/ar-vr/tests/test_world_simulation_framework.py b/ar-vr/tests/test_world_simulation_framework.py
+index 25d68a8..0dcc6df 100644
+--- a/ar-vr/tests/test_world_simulation_framework.py
++++ b/ar-vr/tests/test_world_simulation_framework.py
+@@ -49,7 +49,7 @@ def test_builtin_simulation_day_is_idempotent(db_session):
+ 
+     assert [step["step"] for step in first["steps"]] == [
+         "living.events", "living.environment", "living.economy", "city.development",
+-        "npc.families", "npc.society", "world.civilization", "world.society",
++        "npc.families", "npc.society", "npc.migration", "world.civilization", "world.society",
+     ]
+     assert second["replayed"] is True
+     assert second["run_id"] == first["run_id"]

@@ -186,12 +186,107 @@ def list_memory(
         query = query.filter_by(category=category)
     if approved_only:
         query = query.filter_by(approved=True)
-    rows = query.order_by(database.LunaMemory.updated_at.desc()).offset(offset).limit(limit).all()
+    rows = query.order_by(database.LunaMemory.updated_at.desc(), database.LunaMemory.id.desc()).offset(offset).limit(max(limit * 3, limit)).all()
     memories = []
     for row in rows:
         if not include_expired and _is_expired(row):
             continue
         memories.append(_row_to_response(row))
+        if len(memories) >= limit:
+            break
+    return MemoryListResponse(memories=memories, total=len(memories))
+
+
+def _tokenize(text: str) -> set[str]:
+    import re
+    return {t for t in re.findall(r"[a-z0-9']+", (text or "").lower()) if len(t) > 2}
+
+
+def _confidence_weight(confidence: str | None) -> float:
+    return {"high": 1.0, "medium": 0.7, "low": 0.4}.get(str(confidence or "medium").lower(), 0.6)
+
+
+def _category_weight(category: str | None) -> float:
+    # Long-term preferences are most useful by default; episodic/short-term get
+    # a recency bump below when they are recent.
+    return {"long_term": 1.0, "episodic": 0.9, "short_term": 0.75}.get(str(category or "").lower(), 0.8)
+
+
+def retrieve_relevant_memories(
+    db: Session,
+    user_id: str,
+    query: str = "",
+    *,
+    category: Optional[str] = None,
+    limit: int = 8,
+    now: Optional[datetime] = None,
+) -> MemoryListResponse:
+    """Retrieve memories most relevant to a query for the authenticated user.
+
+    Scoring is deterministic and local (no embeddings): lexical overlap with the
+    query plus importance/confidence/recency. Expired memories are excluded and
+    the opt-out control row is never returned. When query is empty, falls back
+    to highest-value recent memories.
+    """
+    if not is_memory_enabled(db, user_id):
+        return MemoryListResponse(memories=[], total=0)
+    now_dt = now or _now_dt()
+    q = db.query(database.LunaMemory).filter(
+        database.LunaMemory.user_id == user_id,
+        database.LunaMemory.memory_id != _MEMORY_ENABLED_KEY,
+    )
+    if category:
+        q = q.filter_by(category=category)
+    # Bounded candidate set: enough for scoring, never unbounded.
+    rows = q.order_by(database.LunaMemory.updated_at.desc(), database.LunaMemory.id.desc()).limit(200).all()
+    query_terms = _tokenize(query)
+    scored: list[tuple[float, datetime, MemoryResponse]] = []
+    for row in rows:
+        if _is_expired(row):
+            continue
+        content = row.content or ""
+        content_terms = _tokenize(content)
+        overlap = 0.0
+        if query_terms:
+            matched = query_terms & content_terms
+            if matched:
+                overlap = len(matched) / max(1, len(query_terms))
+                # Phrase/substring bonus for exact intent phrases.
+                lowered = (query or "").lower()
+                if lowered and lowered.strip() in content.lower():
+                    overlap = min(1.0, overlap + 0.35)
+            # Light semantic aliases for common Luna intents.
+            aliases = {
+                "outfit": {"wear", "style", "look", "clothes", "wardrobe"},
+                "colour": {"color", "palette", "shade"},
+                "color": {"colour", "palette", "shade"},
+                "jewellery": {"jewelry", "ring", "necklace", "earring"},
+                "jewelry": {"jewellery", "ring", "necklace", "earring"},
+                "home": {"room", "house", "furniture", "decor"},
+                "food": {"restaurant", "cafe", "dinner", "lunch"},
+            }
+            for term in list(query_terms):
+                for alias in aliases.get(term, set()):
+                    if alias in content_terms:
+                        overlap = min(1.0, overlap + 0.1)
+        importance = max(1, min(10, int(row.importance or 5))) / 10.0
+        confidence = _confidence_weight(getattr(row, "confidence", None))
+        category_w = _category_weight(getattr(row, "category", None))
+        updated = row.updated_at or row.created_at or now_dt
+        age_days = max(0.0, (now_dt - (updated if updated.tzinfo is None else updated.replace(tzinfo=None))).total_seconds() / 86400.0)
+        recency = 1.0 / (1.0 + (age_days / 30.0))
+        approved_bonus = 0.15 if bool(row.approved) else 0.0
+        # No-query mode: prefer important/approved/recent memories.
+        if not query_terms:
+            score = (0.45 * importance) + (0.25 * recency) + (0.15 * confidence) + (0.15 * category_w) + approved_bonus
+        else:
+            score = (0.55 * overlap) + (0.20 * importance) + (0.10 * recency) + (0.05 * confidence) + (0.05 * category_w) + approved_bonus
+            # Ignore totally irrelevant rows when a concrete query was asked.
+            if overlap == 0.0 and importance < 0.8 and not bool(row.approved):
+                continue
+        scored.append((score, updated, _row_to_response(row)))
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    memories = [item[2] for item in scored[: max(1, min(limit, 50))]]
     return MemoryListResponse(memories=memories, total=len(memories))
 
 

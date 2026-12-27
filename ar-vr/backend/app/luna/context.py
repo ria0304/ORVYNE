@@ -234,7 +234,7 @@ class LunaContextEngine:
 
     # ── orchestration ──────────────────────────────────────────────────
 
-    async def aggregate(self, include: Optional[list[str]] = None) -> LunaContext:
+    async def aggregate(self, include: Optional[list[str]] = None, query: str = "") -> LunaContext:
         """Build a context snapshot, fetching only the requested domains."""
         domains = include or [
             "user", "world", "activity", "home", "wardrobe", "tryon",
@@ -252,7 +252,7 @@ class LunaContextEngine:
             "jewellery": self._fetch_jewellery,
             "batisse": self._fetch_batisse,
             "core": self._fetch_core,
-            "memory": self._fetch_memory,
+            "memory": lambda: self._fetch_memory(query=query),
         }
 
         for name in domains:
@@ -797,11 +797,12 @@ class LunaContextEngine:
             logger.warning("BATISSE context fetch failed: %s", exc)
             return _slice_unavailable(str(exc)[:160], ContextSource.BATISSE)
 
-    async def _fetch_memory(self) -> ContextSlice:
-        from .memory import list_memory
+    async def _fetch_memory(self, query: str = "") -> ContextSlice:
+        from .memory import retrieve_relevant_memories
         try:
-            facts = list_memory(self.db, self.user_id, limit=12).memories
+            facts = retrieve_relevant_memories(self.db, self.user_id, query=query, limit=12).memories
             value = {
+                "query": query,
                 "relevant_facts": [
                     {
                         "memory_id": row.memory_id,
@@ -809,6 +810,8 @@ class LunaContextEngine:
                         "content": row.content,
                         "source": row.source,
                         "importance": row.importance,
+                        "confidence": row.confidence,
+                        "approved": row.approved,
                         "created_at": row.created_at or None,
                     }
                     for row in facts
@@ -818,7 +821,7 @@ class LunaContextEngine:
             return _slice_available(value, ContextSource.GATEWAY_DB)
         except Exception:
             logger.warning("unexpected error in %s", "LunaContextEngine._fetch_memory", exc_info=True)
-            return _slice_available({"relevant_facts": [], "recent_events": []}, ContextSource.GATEWAY_DB)
+            return _slice_available({"relevant_facts": [], "recent_events": [], "query": query}, ContextSource.GATEWAY_DB)
 
 
 async def build_luna_context(
@@ -826,7 +829,8 @@ async def build_luna_context(
     db: Session,
     wya_token: Optional[str] = None,
     include: Optional[list[str]] = None,
+    query: str = "",
 ) -> LunaContext:
     """Convenience: build a LunaContext for one user."""
     engine = LunaContextEngine(user_id, db, wya_token=wya_token)
-    return await engine.aggregate(include=include)
+    return await engine.aggregate(include=include, query=query)

@@ -1152,20 +1152,33 @@ def heartbeat(
         _claim_instance_for_gateway(db, session.instance_id, gateway_id, now_epoch)
     db.flush()
 
-    # Enhance reconciliation with position history and momentum
+    # Enhanced reconciliation with full state snapshot
     reconciliation = {
         "authoritative_position": dict(session.position or {}),
         "acked_sequence": int(session.last_acked_sequence or 0),
         "state_sequence": int(session.last_state_sequence or 0),
         "state_version": int(session.state_version or 0),
         "correction": corrected,
-        "resync": corrected,
+        "resync": corrected or session.state_version != (int(session.last_state_sequence or 0) > 0),
+        "server_time": now_epoch,
     }
+
     # Predicted position helps clients interpolate between inputs.
     history = member.state.get("history", []) if isinstance(member.state, dict) else []
-    reconciliation["predicted_position"] = (
-        _predict_position(history, session.position or {}, now_epoch) if session.last_input_sequence else None
-    )
+    if session.last_input_sequence:
+        reconciliation["predicted_position"] = (
+            _predict_position(history, session.position or {}, now_epoch)
+        )
+    else:
+        reconciliation["predicted_position"] = dict(session.position or {})
+
+    # Include complete state snapshot for reconnection
+    reconciliation["full_state_snapshot"] = {
+        "position": dict(session.position or {}),
+        "state_version": int(session.state_version or 0),
+        "epoch": int(session.epoch or 0),
+        "expires_at": float(session.expires_epoch or 0.0),
+    }
 
     result = {
         "accepted": accepted,

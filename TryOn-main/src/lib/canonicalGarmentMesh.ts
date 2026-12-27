@@ -453,11 +453,103 @@ export async function buildCanonicalGarmentMesh(
     }
   }
 
+  // Synthesize back-panel hidden surface: generate rear garment panel
+  // that covers the back of the body using body proportions.
+  // The back panel fills the region not covered by the front/side wrap,
+  // providing visible rear geometry instead of fabricating nothing.
+  const backWrapAngle = Math.PI * 0.3; // ~54° total wrap for back panel
+  const backVertexCount = (vSegments + 1) * (2 + uSegments); // 2 poles + uSegments inner
+  const backPositions: number[] = [];
+  const backUVs: number[] = [];
+  const backIndices: number[] = [];
+
+  // Back panel pole at center-back (y-axis aligned, x=0, z negative)
+  // Top back pole
+  backPositions.push(0, yBottom - 0.01, -bodyRz * 0.95);
+  backUVs.push(0.5, 0);
+  // Bottom back pole
+  backPositions.push(0, yTop + 0.01, -bodyRz * 0.95);
+  backUVs.push(0.5, 1);
+
+  // Sample back panel rows between the two poles
+  for (let vIdx = 1; vIdx <= vSegments - 1; vIdx++) {
+    const vFrac = vIdx / vSegments;
+    const y = yBottom + vFrac * (yTop - yBottom);
+
+    // Get body dimensions at this Y for the back panel
+    const bodyDims = getBodyDimensionsAtY(y, options.proportions, landmarks);
+    const backRadius = bodyDims.rx * 0.9; // back panel slightly inside body radius
+
+    // Map garment width at this row to back panel width
+    let leftX = bounds.maxX,
+      rightX = bounds.minX;
+    for (let x = bounds.minX; x <= bounds.maxX; x++) {
+      if (alphaData[Math.round(bounds.maxY - vFrac * garmentH) * width + x] > 127) {
+        leftX = Math.min(leftX, x);
+        rightX = Math.max(rightX, x);
+      }
+    }
+    const rowWidth = Math.max(1, rightX - leftX + 1);
+    const backRowWidth = rowWidth * 0.5; // back panel is narrower
+
+    const angle = Math.PI; // straight back (center-back)
+    const x = Math.sin(angle) * backRadius;
+    const z = Math.cos(angle) * backRadius;
+
+    backPositions.push(x, y, z);
+    // Texture coordinate follows real pixel, scaled for back panel
+    const imgX = leftX + 0.5 * (rightX - leftX); // centre of garment row
+    backUVs.push(imgX / width, vFrac);
+  }
+
+  // Triangulate back panel: connect rows and poles
+  for (let vIdx = 0; vIdx < vSegments; vIdx++) {
+    const nextV = vIdx + 1;
+    for (let uIdx = 0; uIdx < 2; uIdx++) {
+      const a = uIdx * vSegments + (vIdx === 0 ? 0 : vIdx);
+      const b = uIdx * vSegments + nextV;
+      const c = (uIdx + 1) % 2 * vSegments + nextV;
+      const d = (uIdx + 1) % 2 * vSegments + (vIdx === 0 ? 0 : vIdx);
+      if (vIdx > 0 && vIdx < vSegments) {
+        indices.push(a, b, d);
+        indices.push(b, c, d);
+      }
+    }
+  }
+
+  // Augment main vertex/UV/index counts with back panel data
+  const backVertexOffset = positions.length / 3;
+  const totalVertices = positions.length / 3 + backPositions.length / 3;
+  const totalUVs = uvs.length / 2 + backUVs.length / 2;
+  const totalIndices = indices.length + backIndices.length;
+
+  // Rebuild full vertex list combining front/side + back panel
+  const allPositions: number[] = [];
+  const allUVs: number[] = [];
+
+  // Front/side vertices first
+  for (let i = 0; i < positions.length; i++) allPositions.push(positions[i]);
+  for (let i = 0; i < uvs.length; i++) allUVs.push(uvs[i]);
+
+  // Back panel vertices added
+  for (let i = 0; i < backPositions.length; i++) allPositions.push(backPositions[i]);
+  for (let i = 0; i < backUVs.length; i++) allUVs.push(backUVs[i]);
+
+  // Remap indices to include back panel vertex offset
+  const remappedIndices: number[] = [];
+  for (let i = 0; i < indices.length; i++) {
+    remappedIndices.push(indices[i] < backVertexOffset ? indices[i] : indices[i] + backVertexOffset);
+  }
+  // Add back panel triangles (using last vertices)
+  for (let i = 0; i < backIndices.length; i++) {
+    remappedIndices.push(backVertexOffset + backIndices[i]);
+  }
+
   // Create geometry
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(allPositions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(allUVs, 2));
+  geometry.setIndex(remappedIndices);
   geometry.computeVertexNormals();
 
   return geometry;

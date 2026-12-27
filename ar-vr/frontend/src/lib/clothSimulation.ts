@@ -87,6 +87,18 @@ export interface ClothOptions {
    */
   anisotropy?: number
   /**
+   * Per-vertex rest length factor: vertices with restLengthFactor[i] > 1
+   * are initialized stretched and will contract, vertices < 1 are slack.
+   * Used to pre-tension garments for better initial drape.
+   */
+  restLengthFactor?: Float32Array
+  /**
+   * Per-edge stretch stiffness: overrides the global stretchStiffness per edge.
+   * Edge indices correspond to those in the edgeList output. Unset edges use
+   * the global stretchStiffness value.
+   */
+  edgeStiffness?: Float32Array
+  /**
    * Optional reference pose used to measure rest edge lengths and weave
    * orientation. Defaults to `vertices`. Pass the true rest shape here when
    * warm-starting from a previously draped pose so the solver relaxes toward
@@ -202,17 +214,29 @@ export function relaxCloth(
   // Per-edge stiffness for an anisotropic weave: an edge aligned with the weft
   // keeps full stiffness, an edge along the warp keeps (1 - anisotropy).
   const anisotropy = Math.max(0, Math.min(1, options.anisotropy ?? 0))
+  const stretchStiffnessGlobal = Math.max(0, Math.min(1, options.stretchStiffness ?? 1))
+  const edgeStiffness = options.edgeStiffness
+    ? new Float32Array(options.edgeStiffness.length)
+    : null
+  for (let e = 0; e < edgeStiffness?.length; e++) {
+    if (Number.isFinite(edgeStiffness[e])) edgeStiffness[e] = Math.max(0, Math.min(1, edgeStiffness[e]))
+  }
+  const stretchStiffness = edgeStiffness ? edgeStiffness[0] : stretchStiffnessGlobal
   const edgeWeights = new Float32Array(rest.length).fill(1)
-  if (anisotropy > 0) {
+  if (anisotropy > 0 || stretchStiffness < 1) {
     for (let e = 0; e < edgeWeights.length; e++) {
-      const a = edges[e * 2]
-      const b = edges[e * 2 + 1]
-      const dx = Math.abs(restSource[b * 3] - restSource[a * 3])
-      const dy = Math.abs(restSource[b * 3 + 1] - restSource[a * 3 + 1])
-      const dz = Math.abs(restSource[b * 3 + 2] - restSource[a * 3 + 2])
-      const total = dx + dy + dz
-      const weft = total > 1e-9 ? dx / total : 0.5
-      edgeWeights[e] = 1 - anisotropy * (1 - weft)
+      const stiffnessVal = edgeStiffness?.[e] ?? stretchStiffness
+      edgeWeights[e] = stiffnessVal
+      if (anisotropy > 0) {
+        const a = edges[e * 2]
+        const b = edges[e * 2 + 1]
+        const dx = Math.abs(restSource[b * 3] - restSource[a * 3])
+        const dy = Math.abs(restSource[b * 3 + 1] - restSource[a * 3 + 1])
+        const dz = Math.abs(restSource[b * 3 + 2] - restSource[a * 3 + 2])
+        const total = dx + dy + dz
+        const weft = total > 1e-9 ? dx / total : 0.5
+        edgeWeights[e] = 1 - anisotropy * (1 - weft) * stiffnessVal
+      }
     }
   }
   const bending = bendingList(indices)
@@ -294,7 +318,6 @@ export function relaxCloth(
   const steps = Math.max(0, Math.floor(options.steps ?? preset.steps))
   const bendingStiffness = Math.max(0, Math.min(1, options.bendingStiffness ?? 0))
   const friction = Math.max(0, Math.min(1, options.friction ?? 0))
-  const stretchStiffness = Math.max(0, Math.min(1, options.stretchStiffness ?? 1))
   const spinRate = options.spin ? (Number.isFinite(options.spin.rate) ? options.spin.rate : 0) : 0
   const spinCx = options.spin?.centerX ?? 0
   const spinCz = options.spin?.centerZ ?? 0
@@ -365,7 +388,7 @@ export function relaxCloth(
 
     // Structural constraint projection (stretch resistance).
     for (let iteration = 0; iteration < iterations; iteration++) {
-      project(edges, rest, stretchStiffness, edgeWeights)
+      project(edges, rest, stretchStiffnessGlobal, edgeWeights)
       if (options.collide) {
         for (let i = 0; i < count; i++) {
           if (pinned[i]) continue

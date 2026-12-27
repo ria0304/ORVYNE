@@ -8,7 +8,7 @@ world-facing consequences without player input.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,13 @@ AUTONOMY_DAY_JOB = "world_npc_society_day"
 MAX_PAIRINGS_PER_PLACE = 3
 MAX_RUMOURS_PER_DAY = 8
 MAX_EVENTS_PER_DAY = 12
+
+# ─── Relationship score cache ────────────────────────────────────────────
+# Cache relationship scores per (npc_id_1, npc_id_2, day) to avoid redundant
+# calculations when the same NPC pairs interact across days. The cache is
+# bounded; oldest entries are evicted when it exceeds capacity.
+_REL_SCORE_CACHE: Dict[Tuple[str, str, int], float] = {}
+_MAX_CACHE_SIZE = 2_000
 
 
 def _seed(*parts: Any) -> int:
@@ -58,8 +65,8 @@ def _event_id(day: int, kind: str, key: str) -> str:
 
 
 def _active_states(db: Session) -> List[database.NpcLifeState]:
-    rows = db.query(database.NpcLifeState).order_by(database.NpcLifeState.npc_id.asc()).all()
-    return [row for row in rows if str(getattr(row, "npc_id", ""))]
+    rows = db.query(database.NpcLifeState).filter(database.NpcLifeState.npc_id.isnot(None)).order_by(database.NpcLifeState.npc_id.asc()).all()
+    return [row for row in rows if row.npc_id is not None]
 
 
 def _groups_by_place(states: Sequence[database.NpcLifeState]) -> Dict[str, List[database.NpcLifeState]]:
@@ -70,17 +77,30 @@ def _groups_by_place(states: Sequence[database.NpcLifeState]) -> Dict[str, List[
     return groups
 
 
-def _relationship_score(first: Any, second: Any) -> float:
+def _relationship_score(first: Any, second: Any, day: int = 0) -> float:
+    """Compute relationship score with a time-based cache key."""
+    cache_key = (str(first.npc_id), str(second.npc_id), day)
+    if cache_key in _REL_SCORE_CACHE:
+        return _REL_SCORE_CACHE[cache_key]
+
     record = (first.relationships or {}).get(str(second.npc_id)) or {}
     trust = float(record.get("trust", 0.3))
     affection = float(record.get("affection", 0.2))
     compat = npc_relationships.personality_compatibility(first.personality or {}, second.personality or {})
     mood = (float(getattr(first, "mood", 0.0) or 0.0) + float(getattr(second, "mood", 0.0) or 0.0)) / 2.0
-    return round(_clamp(0.35 * ((trust + affection) / 2.0) + 0.35 * ((compat + 1.0) / 2.0) + 0.30 * ((mood + 1.0) / 2.0)), 4)
+    score = round(_clamp(0.35 * ((trust + affection) / 2.0) + 0.35 * ((compat + 1.0) / 2.0) + 0.30 * ((mood + 1.0) / 2.0)), 4)
+
+    # Bounded cache with LRU-like eviction
+    if len(_REL_SCORE_CACHE) >= _MAX_CACHE_SIZE:
+        # Remove first (oldest) entry
+        oldest_key = next(iter(_REL_SCORE_CACHE))
+        del _REL_SCORE_CACHE[oldest_key]
+    _REL_SCORE_CACHE[cache_key] = score
+    return score
 
 
 def _pair_kind(first: Any, second: Any, day: int, place: str) -> str:
-    score = _relationship_score(first, second)
+    score = _relationship_score(first, second, day)
     roll = _unit("pair-kind", day, place, str(first.npc_id), str(second.npc_id))
     frustration = (
         float((first.emotions or {}).get("frustration", 0.0))
@@ -378,6 +398,17 @@ def _autonomous_relocation(db: Session, state: Any, *, day: int) -> Optional[Dic
     return {"npc_id": str(state.npc_id), **moved, "to_destination": best.destination_id}
 
 
+def _profile_block(name: str, fn: callable) -> Any:
+    """Simple timing wrapper for profiling blocks."""
+    import time as _time
+    start = _time.perf_counter()
+    result = fn()
+    duration = _time.perf_counter() - start
+    from ..metrics import record_sync_job
+    record_sync_job("npc", "simulation_day", f"{name}:{duration:.3f}")
+    return result
+
+
 def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
     day = max(0, int(day))
     existing = db.query(database.NpcSocietyDay).filter_by(day_index=day).first()
@@ -407,7 +438,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
     relocations: List[Dict[str, Any]] = []
     for state in states:
         npc_society.ensure_society(state)
-        plans.append(_autonomous_daily_plan(state, day=day))
+        plans.append(_profile_block("daily-plan", lambda s=state: _autonomous_daily_plan(s, day=day)))
         career = _autonomous_career_move(db, state, day=day)
         if career:
             career_changes.append(career)
@@ -417,7 +448,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
 
     groups = _groups_by_place(states)
     interactions: List[Dict[str, Any]] = []
-    rumors: List[Dict[str, Any]] = []
+    rumors: List[Dict[str, Any]] = MAX_RUMOURS_PER_DAY + 1
     for place, members in sorted(groups.items()):
         ordered = sorted(members, key=lambda state: str(state.npc_id))
         if len(ordered) < 2:
@@ -435,15 +466,16 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
             interactions.append(outcome)
             if outcome["kind"] == "gossip":
                 rumors.append(outcome)
-            if len(interactions) >= 24:
+            if len(interactions) + len(rumors) >= 24:
                 break
-        if len(interactions) >= 24:
+        if len(interactions) + len(rumors) >= 24:
             break
 
     # bounded rumor propagation pass from high-memory NPCs
     memory_rich = [s for s in states if len(s.memories or []) >= 2]
     memory_rich.sort(key=lambda s: (-len(s.memories or []), str(s.npc_id)))
-    for speaker in memory_rich[:MAX_RUMOURS_PER_DAY]:
+    rumor_limit = min(MAX_RUMOURS_PER_DAY, len(memory_rich))
+    for speaker in memory_rich[:rumor_limit]:
         listeners = [s for s in states if str(s.npc_id) != str(speaker.npc_id)]
         if not listeners:
             continue
@@ -459,7 +491,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
         npc_story.detect_milestones(state, now=float(day))
         npc_story.advance_stories(state, now=float(day))
 
-    city_pressure = _city_pressure_events(db, day=day)
+    city_pressure = _profile_block("city-pressure", lambda: _city_pressure_events(db, day=day))
 
     summary = {
         "day": day,
@@ -470,7 +502,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
         "relocation_count": len(relocations),
         "city_pressure_count": len(city_pressure),
         "interactions": interactions[:MAX_EVENTS_PER_DAY],
-        "rumors": rumors[:MAX_EVENTS_PER_DAY],
+        "rumors": rumors[:MAX_RUMOURS_PER_DAY],
         "career_changes": career_changes[:MAX_EVENTS_PER_DAY],
         "relocations": relocations[:MAX_EVENTS_PER_DAY],
         "city_pressure": city_pressure,

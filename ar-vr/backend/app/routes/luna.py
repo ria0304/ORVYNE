@@ -350,7 +350,7 @@ async def _build_chat_payload(
         include_domains.append("tryon")
 
     try:
-        ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token, include=include_domains)
+        ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token, include=include_domains, query=message)
     except Exception:
         logger.warning("unexpected error in %s", "_build_chat_payload", exc_info=True)
         ctx = luna_context.LunaContext()

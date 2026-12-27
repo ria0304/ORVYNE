@@ -26,6 +26,9 @@ from ..game import events as game_events
 from ..game.missions import MISSIONS
 from ..presence import core as presence
 from ..services.wya_service import get_wya_service
+from ..services.tryon_service import get_tryon_service
+from ..services.velaris_service import get_velaris_service
+from ..services.batisse_service import get_batisse_service
 from ..world import civilization as world_civilization
 from ..world import society_layer as world_society
 
@@ -53,6 +56,7 @@ class ContextSource(str, Enum):
     WYA = "wya"
     TRYON = "tryon"
     VELARIS = "velaris"
+    BATISSE = "batisse"
 
 
 @dataclass
@@ -76,6 +80,17 @@ class ContextSlice:
             "retrieved_at": datetime.fromtimestamp(self.retrieved_at, tz=timezone.utc).isoformat(),
             "error": self.error,
         }
+
+
+# ── Cross-application context keys ────────────────────────────────────────
+
+CONTEXT_KEY_USER_PREFERENCES = "user_preferences"
+CONTEXT_KEY_AVATAR_MEASUREMENTS = "avatar_measurements"
+CONTEXT_KEY_OWNED_PROPERTIES = "owned_properties"
+CONTEXT_KEY_OWNED_BUSINESSES = "owned_businesses"
+CONTEXT_KEY_RELATIONSHIP_STATUS = "relationship_status"
+CONTEXT_KEY_SOCIAL_CIRCLE = "social_circle"
+CONTEXT_KEY_RECENT_INTERACTIONS = "recent_interactions"
 
 
 @dataclass
@@ -749,6 +764,19 @@ class LunaContextEngine:
             },
         }
         return _slice_available(value, ContextSource.GATEWAY_DB)
+
+    async def _fetch_batisse(self) -> ContextSlice:
+        try:
+            service = get_batisse_service()
+            geometry = await service.get_geometry(project_id=1)  # placeholder; real implementation would use user's project
+            return _slice_available({
+                "current_room": geometry.get("rooms", [{}])[0].get("name") if geometry.get("rooms") else None,
+                "room_functions": {},
+                "furniture": geometry.get("rooms", []),
+            }, ContextSource.BATISSE)
+        except Exception as exc:
+            logger.warning("BATISSE context fetch failed: %s", exc)
+            return _slice_unavailable(str(exc)[:160], ContextSource.BATISSE)
 
     async def _fetch_memory(self) -> ContextSlice:
         from .memory import list_memory

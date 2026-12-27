@@ -186,6 +186,13 @@ def parse_drawing_ratio(text: str) -> Optional[int]:
     return r if 2 <= r <= 2000 else None
 
 
+_ANNOTATION_WORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("stairs", ("stairs", "staircase", "stair", "stairwell", "stairs up", "stairs down")),
+    ("furniture", (" furniture", "cupboard", "closet", "wardrobe", "shelving", "bookcase", "desk", "table", "chair")),
+    ("fixture", ("sink", "toilet", "wc", "basin", "lavatory", "shower", "bathtub", "fixture", "appliance")),
+    ("annotation", ("note", "label", "dimension", "annotation", "mark")),
+]
+
 _ROOM_WORDS: list[tuple[str, tuple[str, ...]]] = [
     ("bedroom", ("bedroom", "bed room", "master", "bed", "br", "guest room", "kids")),
     ("bathroom", ("bathroom", "bath", "toilet", "wc", "washroom", "lavatory", "powder")),
@@ -196,7 +203,6 @@ _ROOM_WORDS: list[tuple[str, tuple[str, ...]]] = [
     ("balcony", ("balcony", "terrace", "patio", "porch", "deck", "verandah")),
     ("utility", ("utility", "laundry", "wash")),
     ("storage", ("store", "storage", "closet", "wardrobe", "garage")),
-]
 
 
 def classify_label(text: str) -> Optional[str]:
@@ -208,6 +214,22 @@ def classify_label(text: str) -> Optional[str]:
         for k in keys:
             if (" " in k and k in t) or k in words:
                 return rtype
+    return None
+
+
+def classify_annotation(text: str) -> Optional[str]:
+    """Classify an architectural annotation from text.
+
+    Returns one of: "stairs", "furniture", "fixture", "annotation", or None.
+    """
+    lower = text.lower()
+    t = re.sub(r"[^a-z ]", " ", lower)
+    words = set(t.split())
+    words.add(re.sub(r"[^a-z]", "", lower))  # "W.C." -> "wc"
+    for atype, keys in _ANNOTATION_WORDS:
+        for k in keys:
+            if k in words:
+                return atype
     return None
 
 

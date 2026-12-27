@@ -1,10 +1,9 @@
 """Storage, consent records and version history for reconstructed avatars.
 
-Layout (all under ``config.AVATAR_ASSETS_DIR``)::
+Layout (all under ``config.AVATAR_ASSETS_DIR`` when using local backend;
 
-    public/<asset_id>.glb          render-only GLB, opaque id, safe for other players
-    private/<user_id>/raw.png      only when the user explicitly opts in to keep the photo
-    private/<user_id>/atlas.png    derived texture atlas (deleted with the avatar)
+when using minio backend, assets are stored in the configured bucket with the
+same key structure).
 
 The raw photograph is never written to disk by the default flow and is never
 placed in ``AvatarProfiles.full_body_image`` for reconstructed avatars.
@@ -21,12 +20,26 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .. import config, database
+from ..storage import (
+    ASSETS_DIR as STORAGE_ASSETS_DIR,
+    GARMENTS_DIR as STORAGE_GARMENTS_DIR,
+    AVATAR_ASSETS_DIR as STORAGE_AVATAR_ASSETS_DIR,
+    write_bytes,
+    read_bytes,
+    delete_path,
+    path_exists,
+    list_dir,
+    get_size,
+)
 
 MAX_VERSIONS_KEPT = 5
 _ASSET_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 def assets_root() -> Path:
+    if os.getenv("STORAGE_BACKEND", "local").strip().lower() == "minio":
+        from ..storage import MINIO_BUCKET as _BUCKET  # type: ignore[attr-defined]
+        return STORAGE_AVATAR_ASSETS_DIR  # type: ignore[return-value]  # placeholder; minio uses keys not paths
     root = Path(getattr(config, "AVATAR_ASSETS_DIR", os.path.join(config.ASSETS_DIR, "avatars")))
     (root / "public").mkdir(parents=True, exist_ok=True)
     return root

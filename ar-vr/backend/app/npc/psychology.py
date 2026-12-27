@@ -200,6 +200,9 @@ def decay_emotions(state: Any, hours: float) -> None:
     energy = float((state.needs or {}).get("energy", 0.5))
     if energy < 0.3:
         emotions["exhaustion"] = round(clamp(emotions["exhaustion"] + (0.3 - energy) * 0.25 * hours), 4)
+    # Enforce emotion bounds to prevent drift over very long simulations
+    for name in EMOTIONS:
+        emotions[name] = round(clamp(emotions[name], 0.0, 1.0), 4)
     state.emotions = emotions
     state.mood = mood_from_emotions(emotions)
 

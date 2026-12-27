@@ -507,30 +507,46 @@ export function compositeCollision(...colliders: ClothCollider[]): ClothCollider
 export function separateClothLayers(
   upper: ArrayLike<number>,
   lower: ArrayLike<number>,
-  options: { gap?: number; stiffness?: number } = {},
+  options: { gap?: number; stiffness?: number; fabric?: string } = {},
 ): Float32Array {
   const count = Math.floor(upper.length / 3)
   const result = new Float32Array(count * 3)
   for (let i = 0; i < count * 3; i++) result[i] = Number(upper[i]) || 0
   const gap = Math.max(0.001, options.gap ?? 0.012)
   const stiffness = Math.max(0, Math.min(1, options.stiffness ?? 0.7))
+  const fabric = options.fabric ?? 'cotton'
+  // Fabric-aware gap: different fabrics have different layer separation needs.
+  // Stiffer fabrics (denim, leather) need larger gaps; fluid fabrics (silk, chiffon) can be closer.
+  const fabricGapMultiplier: Record<string, number> = {
+    denim: 1.3,
+    leather: 1.4,
+    wool: 1.1,
+    cotton: 1.0,
+    silk: 0.85,
+    satin: 0.85,
+    chiffon: 0.75,
+    knit: 0.9,
+    velvet: 1.0,
+  }
+  const gapMultiplier = fabricGapMultiplier[fabric] ?? 1.0
+  const effectiveGap = gap * gapMultiplier
   if (stiffness <= 0 || count === 0) return result
   const buckets = new Map<string, number[]>()
   const lowerCount = Math.floor(lower.length / 3)
   for (let j = 0; j < lowerCount; j++) {
-    const key = `${Math.floor(lower[j * 3] / gap)},${Math.floor(lower[j * 3 + 1] / gap)},${Math.floor(lower[j * 3 + 2] / gap)}`
+    const key = `${Math.floor(lower[j * 3] / effectiveGap)},${Math.floor(lower[j * 3 + 1] / effectiveGap)},${Math.floor(lower[j * 3 + 2] / effectiveGap)}`
     const bucket = buckets.get(key)
     if (bucket) bucket.push(j)
     else buckets.set(key, [j])
   }
-  const gapSq = gap * gap
+  const effectiveGapSq = effectiveGap * effectiveGap
   for (let i = 0; i < count; i++) {
     const px = result[i * 3]
     const py = result[i * 3 + 1]
     const pz = result[i * 3 + 2]
-    const cx = Math.floor(px / gap)
-    const cy = Math.floor(py / gap)
-    const cz = Math.floor(pz / gap)
+    const cx = Math.floor(px / effectiveGap)
+    const cy = Math.floor(py / effectiveGap)
+    const cz = Math.floor(pz / effectiveGap)
     let nearestSq = Infinity
     let nx = 0
     let ny = 0
@@ -553,7 +569,7 @@ export function separateClothLayers(
         }
       }
     }
-    if (nearestSq >= gapSq || !Number.isFinite(nearestSq)) continue
+    if (nearestSq >= effectiveGapSq || !Number.isFinite(nearestSq)) continue
     if (nearestSq < 1e-12) {
       // Exactly coincident: no separation direction exists, so nudge
       // deterministically along +x by the wanted gap.

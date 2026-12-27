@@ -21,6 +21,8 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from .. import database
+from ..models.game import NpcFriendship, NpcStates
+from ..models.npc_life import NpcLifeState
 from ..game import clock as game_clock
 from ..game import events as game_events
 from ..game.missions import MISSIONS
@@ -107,6 +109,7 @@ class LunaContext:
     jewellery: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.VELARIS))
     core: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
     memory: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    npc: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
     service_status: dict[str, str] = field(default_factory=dict)
     workflow: dict[str, Any] = field(default_factory=lambda: {"active": None, "history": []})
 
@@ -123,6 +126,7 @@ class LunaContext:
             "jewellery": self.jewellery.to_dict(),
             "core": self.core.to_dict(),
             "memory": self.memory.to_dict(),
+            "npc": self.npc.to_dict(),
             "service_status": self.service_status,
             "workflow": self.workflow,
         }
@@ -130,7 +134,7 @@ class LunaContext:
     def available_sources(self) -> list[str]:
         """Names of domains that were successfully retrieved (non-empty)."""
         names = []
-        for name in ("user", "world", "activity", "home", "wardrobe", "tryon", "jewellery", "core", "memory"):
+        for name in ("user", "world", "activity", "home", "wardrobe", "tryon", "jewellery", "core", "memory", "npc"):
             slice_ = getattr(self, name)
             if slice_.status == RetrievalStatus.AVAILABLE and slice_.value not in (None, {}, []):
                 names.append(name)
@@ -238,7 +242,7 @@ class LunaContextEngine:
         """Build a context snapshot, fetching only the requested domains."""
         domains = include or [
             "user", "world", "activity", "home", "wardrobe", "tryon",
-            "jewellery", "batisse", "core", "memory",
+            "jewellery", "batisse", "core", "memory", "npc",
         ]
         ctx = LunaContext()
 
@@ -253,6 +257,7 @@ class LunaContextEngine:
             "batisse": self._fetch_batisse,
             "core": self._fetch_core,
             "memory": lambda: self._fetch_memory(query=query),
+            "npc": self._fetch_npc,
         }
 
         for name in domains:
@@ -822,6 +827,58 @@ class LunaContextEngine:
         except Exception:
             logger.warning("unexpected error in %s", "LunaContextEngine._fetch_memory", exc_info=True)
             return _slice_available({"relevant_facts": [], "recent_events": [], "query": query}, ContextSource.GATEWAY_DB)
+
+    async def _fetch_npc(self) -> ContextSlice:
+        """Nearby NPC/social context for the current user/world state."""
+        try:
+            now = _now_dt()
+            room = None
+            player = self.db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
+            world = self.db.query(database.WorldStates).filter_by(user_id=self.user_id).first()
+            if world is not None and getattr(world, "active_event", None):
+                active_event = world.active_event if isinstance(world.active_event, dict) else {}
+            else:
+                active_event = {}
+            if player is not None:
+                room = getattr(player, "current_room", None)
+            zone = getattr(player, "zone", None) if player is not None else None
+            friendships = (
+                self.db.query(NpcFriendship)
+                .filter_by(user_id=self.user_id)
+                .order_by(NpcFriendship.updated_at.desc())
+                .limit(8)
+                .all()
+            )
+            npc_rows = []
+            for rel in friendships:
+                npc = self.db.query(NpcStates).filter_by(user_id=self.user_id, npc_id=rel.npc_id).first()
+                life = self.db.query(NpcLifeState).filter_by(npc_id=rel.npc_id).first()
+                npc_rows.append({
+                    "npc_id": rel.npc_id,
+                    "points": int(rel.points or 0),
+                    "last_dialogue": getattr(npc, "last_dialogue", None),
+                    "interaction_count": int(getattr(npc, "interaction_count", 0) or 0),
+                    "last_interaction": npc.last_interaction.isoformat() if npc is not None and npc.last_interaction else None,
+                    "current_activity": getattr(life, "current_activity", None),
+                    "current_place": getattr(life, "current_place", None),
+                    "mood": getattr(life, "mood", None),
+                })
+            event_hints = []
+            if world is not None and isinstance(getattr(world, "event_hints", None), list):
+                event_hints = [str(x)[:120] for x in world.event_hints[-5:] if x]
+            value = {
+                "room": room,
+                "zone": zone,
+                "active_event": {k: v for k, v in active_event.items() if k in ("name", "type", "location", "ends_at", "status")} if isinstance(active_event, dict) else {},
+                "event_hints": event_hints,
+                "relationships": npc_rows,
+                "relationship_count": len(npc_rows),
+                "as_of": now.isoformat(),
+            }
+            return _slice_available(value, ContextSource.GATEWAY_DB)
+        except Exception:
+            logger.warning("unexpected error in %s", "LunaContextEngine._fetch_npc", exc_info=True)
+            return _slice_unavailable("npc context unavailable", ContextSource.GATEWAY_DB)
 
 
 async def build_luna_context(

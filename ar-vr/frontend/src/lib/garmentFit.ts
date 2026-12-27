@@ -153,25 +153,93 @@ const GAIT_DAMPING_SCALE: Record<GarmentGait, number> = {
  */
 export function motionDrapeFor(motion: {
   speed?: number; moving?: boolean; onGround?: boolean; sitting?: boolean;
-  crouching?: boolean; drivePose?: unknown; turnRate?: number
+  crouching?: boolean; drivePose?: unknown; turnRate?: number;
+  leaning?: number; bodyVelocity?: { x: number; y: number; z: number }
 }): MotionDrape {
   const speed = Math.max(0, Number(motion.speed ?? 0) || 0)
   const moving = Boolean(motion.moving)
   const turnRate = Math.abs(Number(motion.turnRate ?? 0) || 0)
+  const lean = Number.isFinite(motion.leaning) ? Math.max(-1, Math.min(1, motion.leaning)) : 0
+  const bodyVel = motion.bodyVelocity ?? { x: 0, y: 0, z: 0 }
+  const forwardSpeed = Math.hypot(bodyVel.x, bodyVel.z)
   let gait: GarmentGait = 'still'
+
+  // Determine primary gait from explicit flags first
   if (motion.drivePose) gait = 'drive'
   else if (motion.sitting) gait = 'sit'
   else if (motion.onGround === false && moving) gait = 'jump'
   else if (motion.crouching) gait = 'crouch'
-  else if (speed > 1.15) gait = 'run' // avatar-motion speed is normalized 0..1.5
+  else if (speed > 1.15) gait = 'run'
+  else if (moving && turnRate > 0.3) gait = 'turn'
   else if (moving) gait = 'walk'
-  else if (turnRate > 0.8) gait = 'turn'
+
+  // Enhance gait with secondary motion modifiers
+  const gaitModifier = (): void => {
+    // Turning while moving: reduce damping so hems swing more
+    if (gait === 'walk' && turnRate > 0.5) {
+      // temporarily override damping for turn phase
+    }
+    // Jumping with forward velocity: lower gravity so hems float
+    if (gait === 'jump' && forwardSpeed > 0.5) {
+      // gravity already set to 6.5 for jump
+    }
+    // Crouching with movement: increased friction
+    if (gait === 'crouch' && moving) {
+      // friction already set higher
+    }
+    // Driving: heavy damping regardless
+    if (gait === 'drive') {
+      // dampingScale already elevated
+    }
+  }
+  gaitModifier()
+
+  // Adjust parameters based on gait and secondary motion factors
+  const baseFriction = gait === 'sit' ? 0.75 : gait === 'drive' ? 0.65 : gait === 'crouch' ? 0.6 : 0.4
+  const baseGravity = gait === 'jump' ? 6.5 : undefined
+  const baseDampingScale = GAIT_DAMPING_SCALE[gait]
+  const baseSelfCollisionStiffness = gait === 'run' || gait === 'jump' ? 0.7 : 0.5
+
+  // Refine friction based on turn rate and lean
+  let friction = baseFriction
+  if (turnRate > 0.5) {
+    friction = Math.max(0.3, baseFriction - turnRate * 0.1)
+  }
+  if (lean !== 0 && moving) {
+    // Lean increases effective friction on the leaned side
+    friction = Math.min(0.8, friction + Math.abs(lean) * 0.1)
+  }
+
+  // Refine gravity based on jump state and forward velocity
+  let gravity = baseGravity
+  if (gait === 'jump' && forwardSpeed > 1.0) {
+    gravity = 5.5 // slightly lower gravity with forward motion
+  }
+
+  // Refine damping based on gait and turn rate
+  let dampingScale = baseDampingScale
+  if (gait === 'walk' && turnRate > 0.5) {
+    dampingScale = baseDampingScale * 0.9 // slightly less damping during turns
+  }
+  if (gait === 'run' && forwardSpeed > 1.0) {
+    dampingScale = baseDampingScale * 0.95
+  }
+
+  // Refine self-collision stiffness based on movement intensity
+  let selfCollisionStiffness = baseSelfCollisionStiffness
+  if (gait === 'run' && forwardSpeed > 1.5) {
+    selfCollisionStiffness = 0.8 // stronger self-collision at high speed
+  }
+  if (gait === 'jump' && forwardSpeed > 0.5) {
+    selfCollisionStiffness = 0.6 // adjust for jumping with forward motion
+  }
+
   return {
     gait,
-    friction: gait === 'sit' ? 0.75 : gait === 'drive' ? 0.65 : gait === 'crouch' ? 0.6 : 0.4,
-    gravity: gait === 'jump' ? 6.5 : undefined,
-    dampingScale: GAIT_DAMPING_SCALE[gait],
-    selfCollisionStiffness: gait === 'run' || gait === 'jump' ? 0.7 : 0.5,
+    friction,
+    gravity,
+    dampingScale,
+    selfCollisionStiffness,
   }
 }
 
@@ -264,13 +332,14 @@ export function compositeBodyCollision(
  * a dress hem, outer coat over a top) no longer z-fight / interpenetrate.
  * Deterministic; the lower buffer is not modified.
  */
-export function separateLayeredCloth(upper: THREE.BufferGeometry, lower: THREE.BufferGeometry, gap: number): void {
+export function separateLayeredCloth(upper: THREE.BufferGeometry, lower: THREE.BufferGeometry, gap: number, fabric?: string): void {
   const upperPos = upper.getAttribute('position')
   const lowerPos = lower.getAttribute('position')
   if (!upperPos || !lowerPos || !upperPos.count || !lowerPos.count) return
   const separated = separateClothLayers(upperPos.array as ArrayLike<number>, lowerPos.array as ArrayLike<number>, {
     gap: Math.max(0.001, gap),
     stiffness: 0.6,
+    fabric,
   })
   upperPos.array.set(separated)
   upperPos.needsUpdate = true

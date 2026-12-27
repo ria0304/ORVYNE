@@ -151,6 +151,35 @@ def test_opt_out_default_on_and_toggle(monkeypatch, tmp_path):
         db.close()
 
 
+def test_retrieve_relevant_memories_prefers_query_match(monkeypatch, tmp_path):
+    from app.luna.memory import retrieve_relevant_memories
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        user = "mem-rank"
+        create_memory(db, user, MemoryCreateRequest(category="long_term", content="Likes sage green jackets", approved=True, importance=6))
+        create_memory(db, user, MemoryCreateRequest(category="long_term", content="Prefers silver jewellery", approved=True, importance=9))
+        create_memory(db, user, MemoryCreateRequest(category="episodic", content="Met Noor at the cafe", approved=True, importance=5))
+        got = retrieve_relevant_memories(db, user, query="jewelry ring", limit=2)
+        assert got.memories
+        assert got.memories[0].content == "Prefers silver jewellery"
+        assert all("password" not in m.content.lower() for m in got.memories)
+    finally:
+        db.close()
+
+
+def test_retrieve_relevant_memories_respects_opt_out_and_expiry(monkeypatch, tmp_path):
+    from app.luna.memory import retrieve_relevant_memories
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        user = "mem-opt-rank"
+        create_memory(db, user, MemoryCreateRequest(category="short_term", content="Temporary note", approved=True, expires_in_days=1))
+        set_memory_opt_out(db, user, False)
+        got = retrieve_relevant_memories(db, user, query="note", limit=5)
+        assert got.memories == []
+    finally:
+        db.close()
+
+
 # ── API tests ──────────────────────────────────────────────────────────
 
 def test_api_list_memory_requires_auth(isolated_client):

@@ -447,6 +447,39 @@ def converse(
         npc_life.trigger_emotion(speaker, "happiness", 0.10, reason=f"talking with {listener.name}", now=now)
         npc_life.trigger_emotion(listener, "happiness", 0.10, reason=f"talking with {speaker.name}", now=now)
 
+    # ─── Meaningful consequences ──────────────────────────────────────────
+    # Ensure conversation always creates a persistent memory with topic context
+    conversation_importance = 0.5 + (0.1 if kind == "argument" else 0.0) + (0.05 if kind == "apology" else 0.0)
+    npc_life.remember_event(
+        speaker, kind="social", content=f"Talked with {listener.name} about {topic}.",
+        day=now, subject=str(listener.npc_id), participants=[str(listener.npc_id)],
+        importance=conversation_importance, valence=0.3 if kind != "argument" else -0.3,
+        shareable=True,
+    )
+    # Record the conversation topic in both NPC's memories for future reference
+    topic_key = f"conversation_topic:{topic}"
+    for actor, other in ((speaker, listener), (listener, speaker)):
+        existing = next(
+            (m for m in (actor.memories or []) if isinstance(m, dict) and m.get("subject") == other.npc_id and "conversation" in str(m.get("kind", ""))),
+            None,
+        )
+        if existing is None:
+            npc_life.remember_event(
+                actor, kind="social", content=f"Discussed {topic} with {other.name}.",
+                day=now, subject=str(other.npc_id), participants=[str(other.npc_id)],
+                importance=0.2, valence=0.1, shareable=True,
+            )
+
+    # Gossip propagation now carries relationship weight - close relationships
+    # transmit more credible information
+    if gossip and gossip.get("shared") and kind != "argument":
+        # Adjust credibility based on relationship strength
+        rel_record = (speaker.relationships or {}).get(str(listener.npc_id)) or {}
+        rel_affection = float(rel_record.get("affection", 0.2))
+        rel_trust = float(rel_record.get("trust", 0.3))
+        credibility_boost = (rel_affection + rel_trust) / 4.0
+        gossip["credibility"] = round(min(1.0, gossip.get("credibility", 0.5) + credibility_boost), 4)
+
     return {
         "started": True,
         "kind": kind,
@@ -506,6 +539,28 @@ def group_converse(
             day=now, participants=included, importance=0.4,
             valence=0.2 if str(person.npc_id) in included else -0.3, shareable=True,
         )
+    # ─── Meaningful group conversation consequences ───────────────────────
+    # Record shared topic memory for all included participants
+    for person in people:
+        existing = next(
+            (m for m in (person.memories or []) if isinstance(m, dict) and m.get("subject") == host.npc_id and "conversation" in str(m.get("kind", ""))),
+            None,
+        )
+        if existing is None:
+            npc_life.remember_event(
+                person, kind="social", content=f"Discussed {topic} with group at {place}.",
+                day=now, subject=str(host.npc_id), participants=[str(host.npc_id)],
+                importance=0.3, valence=0.1, shareable=True,
+            )
+    # Group decisions shift relationship dynamics based on participation
+    participation_count = len(included)
+    for person in people:
+        rel_record = (person.relationships or {}).get(str(host.npc_id)) or {}
+        current_affection = float(rel_record.get("affection", 0.2))
+        # Increased affection for participating in group discussion
+        new_affection = round(min(1.0, current_affection + 0.02 * participation_count), 4)
+        if new_affection != current_affection:
+            person.relationships[str(host.npc_id)] = {**rel_record, "affection": new_affection}
     return {
         "started": True, "host": str(host.npc_id), "topic": topic,
         "included": included, "excluded": excluded, "turns": turns,

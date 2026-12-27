@@ -833,17 +833,19 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       y: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.y)),
       z: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.z)),
     }
+    // Body locomotion inertia: feed forward velocity from avatar motion so
+    // cloth responds to walking/running/jumping, not just arm swing and turning.
+    const bodyForward = Number.isFinite(motion.speed) ? Math.max(-1, Math.min(1, motion.speed)) : 0
+    const bodyLateral = Number.isFinite(motion.turnRate) ? Math.max(-1, Math.min(1, motion.turnRate)) : 0
+    const locomotionInertia = 0.3 * bodyForward
+    clothInertia.x += locomotionInertia
+    clothInertia.z += locomotionInertia * 0.35
     // Wind flutter rides on the same inertia channel as locomotion cloth.
     const windStrength = Number.isFinite(motion.wind) ? Math.max(0, Math.min(1, motion.wind as number)) : 0
     if (windStrength > 0) {
       clothInertia.x += Math.sin(breathPhase * 3.1) * windStrength * 1.6
       clothInertia.z += Math.cos(breathPhase * 2.3) * windStrength * 0.8
     }
-    // Gait-aware deformation: sitting gathers, jumping floats, driving damps.
-    const motionDrape = motionDrapeFor({
-      speed, moving, onGround, sitting: motion.sitting,
-      crouching: motion.crouching, drivePose: motion.drivePose, turnRate: motion.turnRate,
-    })
     // Turning (live yaw rate, or the creator/fitting turntable) swings the
     // hem/lining tangentially — the same channel locomotion uses, so a spin
     // in the fitting room visibly moves the cloth instead of freezing it.

@@ -319,12 +319,14 @@ class OutfitGenerator:
         user_id: str,
         wardrobe_items: List[Dict[str, Any]],
         db_conn,
-        include_shopping_links: bool = True
+        include_shopping_links: bool = True,
+        feedback_history: List[Dict[str, Any]] | None = None
     ) -> Dict[str, Any]:
         """
         Compare user's Style DNA against inventory using cosine embedding similarity.
         Pulls DNA style labels from the DB, then asks fashion_matcher to find gaps.
         Includes shopping links for actionable suggestions.
+        Now incorporates user feedback history to refine gap prioritization.
         """
         style_dna_labels: List[str] = []
 
@@ -343,10 +345,61 @@ class OutfitGenerator:
         else:
             result = self._fallback_gap_analysis(wardrobe_items)
         
+        # Incorporate feedback history to refine gap prioritization
+        if feedback_history:
+            result = self._refine_gaps_with_feedback(result, feedback_history)
+        
         # Add shopping links (Feature 4)
         if include_shopping_links and result.get('gaps'):
             result = self._add_shopping_links(result)
         
+        return result
+
+    def _refine_gaps_with_feedback(
+        self,
+        result: Dict[str, Any],
+        feedback_history: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """Refine gap analysis prioritization based on user feedback history."""
+        # Extract categories and vibes from feedback that user liked/disliked
+        liked_categories: set = set()
+        disliked_categories: set = set()
+        vibe_preferences: set = set()
+        
+        for feedback in feedback_history:
+            action = feedback.get('action')
+            context = feedback.get('context', {})
+            if action == 'like':
+                if context.get('category'):
+                    liked_categories.add(context['category'])
+                if context.get('vibe'):
+                    vibe_preferences.add(context['vibe'])
+            elif action == 'dislike':
+                if context.get('category'):
+                    disliked_categories.add(context['category'])
+        
+        # Adjust gap priorities based on feedback
+        adjusted_gaps = []
+        for gap in result.get('gap_analysis', []):
+            category = gap.get('category', '')
+            piece = gap.get('piece', '')
+            
+            # If user likes this category, reduce gap severity
+            if category in liked_categories:
+                gap['priority_adjustment'] = -0.2  # reduce severity by 20%
+                gap['reason'] += " — user frequently wears items in this category"
+            # If user dislikes this category, increase gap severity
+            elif category in disliked_categories:
+                gap['priority_adjustment'] = 0.3  # increase severity by 30%
+                gap['reason'] += " — user avoids items in this category"
+            
+            # If feedback indicates preferred vibe, adjust suggestions
+            if gap.get('reason') and any(v in gap['reason'] for v in vibe_preferences):
+                gap['vibe_match'] = True
+            
+            adjusted_gaps.append(gap)
+        
+        result['gap_analysis'] = adjusted_gaps
         return result
 
     def _add_shopping_links(self, gaps_result: Dict[str, Any]) -> Dict[str, Any]:
@@ -580,9 +633,14 @@ class OutfitGenerator:
     # FEATURE 6: Outfit Memory & Feedback Loop
     # ------------------------------------------------------------------
 
-    def apply_feedback_to_scoring(self, outfits: List[Dict[str, Any]], feedback_history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def apply_feedback_to_scoring(
+        self,
+        outfits: List[Dict[str, Any]],
+        feedback_history: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
         """
         Adjust outfit scores based on past feedback.
+        Now incorporates long-term preference changes and weighted scoring.
         """
         if not feedback_history:
             return outfits
@@ -592,6 +650,7 @@ class OutfitGenerator:
         liked_vibes = set()
         disliked_categories = set()
         disliked_vibes = set()
+        vibe_frequency: Dict[str, int] = defaultdict(int)
         
         for feedback in feedback_history:
             action = feedback.get('action')
@@ -602,41 +661,64 @@ class OutfitGenerator:
                     liked_categories.add(context['category'])
                 if context.get('vibe'):
                     liked_vibes.add(context['vibe'])
+                vibe_frequency[context.get('vibe', 'unknown')] += 1
             elif action == 'dislike':
                 if context.get('category'):
                     disliked_categories.add(context['category'])
                 if context.get('vibe'):
                     disliked_vibes.add(context['vibe'])
         
+        # Calculate preference weights based on feedback frequency
+        total_feedback = len(feedback_history)
+        like_weight = sum(vibe_frequency.get(v, 0) for v in liked_vibes) / total_feedback if total_feedback else 0
+        dislike_weight = sum(vibe_frequency.get(v, 0) for v in disliked_vibes) / total_feedback if total_feedback else 0
+        
         # Re-rank outfits
         for outfit in outfits:
-            boost = 0
-            penalty = 0
+            boost = 0.0
+            penalty = 0.0
             
             outfit_vibe = outfit.get('vibe', '')
             outfit_items = outfit.get('items', [])
             
-            # Boost from liked categories
+            # Boost from liked categories (with frequency-based weighting)
             for item in outfit_items:
                 category = item.get('category', '')
                 if category in liked_categories:
-                    boost += 5
+                    boost += 5.0 * like_weight
                 if category in disliked_categories:
-                    penalty += 5
+                    penalty += 5.0 * dislike_weight
             
-            # Boost from liked vibes
+            # Boost from liked vibes (with frequency-based weighting)
             if outfit_vibe in liked_vibes:
-                boost += 10
+                boost += 10.0 * like_weight
             if outfit_vibe in disliked_vibes:
-                penalty += 10
+                penalty += 10.0 * dislike_weight
+            
+            # Apply long-term preference adjustment
+            # Prefer outfits consistent with dominant long-term vibe
+            if liked_vibes:
+                dominant_vibe = max(liked_vibes, key=lambda v: vibe_frequency.get(v, 0))
+                if outfit_vibe == dominant_vibe:
+                    boost += 3.0  # strong preference boost
             
             # Apply adjustments
             if 'score' in outfit:
-                outfit['score'] = min(100, outfit['score'] + boost - penalty)
+                outfit['score'] = min(100, max(0, outfit['score'] + boost - penalty))
             if 'reasoning' in outfit:
                 if boost > 0:
-                    outfit['reasoning'].append(f"Based on your past likes (+{boost})")
+                    outfit['reasoning'].append(f"Based on your past likes (+{boost:.1f})")
                 if penalty > 0:
-                    outfit['reasoning'].append(f"Based on your past dislikes (-{penalty})")
+                    outfit['reasoning'].append(f"Based on your past dislikes (-{penalty:.1f})")
+            
+            # Add preference shift annotation
+            if len(feedback_history) >= 3:
+                # Detect preference shift if recent feedback differs from early feedback
+                early_feedback = feedback_history[:len(feedback_history)//2]
+                recent_feedback = feedback_history[len(feedback_history)//2:]
+                early_liked = sum(1 for f in early_feedback if f.get('action') == 'like')
+                recent_liked = sum(1 for f in recent_feedback if f.get('action') == 'like')
+                if early_liked > 0 and recent_liked / len(recent_feedback) > 0.7 and like_weight < 0.3:
+                    outfit['reasoning'].append("Note: Your style preferences appear to have shifted recently")
         
         return outfits

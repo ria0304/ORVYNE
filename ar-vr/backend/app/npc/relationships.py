@@ -287,8 +287,15 @@ def decay_relationships(state: Any, now: float, *, days_since: float = 1.0) -> L
         for key in ("trust", "affection"):
             value = float(updated.get(key, 0.3))
             target = 0.3
-            step = 0.004 * days_since
-            # Neglect cools warm ties; it never manufactures warmth.
+            # Decay rate increases with time since last interaction:
+            # - 0.002 per day for recent neglect (1-7 days)
+            # - 0.010 per day for extended neglect (30+ days)
+            step = 0.002 * min(days_since, 7.0) + 0.001 * max(0, days_since - 7.0)
+            # Additional step based on how long it's been since last interaction
+            last = record.get("last_interaction")
+            if last is not None:
+                days_idle = max(1.0, now - float(last))
+                step += 0.0001 * days_idle
             if value > target:
                 updated[key] = round(max(target, value - step), 4)
         previous = str(updated.get("kind", "stranger"))

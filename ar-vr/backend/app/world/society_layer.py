@@ -14,6 +14,30 @@ logger = logging.getLogger(__name__)
 
 SOCIETY_LAYER_DAY_JOB = "world_society_layer_day"
 
+ORG_KIND_COUNCIL = "council"
+ORG_KIND_EDUCATION = "education"
+ORG_KIND_HEALTHCARE = "healthcare"
+ORG_KIND_CULTURAL = "cultural"
+ORG_KIND_BUSINESS = "business"
+
+ORG_KINDS = (ORG_KIND_COUNCIL, ORG_KIND_EDUCATION, ORG_KIND_HEALTHCARE, ORG_KIND_CULTURAL, ORG_KIND_BUSINESS)
+
+INSTITUTION_BASE_TREASURY: Dict[str, float] = {
+    ORG_KIND_COUNCIL: 100.0,
+    ORG_KIND_EDUCATION: 50.0,
+    ORG_KIND_HEALTHCARE: 80.0,
+    ORG_KIND_CULTURAL: 30.0,
+    ORG_KIND_BUSINESS: 200.0,
+}
+
+INSTITUTION_MEMBER_RATE: Dict[str, float] = {
+    ORG_KIND_COUNCIL: 0.02,
+    ORG_KIND_EDUCATION: 0.05,
+    ORG_KIND_HEALTHCARE: 0.03,
+    ORG_KIND_CULTURAL: 0.04,
+    ORG_KIND_BUSINESS: 0.10,
+}
+
 
 def _id(prefix: str, *parts: Any) -> str:
     raw = "|".join(str(p) for p in parts)
@@ -53,29 +77,64 @@ def _proposal_payload(row: database.GovernanceProposal) -> Dict[str, Any]:
     }
 
 
+def _institution_treasury_cap(org_kind: str) -> float:
+    return INSTITUTION_BASE_TREASURY.get(org_kind, 50.0)
+
+
+def _institution_member_rate(org_kind: str) -> float:
+    return INSTITUTION_MEMBER_RATE.get(org_kind, 0.02)
+
+
 def ensure_default_organizations(db: Session, *, day: int = 0) -> List[str]:
     from . import city_development
     city_development.ensure_city(db)
     created: List[str] = []
     for district in db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all():
-        org_id = f"org:council:{district.district_id}"
-        row = db.query(database.SocietyOrganization).filter_by(organization_id=org_id).first()
+        # Create council organization
+        council_id = f"org:council:{district.district_id}"
+        row = db.query(database.SocietyOrganization).filter_by(organization_id=council_id).first()
         if row is None:
             row = database.SocietyOrganization(
-                organization_id=org_id,
+                organization_id=council_id,
                 name=f"{district.name} Council",
-                kind="council",
+                kind=ORG_KIND_COUNCIL,
                 district_id=district.district_id,
                 destination_id=district.destination_id,
                 influence=0.3,
-                treasury=100.0,
+                treasury=INSTITUTION_BASE_TREASURY[ORG_KIND_COUNCIL],
                 status="active",
                 created_day=int(day),
                 org_metadata={"auto_created": True},
             )
             db.add(row)
             db.flush()
-            created.append(org_id)
+            created.append(council_id)
+
+        # Create institution organizations if not present
+        for org_kind in (ORG_KIND_EDUCATION, ORG_KIND_HEALTHCARE, ORG_KIND_CULTURAL):
+            org_id = f"org:institution:{org_kind}:{district.district_id}"
+            existing = db.query(database.SocietyOrganization).filter_by(organization_id=org_id).first()
+            if existing is None:
+                org_name_map = {
+                    ORG_KIND_EDUCATION: f"{district.name} University",
+                    ORG_KIND_HEALTHCARE: f"{district.name} Clinic",
+                    ORG_KIND_CULTURAL: f"{district.name} Arts Center",
+                }
+                row = database.SocietyOrganization(
+                    organization_id=org_id,
+                    name=org_name_map[org_kind],
+                    kind=org_kind,
+                    district_id=district.district_id,
+                    destination_id=district.destination_id,
+                    influence=0.1,
+                    treasury=INSTITUTION_BASE_TREASURY[org_kind],
+                    status="active",
+                    created_day=int(day),
+                    org_metadata={"auto_created": True},
+                )
+                db.add(row)
+                db.flush()
+                created.append(org_id)
     return created
 
 

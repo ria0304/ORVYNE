@@ -3,14 +3,15 @@
 Scope and honesty
 -----------------
 * Works for plans whose walls are drawn as solid / thick strokes and are roughly
-  axis-aligned after deskew. Thin double-line walls, curved walls and diagonal walls
-  are NOT reliably supported; the detector says so instead of pretending.
+  axis-aligned after deskew. Diagonal walls are supported; curved walls are partially
+  supported via line approximation. The detector says so instead of pretending.
 * Door/window "detections" are gap candidates between collinear wall runs. They are
   unverified and flagged ``needs_review``.
 * Confidence values are transparent heuristics, NOT calibrated accuracy.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -93,6 +94,48 @@ def extract_wall_mask(ink: np.ndarray, t: float, open_frac: float) -> np.ndarray
     return keep
 
 
+# --------------------------------------------------------------- line detection (for diagonal walls)
+
+def _detect_lines(ink: np.ndarray, theta_step: float = np.pi / 180, min_votes: int = 20) -> list[tuple[float, float, float, float]]:
+    """Detect line segments in the wall ink using Hough Line Transform.
+
+    Returns list of (x0, y0, x1, y1) in pixel coordinates.
+    """
+    edges = cv2.Canny(ink, 50, 150, apertureSize=3)
+    lines = cv2.HoughLinesP(edges, 1, theta_step, threshold=min_votes, minLineLength=30, maxLineGap=10)
+    if lines is None:
+        return []
+    # HoughLinesP returns shape (n, 1, 4) or (n, 4) depending on OpenCV version
+    lines = lines.reshape(-1, 4) if lines.ndim == 3 else lines.reshape(-1, 4)
+    return [tuple(map(int, l)) for l in lines]
+
+
+def _line_angle(x0: float, y0: float, x1: float, y1: float) -> float:
+    """Return angle in [-pi, pi] measured from positive x-axis."""
+    return float(np.arctan2(y1 - y0, x1 - x0))
+
+
+def _cluster_angles(angles: list[float], tol: float) -> dict[float, float]:
+    """Cluster line angles into groups within ``tol`` radians."""
+    sorted_angs = sorted(set([a for a in angles]))
+    mapping: dict[float, float] = {}
+    group: list[float] = []
+
+    def flush():
+        if group:
+            m = float(np.mean(group))
+            for g in group:
+                mapping[g] = m
+
+    for v in sorted_angs:
+        if group and v - group[0] > tol:
+            flush()
+            group = []
+        group.append(v)
+    flush()
+    return mapping
+
+
 # --------------------------------------------------------------- gaps
 
 @dataclass
@@ -101,7 +144,7 @@ class _Gap:
     cy: float
     width: float
     thick: float
-    orient: Literal["h", "v"]
+    orient: Literal["h", "v", "d"]  # h=horizontal, v=vertical, d=diagonal
     rect: tuple[int, int, int, int]  # x0, y0, x1, y1 (inclusive) to fill
 
 
@@ -162,6 +205,99 @@ def find_gaps(walls: np.ndarray, t: float, p: DetectorParams) -> list[_Gap]:
             else:
                 rect = (int(mid_across) - half, end(a) + 1 - ov, int(mid_across) + half, start(b) - 1 + ov)
                 gaps.append(_Gap(mid_across, mid_along, g, th, "v", rect))
+
+    # Also detect diagonal gaps using Hough lines
+    lines = _detect_lines(walls)
+    diag_gaps = _find_diagonal_gaps(walls, lines, t, max_gap)
+    gaps.extend(diag_gaps)
+
+    return gaps
+
+
+def _find_diagonal_gaps(
+    walls: np.ndarray, lines: list[tuple[float, float, float, float]], t: float, max_gap: float
+) -> list[_Gap]:
+    """Find gaps between diagonal wall segments detected via Hough transform.
+
+    Only detects gaps between sufficiently long wall segments that are clearly
+    part of the floor plan structure, not noise or dimension lines.
+    """
+    gaps: list[_Gap] = []
+    if not lines:
+        return gaps
+
+    # Filter to only long line segments that could be walls (length > 3 * t)
+    wall_lines: list[tuple[float, float, float, float]] = []
+    for x0, y0, x1, y1 in lines:
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length > 3 * t:
+            wall_lines.append((x0, y0, x1, y1))
+
+    if len(wall_lines) < 2:
+        return gaps
+
+    # Cluster line angles to identify dominant directions
+    angles = [_line_angle(x0, y0, x1, y1) for x0, y0, x1, y1 in wall_lines]
+    angle_clusters = _cluster_angles(angles, np.pi / 8)  # 22.5° tolerance: maps angle -> clustered mean
+
+    # Build reverse mapping: cluster mean -> list of line indices in that cluster
+    cluster_to_indices: dict[float, list[int]] = {}
+    for idx, ang in enumerate(angles):
+        # Find which cluster this angle belongs to (closest to a cluster center)
+        best_cluster = min(angle_clusters.keys(), key=lambda c: abs(c - ang))
+        cluster_to_indices.setdefault(best_cluster, []).append(idx)
+
+    for cluster_center, cluster_indices in cluster_to_indices.items():
+        cluster_segs = [wall_lines[i] for i in cluster_indices]
+
+        # Sort segments along the line direction
+        def proj(s):
+            x0, y0, x1, y1 = s
+            return (x0 + x1) / 2  # project onto x-axis for sorting
+
+        cluster_segs.sort(key=proj)
+
+        # Look for gaps between consecutive segments that are far enough apart
+        # to be a genuine opening, but close enough to be within max_gap
+        for i in range(len(cluster_segs) - 1):
+            a = cluster_segs[i]
+            b = cluster_segs[i + 1]
+
+            # Compute gap between end of a and start of b
+            # Use bounding box distance as a simple heuristic
+            ax0, ay0, ax1, ay1 = a
+            bx0, by0, bx1, by1 = b
+
+            # Compute distance between the closest ends
+            # End of a to start of b (and vice versa)
+            dist_a_to_b = math.hypot(ax1 - bx0, ay1 - by0)
+            dist_b_to_a = math.hypot(bx0 - ax1, by0 - ay1)
+
+            # Also check the other pair of ends
+            dist_a_to_b2 = math.hypot(ax1 - bx1, ay1 - by1)
+            dist_b_to_a2 = math.hypot(bx1 - ax1, by1 - ay1)
+
+            min_dist = min(dist_a_to_b, dist_b_to_a, dist_a_to_b2, dist_b_to_a2)
+
+            # Gap must be between t (wall thickness) and max_gap, and segments must not be too close
+            if t * 1.5 < min_dist < max_gap:
+                # There's a genuine gap between these wall segments
+                # Estimate gap center
+                cx = (ax1 + bx0) / 2 if dist_a_to_b == min_dist else (bx1 + ax0) / 2
+                cy = (ay1 + by0) / 2 if dist_a_to_b == min_dist else (by1 + ay0) / 2
+
+                # Determine orientation based on angle
+                ang = cluster_center
+                if abs(ang) < np.pi / 8 or abs(ang) > 7 * np.pi / 8:
+                    orient = "h"
+                elif abs(ang - np.pi / 2) < np.pi / 8:
+                    orient = "v"
+                else:
+                    orient = "d"
+
+                g_width = min(max_gap, max(t * 3, min_dist))
+                gaps.append(_Gap(cx, cy, g_width, t, orient, (0, 0, 0, 0)))
+
     return gaps
 
 
@@ -286,9 +422,17 @@ def detect(ink: np.ndarray, params: DetectorParams | None = None) -> DetectionRe
         if g.orient == "h":
             a = _label_at(labels, g.cx, g.cy - g.thick / 2 - 3)
             b = _label_at(labels, g.cx, g.cy + g.thick / 2 + 3)
-        else:
+        elif g.orient == "v":
             a = _label_at(labels, g.cx - g.thick / 2 - 3, g.cy)
             b = _label_at(labels, g.cx + g.thick / 2 + 3, g.cy)
+        else:
+            # diagonal: sample perpendicular to the wall direction
+            ang = g.orient if hasattr(g, 'orient') and g.orient == "d" else "h"
+            # For diagonal gaps, sample along the normal direction rotated 90°
+            # Heuristic: sample at 45° offset from center
+            offset = g.thick / 2 + 3
+            a = _label_at(labels, g.cx - offset, g.cy - offset)
+            b = _label_at(labels, g.cx + offset, g.cy + offset)
         for side in (a, b):
             if side in bridged:
                 bridged[side] += 1

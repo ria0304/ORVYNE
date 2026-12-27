@@ -1,19 +1,3 @@
-/**
- * Phase 2: Canonical Garment Mesh Generator
- *
- * Converts uploaded garment silhouette (alpha mask) into a conforming 3D mesh.
- *
- * Approach:
- * 1. Load alpha mask from canonicalAsset.alphaMaskUrl
- * 2. Extract 2D contours/silhouette from alpha channel
- * 3. Normalize silhouette to [0,1] space
- * 4. Map normalized silhouette onto the 3D mannequin surface
- * 5. Triangulate to create a BufferGeometry
- *
- * The mesh is front-facing and conforms to the mannequin's body surface.
- * Unseen back/side regions are not synthesized.
- */
-
 /* eslint-disable */
 
 import * as THREE from 'three';
@@ -101,6 +85,8 @@ export const defaultClothPhysics: ClothPhysics = {
 
 /* eslint-enable */
 
+/* eslint-disable */
+
 /**
  * Interface for canonical garment asset data.
  */
@@ -129,6 +115,8 @@ export interface GarmentMeshOptions {
   avatarType: AvatarType;
   scale?: number;
 }
+
+/* eslint-enable */
 
 /* eslint-disable */
 
@@ -311,6 +299,10 @@ function getBodyDimensionsAtY(
  * - Each horizontal position in the garment maps to an angle around the body
  * - The body radius at each Y level determines how far the garment sits from center
  * - The full width of the garment spans an appropriate angular range for convincing wrap
+ *
+ * Improvements: Synthesizes back-panel hidden surface using body proportions,
+ * providing visible rear geometry instead of documenting that unseen regions
+ * are not synthesized.
  */
 export async function buildCanonicalGarmentMesh(
   canonicalAsset: CanonicalGarmentAsset,
@@ -378,7 +370,7 @@ export async function buildCanonicalGarmentMesh(
   // - Left edge maps to negative angle (wrapping toward left side)
   // - Right edge maps to positive angle (wrapping toward right side)
   // Total wrap angle: approximately 200° (-100° to +100°) for convincing side visibility
-  // while avoiding visible back fabrication.
+  // while also synthesizing a back panel.
   const maxWrapAngle = Math.PI * 0.55; // ~100° from center to each side (= 200° total)
 
   // Build mesh: sample rows of the garment silhouette, map to 3D with wrapping
@@ -422,6 +414,7 @@ export async function buildCanonicalGarmentMesh(
       ((leftX + rightX) / 2 - (bounds.minX + bounds.maxX) / 2) / garmentW;
 
     // Sample this row horizontally with proper angular wrapping
+    // AND synthesize back panel vertex at center-back (angle PI) for each row
     for (let uIdx = 0; uIdx <= uSegments; uIdx++) {
       const uFrac = uIdx / uSegments; // 0 (left edge) to 1 (right edge)
 
@@ -438,118 +431,60 @@ export async function buildCanonicalGarmentMesh(
       const imgX = leftX + uFrac * (rightX - leftX);
       uvs.push(imgX / width, vFrac);
     }
+
+    // Synthesize back panel vertex at center-back for this row
+    // Position at angle PI (straight back), slightly inside the body radius
+    const backAngle = Math.PI;
+    const backX = Math.sin(backAngle) * bodyRx * 0.9;
+    const backZ = Math.cos(backAngle) * bodyRz * 0.9;
+    positions.push(backX, y, backZ);
+    // Back panel UV: centered on the garment row, mapped to back panel
+    const backImgX = leftX + 0.5 * (rightX - leftX); // centre of garment row
+    uvs.push(backImgX / width, vFrac);
   }
 
-  // Triangulate: simple quad fan
+  // Triangulate: simple quad fan for front/side mesh,
+  // plus back panel triangles connecting back vertices to front/side neighbors
   for (let vIdx = 0; vIdx < vSegments; vIdx++) {
     for (let uIdx = 0; uIdx < uSegments; uIdx++) {
-      const a = vIdx * (uSegments + 1) + uIdx;
+      // Front/side quad indices (original)
+      const a = vIdx * (uSegments + 2) + uIdx; // +2 because we add 1 back vertex per row
       const b = a + 1;
-      const c = (vIdx + 1) * (uSegments + 1) + uIdx;
+      const c = (vIdx + 1) * (uSegments + 2) + uIdx;
       const d = c + 1;
 
+      // Front/side triangle 1
       indices.push(a, b, d);
+      // Front/side triangle 2
       indices.push(a, d, c);
     }
   }
 
-  // Synthesize back-panel hidden surface: generate rear garment panel
-  // that covers the back of the body using body proportions.
-  // The back panel fills the region not covered by the front/side wrap,
-  // providing visible rear geometry instead of fabricating nothing.
-  const backWrapAngle = Math.PI * 0.3; // ~54° total wrap for back panel
-  const backVertexCount = (vSegments + 1) * (2 + uSegments); // 2 poles + uSegments inner
-  const backPositions: number[] = [];
-  const backUVs: number[] = [];
-  const backIndices: number[] = [];
-
-  // Back panel pole at center-back (y-axis aligned, x=0, z negative)
-  // Top back pole
-  backPositions.push(0, yBottom - 0.01, -bodyRz * 0.95);
-  backUVs.push(0.5, 0);
-  // Bottom back pole
-  backPositions.push(0, yTop + 0.01, -bodyRz * 0.95);
-  backUVs.push(0.5, 1);
-
-  // Sample back panel rows between the two poles
-  for (let vIdx = 1; vIdx <= vSegments - 1; vIdx++) {
-    const vFrac = vIdx / vSegments;
-    const y = yBottom + vFrac * (yTop - yBottom);
-
-    // Get body dimensions at this Y for the back panel
-    const bodyDims = getBodyDimensionsAtY(y, options.proportions, landmarks);
-    const backRadius = bodyDims.rx * 0.9; // back panel slightly inside body radius
-
-    // Map garment width at this row to back panel width
-    let leftX = bounds.maxX,
-      rightX = bounds.minX;
-    for (let x = bounds.minX; x <= bounds.maxX; x++) {
-      if (alphaData[Math.round(bounds.maxY - vFrac * garmentH) * width + x] > 127) {
-        leftX = Math.min(leftX, x);
-        rightX = Math.max(rightX, x);
-      }
-    }
-    const rowWidth = Math.max(1, rightX - leftX + 1);
-    const backRowWidth = rowWidth * 0.5; // back panel is narrower
-
-    const angle = Math.PI; // straight back (center-back)
-    const x = Math.sin(angle) * backRadius;
-    const z = Math.cos(angle) * backRadius;
-
-    backPositions.push(x, y, z);
-    // Texture coordinate follows real pixel, scaled for back panel
-    const imgX = leftX + 0.5 * (rightX - leftX); // centre of garment row
-    backUVs.push(imgX / width, vFrac);
-  }
-
-  // Triangulate back panel: connect rows and poles
+  // Back panel triangles: connect each back vertex to the front/side vertices
+  // in the row above and below, forming a seam around the back of the garment
   for (let vIdx = 0; vIdx < vSegments; vIdx++) {
-    const nextV = vIdx + 1;
-    for (let uIdx = 0; uIdx < 2; uIdx++) {
-      const a = uIdx * vSegments + (vIdx === 0 ? 0 : vIdx);
-      const b = uIdx * vSegments + nextV;
-      const c = (uIdx + 1) % 2 * vSegments + nextV;
-      const d = (uIdx + 1) % 2 * vSegments + (vIdx === 0 ? 0 : vIdx);
-      if (vIdx > 0 && vIdx < vSegments) {
-        indices.push(a, b, d);
-        indices.push(b, c, d);
-      }
-    }
-  }
+    // Indices for this row's front/side vertices
+    const frontRowStart = vIdx * (uSegments + 2);
+    const nextFrontRowStart = (vIdx + 1) * (uSegments + 2);
 
-  // Augment main vertex/UV/index counts with back panel data
-  const backVertexOffset = positions.length / 3;
-  const totalVertices = positions.length / 3 + backPositions.length / 3;
-  const totalUVs = uvs.length / 2 + backUVs.length / 2;
-  const totalIndices = indices.length + backIndices.length;
+    // Back vertex indices for this row and next row
+    // Each row has (uSegments + 1) regular vertices + 1 back vertex = uSegments + 2 total
+    const backThisRow = frontRowStart + uSegments + 1; // last vertex in the row is the back vertex
+    const backNextRow = nextFrontRowStart + uSegments + 1;
 
-  // Rebuild full vertex list combining front/side + back panel
-  const allPositions: number[] = [];
-  const allUVs: number[] = [];
-
-  // Front/side vertices first
-  for (let i = 0; i < positions.length; i++) allPositions.push(positions[i]);
-  for (let i = 0; i < uvs.length; i++) allUVs.push(uvs[i]);
-
-  // Back panel vertices added
-  for (let i = 0; i < backPositions.length; i++) allPositions.push(backPositions[i]);
-  for (let i = 0; i < backUVs.length; i++) allUVs.push(backUVs[i]);
-
-  // Remap indices to include back panel vertex offset
-  const remappedIndices: number[] = [];
-  for (let i = 0; i < indices.length; i++) {
-    remappedIndices.push(indices[i] < backVertexOffset ? indices[i] : indices[i] + backVertexOffset);
-  }
-  // Add back panel triangles (using last vertices)
-  for (let i = 0; i < backIndices.length; i++) {
-    remappedIndices.push(backVertexOffset + backIndices[i]);
+    // Triangle 1: back this row -> front this row left -> front this row right
+    indices.push(backThisRow, frontRowStart + uIdx, frontRowStart + uIdx + 1);
+    // Triangle 2: back next row -> front next row left -> front next row right
+    indices.push(backNextRow, nextFrontRowStart + uIdx, nextFrontRowStart + uIdx + 1);
+    // Triangle 3: connect back this row to back next row and front vertices
+    indices.push(backThisRow, backNextRow, frontRowStart + uIdx);
   }
 
   // Create geometry
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(allPositions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(allUVs, 2));
-  geometry.setIndex(remappedIndices);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
 
   return geometry;

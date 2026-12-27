@@ -398,17 +398,6 @@ def _autonomous_relocation(db: Session, state: Any, *, day: int) -> Optional[Dic
     return {"npc_id": str(state.npc_id), **moved, "to_destination": best.destination_id}
 
 
-def _profile_block(name: str, fn: callable) -> Any:
-    """Simple timing wrapper for profiling blocks."""
-    import time as _time
-    start = _time.perf_counter()
-    result = fn()
-    duration = _time.perf_counter() - start
-    from ..metrics import record_sync_job
-    record_sync_job("npc", "simulation_day", f"{name}:{duration:.3f}")
-    return result
-
-
 def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
     day = max(0, int(day))
     existing = db.query(database.NpcSocietyDay).filter_by(day_index=day).first()
@@ -438,7 +427,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
     relocations: List[Dict[str, Any]] = []
     for state in states:
         npc_society.ensure_society(state)
-        plans.append(_profile_block("daily-plan", lambda s=state: _autonomous_daily_plan(s, day=day)))
+        plans.append(_autonomous_daily_plan(state, day=day))
         career = _autonomous_career_move(db, state, day=day)
         if career:
             career_changes.append(career)
@@ -448,7 +437,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
 
     groups = _groups_by_place(states)
     interactions: List[Dict[str, Any]] = []
-    rumors: List[Dict[str, Any]] = MAX_RUMOURS_PER_DAY + 1
+    rumors: List[Dict[str, Any]] = []
     for place, members in sorted(groups.items()):
         ordered = sorted(members, key=lambda state: str(state.npc_id))
         if len(ordered) < 2:
@@ -466,16 +455,15 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
             interactions.append(outcome)
             if outcome["kind"] == "gossip":
                 rumors.append(outcome)
-            if len(interactions) + len(rumors) >= 24:
+            if len(interactions) >= 24:
                 break
-        if len(interactions) + len(rumors) >= 24:
+        if len(interactions) >= 24:
             break
 
     # bounded rumor propagation pass from high-memory NPCs
     memory_rich = [s for s in states if len(s.memories or []) >= 2]
     memory_rich.sort(key=lambda s: (-len(s.memories or []), str(s.npc_id)))
-    rumor_limit = min(MAX_RUMOURS_PER_DAY, len(memory_rich))
-    for speaker in memory_rich[:rumor_limit]:
+    for speaker in memory_rich[:MAX_RUMOURS_PER_DAY]:
         listeners = [s for s in states if str(s.npc_id) != str(speaker.npc_id)]
         if not listeners:
             continue
@@ -491,7 +479,7 @@ def advance_society_day(db: Session, day: int) -> Dict[str, Any]:
         npc_story.detect_milestones(state, now=float(day))
         npc_story.advance_stories(state, now=float(day))
 
-    city_pressure = _profile_block("city-pressure", lambda: _city_pressure_events(db, day=day))
+    city_pressure = _city_pressure_events(db, day=day)
 
     summary = {
         "day": day,

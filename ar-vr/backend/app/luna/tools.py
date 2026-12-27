@@ -277,15 +277,24 @@ async def _tool_get_tryon(user_id: str, db, args: dict[str, Any], wya_token: Opt
 
 
 async def _tool_get_memory(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from .memory import retrieve_relevant_memories
     category = args.get("category")
-    limit = min(int(args.get("limit", 10)), 50)
-    listed = memory_list(db, user_id, category=category, limit=limit)
+    query = str(args.get("query") or "").strip()
+    try:
+        limit = min(max(int(args.get("limit", 10)), 1), 50)
+    except (TypeError, ValueError):
+        limit = 10
+    if query:
+        listed = retrieve_relevant_memories(db, user_id, query=query, category=category, limit=limit)
+    else:
+        listed = memory_list(db, user_id, category=category, limit=limit)
     return ToolResult(
         ok=True,
         tool="get_memory",
         data={
             "memories": [m.model_dump() for m in listed.memories],
             "total": listed.total,
+            "query": query or None,
         },
     )
 
@@ -1205,12 +1214,13 @@ _read_only_tools = [
         "get_memory",
         ToolSpec(
             name="get_memory",
-            description="Retrieve the user's personal memories, optionally filtered by category.",
+            description="Retrieve the user's personal memories, ranked by relevance when a query is provided.",
             input_schema={
                 "type": "object",
                 "properties": {
                     "category": {"type": "string", "enum": ["short_term", "long_term", "episodic"]},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                    "query": {"type": "string", "description": "What to recall (keywords/topic)."},
                 },
                 "additionalProperties": False,
             },

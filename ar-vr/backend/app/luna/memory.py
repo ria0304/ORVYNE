@@ -273,7 +273,9 @@ def retrieve_relevant_memories(
         confidence = _confidence_weight(getattr(row, "confidence", None))
         category_w = _category_weight(getattr(row, "category", None))
         updated = row.updated_at or row.created_at or now_dt
-        age_days = max(0.0, (now_dt - (updated if updated.tzinfo is None else updated.replace(tzinfo=None))).total_seconds() / 86400.0)
+        upd = updated.replace(tzinfo=None) if getattr(updated, "tzinfo", None) is not None else updated
+        now_naive = now_dt.replace(tzinfo=None) if getattr(now_dt, "tzinfo", None) is not None else now_dt
+        age_days = max(0.0, (now_naive - upd).total_seconds() / 86400.0)
         recency = 1.0 / (1.0 + (age_days / 30.0))
         approved_bonus = 0.15 if bool(row.approved) else 0.0
         # No-query mode: prefer important/approved/recent memories.

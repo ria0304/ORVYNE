@@ -78,6 +78,26 @@ class FashionAIModel:
         cp_name = profile.get("color_preference_name", "Classic Monochrome")
         cp_colors = profile.get("color_preference_colors", ["Black", "White", "Gray"])
 
+        # Detect long-term preference shifts
+        profile_history = FashionAIModel._user_profiles.get(user_id, {})
+        preference_shifts = []
+        if len(profile_history) >= 3:
+            # Compare current profile with historical entries
+            sorted_dates = sorted(profile_history.keys(), reverse=True)
+            current = profile_history[sorted_dates[0]]
+            for prev_date in sorted_dates[1:3]:
+                prev = profile_history[prev_date]
+                shifts = []
+                if current.get('style_archetype') != prev.get('style_archetype'):
+                    shifts.append(f"archetype: {prev.get('style_archetype')} → {current.get('style_archetype')}")
+                if set(current.get('preferred_colors', [])) != set(prev.get('preferred_colors', [])):
+                    shifts.append(f"colors: {prev.get('preferred_colors', [])} → {current.get('preferred_colors', [])}")
+                if shifts:
+                    preference_shifts.append({
+                        "period": prev_date,
+                        "changes": shifts
+                    })
+        
         return {
             "current_style": {
                 "archetype": profile.get("style_archetype", "Classic"),
@@ -97,7 +117,8 @@ class FashionAIModel:
                     f"Try adding more {cp_colors[0] if cp_colors else 'neutral'} pieces",
                     "Experiment with layering this season",
                     "Your style is evolving toward more structured silhouettes",
-                ],
+                ]
+                + (["Note: Recent preference shifts detected - recommendations adapting"] if preference_shifts else []),
             },
         }
 

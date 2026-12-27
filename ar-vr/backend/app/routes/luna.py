@@ -46,13 +46,13 @@ def _compact_world_awareness(ctx_dict: Dict[str, Any], memories: List[Dict[str, 
     "no data" from "could not reach the service" and never invents either.
     """
     compact: Dict[str, Any] = {}
-    for key in ("user", "world", "activity", "home", "wardrobe", "tryon", "jewellery", "core", "memory"):
+    for key in ("user", "world", "activity", "home", "wardrobe", "tryon", "jewellery", "core", "memory", "npc"):
         slice_data = ctx_dict.get(key) or {}
         if slice_data.get("status") == "available" and slice_data.get("value") is not None:
             compact[key] = slice_data["value"]
     if memories:
         compact["remembered"] = [
-            {"content": str(entry.get("content") or "")[:160], "category": entry.get("category")}
+            {"content": str(entry.get("content") or "")[:160], "category": entry.get("category"), "importance": entry.get("importance")}
             for entry in memories[:8]
             if entry.get("content")
         ]

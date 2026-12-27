@@ -21,16 +21,14 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from .. import database
-from ..models.game import NpcFriendship, NpcStates
-from ..models.npc_life import NpcLifeState
 from ..game import clock as game_clock
 from ..game import events as game_events
 from ..game.missions import MISSIONS
+from ..models.game import NpcFriendship, NpcStates
+from ..models.npc_life import NpcLifeState
 from ..presence import core as presence
-from ..services.wya_service import get_wya_service
-from ..services.tryon_service import get_tryon_service
-from ..services.velaris_service import get_velaris_service
 from ..services.batisse_service import get_batisse_service
+from ..services.wya_service import get_wya_service
 from ..world import civilization as world_civilization
 from ..world import society_layer as world_society
 
@@ -825,13 +823,13 @@ class LunaContextEngine:
             }
             return _slice_available(value, ContextSource.GATEWAY_DB)
         except Exception:
-            logger.warning("unexpected error in %s", "LunaContextEngine._fetch_memory", exc_info=True)
+            logger.exception("unexpected error in %s", "LunaContextEngine._fetch_memory")
             return _slice_available({"relevant_facts": [], "recent_events": [], "query": query}, ContextSource.GATEWAY_DB)
 
     async def _fetch_npc(self) -> ContextSlice:
         """Nearby NPC/social context for the current user/world state."""
         try:
-            now = _now_dt()
+            now = datetime.now(timezone.utc)
             room = None
             player = self.db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
             world = self.db.query(database.WorldStates).filter_by(user_id=self.user_id).first()

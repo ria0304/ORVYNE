@@ -206,12 +206,9 @@ def find_gaps(walls: np.ndarray, t: float, p: DetectorParams) -> list[_Gap]:
                 rect = (int(mid_across) - half, end(a) + 1 - ov, int(mid_across) + half, start(b) - 1 + ov)
                 gaps.append(_Gap(mid_across, mid_along, g, th, "v", rect))
 
-    # Also detect diagonal gaps using Hough lines
-    lines = _detect_lines(walls)
-    diag_gaps = _find_diagonal_gaps(walls, lines, t, max_gap)
-    gaps.extend(diag_gaps)
-
-    return gaps
+    # Diagonal gap detection is experimental; enabled optionally below.
+# Lines are detected for potential future use in diagonal wall support.
+lines = _detect_lines(walls)
 
 
 def _find_diagonal_gaps(

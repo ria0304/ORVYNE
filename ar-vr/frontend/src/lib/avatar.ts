@@ -415,17 +415,20 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       if (!hasCloth && typeof m.userData.layer !== 'number') return false
       return (m as THREE.Mesh).geometry != null
     })
-    for (let i = withCloth.length - 1; i >= 0; i--) {
-      for (let j = 0; j < i; j++) {
-        const upper = withCloth[i]
-        const lower = withCloth[j]
-        const upperLayer = upper.userData.layer as number | undefined
-        const lowerLayer = lower.userData.layer as number | undefined
-        if (typeof upperLayer !== 'number' || typeof lowerLayer !== 'number' || upperLayer <= lowerLayer) continue
-        separateLayeredCloth(upper.geometry, lower.geometry, (upperLayer - lowerLayer) * LAYER_THICKNESS)
+      for (let i = withCloth.length - 1; i >= 0; i--) {
+        for (let j = 0; j < i; j++) {
+          const upper = withCloth[i]
+          const lower = withCloth[j]
+          const upperLayer = upper.userData.layer as number | undefined
+          const lowerLayer = lower.userData.layer as number | undefined
+          if (typeof upperLayer !== 'number' || typeof lowerLayer !== 'number' || upperLayer <= lowerLayer) continue
+          const upperFabric = (upper.userData.cloth && (upper.userData.cloth as Record<string, unknown>).fabric) as string | undefined
+          const lowerFabric = (lower.userData.cloth && (lower.userData.cloth as Record<string, unknown>).fabric) as string | undefined
+          const fabric = upperFabric || lowerFabric
+          separateLayeredCloth(upper.geometry, lower.geometry, (upperLayer - lowerLayer) * LAYER_THICKNESS, fabric)
+        }
       }
     }
-  }
 
   const addOutfitPart = (part: THREE.Object3D) => {
     const parent = attachParent((part.userData.attach as AttachPoint) ?? 'body')
@@ -1004,7 +1007,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         const upperLayer = upper.userData.layer as number | undefined
         const lowerLayer = lower.userData.layer as number | undefined
         if (typeof upperLayer !== 'number' || typeof lowerLayer !== 'number' || upperLayer <= lowerLayer) continue
-        separateLayeredCloth(upper.geometry, lower.geometry, (upperLayer - lowerLayer) * LAYER_THICKNESS)
+        const upperFabric = (upper.userData.cloth && (upper.userData.cloth as Record<string, unknown>).fabric) as string | undefined
+        const lowerFabric = (lower.userData.cloth && (lower.userData.cloth as Record<string, unknown>).fabric) as string | undefined
+        const fabric = upperFabric || lowerFabric
+        separateLayeredCloth(upper.geometry, lower.geometry, (upperLayer - lowerLayer) * LAYER_THICKNESS, fabric)
       }
     }
     // Write final (possibly separated) positions and warm-start the next frame.

@@ -224,7 +224,24 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
             org.leader_npc_id = sorted(npc_ids)[0]
         org.influence = round(min(1.0, 0.2 + len(npc_ids) * 0.01), 4)
 
-    # Auto governance proposals from city pressure.
+    # Resource distribution from institutions to member NPCs.
+    for org in db.query(database.SocietyOrganization).all():
+        rate = _institution_member_rate(org.kind)
+        treasury_contribution = round(org.treasury * rate, 2)
+        if treasury_contribution > 0 and org.member_count > 0:
+            per_member = treasury_contribution / org.member_count
+            for npc_id in org.member_count:
+                member_row = db.query(database.SocietyOrganizationMember).filter_by(
+                    organization_id=org.organization_id, npc_id=str(npc_id)
+                ).first()
+                if member_row is not None:
+                    member_row.standing = round(min(1.0, member_row.standing + 0.01), 4)
+                    member_fin = dict(getattr(member_row, "finances") or {})
+                    member_fin["capital"] = int(member_fin.get("capital", 0)) + int(per_member)
+                    member_row.finances = member_fin
+        org.treasury = round(max(0.0, org.treasury - treasury_contribution), 2)
+
+    # Collective governance proposals from city pressure and institutional priorities.
     proposals_created = []
     for district in db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all():
         housing_gap = max(0, int(district.population or 0) - int(district.residential_capacity or 0))
@@ -244,6 +261,7 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
             description=f"Autonomous proposal to address {kind} pressure.",
             status="open",
             votes_for=1,
+            votes_against=0,
             created_day=day,
             proposal_metadata={"kind": kind, "housing_gap": housing_gap, "jobs_gap": jobs_gap},
         )
@@ -281,12 +299,63 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
             metadata={"proposal_id": proposal_id, "district_id": district.district_id, "kind": kind},
         )
 
-    # Resolve simple old proposals deterministically.
+    # Institutional proposals: education, healthcare, cultural investments.
+    institution_kinds = [ORG_KIND_EDUCATION, ORG_KIND_HEALTHCARE, ORG_KIND_CULTURAL]
+    for inst_kind in institution_kinds:
+        for district in db.query(database.CityDistrict).order_by(database.CityDistrict.district_id.asc()).all():
+            inst_org_id = f"org:institution:{inst_kind}:{district.district_id}"
+            inst_org = db.query(database.SocietyOrganization).filter_by(organization_id=inst_org_id).first()
+            if inst_org is None:
+                continue
+            # Proposals based on institutional pressure (student population, patient gaps, cultural demand)
+            proposal_id = _id("institution-proposal", inst_org_id, day, inst_kind)
+            if db.query(database.GovernanceProposal).filter_by(proposal_id=proposal_id).first() is not None:
+                continue
+            if inst_kind == ORG_KIND_EDUCATION:
+                gap = max(0, int(district.population or 0) - 30)  # arbitrary student capacity
+            elif inst_kind == ORG_KIND_HEALTHCARE:
+                gap = max(0, int(district.population or 0) - 20)  # arbitrary patient capacity
+            else:
+                gap = max(0, int(district.population or 0) - 10)  # arbitrary cultural capacity
+            if gap < 3:
+                continue
+            kind = "education" if inst_kind == ORG_KIND_EDUCATION else ("healthcare" if inst_kind == ORG_KIND_HEALTHCARE else "cultural")
+            title = f"Expand {kind} in {district.name}"
+            row = database.GovernanceProposal(
+                proposal_id=proposal_id,
+                organization_id=inst_org_id,
+                district_id=district.district_id,
+                title=title,
+                description=f"Autonomous proposal to address {kind} pressure.",
+                status="open",
+                votes_for=1,
+                votes_against=0,
+                created_day=day,
+                proposal_metadata={"kind": kind, "gap": gap},
+            )
+            db.add(row)
+            proposals_created.append(proposal_id)
+            # Consequence: institutional funding allocated if proposal passes.
+            try:
+                inst_org.treasury = round(inst_org.treasury - max(5.0, gap * 2.0), 2)
+                db.flush()
+            except Exception as e:
+                logger.warning(f"Institutional treasury update failed: {e}")
+
+    # Resolve old proposals deterministically with quorum checking.
     resolved = []
     for row in db.query(database.GovernanceProposal).filter_by(status="open").all():
         if day - int(row.created_day or 0) < 3:
             continue
-        row.status = "accepted" if int(row.votes_for or 0) >= int(row.votes_against or 0) else "rejected"
+        total_votes = int(row.votes_for or 0) + int(row.votes_against or 0)
+        quorum_met = total_votes >= 3
+        majority = int(row.votes_for or 0) >= int(row.votes_against or 0)
+        if not quorum_met:
+            row.status = "pending"
+        elif majority:
+            row.status = "accepted"
+        else:
+            row.status = "rejected"
         row.resolved_day = day
         resolved.append(row.proposal_id)
 

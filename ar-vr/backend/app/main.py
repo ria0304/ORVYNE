@@ -356,6 +356,7 @@ from .routes import fashion as routes_fashion
 from .routes import fashion_photography as routes_fashion_photography
 from .routes import fashion_professional as routes_fashion_professional
 from .routes import fashion_system as routes_fashion_system
+from .routes import fashion_integration as routes_fashion_integration
 from .routes import runway as routes_runway
 from .routes import wardrobe as routes_wardrobe
 
@@ -365,6 +366,7 @@ app.include_router(routes_runway.router)
 app.include_router(routes_fashion_photography.router)
 app.include_router(routes_fashion_system.router)
 app.include_router(routes_fashion_professional.router)
+app.include_router(routes_fashion_integration.router)
 
 from .routes import tryon as routes_tryon
 from .routes import velaris as routes_velaris

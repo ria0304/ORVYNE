@@ -8,6 +8,7 @@ visibility are enforced by ``fashion_house``; these tables only persist state.
 from __future__ import annotations
 
 from sqlalchemy import (
+    Boolean,
     JSON,
     DateTime,
     Index,
@@ -75,6 +76,49 @@ class FashionBrandFollow(Base):
 
     __table_args__ = (
         UniqueConstraint("brand_id", "user_id", name="ux_fashion_follow_brand_user"),
+    )
+
+
+class FashionProduct(BaseModelMixin, Base):
+    """Shared product identity across the ORVYNE ecosystem.
+
+    One product record represents one purchasable item (garment, accessory,
+    jewellery piece, furniture) that can be owned, tried on, displayed in
+    wardrobes, and worn by avatars. All applications reference this stable
+    product_id so ownership and inventory are consistent everywhere.
+    """
+
+    __tablename__ = "fashion_products"
+
+    product_id = Column(String(64), nullable=False, unique=True, index=True)
+    kind: str = Column(String(16), nullable=False)  # "garment" | "jewellery" | "accessory" | "furniture"
+    name = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=False, default="")
+    brand_id = Column(String(64), nullable=True, index=True)
+    category = Column(String(32), nullable=True)  # "top" | "bottom" | "dress" | "jewellery" | etc.
+    material = Column(String(32), nullable=True)  # "cotton" | "silver" | "gold" | etc.
+    color = Column(String(32), nullable=True)
+    size = Column(String(16), nullable=True)  # dress size, gem carat, etc.
+    price_cents = Column(Integer, nullable=False, default=0)
+    currency = Column(String(8), nullable=False, default="USD")
+    tags = Column(JSON, nullable=False, default=list)
+    image_url = Column(String(500), nullable=True)
+    # Ownership: which user(s) own this product
+    owner_id = Column(String(64), nullable=True, index=True)
+    # Cross-application ownership records (JSON keys: WYA, TRYON, VELARIS, BATISSE, ORVYNE)
+    cross_app_ownership = Column(JSON, nullable=False, default=dict)
+    # Availability/status
+    is_available = Column(Boolean, nullable=False, default=True)
+    is_reserved = Column(Boolean, nullable=False, default=False)
+    reservation_token = Column(String(64), nullable=True, unique=True)
+    reserved_by = Column(String(64), nullable=True)
+    reserved_at = Column(DateTime(timezone=True), nullable=True)
+    # Provenance
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
     )
 
 

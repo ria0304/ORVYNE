@@ -1262,3 +1262,52 @@ def close_db_session() -> None:
 def get_engine() -> Any:
     """Return the SQLAlchemy engine (for advanced usage)."""
     return engine
+
+
+# ─── Fashion product coordination ───────────────────────────────────────
+def db_exists_product(product_id: str) -> bool:
+    """Check if a shared fashion product exists in the coordination database."""
+    db = get_db_session()
+    try:
+        exists = db.query(FashionProduct).filter(
+            FashionProduct.product_id == product_id
+        ).first() is not None
+        return exists
+    finally:
+        close_db_session()
+
+
+def db_add_product(product: database.FashionProduct) -> None:
+    """Add a new fashion product to the coordination database."""
+    db = get_db_session()
+    try:
+        db.add(product)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        close_db_session()
+
+
+def db_get_product(product_id: str) -> Optional[database.FashionProduct]:
+    """Get a fashion product by product_id, or None if not found."""
+    db = get_db_session()
+    try:
+        return db.query(FashionProduct).filter(
+            FashionProduct.product_id == product_id
+        ).first()
+    finally:
+        close_db_session()
+
+
+def db_session() -> Any:
+    """Get a new DB session for coordination operations."""
+    from sqlalchemy.orm import Session
+    from .db_base import SessionLocal
+    return SessionLocal()
+
+
+def close_db_session() -> None:
+    """Close the current coordination DB session."""
+    pass  # SessionLocal scoped session handling is managed per-call

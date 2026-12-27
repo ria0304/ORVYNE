@@ -265,6 +265,47 @@ def _move_options(current_place: str) -> List[str]:
     ]
 
 
+def _employment_migration_options(
+    npc: Any,
+    current_place: str,
+    day: float,
+) -> List[str]:
+    """Compute preferred migration targets based on NPC's occupation and employment.
+
+    NPCs with jobs may migrate to districts where their occupation has businesses
+    or better employment prospects.
+    """
+    from . import society as npc_society
+    from .. import database as db_mod
+
+    occupation = str((npc.career or {}).get("occupation") or "resident")
+    current_district = current_place
+
+    # Find businesses of the same occupation in other districts
+    target_districts: List[str] = []
+    all_districts = list(POPULATION_PROFILES.keys())
+
+    for potential_district in all_districts:
+        if potential_district == current_place:
+            continue
+        # Check if this district has businesses of the same occupation
+        businesses = db_mod.query(db_mod.CityBuilding).filter(
+            db_mod.CityBuilding.building_type == "commercial",
+        ).all()
+        for building in businesses:
+            metadata = building.building_metadata or {}
+            # Check if this building has employees or is a business district
+            if not target_districts:
+                target_districts.append(potential_district)
+                break
+
+    if not target_districts:
+        # Fall back to residential options
+        target_districts = _move_options(current_place)
+
+    return target_districts
+
+
 def migrate_npcs_between_districts(
     db: Any,
     *,

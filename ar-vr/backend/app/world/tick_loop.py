@@ -65,7 +65,7 @@ class WorldTickLoop:
         from ..npc import runtime as npc_runtime
         from . import scheduler as world_scheduler
         from ..world import history as world_history
-        from ..fashion.industry.upkeep import upkeep as fashion_upkeep
+        from ..fashion.industry.upkeep import FASHION_UPKEEP_JOB as fashion_upkeep
         from ..world.framework import coordinator as world_framework
         from ..world.living import transit as living_world
 
@@ -142,7 +142,7 @@ class WorldTickLoop:
             fashion_key = f"fashion-upkeep:{seg_day}:{seg_index}"
             upkeep_job = jw.submit_job(
                 db,
-                job_type=fashion_upkeep.FASHION_UPKEEP_JOB,
+                job_type=fashion_upkeep,
                 payload={"day": seg_day, "segment_index": seg_index},
                 idempotency_key=fashion_key,
             )
@@ -163,7 +163,7 @@ class WorldTickLoop:
             transit_key = f"living-transit-seed:{seg_index}"
             transit_seed_job = jw.submit_job(
                 db,
-                job_type=living_world.transit.TRANSIT_SEED_JOB,
+                job_type=living_world.TRANSIT_SEED_JOB,
                 payload={"segment_index": seg_index},
                 idempotency_key=transit_key,
             )

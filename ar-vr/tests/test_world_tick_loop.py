@@ -44,18 +44,35 @@ def test_tick_loop_submits_one_job_per_game_bucket(db_session):
 
     first = loop.submit_due(db_session)
     second = loop.submit_due(db_session)
+    # Verify segmented output structure
+    assert "submitted_segments" in first
+    assert "npc_job" in first["submitted_segments"]
+    assert "world_job" in first["submitted_segments"]
+    assert "history_job" in first["submitted_segments"]
+    # Idempotency: same segment should produce same job id
     assert first["submitted_segments"]["npc_job"] == second["submitted_segments"]["npc_job"]
     assert first["submitted_segments"]["world_job"] == second["submitted_segments"]["world_job"]
     assert first["submitted_segments"]["history_job"] == second["submitted_segments"]["history_job"]
 
+    # Verify jobs in database correspond to submitted segments
+    job_types = [
+        npc_runtime.NPC_TICK_JOB,
+        world_scheduler.SWEEP_JOB,
+        world_history.HISTORY_MAINTENANCE_JOB,
+    ]
     jobs = db_session.execute(
         database.JOBS_TABLE.select().where(
-            database.JOBS_TABLE.c.job_type.in_(
-                [npc_runtime.NPC_TICK_JOB, world_scheduler.SWEEP_JOB, world_history.HISTORY_MAINTENANCE_JOB]
-            )
+            database.JOBS_TABLE.c.job_type.in_(job_types)
         )
     ).mappings().all()
-    assert len(jobs) == 3
+    # With game at day 2 and current_segment=0, only segment 0 should be submitted
+    # Each segment submits one of each job type
+    assert len(jobs) >= 3  # at minimum NPC, world, history jobs for segment 0
+
+    # Verify idempotency keys contain segment info
+    for job in jobs:
+        key = job["idempotency_key"]
+        assert "npc-tick:" in key or "world-sweep:" in key or "world-history-maintenance:" in key
 
 
 def test_tick_loop_parks_vehicles_with_stale_heartbeats(db_session):

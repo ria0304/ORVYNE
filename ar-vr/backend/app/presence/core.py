@@ -992,6 +992,7 @@ class PresenceBridge:
     """
 
     MAX_DELIVERY_ATTEMPTS = 5
+
 # ─── Priority levels for delivery ──────────────────────────────────────
 # Higher priority events (player joins, state changes) are delivered before
 # low-priority events (periodic state updates, presence heartbeats).
@@ -1003,6 +1004,12 @@ DELIVERY_PRIORITY: Dict[str, int] = {
     "chat_message": 2,
     "system": 0,
 }
+
+
+class PresenceBridge:
+    """Cross-process delivery and session upkeep for one gateway instance."""
+
+    MAX_DELIVERY_ATTEMPTS = 5
 
     def __init__(
         self,

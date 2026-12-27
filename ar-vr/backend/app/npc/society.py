@@ -855,7 +855,44 @@ def set_business_price(state: Any, price_index: float) -> Dict[str, Any]:
     return {"updated": True, "price_index": business["price_index"]}
 
 
-def business_day(state: Any, day: float, *, demand_boost: float = 0.0) -> Dict[str, Any]:
+def _district_demand_modifier(state: Any, day: float, db: Any = None) -> float:
+    """Compute district-based demand modifier for NPC businesses.
+    Businesses in growing, attractive districts have higher demand."""
+    from ..world import city_development
+    
+    district_id = (state.housing or {}).get("place") or ""
+    if not district_id:
+        return 1.0
+    
+    dist = None
+    if db is not None:
+        try:
+            dist = db.query(database.CityDistrict).filter_by(destination_id=district_id).first()
+        except Exception:
+            return 1.0
+    
+    if dist is None:
+        # Fallback: use state-held district info
+        district_name = district_id.split(":")[-1] if ":" in str(district_id) else str(district_id)
+        # Estimate based on housing place
+        place_map = {"orvyne-lane": 1.1, "food-markets": 1.0, "botanical-gardens": 1.05, "art-galleries": 1.05, "apartment-towers": 1.0}
+        return place_map.get(district_name, 1.0)
+    
+    attractiveness = float(dist.attractiveness or 0.0)
+    population = int(dist.population or 0)
+    level = int(dist.development_level or 1)
+    
+    # Growing districts: more demand
+    growth_factor = 1.0 + max(0, population - 100) * 0.002
+    # Attractive districts: more demand
+    attractiveness_factor = 1.0 + attractiveness * 0.3
+    # More developed districts: more demand
+    development_factor = 1.0 + (level - 1) * 0.1
+    
+    return npc_life.clamp(growth_factor * attractiveness_factor * development_factor, 0.7, 1.5)
+
+
+def business_day(state: Any, day: float, *, demand_boost: float = 0.0, db: Any = None) -> Dict[str, Any]:
     ensure_society(state)
     career = dict(state.career)
     business = dict(career.get("business") or {})
@@ -880,10 +917,12 @@ def business_day(state: Any, day: float, *, demand_boost: float = 0.0) -> Dict[s
     market = (state.finances or {}).get("market") or {}
     market_index = float(market.get("index", 1.0))
     stock = int(business.get("stock", 10))
+    district_modifier = _district_demand_modifier(state, day, db=db)
     demand = npc_life.clamp(
         0.5 + reputation * 0.5 - (price_index - 1.0) * 0.6
         + 0.2 * _unit("demand", state.npc_id, int(day))
         + 0.1 * float(demand_boost)
+        + 0.1 * float(district_modifier - 1.0)
     ) * market_index
     customers = max(0, min(stock, int(round(demand * 10.0 * capacity))))
     revenue = round(customers * 2.0 * price_index, 2)

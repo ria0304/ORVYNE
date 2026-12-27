@@ -90,8 +90,10 @@ BIRTH_DEDUPLICATION_WINDOW_DAYS = 90
 # Prevent invalid partnerships and duplicate relationships.
 # Returns (valid, reason) tuple.
 def validate_partnership(
-    partner_a_age: float,
-    partner_b_age: float,
+    partner_a: Any,
+    partner_b: Any,
+    *,
+    day: int,
     existing_partner_a: Optional[str] = None,
     existing_partner_b: Optional[str] = None,
 ) -> Tuple[bool, str]:
@@ -101,8 +103,11 @@ def validate_partnership(
     - Age within acceptable range
     - Neither NPC already has a partner (bigamy prevention)
     - Age difference not extreme
-    - Minimum relationship threshold met
+    - Minimum relationship threshold met via compatibility scoring
     """
+    partner_a_age = float(npc_society.age_years(partner_a, day))
+    partner_b_age = float(npc_society.age_years(partner_b, day))
+
     # Age range check
     if partner_a_age < MIN_PARTNER_AGE or partner_a_age > MAX_PARTNER_AGE:
         return False, f"Partner A age {partner_a_age} outside valid range [{MIN_PARTNER_AGE}, {MAX_PARTNER_AGE}]"
@@ -117,7 +122,10 @@ def validate_partnership(
         return False, "Partner A already has a partner"
     if existing_partner_b:
         return False, "Partner B already has a partner"
-    # Threshold check (would need relationship data; placeholder)
+    # Relationship threshold via compatibility scoring
+    score = compatibility(partner_a, partner_b, day=day)
+    if score < PARTNERSHIP_THRESHOLD:
+        return False, f"Insufficient compatibility: {score:.2f} < {PARTNERSHIP_THRESHOLD}"
     return True, "valid"
 
 
@@ -944,6 +952,9 @@ def _form_partnership(
         return {"partnered": False, "reason": "already-partnered"}
     if _active_partner_id(second, memberships, second_family.family_id) is not None:
         return {"partnered": False, "reason": "already-partnered"}
+    validation = validate_partnership(first, second, day=day)
+    if not validation[0]:
+        return {"partnered": False, "reason": validation[1]}
     first_age = float(npc_society.age_years(first, day))
     second_age = float(npc_society.age_years(second, day))
     if not force and not (MIN_PARTNER_AGE <= first_age <= MAX_PARTNER_AGE):

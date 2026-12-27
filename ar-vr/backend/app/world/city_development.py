@@ -494,6 +494,29 @@ def _start_auto_projects(db: Session, day: int) -> List[str]:
     return created
 
 
+def _npc_job_density(db: Session, district_id: str) -> float:
+    """Compute effective jobs-per-resident ratio from NPC society earnings.
+    Higher density → faster district growth (more employment = more demand)."""
+    from ..npc.society import ensure_society, wallet_balance
+
+    total_earnings = 0.0
+    total_npcs = 0
+    # Count NPC life states with salaries in this district
+    npc_ids = [str(row.npc_id) for row in db.query(database.NpcLifeState).filter(
+        database.NpcLifeState.home_place.like(f"%{district_id}%")
+    ).all()]
+    for npc_id in npc_ids:
+        state = db.query(database.NpcLifeState).filter_by(npc_id=npc_id).first()
+        if state is not None:
+            ensure_society(state)
+            total_earnings += wallet_balance(state)
+            total_npcs += 1
+    if total_npcs == 0:
+        return 1.0
+    avg_earning = total_earnings / total_npcs
+    return avg_earning / 100.0 + 1.0  # scale factor
+
+
 def advance_city(db: Session, day: int) -> Dict[str, Any]:
     """Advance dynamic city development by one game day (idempotent)."""
     day = max(0, int(day))
@@ -529,6 +552,7 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
             0.25 + min(0.45, service_count * 0.09) + min(0.2, level * 0.025)
         )
         zone_effects = _zone_effects(district)
+        economy_pressure = _npc_job_density(db, district.district_id)
         attractiveness = city_rules.clamp(
             0.25 + infrastructure * 0.45 + min(0.2, int(district.land_value or 0) / 50000.0)
         ) * (1.0 + zone_effects["attractiveness_bonus"] * 0.01)
@@ -540,6 +564,7 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
             jobs=int(stats["jobs"] or 0),
             attractiveness=attractiveness,
             infrastructure=infrastructure,
+            economy_pressure=economy_pressure,
         )
         # Apply zone-based growth modifier
         growth = round(growth + zone_effects["growth_bonus"], 5)

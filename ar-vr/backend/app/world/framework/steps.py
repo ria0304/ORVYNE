@@ -37,6 +37,10 @@ def step_city_development(ctx):
 
     result = city_development.advance_city(ctx.db, ctx.day)
     ctx.publish("city.day_advanced", result)
+    ctx.publish("city.economy.linked", {
+        "day": ctx.day,
+        "domains": list(result.get("domains", ())),
+    })
     return result
 
 

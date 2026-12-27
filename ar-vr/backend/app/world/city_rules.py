@@ -216,6 +216,7 @@ def growth_for_day(
     jobs: int,
     attractiveness: float,
     infrastructure: float,
+    economy_pressure: float = 1.0,
 ) -> float:
     if population <= 0:
         return 0.0
@@ -223,6 +224,7 @@ def growth_for_day(
     employment = clamp(int(jobs) / max(1, int(population)), 0.0, 1.2)
     base = 0.004 + float(attractiveness) * 0.006 + float(infrastructure) * 0.003
     base *= 0.55 + employment * 0.65
+    base *= economy_pressure  # NPC economy influence: more earnings → faster growth
     base += (_fraction(district_id, day, "growth") - 0.5) * 0.0015
     if headroom <= 0:
         return min(-0.001, round(-0.002 - (_fraction(district_id, day, "crowding") * 0.002), 5))

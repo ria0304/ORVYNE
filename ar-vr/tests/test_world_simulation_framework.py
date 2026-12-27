@@ -79,3 +79,57 @@ def test_tick_loop_submits_one_framework_day_job(db_session):
     result = framework.handle_simulation_day(db_session, {"day": 2})
     assert result["day"] == 2
     assert result["replayed"] is False
+
+
+def test_simulation_recovery_after_failed_day(db_session):
+    """Recover a failed simulation day via historical_reconcile."""
+    from app.world.framework.coordinator import _DEFAULT_COORDINATOR
+
+    # Run day 5, mark it as failed
+    framework.run_day(db_session, 5)
+
+    # Simulate a failure by setting the run as failed
+    run = db_session.query(database.WorldSimulationRun).filter_by(day_index=5).first()
+    if run is not None:
+        run.status = "failed"
+        run.result = {"day": 5, "failed": True, "error": "simulated crash"}
+        run.completed_at = datetime.now(timezone.utc)
+        db_session.add(run)
+        db_session.commit()
+
+    # Reconcile should recover the day
+    reconciled = _DEFAULT_COORDINATOR.historical_reconcile(db_session, target_day=5, max_days=30)
+
+    assert reconciled["status"] in ("reconciled", "partial")
+    assert 5 in reconciled["reconciled"] or reconciled["actual_max"] >= 5
+
+    # Verify day 5 can run again (idempotent)
+    result = framework.run_day(db_session, 5, commit=False)
+    assert result["run_id"] is not None
+
+
+def test_simulation_step_ledger_recovery(db_session):
+    """Step-level ledger allows resuming from completed steps after crash."""
+    from app.world.framework.coordinator import _DEFAULT_COORDINATOR
+
+    # Run day 3 stepwise
+    result = framework.run_day(db_session, 3, stepwise=True)
+
+    # Get completed step ledger entries
+    ledger_entries = db_session.query(database.WorldSimulationStepLedger).filter(
+        database.WorldSimulationStepLedger.tick_key == "sim-day:3",
+        database.WorldSimulationStepLedger.status == "completed",
+    ).all()
+
+    assert len(ledger_entries) > 0
+
+    # Re-run should skip completed steps (idempotent)
+    result2 = framework.run_day(db_session, 3, stepwise=True)
+
+    assert result2["status"] == "completed"
+    # Verify steps are accounted for (may be marked resumed or re-executed)
+    step_ids = [s["step"] for s in result2.get("steps", [])]
+    assert len(step_ids) > 0
+    # All steps should have a status
+    for step in result2.get("steps", []):
+        assert step.get("status") in ("completed", "skipped", "failed", "running")

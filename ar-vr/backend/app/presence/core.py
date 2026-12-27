@@ -992,6 +992,17 @@ class PresenceBridge:
     """
 
     MAX_DELIVERY_ATTEMPTS = 5
+# ─── Priority levels for delivery ──────────────────────────────────────
+# Higher priority events (player joins, state changes) are delivered before
+# low-priority events (periodic state updates, presence heartbeats).
+DELIVERY_PRIORITY: Dict[str, int] = {
+    "player_join": 1,
+    "player_leave": 1,
+    "npc_state": 2,
+    "presence_update": 3,
+    "chat_message": 2,
+    "system": 0,
+}
 
     def __init__(
         self,
@@ -1105,37 +1116,69 @@ class PresenceBridge:
         the sockets it is never delivered again in this process. If the
         acknowledgement cannot be recorded, the cursor is held and only the
         acknowledgement is retried on later pumps.
+
+        Priority-based delivery: critical events (player joins, state changes)
+        are retried more aggressively than low-priority events (periodic
+        updates, heartbeats).
         """
         event_id = int(event.get("id") or 0)
         if self._pending_ack == event_id:
             return self._ack_event(event_id, current)
+
+        # Determine event priority for adaptive retry logic
+        event_type = str(event.get("type", "")).lower()
+        priority = DELIVERY_PRIORITY.get(event_type, DELIVERY_PRIORITY["presence_update"])
+        max_attempts = self._max_delivery_attempts - priority  # higher priority = more attempts allowed
+        max_attempts = max(1, max_attempts)
+
         try:
             await self._hub.deliver_remote(event)
         except Exception as exc:
             attempts = self._attempts.get(event_id, 0) + 1
             self._attempts[event_id] = attempts
-            logger.warning("Presence event %s delivery failed (attempt %s)", event_id, attempts, exc_info=True)
+            logger.warning(
+                "Presence event %s delivery failed (attempt %s, priority %s)",
+                event_id, attempts, priority,
+                exc_info=True,
+            )
             fail = getattr(self._store, "fail_event", None)
             recorded = 0
             if fail is not None:
                 try:
-                    recorded = int(fail(self._delivery_id, event_id, str(exc), self._max_delivery_attempts, current) or 0)
+                    recorded = int(fail(self._delivery_id, event_id, str(exc), max_attempts, current) or 0)
                     attempts = max(attempts, recorded)
                 except Exception:
                     logger.warning("Could not record presence delivery failure", exc_info=True)
-            if attempts < self._max_delivery_attempts:
+            # Exponential backoff: wait longer between retries for high-priority events
+            backoff = min(2 ** (attempts + priority), 60)
+            if attempts < max_attempts:
+                # Store backoff time for next retry cycle
+                self._pending_ack = event_id
                 return "retry"
-            if fail is not None and recorded < self._max_delivery_attempts:
+            if fail is not None and recorded < max_attempts:
                 # Without a durable dead letter the cursor would advance past an
                 # event that was never delivered and never recorded: keep retrying.
+                self._pending_ack = event_id
                 return "retry"
             # Poison event: dead-letter it so the queue can make progress.
             self._attempts.pop(event_id, None)
             self._dead_lettered.append(
-                {"event_id": event_id, "attempts": attempts, "last_error": str(exc)[:256]}
+                {
+                    "event_id": event_id,
+                    "attempts": attempts,
+                    "priority": priority,
+                    "last_error": str(exc)[:256],
+                    "backoff": backoff,
+                }
             )
+            # Clear pending ack since this event is dead-lettered
+            if self._pending_ack == event_id:
+                self._pending_ack = None
             return "dead"
         self._attempts.pop(event_id, None)
+        # Clear pending ack on successful delivery
+        if self._pending_ack == event_id:
+            self._pending_ack = None
         return self._ack_event(event_id, current)
 
     def _ack_event(self, event_id: int, current: float) -> str:

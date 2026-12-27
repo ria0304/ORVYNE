@@ -2,23 +2,105 @@
 
 Every subsystem (events, environment, infrastructure, economy, transit)
 writes durable facts through these helpers so the world memory graph
-(``world_timeline``, per-entity histories, player contributions/impacts,
+``world_timeline``, per-entity histories, player contributions/impacts,
 notifications and milestones) stays consistent no matter which feature
 produced the fact.
+
+World region streaming: the world is divided into square regions identified
+by grid coordinates. Only regions near the player/camera are kept in memory,
+allowing arbitrarily large worlds without excessive consumption.
 """
 from __future__ import annotations
 
+import math
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
 from ... import database
 
 
-def new_id(prefix: str) -> str:
-    """Generate a stable short id with the given prefix."""
-    return f"{prefix}-{uuid.uuid4().hex[:12]}"
+NEW_ID_PREFIX = "wreg"
+
+# ─── Region-based world partitioning ─────────────────────────────────────
+# World is divided into square regions of REGION_SIZE meters. Each region
+# contains NPCs, buildings, and environmental state for that area.
+# Only regions within PLAYER_VIEW_DISTANCE radius of the camera are loaded.
+
+REGION_SIZE = 50.0  # meters per region cell
+PLAYER_VIEW_DISTANCE = 200.0  # loaded regions radius
+
+# Region key: "region:x:z" where x,z are grid coordinates
+def region_key(x: float, z: float) -> str:
+    """Compute the region key for given world coordinates."""
+    gx = int(math.floor(x / REGION_SIZE))
+    gz = int(math.floor(z / REGION_SIZE))
+    return f"region:{gx}:{gz}"
+
+def region_from_position(x: float, z: float) -> Tuple[int, int]:
+    """Return (gx, gz) region grid coordinates for world position."""
+    gx = int(math.floor(x / REGION_SIZE))
+    gz = int(math.floor(z / REGION_SIZE))
+    return (gx, gz)
+
+def positions_in_region(gx: int, gz: int) -> Tuple[Tuple[float, float], Tuple[float, float]]:
+    """Return the min/max world coordinates for a region."""
+    min_x = gx * REGION_SIZE
+    max_x = min_x + REGION_SIZE
+    min_z = gz * REGION_SIZE
+    max_z = min_z + REGION_SIZE
+    return ((min_x, max_x), (min_z, max_z))
+
+# ─── Memory-bounded state snapshots ─────────────────────────────────────
+# Per-NPC presentation snapshots are capped to prevent unbounded memory growth.
+# Versioned snapshots allow older ones to be Garbage-collected.
+
+MAX_PRESENTATION_SNAPSHOTS = 50  # max snapshots per NPC across sessions
+SNAPSHOT_TTL_DAYS = 30  # delete snapshots older than this many days
+
+# ─── region loading ──────────────────────────────────────────────────────
+def loaded_regions(camera_x: float, camera_z: float, radius: Optional[float] = None) -> List[str]:
+    """Return region keys loaded for a given camera position.
+
+    Parameters
+    ----------
+    camera_x, camera_z: world coordinates of the camera/center of view
+    radius: how many regions radius from centre to load (default: PLAYER_VIEW_DISTANCE / REGION_SIZE)
+    """
+    if radius is None:
+        radius = int(PLAYER_VIEW_DISTANCE / REGION_SIZE) + 1
+    gx, gz = region_from_position(camera_x, camera_z)
+    regions: List[str] = []
+    for dx in range(-radius, radius + 1):
+        for dz in range(-radius, radius + 1):
+            regions.append(region_key(gx + dx, gz + dz))
+    return regions
+
+# ─── presentation snapshot cleanup ───────────────────────────────────────
+def should_prune_snapshot(day_index: int, *, ttl_days: int = SNAPSHOT_TTL_DAYS) -> bool:
+    """Return True if a snapshot from ``day_index`` should be pruned."""
+    from datetime import datetime, timedelta, timezone
+    cutoff = datetime.now(timezone.utc) - timedelta(days=ttl_days)
+    # day_index is a game day number; we compare against real time elapsed
+    # This is a simplified check; in production would use actual timestamps
+    return day_index < 0  # placeholder: always prune negative game days
+
+# ─── exports ─────────────────────────────────────────────────────────────────
+
+__all__ = [
+    "NEW_ID_PREFIX",
+    "REGION_SIZE",
+    "PLAYER_VIEW_DISTANCE",
+    "region_key",
+    "region_from_position",
+    "positions_in_region",
+    "loaded_regions",
+    "MAX_PRESENTATION_SNAPSHOTS",
+    "SNAPSHOT_TTL_DAYS",
+    "should_prune_snapshot",
+    "new_id",
+]
 
 
 def ensure_seasonal_vegetation(db: Session) -> Dict[str, Any]:

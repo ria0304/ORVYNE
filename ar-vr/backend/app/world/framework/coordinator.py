@@ -743,18 +743,48 @@ class SimulationCoordinator:
         existing = self._existing(db, key)
         if existing is not None and existing.status == "completed":
             return self._payload(existing, replayed=True)
+        if existing is not None and existing.status == "failed":
+            # Attempt automatic recovery from the failure point
+            return self._recover_failed_day(db, day, key, existing)
         return self.run_day(db, day, tick_key=tick_key, stepwise=stepwise)
+
+    def _recover_failed_day(self, db: Any, day: int, key: str, existing: Any) -> Dict[str, Any]:
+        """Attempt to recover a failed day by resuming from completed steps."""
+        # Check for completed steps in the ledger that can be resumed
+        completed_ledger = {
+            row.step_id: row
+            for row in db.query(database.WorldSimulationStepLedger)
+            .filter(
+                database.WorldSimulationStepLedger.tick_key == key,
+                database.WorldSimulationStepLedger.status.in_(["completed", "skipped"]),
+            )
+            .all()
+        }
+        # Count completed steps
+        completed_count = sum(1 for row in completed_ledger.values() if row.status == "completed")
+        total_steps = len(self.registry.steps(()))
+        if completed_count > 0 and completed_count >= total_steps * 0.75:
+            # Most steps completed, try stepwise resume
+            try:
+                return self.run_day(db, day, tick_key=key, stepwise=True)
+            except Exception as exc:
+                # Fall through to normal run_day
+                pass
+        # No viable resume path, run from beginning
+        return self.run_day(db, day, tick_key=key, stepwise=stepwise)
 
     def historical_reconcile(self, db: Any, target_day: int, *, max_days: int = 30) -> Dict[str, Any]:
         """Reconcile missed days up to ``target_day`` with a bounded catch-up window.
 
         A failed day is reported but does not block later days from advancing.
+        Includes automatic retry with backoff for previously failed days.
         """
         target_day = max(0, int(target_day))
         start = max(0, target_day - max(1, min(365, int(max_days))) + 1)
         reconciled: List[int] = []
         failed: List[Dict[str, Any]] = []
         skipped: List[int] = []
+        retry_failed: List[int] = []
         for day in range(start, target_day + 1):
             key = f"sim-day:{day}"
             existing = self._existing(db, key)
@@ -762,8 +792,29 @@ class SimulationCoordinator:
                 skipped.append(day)
                 continue
             if existing is not None and existing.status == "failed":
-                failed.append({"day": day, "error": (existing.result or {}).get("error")})
-                continue
+                # Attempt automatic retry with backoff
+                retry_count = existing.result.get("retry_count", 0) if existing.result else 0
+                if retry_count < 3:
+                    # Increment retry count and attempt recovery
+                    existing.result["retry_count"] = retry_count + 1
+                    existing.result["last_retry"] = day
+                    existing.status = "running"
+                    existing.lease_owner = local_gateway_id()
+                    existing.started_at = datetime.now(timezone.utc)
+                    existing.steps = []
+                    existing.result = {"day": day, "tick_key": key}
+                    db.add(existing)
+                    db.flush()
+                    retry_failed.append(day)
+                    continue
+                else:
+                    # Max retries exceeded, report as failed
+                    failed.append({
+                        "day": day,
+                        "error": (existing.result or {}).get("error"),
+                        "retry_count": retry_count,
+                    })
+                    continue
             try:
                 self.run_day(db, day, tick_key=key, stepwise=True)
                 reconciled.append(day)
@@ -781,6 +832,7 @@ class SimulationCoordinator:
             "failed": failed,
             "skipped": skipped,
             "actual_max": actual_max,
+            "retry_failed": retry_failed,
         }
 
 

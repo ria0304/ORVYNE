@@ -61,6 +61,7 @@ class LoadedPage:
     page_size_pt: Optional[tuple[float, float]] = None
     vector_path_count: int = 0
     text_items: list[TextItem] = field(default_factory=list)  # PDF text layer, if present
+    vector_drawings: list[dict] = field(default_factory=list)  # Detailed vector path data from PDF
 
 
 def inspect_file(path: Path, kind: FileKind) -> FileInfo:
@@ -134,10 +135,19 @@ def _load_pdf_page(path: Path, page_index: int, dpi: int) -> LoadedPage:
         except Exception:
             logger.warning("unexpected error in %s", "_load_pdf_page", exc_info=True)
             items = []
+        # Extract vector path data from PDF
+        try:
+            vector_drawings = page.get_cdrawings()
+            vector_path_count = len(vector_drawings)
+        except Exception:
+            logger.warning("unexpected error extracting vector drawings", exc_info=True)
+            vector_drawings = []
+            vector_path_count = 0
         return LoadedPage(
             image=np.ascontiguousarray(img), kind="pdf", page_index=page_index, page_count=doc.page_count,
             render_scale=scale, page_size_pt=(rect.width, rect.height),
-            vector_path_count=vector_paths, text_items=items,
+            vector_path_count=vector_path_count, text_items=items,
+            vector_drawings=vector_drawings,
         )
 
 

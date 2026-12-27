@@ -8,6 +8,7 @@ Scope and honesty
 * Door/window "detections" are gap candidates between collinear wall runs. They are
   unverified and flagged ``needs_review``.
 * Confidence values are transparent heuristics, NOT calibrated accuracy.
+* Vector PDF geometry can be used directly for wall mask generation.
 """
 from __future__ import annotations
 
@@ -293,6 +294,60 @@ def _find_diagonal_gaps(
                 gaps.append(_Gap(cx, cy, g_width, t, orient, (0, 0, 0, 0)))
 
     return gaps
+
+
+def vector_mask_from_drawings(drawings: list[dict], img_shape: tuple[int, int]) -> np.ndarray:
+    """Convert PDF vector drawings (from get_cdrawings()) to a binary wall mask.
+
+    Each drawing dict comes from page.get_cdrawings() and typically has:
+    - ``type``: "s" for stroke (line/dash), "f" for fill
+    - ``rect``: bounding box (x0, y0, x1, y1)
+    - ``width``: stroke width in points
+    - ``color``: RGB tuple
+    - ``items``: path elements
+    - ``closePath``: whether the path is closed
+
+    The function rasterizes strokes into a binary mask (255 = wall ink).
+    """
+    h, w = img_shape[:2]
+    mask = np.zeros((h, w), dtype=np.uint8)
+
+    for drawing in drawings:
+        d_type = drawing.get("type", "")
+        d_width = drawing.get("width", 1.0) or 1.0
+        d_color = drawing.get("color", (0, 0, 0))
+        d_rect = drawing.get("rect")
+        d_close = drawing.get("closePath", False)
+
+        if d_type == "f":
+            # Fill: treat as a solid wall area
+            if d_rect:
+                x0, y0, x1, y1 = map(int, d_rect)
+                x0, y0 = max(0, x0), max(0, y0)
+                x1, y1 = min(w, x1), min(h, y1)
+                if x1 > x0 and y1 > y0:
+                    mask[y0:y1, x0:x1] = 255
+        elif d_type == "s":
+            # Stroke: rasterize line segments
+            # Get path items and render them
+            items = drawing.get("items", [])
+            # Build a path from items
+            # PyMuPDF item types: 're' = rectangle, 'oc' = oval/circle, etc.
+            # For simplicity, we'll convert the rect to a thick line/edge
+            if d_rect and len(items) > 0:
+                x0, y0, x1, y1 = map(int, d_rect)
+                x0, y0 = max(0, x0), max(0, y0)
+                x1, y1 = min(w, x1), min(h, y1)
+
+                # Calculate effective thickness in pixels (points -> pixels at 72 DPI)
+                # The width is in PDF points; at 72 DPI, 1 point = 1/72 inch
+                # For now, use a minimum thickness
+                thick = max(1, int(d_width))
+
+                # Draw the rectangular outline
+                cv2.rectangle(mask, (x0, y0), (x1, y1), 255, thickness=thick)
+
+    return mask
 
 
 # --------------------------------------------------------------- clustering

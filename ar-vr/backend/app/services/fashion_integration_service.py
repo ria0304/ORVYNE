@@ -10,17 +10,13 @@ their verified REST APIs and stores provenance in the ar-vr database.
 
 from __future__ import annotations
 
-import json
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-
-import httpx
 
 from .. import database
 from ..config import BATISSE_BASE_URL, TRYON_BASE_URL, VELARIS_BASE_URL, WYA_BASE_URL
-from ..request_context import client_ip_var
 from ..downstream_tokens import downstream_headers
 from .http_client import LoopBoundClient, downstream_event_hooks
 
@@ -126,6 +122,10 @@ class FashionIntegrationService:
         4. Record in VELARIS jewellery catalogue if applicable
         5. Update BATISSE if furniture/home item
         6. Finalise ORVYNE inventory
+
+        Downstream failures are recorded as degraded sync state (never silent):
+        WYA failure rolls back reservation; other downstream failures are
+        returned as errors in cross-app ownership so reconciliation can retry.
         """
         product = database.db_get_product(product_id)
         if not product:
@@ -148,15 +148,28 @@ class FashionIntegrationService:
             product.reserved_by = None
             product.reserved_at = None
             logger.warning("WYA reservation failed, rolled back: %s", e)
+            db_session = database.get_db_session()
+            try:
+                database.record_sync_job(
+                    db_session, user_id,
+                    service="wya",
+                    job_type="fashion_purchase_sync",
+                    details={"product_id": product_id, "error": str(e)[:200]},
+                    status="failed",
+                )
+                db_session.commit()
+            except Exception:
+                db_session.rollback()
+            finally:
+                db_session.close()
             raise
 
         # Step 3: Trigger TryOn fitting session
         try:
             tryon_result = await self._trigger_tryon(product, user_id)
         except Exception as e:
-            # Best-effort: continue flow, log but don't block
             logger.warning("TryOn session trigger failed: %s", e)
-            tryon_result = {"status": "error", "detail": str(e)}
+            tryon_result = {"status": "error", "detail": str(e)[:200], "retryable": True}
 
         # Step 4: Record in VELARIS if jewellery
         velaris_result = {"status": "skipped", "detail": "not jewellery kind"}
@@ -165,7 +178,7 @@ class FashionIntegrationService:
                 velaris_result = await self._record_in_velaris(product, user_id)
             except Exception as e:
                 logger.warning("VELARIS recording failed: %s", e)
-                velaris_result = {"status": "error", "detail": str(e)}
+                velaris_result = {"status": "error", "detail": str(e)[:200], "retryable": True}
 
         # Step 5: Update BATISSE if furniture
         batisse_result = {"status": "skipped", "detail": "not furniture kind"}
@@ -174,12 +187,11 @@ class FashionIntegrationService:
                 batisse_result = await self._record_in_batisse(product, user_id)
             except Exception as e:
                 logger.warning("BATISSE recording failed: %s", e)
-                batisse_result = {"status": "error", "detail": str(e)}
+                batisse_result = {"status": "error", "detail": str(e)[:200], "retryable": True}
 
         # Step 6: Finalise ORVYNE inventory (mark as owned, update cross_app_ownership)
         product.is_reserved = False
         product.owner_id = user_id
-        # Build cross-application ownership record
         cross_app: Dict[str, Any] = {
             "ORVYNE": {"owned": True, "purchased_at": datetime.now(timezone.utc).isoformat()},
             "WYA": wya_result,
@@ -190,18 +202,38 @@ class FashionIntegrationService:
         product.cross_app_ownership = cross_app
         product.is_available = False  # Now owned by user
 
+        # Persist sync jobs for any degraded downstream step so reconciliation
+        # can retry without manual browsing.
+        db_session = database.get_db_session()
+        try:
+            for svc_name, result in (("tryon", tryon_result), ("velaris", velaris_result), ("batisse", batisse_result)):
+                if isinstance(result, dict) and result.get("status") == "error":
+                    database.record_sync_job(
+                        db_session, user_id,
+                        service=svc_name,
+                        job_type="fashion_purchase_sync",
+                        details={"product_id": product_id, "error": result.get("detail")},
+                        status="failed",
+                    )
+            db_session.commit()
+        except Exception:
+            logger.warning("failed to record purchase sync jobs for %s", product_id, exc_info=True)
+            db_session.rollback()
+        finally:
+            db_session.close()
+
         return {
             "product_id": product_id,
             "owner_id": user_id,
             "reservation_rollback": not product.is_reserved,
             "cross_app_ownership": cross_app,
+            "degraded": [name for name, r in cross_app.items() if isinstance(r, dict) and r.get("status") == "error"],
         }
 
     # ── WYA reservation ──────────────────────────────────────────────────
 
     async def _reserve_in_wya(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Reserve a product in the WYA wardrobe system."""
-        token = product.reservation_token
         headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['wya']}/api/wardrobe/reserve",
@@ -215,7 +247,6 @@ class FashionIntegrationService:
 
     async def _trigger_tryon(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Trigger a TryOn fitting session for the product."""
-        token = product.reservation_token
         headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['tryon']}/api/fitting/session",
@@ -229,7 +260,6 @@ class FashionIntegrationService:
 
     async def _record_in_velaris(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Record a jewellery product in the VELARIS system."""
-        token = product.reservation_token
         headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['velaris']}/api/jewellery/ownership",
@@ -243,7 +273,6 @@ class FashionIntegrationService:
 
     async def _record_in_batisse(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Record a furniture product in the BATISSE system."""
-        token = product.reservation_token
         headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['batisse']}/api/furniture/ownership",

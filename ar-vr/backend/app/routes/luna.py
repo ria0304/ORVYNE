@@ -341,7 +341,7 @@ async def _build_chat_payload(
         wya_token = None
 
     # ── Context snapshot (only domains relevant to the current turn) ──
-    include_domains = ["user", "world", "activity", "home", "core"]
+    include_domains = ["user", "world", "activity", "home", "core", "memory", "npc"]
     if requested_intent in (None, "outfit_recommendation", "wardrobe_search", "general_conversation"):
         include_domains.append("wardrobe")
     if requested_intent in (None, "jewellery_design_assistance"):

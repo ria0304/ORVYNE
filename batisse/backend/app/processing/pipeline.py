@@ -80,10 +80,26 @@ def _collect_text(loaded: LoadedPage, pre: PreprocessResult) -> OcrOutcome:
     return run_ocr(pre.gray)
 
 
+def _vector_mask_from_loaded(loaded: LoadedPage) -> np.ndarray:
+    """Generate a binary wall mask from PDF vector drawings, if available."""
+    if loaded.kind != "pdf" or not loaded.vector_drawings:
+        return np.zeros_like(preprocess(loaded.image).ink) if False else np.zeros((1, 1), dtype=np.uint8)
+    from ..processing.detect import vector_mask_from_drawings
+    return vector_mask_from_drawings(loaded.vector_drawings, loaded.image.shape[:2])
+
 def process_page(loaded: LoadedPage, *, run_text: bool = True) -> ProcessingOutput:
     pre = preprocess(loaded.image)
     h, w = pre.image.shape[:2]
-    result = det.detect(pre.ink)
+
+    # Combine raster ink mask with vector mask (if available)
+    raster_mask = pre.ink
+    if loaded.kind == "pdf" and loaded.vector_drawings:
+        vec_mask = _vector_mask_from_loaded(loaded)
+        # Combine: union of raster and vector masks
+        combined_mask = cv2.bitwise_or(raster_mask, vec_mask)
+    else:
+        combined_mask = raster_mask
+    result = det.detect(combined_mask)
 
     rooms: list[Room] = []
     for i, dr in enumerate(result.rooms, start=1):

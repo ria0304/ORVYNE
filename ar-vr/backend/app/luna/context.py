@@ -238,7 +238,7 @@ class LunaContextEngine:
         """Build a context snapshot, fetching only the requested domains."""
         domains = include or [
             "user", "world", "activity", "home", "wardrobe", "tryon",
-            "jewellery", "core", "memory",
+            "jewellery", "batisse", "core", "memory",
         ]
         ctx = LunaContext()
 
@@ -250,6 +250,7 @@ class LunaContextEngine:
             "wardrobe": self._fetch_wardrobe,
             "tryon": self._fetch_tryon,
             "jewellery": self._fetch_jewellery,
+            "batisse": self._fetch_batisse,
             "core": self._fetch_core,
             "memory": self._fetch_memory,
         }
@@ -313,8 +314,26 @@ class LunaContextEngine:
             }
             for row in equipped
         ]
-        value = {"avatar": avatar_value or {}, "equipped": equipped_value}
-        status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value else RetrievalStatus.EMPTY
+        # Cross-application context from shared product ownership
+        products = db.query(database.FashionProduct).filter(
+            database.FashionProduct.owner_id == self.user_id
+        ).limit(6).all()
+        owned_products = [
+            {
+                "product_id": p.product_id,
+                "kind": p.kind,
+                "name": p.name,
+                "price_cents": p.price_cents,
+                "cross_app_ownership": p.cross_app_ownership,
+            }
+            for p in products
+        ]
+        value = {
+            "avatar": avatar_value or {},
+            "equipped": equipped_value,
+            "owned_products": owned_products,
+        }
+        status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value or owned_products else RetrievalStatus.EMPTY
         return ContextSlice(value, status, ContextSource.GATEWAY_DB)
 
     async def _fetch_world(self) -> ContextSlice:

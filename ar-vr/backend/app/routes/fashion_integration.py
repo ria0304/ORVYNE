@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,7 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from .. import database
 from ..auth import get_current_user
 from ..services import fashion_integration_service
-from ..schemas import SuccessBody
+
+class SuccessBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    success: bool = True
 
 router = APIRouter(prefix="/api/fashion/integration", tags=["fashion-integration"])
 
@@ -182,7 +185,7 @@ async def list_user_products(
     service = fashion_integration_service.FashionIntegrationService()
     async with service:
         products = await service.list_user_products(user_id=user_id, kind=body.kind)
-    return {"success": True, "products": [
+    products_list = [
         {
             "product_id": p.product_id,
             "kind": p.kind,
@@ -194,3 +197,4 @@ async def list_user_products(
         }
         for p in products
     ]
+    return {"success": True, "products": products_list}

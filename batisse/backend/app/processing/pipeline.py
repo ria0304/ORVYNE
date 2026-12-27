@@ -18,7 +18,6 @@ DETECTOR_NAME = "classical-v1"
 
 NOT_ATTEMPTED = [
     "Stairs, furniture, fixtures and annotations are not interpreted.",
-    "Diagonal or curved walls are not supported by the classical detector.",
     "Multi-storey plans are treated as one floor; page = one floor.",
     "Wall heights, door heights and window sill heights are NOT detected (adjustable defaults are used).",
 ]
@@ -156,7 +155,7 @@ def process_page(loaded: LoadedPage, *, run_text: bool = True) -> ProcessingOutp
         warnings.append("No reliable scale evidence was found. Provide a scale reference (a known length) before generating 3D.")
     if rooms and any(s.name == "perspective" and s.applied for s in pre.steps):
         warnings.append("Perspective correction was applied; straight-line accuracy depends on the page boundary being detected correctly.")
-    if loaded.kind == "pdf" and loaded.vector_path_count > 0:
+    if loaded.kind == "pdf" and loaded.vector_path_count > 0 and not loaded.vector_drawings:
         warnings.append(
             f"This PDF contains {loaded.vector_path_count} vector paths, but the current pipeline measures the rendered "
             "image rather than the vector geometry."

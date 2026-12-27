@@ -44,9 +44,9 @@ def test_tick_loop_submits_one_job_per_game_bucket(db_session):
 
     first = loop.submit_due(db_session)
     second = loop.submit_due(db_session)
-    assert first["npc_job"] == second["npc_job"]
-    assert first["world_job"] == second["world_job"]
-    assert first["history_job"] == second["history_job"]
+    assert first["submitted_segments"]["npc_job"] == second["submitted_segments"]["npc_job"]
+    assert first["submitted_segments"]["world_job"] == second["submitted_segments"]["world_job"]
+    assert first["submitted_segments"]["history_job"] == second["submitted_segments"]["history_job"]
 
     jobs = db_session.execute(
         database.JOBS_TABLE.select().where(

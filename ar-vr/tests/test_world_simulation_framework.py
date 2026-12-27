@@ -66,7 +66,7 @@ def test_tick_loop_submits_one_framework_day_job(db_session):
     loop = tick_loop.WorldTickLoop(interval=60)
     first = loop.submit_due(db_session)
     second = loop.submit_due(db_session)
-    assert first["simulation_job"] == second["simulation_job"]
+    assert first["submitted_segments"]["simulation_job"] == second["submitted_segments"]["simulation_job"]
 
     jobs = db_session.execute(
         database.JOBS_TABLE.select().where(

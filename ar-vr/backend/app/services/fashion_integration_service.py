@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from .. import database
 from ..config import BATISSE_BASE_URL, TRYON_BASE_URL, VELARIS_BASE_URL, WYA_BASE_URL
 from ..downstream_tokens import downstream_headers
+from . import inventory_service
 from .http_client import LoopBoundClient, downstream_event_hooks
 
 logger = logging.getLogger(__name__)

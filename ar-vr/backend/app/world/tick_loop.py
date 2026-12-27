@@ -61,6 +61,10 @@ class WorldTickLoop:
         from .. import job_worker as jw
         from ..npc import runtime as npc_runtime
         from . import scheduler as world_scheduler
+        from ..world import history as world_history
+        from ..fashion.industry.upkeep import upkeep as fashion_upkeep
+        from ..world.framework import coordinator as world_framework
+        from ..world.living import transit as living_world
 
         delivery = None
         try:

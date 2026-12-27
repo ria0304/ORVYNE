@@ -226,11 +226,12 @@ def advance_society_layer(db: Session, day: int) -> Dict[str, Any]:
 
     # Resource distribution from institutions to member NPCs.
     for org in db.query(database.SocietyOrganization).all():
+        npc_ids = by_org.get(org.organization_id, [])
         rate = _institution_member_rate(org.kind)
         treasury_contribution = round(org.treasury * rate, 2)
-        if treasury_contribution > 0 and org.member_count > 0:
-            per_member = treasury_contribution / org.member_count
-            for npc_id in org.member_count:
+        if treasury_contribution > 0 and len(npc_ids) > 0:
+            per_member = treasury_contribution / len(npc_ids)
+            for npc_id in npc_ids:
                 member_row = db.query(database.SocietyOrganizationMember).filter_by(
                     organization_id=org.organization_id, npc_id=str(npc_id)
                 ).first()

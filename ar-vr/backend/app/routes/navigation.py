@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+import time
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -16,7 +17,74 @@ router = APIRouter()
 
 logger = logging.getLogger(__name__)
 
-# ── Navigation (persisted per user in player_state) ───────────────────────────
+# ─── Dynamic obstacle tracking for navigation ──────────────────────────────
+# Obstacles that can change during simulation (construction, moving vehicles,
+# temporary blocks) are tracked here so paths can be recalculated.
+
+OBSTACLE_TTL_SECONDS = 300  # 5 minutes before obstacle auto-removal
+
+# Obstacle kinds
+OBSTACLE_ROAD_WORK = "road_work"
+OBSTACLE_BUILDING = "building"
+OBSTACLE_VEHICLE = "vehicle"
+OBSTACLE_TEMPORARY = "temporary"
+
+# In-memory obstacle registry (per-gateway; durable state in DB recommended for production)
+_dynamic_obstacles: Dict[str, Dict[str, Any]] = {}
+
+
+def _obstacle_key(obstacle_id: str) -> str:
+    return f"obstacle:{obstacle_id}"
+
+
+def add_obstacle(obstacle_id: str, *, x: float, z: float, kind: str, radius: float = 5.0, description: str = "") -> None:
+    """Add a dynamic obstacle to the navigation registry."""
+    _dynamic_obstacles[obstacle_id] = {
+        "id": obstacle_id,
+        "x": x,
+        "z": z,
+        "kind": kind,
+        "radius": radius,
+        "description": description,
+        "created_at": time.time(),
+        "last_seen": time.time(),
+    }
+
+
+def remove_obstacle(obstacle_id: str) -> bool:
+    """Remove a dynamic obstacle from the navigation registry."""
+    if obstacle_id in _dynamic_obstacles:
+        del _dynamic_obstacles[obstacle_id]
+        return True
+    return False
+
+
+def get_obstacles_in_range(x: float, z: float, radius: float) -> List[Dict[str, Any]]:
+    """Return obstacles within the given radius of world position."""
+    obstacles: List[Dict[str, Any]] = []
+    for obs in _dynamic_obstacles.values():
+        dist = abs(obs["x"] - x) + abs(obs["z"] - z)  # Manhattan distance for grid
+        if dist <= radius + obs.get("radius", 5.0):
+            obstacles.append(obs)
+    return obstacles
+
+
+def clear_stale_obstacles(now: Optional[float] = None) -> int:
+    """Remove obstacles older than OBSTACLE_TTL_SECONDS. Returns count removed."""
+    if now is None:
+        now = time.time()
+    removed = 0
+    to_remove = [
+        oid for oid, obs in _dynamic_obstacles.items()
+        if now - obs.get("last_seen", obs.get("created_at", 0)) > OBSTACLE_TTL_SECONDS
+    ]
+    for oid in to_remove:
+        del _dynamic_obstacles[oid]
+        removed += 1
+    return removed
+
+
+# ── Navigation state (persisted per user in player_state) ───────────────────
 
 class Vec3(BaseModel):
     x: float
@@ -85,6 +153,8 @@ def _load_player(user_id: str) -> Dict[str, Any]:
         db.close()
 
 
+# ── Navigation endpoints ────────────────────────────────────────────────────
+
 @router.get("/api/navigation/state", tags=["navigation"], summary="Saved position, rotation and room")
 async def get_navigation_state(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     return {"success": True, "user_id": auth_user_id, **_load_player(auth_user_id)}
@@ -96,61 +166,6 @@ async def put_navigation_state(body: NavigationBody, request: Request, auth_user
         # Ignore position saves while client is in visitor mode; don't corrupt host/visitor state.
         return {"success": True, "user_id": auth_user_id, "ignored": True}
     return {"success": True, "user_id": auth_user_id, **_save_player(auth_user_id, body)}
-
-
-@router.post("/api/luna/come_home", tags=["luna"], summary="Navigate user to their personal home")
-async def come_home(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Navigate the user to their assigned home room and reset position to the starter home."""
-    db = database.get_db_session()
-    try:
-        # Ensure the user has a house assignment; create starter home if not
-        ha = db.query(database.HouseAssignments).filter_by(user_id=auth_user_id).first()
-        if ha is None:
-            # Assign deterministic starter home
-            lot = home_generation.assign_lot(auth_user_id)
-            ha = database.HouseAssignments(
-                user_id=auth_user_id,
-                lot_index=lot["lot_index"],
-                street=lot["street"],
-                address=lot["address"],
-                house_seed=lot["house_seed"],
-                source="starter",
-                detail={},
-            )
-            db.add(ha)
-            db.commit()
-            db.refresh(ha)
-
-        # Set player state to the home position (centre of the starter home lot)
-        home_pos_x = 4.0  # centre of 8m wide home
-        home_pos_z = 0.0  # centre of 5m deep home
-        home_rot_y = 0.0  # face positive z
-
-        ps = db.query(database.PlayerState).filter_by(user_id=auth_user_id).first()
-        if ps is None:
-            ps = database.PlayerState(user_id=auth_user_id)
-            db.add(ps)
-        ps.pos_x = home_pos_x
-        ps.pos_y = 1.6  # eye level
-        ps.pos_z = home_pos_z
-        ps.rot_y = home_rot_y
-        ps.current_room = "home"
-        db.commit()
-        db.refresh(ps)
-
-        result = _player_to_dict(ps)
-        result["house_assignment"] = {
-            "address": ha.address,
-            "lot_index": ha.lot_index,
-            "street": ha.street,
-        }
-        return {"success": True, "user_id": auth_user_id, **result}
-    except Exception as e:
-        db.rollback()
-        logger.error("come_home navigation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}") from e
-    finally:
-        db.close()
 
 
 # Legacy path-style routes. The {user_id} segment is ignored: the signed-in
@@ -175,3 +190,48 @@ async def get_navigation_position(user_id: str, auth_user_id: str = Depends(get_
     return {"success": True, "user_id": auth_user_id, **_load_player(auth_user_id)}
 
 
+# ─── Dynamic obstacle management ───────────────────────────────────────────
+
+@router.post("/api/navigation/obstacle/add", tags=["navigation"], summary="Add a dynamic navigation obstacle")
+async def add_navigation_obstacle(
+    obstacle_id: str,
+    x: float,
+    z: float,
+    kind: str,
+    radius: float = 5.0,
+    description: str = "",
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Add a dynamic obstacle for navigation path recalculation."""
+    add_obstacle(obstacle_id, x=x, z=z, kind=kind, radius=radius, description=description)
+    return {"success": True, "obstacle_id": obstacle_id, "message": "Obstacle added for navigation"}
+
+
+@router.post("/api/navigation/obstacle/remove", tags=["navigation"], summary="Remove a dynamic navigation obstacle")
+async def remove_navigation_obstacle(
+    obstacle_id: str,
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Remove a dynamic obstacle."""
+    if remove_obstacle(obstacle_id):
+        return {"success": True, "obstacle_id": obstacle_id, "message": "Obstacle removed"}
+    return {"success": False, "obstacle_id": obstacle_id, "message": "Obstacle not found"}
+
+
+@router.post("/api/navigation/obstacles/clear-stale", tags=["navigation"], summary="Clear stale navigation obstacles")
+async def clear_stale_obstacles(auth_user: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Remove obstacles older than the TTL."""
+    count = clear_stale_obstacles()
+    return {"success": True, "removed_count": count, "message": f"Removed {count} stale obstacles"}
+
+
+@router.get("/api/navigation/obstacles/in-range", tags=["navigation"], summary="Get obstacles near a position")
+async def get_obstacles_in_range(
+    x: float,
+    z: float,
+    radius: float = 50.0,
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Get dynamic obstacles within radius of world position."""
+    obstacles = get_obstacles_in_range(x, z, radius)
+    return {"success": True, "obstacles": obstacles}

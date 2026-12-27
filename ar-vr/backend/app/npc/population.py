@@ -327,9 +327,12 @@ def migrate_npcs_between_districts(
             if not migrated_away and pressure > 0.7:
                 # Economic pressure may drive migration
                 target_districts = _move_options(home_place)
+                if not target_districts:
+                    # Fallback: try employment-based migration
+                    target_districts = _employment_migration_options(npc, home_place, day)
                 if target_districts:
-                    # 50% chance of migrating under economic pressure
-                    if _unit("economic-mig", npc.npc_id, int(day)) < 0.5:
+                    # Prefer employment-driven moves under pressure
+                    if _unit("economic-mig", npc.npc_id, int(day)) < 0.7:
                         target = target_districts[_seed("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
                         # Emotional memory: migration creates lasting impact
                         npc_life.remember_event(

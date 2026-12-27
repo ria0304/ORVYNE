@@ -107,3 +107,12 @@ def test_upgrade_from_0030_preserves_existing_home_build_data(tmp_path, monkeypa
     assert row.user_id == "existing-user"
     assert row.revision == 7
     assert row.crdt_meta is None
+
+
+def test_history_table_holds_the_longest_revision_id():
+    """SQLite ignores VARCHAR limits, PostgreSQL does not: check them here."""
+    from app import database
+
+    longest = max(len(rev.revision) for rev in _script_directory().walk_revisions())
+    assert database.MigrationHistory.__table__.c.version_num.type.length >= longest
+    assert database.MIGRATION_VERSION_TABLE.c.version_num.type.length >= longest

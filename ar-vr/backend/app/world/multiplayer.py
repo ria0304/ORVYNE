@@ -302,6 +302,24 @@ def _validate_position(previous: Dict[str, Any], proposed: Dict[str, Any], elaps
     return corrected, True
 
 
+def _predict_position(history: Any, position: Dict[str, Any], now_epoch: float) -> Optional[Dict[str, float]]:
+    """Extrapolate from the velocity between the two most recent movement samples."""
+    samples = [e for e in history or [] if isinstance(e, dict) and "position" in e and "at_epoch" in e][-2:]
+    if len(samples) < 2:
+        return None
+    previous, latest = samples
+    interval = float(latest["at_epoch"]) - float(previous["at_epoch"])
+    elapsed = float(now_epoch) - float(latest["at_epoch"])
+    if interval <= 0 or elapsed <= 0:
+        return None
+    predicted = {}
+    for axis in ("x", "z"):
+        velocity = (float(latest["position"].get(axis, 0)) - float(previous["position"].get(axis, 0))) / interval
+        # Look ahead at most one sample interval, damped, so a stale client does not drift away.
+        predicted[axis] = float(_clamp(float(position.get(axis, 0)) + velocity * min(elapsed, interval) * 0.5, -500.0, 500.0))
+    return predicted
+
+
 def _push_history(history: Any, position: Dict[str, Any], at_epoch: float) -> List[Dict[str, Any]]:
     entries = history if isinstance(history, list) else []
     entries = [entry for entry in entries if isinstance(entry, dict)][-HISTORY_LIMIT:]
@@ -1143,46 +1161,11 @@ def heartbeat(
         "correction": corrected,
         "resync": corrected,
     }
-    # Add predicted position based on recent movement history for smoother client interpolation
-    if session.last_input_sequence and session.last_input_sequence > 0:
-        input_history = member.state.get("history", []) if isinstance(member.state, dict) else []
-        if len(input_history) >= 2:
-            last_input_epoch = float(input_history[-1].get("at_epoch", now_epoch))
-            prev_input_epoch = float(input_history[-2].get("at_epoch", last_input_epoch - 1.0))
-            elapsed_since_last = max(0.0, now_epoch - last_input_epoch)
-            if elapsed_since_last > 0:
-                # Predict position based on last two inputs
-                dt = elapsed_since_last
-                velocities = []
-                for i in range(-1, -3, -1):
-                    if i >= -len(input_history):
-                        entry = input_history[i]
-                        if isinstance(entry, dict) and "position" in entry:
-                            pos = entry["position"]
-                            if i == -1:
-                                curr_pos = pos
-                            else:
-                                velocities.append({
-                                    "x": pos.get("x", 0) - input_history[i-1].get("position", {}).get("x", 0) if i-1 >= -len(input_history) else 0,
-                                    "z": pos.get("z", 0) - input_history[i-1].get("position", {}).get("z", 0) if i-1 >= -len(input_history) else 0,
-                                })
-                if velocities:
-                    avg_vx = sum(v.get("x", 0) for v in velocities) / len(velocities)
-                    avg_vz = sum(v.get("z", 0) for v in velocities) / len(velocities)
-                    pred_x = session.position.get("x", 0) + avg_vx * dt * 0.5
-                    pred_z = session.position.get("z", 0) + avg_vz * dt * 0.5
-                    reconciliation["predicted_position"] = {
-                        "x": float(_clamp(pred_x, -500.0, 500.0)),
-                        "z": float(_clamp(pred_z, -500.0, 500.0)),
-                    }
-                else:
-                    reconciliation["predicted_position"] = None
-            else:
-                reconciliation["predicted_position"] = None
-        else:
-            reconciliation["predicted_position"] = None
-    else:
-        reconciliation["predicted_position"] = None
+    # Predicted position helps clients interpolate between inputs.
+    history = member.state.get("history", []) if isinstance(member.state, dict) else []
+    reconciliation["predicted_position"] = (
+        _predict_position(history, session.position or {}, now_epoch) if session.last_input_sequence else None
+    )
 
     result = {
         "accepted": accepted,

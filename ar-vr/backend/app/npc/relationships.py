@@ -5,6 +5,7 @@ from the numbers instead of being set by hand.
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from .primitives import clamp
@@ -256,7 +257,7 @@ def prune_invalid_relationships(state: Any, *, valid_ids: Optional[set[str]] = N
 
 def mark_relationship_status(state: Any, other_id: str, *, status: str, now: float, note: str = "") -> Dict[str, Any]:
     relationships = dict(state.relationships or {})
-    record = ensure_relationship(state, str(other_id), now=now)
+    record = ensure_relationship(state, str(other_id))
     record["status"] = str(status)
     history = list(record.get("history") or [])
     history.append({"at": round(float(now), 3), "event": "status", "note": note or status, "status": str(status)})

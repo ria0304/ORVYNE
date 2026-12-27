@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from .. import database
 from . import life as npc_life
 from .primitives import _unit
+from .relationships import prune_invalid_relationships
 
 MAX_TOTAL_POPULATION = 40
 
@@ -283,7 +284,7 @@ def _district_options(db: Any, current_place: str) -> List[str]:
 def sync_district_population_counts(db: Any) -> Dict[str, Any]:
     """Recompute district population counts from all persistent NPC home places."""
     homes: Dict[str, str] = {}
-    for row in db.query(database.NPCState).all():
+    for row in db.query(database.NpcLifeState).all():
         npc_id = str(getattr(row, "npc_id", "") or "")
         if npc_id:
             homes[npc_id] = str(getattr(row, "home_place", "") or "lane")
@@ -321,7 +322,7 @@ def migrate_npcs_between_districts(
     if marker is not None:
         return {**dict(getattr(marker, "summary", None) or {}), "replayed": True}
 
-    rows = db.query(database.NPCState).all()
+    rows = db.query(database.NpcLifeState).all()
     if not rows:
         summary = {"migrated": 0, "details": []}
         if hasattr(database, "NpcMigrationDay"):
@@ -530,7 +531,7 @@ def advance_population(
 
     # Advance society (career, money, businesses) + cognition per living NPC state.
     # society_day() is internally idempotent by last_society_day.
-    all_npcs = list(db.query(database.NPCState).all())
+    all_npcs = list(db.query(database.NpcLifeState).all())
     society_updates = 0
     mind_updates = 0
     for state in all_npcs:
@@ -549,7 +550,7 @@ def advance_population(
 
     migration = migrate_npcs_between_districts(db, day=day)
     # refresh after migration
-    all_npcs = list(db.query(database.NPCState).all())
+    all_npcs = list(db.query(database.NpcLifeState).all())
     valid_ids = {str(getattr(n, "npc_id", "")) for n in all_npcs if str(getattr(n, "npc_id", ""))}
     life_states = list(db.query(database.NpcLifeState).all()) if hasattr(database, "NpcLifeState") else []
     living_ids = {
@@ -561,7 +562,7 @@ def advance_population(
     relationship_cleanup = 0
     for state in [*all_npcs, *life_states]:
         try:
-            result = npc_life.relationships.prune_invalid_relationships(state, valid_ids=valid_ids, now=float(day))
+            result = prune_invalid_relationships(state, valid_ids=valid_ids, now=float(day))
             relationship_cleanup += len(result.get("removed") or [])
         except Exception:  # noqa: BLE001,S112
             continue

@@ -659,6 +659,40 @@ class WorldDomainEventCursor(Base):
     updated_at = Column(DateTime, nullable=False, server_default=func.now())
 
 
+class UtilityService(Base):
+    """A utility a player has installed at a destination."""
+
+    __tablename__ = "utility_services"
+
+    id = Column(Integer, primary_key=True)
+    service_id = Column(String(512), nullable=False, unique=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    utility_type = Column(String(32), nullable=False)
+    destination_id = Column(String(128), nullable=False, default="")
+    status = Column(String(16), nullable=False, default="operational")
+    installed_day = Column(Integer, nullable=False, default=0)
+    last_maintenance = Column(Integer, nullable=False, default=0)
+    efficiency = Column(Float, nullable=False, default=1.0)
+
+
+class DistrictLandmark(Base):
+    """A landmark recorded in a city district."""
+
+    __tablename__ = "district_landmarks"
+
+    id = Column(Integer, primary_key=True)
+    landmark_id = Column(String(255), nullable=False, unique=True)
+    district_id = Column(String(128), nullable=False, index=True)
+    destination_id = Column(String(128), nullable=False, default="")
+    name = Column(String(160), nullable=False)
+    description = Column(Text, nullable=False, default="")
+    landmark_type = Column(String(32), nullable=False)
+    quality = Column(String(16), nullable=False, default="permanent")
+    created_day = Column(Integer, nullable=False, default=0)
+    # "metadata" is reserved on declarative classes.
+    details = Column("metadata", JSON, nullable=False, default=dict)
+
+
 __all__ = [
     "BuildingHistory",
     "BusinessFinances",
@@ -666,6 +700,7 @@ __all__ = [
     "CommunityProjectHistory",
     "CommunityVote",
     "DestinationHistory",
+    "DistrictLandmark",
     "EnvironmentalChangeLog",
     "EnvironmentalDayAdvance",
     "EnvironmentalSnapshot",
@@ -679,6 +714,7 @@ __all__ = [
     "TransitLine",
     "TransitRide",
     "TransitStation",
+    "UtilityService",
     "WorldDomainEvent",
     "WorldDomainEventCursor",
     "WorldEconomyStatistics",

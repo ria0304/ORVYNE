@@ -7,7 +7,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from . import core, database  # type: ignore
+from ... import database
+from . import core
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ def record_district_landmark(
         landmark_type=landmark_type,
         quality=quality,
         created_day=0,
-        metadata={},
+        details={},
     )
     db.add(row)
     db.flush()
@@ -78,7 +79,7 @@ def list_district_landmarks(
             "landmark_type": row.landmark_type,
             "quality": row.quality,
             "created_day": row.created_day,
-            "metadata": dict(row.metadata or {}),
+            "metadata": dict(row.details or {}),
         }
         for row in db.query(database.DistrictLandmark).filter_by(district_id=district_id).all()
     ]
@@ -94,9 +95,7 @@ def update_landmark_quality(
     if row is None:
         raise LookupError(f"unknown landmark: {landmark_id}")
     row.quality = quality
-    row.metadata = dict(row.metadata or {})
-    row.metadata["last_updated"] = datetime.now().isoformat()
-    row.metadata["modified_by"] = modified_by
+    row.details = {**(row.details or {}), "last_updated": datetime.now().isoformat(), "modified_by": modified_by}
     db.flush()
     core.record_player_impact(
         db, modified_by, action_type="landmark_update", target_id=landmark_id,

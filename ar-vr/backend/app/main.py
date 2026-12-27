@@ -422,8 +422,8 @@ app.include_router(routes_identity.router)
 app.include_router(routes_commissions.router)
 app.include_router(routes_vehicles.router)
 app.include_router(routes_npcs.router)
-from .routes import npc_life as routes_npc_life
 from .routes import gameplay as routes_gameplay
+from .routes import npc_life as routes_npc_life
 
 app.include_router(routes_npc_life.router)
 app.include_router(routes_gameplay.router)

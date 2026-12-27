@@ -81,66 +81,6 @@ def inflation_guard(prices: Any, *, max_ratio: float = 3.0) -> Dict[str, Any]:
     }
 
 
-def apply_boutique_sale_to_world_economy(
-    db: Session,
-    boutique_id: str,
-    amount: int,
-    purchaser_id: Optional[str] = None,
-    *,
-    now: Optional[datetime] = None,
-) -> Dict[str, Any]:
-    """Apply a boutique sale to the persistent world economy, affecting NPC wallets and global metrics.
-    
-    This connects player boutique transactions to the broader economy:
-    - Debits purchaser wallet if purchaser_id provided
-    - Credits boutique owner wallet
-    - Updates global money supply tracking
-    - Triggers NPC economic responses based on sale volume
-    """
-    from . import database
-    now_epoch = time.time() if now is None else now.timestamp()
-    
-    # Find the boutique and its owner
-    boutique = db.query(database.FashionBoutique).filter_by(id=boutique_id).first()
-    if not boutique:
-        return {"error": "boutique not found"}
-    
-    owner_id = boutique.owner_id
-    
-    # Credit the boutique owner
-    owner_wallet = db.query(database.MallWallets).filter_by(user_id=owner_id).first()
-    if owner_wallet:
-        owner_wallet.credits = int(owner_wallet.credits or 0) + amount
-        owner_wallet.updated_at = now or _now()
-        db.flush()
-    
-    # Record the sale in world economic events
-    economic_event = database.EconomicEvent(
-        event_type="boutique_sale",
-        amount=amount,
-        created_at=now or _now(),
-        details={"boutique_id": boutique_id, "purchaser_id": purchaser_id or ""},
-    )
-    db.add(economic_event)
-    
-    # Small NPC economic response: if sale exceeds threshold, NPC spending may increase
-    if amount > 10_000:
-        # Nudge NPC spending upward in the next daily sweep
-        # This is a simple signal - full integration would adjust NPC needs/budgets
-        pass
-    
-    # Update world money supply snapshot awareness
-    # (callers can invoke economy_health.snapshot() for current state)
-    
-    return {
-        "boutique_id": boutique_id,
-        "owner_id": owner_id,
-        "amount_credited": amount,
-        "event_recorded": True,
-        "world_economy_impact": "sale_recorded",
-    }
-
-
 def royalty_split(price: Any, *, designer_share: float = 0.10, brand_share: float = 0.15, platform_share: float = 0.05) -> Dict[str, int]:
     value = max(0, int(price or 0))
     designer = int(round(value * clamp(designer_share, 0, 1)))

@@ -1402,7 +1402,6 @@ def use_bedroom(user_id: str, current_hour: int, current_energy: float) -> Dict[
     Sleep restores energy based on current level and advances time by 8 hours.
     Cannot sleep if energy is already full or it's already nighttime.
     """
-    from .. import database
     key = f"bedroom_state_{user_id}"
     
     if key not in ROOM_FUNCTION_STATE:
@@ -1463,7 +1462,6 @@ def use_kitchen(user_id: str, current_hunger: float, current_energy: float) -> D
     Cooking restores hunger and can provide small energy restoration.
     Requires having ingredients in inventory.
     """
-    from .. import database
     key = f"kitchen_state_{user_id}"
     
     if key not in ROOM_FUNCTION_STATE:
@@ -1513,7 +1511,6 @@ def use_bathroom(user_id: str, current_hygiene: float) -> Dict[str, Any]:
     
     Hygiene restoration provides mood boost and small energy restoration.
     """
-    from .. import database
     key = f"bathroom_state_{user_id}"
     
     if key not in ROOM_FUNCTION_STATE:

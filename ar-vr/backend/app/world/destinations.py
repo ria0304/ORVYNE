@@ -77,7 +77,6 @@ _RAW: Dict[str, Dict[str, Any]] = {
     "mountain-retreats": {"name": "Mountain Retreats", "kind": "interior", "category": "residential", "timezone_offset_minutes": -60},
     "countryside-villas": {"name": "Countryside Villas", "kind": "exterior", "category": "residential"},
     "luxury-shopping-avenue": {"name": "Luxury Shopping Avenue", "kind": "exterior", "category": "commercial"},
-    "jewellery-district": {"name": "Jewellery District", "kind": "interior", "category": "commercial"},
     "furniture-market": {"name": "Furniture Market", "kind": "interior", "category": "commercial"},
     "technology-centre": {"name": "Technology Centre", "kind": "interior", "category": "commercial"},
     "libraries-bookstores": {"name": "Libraries & Bookstores", "kind": "interior", "category": "commercial"},
@@ -255,6 +254,9 @@ def list_interior_rooms() -> list[Dict[str, Any]]:
         {"room": room, "state": state}
         for room, state in INTERIOR_ROOMS.items()
     ]
+
+
+def is_landmark(destination_id: str) -> bool:
     """Check if a destination id is a town landmark."""
     landmark_ids = {
         "town-square",

@@ -14,20 +14,21 @@ Provides functions for multiplayer activities:
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-
 from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 from .. import database
 from ..auth import get_current_user
+from ..home.build import apply_room_function
 from ..npc import friendship as npc_friendship
 from ..world.destinations import DESTINATIONS, is_district, list_destinations
 from ..world.player_progression import (
-    record_social_activity, record_wya_activity, record_tryon_activity,
-    record_velaris_activity, record_achievement
+    record_achievement,
+    record_social_activity,
+    record_tryon_activity,
+    record_velaris_activity,
+    record_wya_activity,
 )
-from backend.app.home.build import apply_room_function
-
 
 # ============================================================
 # Session tracking for multiplayer activities
@@ -350,7 +351,6 @@ def fashion_competition(
     auth_user_id: str,
 ) -> Dict[str, Any]:
     """Fashion competition between players."""
-    from ..world.player_progression import record_wya_activity, record_achievement
     
     # Find template
     template = next((t for t in STYLING_TEMPLATES if t["npc"] == judge_npc), None)
@@ -403,8 +403,8 @@ def group_photography(
     npcs_included: List[str] = None,
 ) -> Dict[str, Any]:
     """Group photography session."""
-    from ..world.player_progression import record_social_activity
     from ..npc.friendship import PERSONAS
+    from ..world.player_progression import record_social_activity
     
     if npcs_included is None:
         npcs_included = []
@@ -458,7 +458,6 @@ def create_neighborhood_community(
     auth_user_id: str,
 ) -> Dict[str, Any]:
     """Create a neighborhood community."""
-    from ..world.player_progression import record_achievement
     
     community_id = f"community_{name.lower().replace(' ', '_')}_{auth_user_id}"
     
@@ -539,8 +538,8 @@ def joint_adventure(
     auth_user_id: str,
 ) -> Dict[str, Any]:
     """Joint adventure with another player."""
-    from ..world.player_progression import record_social_activity
     from ..world.destinations import is_known
+    from ..world.player_progression import record_social_activity
     
     location_known = is_known(location)
     

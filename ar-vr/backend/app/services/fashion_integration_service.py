@@ -29,7 +29,7 @@ PRODUCT_KINDS = {"garment", "jewellery", "accessory", "furniture"}
 
 # ── Token generation ──────────────────────────────────────────────────────
 
-PRODUCT_TOKEN_PREFIX = "prod_"
+PRODUCT_TOKEN_PREFIX = "prod_"  # noqa: S105 - product id prefix, not a secret
 
 
 def _product_token(product_id: str) -> str:

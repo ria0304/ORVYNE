@@ -33,20 +33,6 @@ SEASON = "season"
 CIVILIZATION_DAY_JOB = "world_civilization_day"
 
 
-def _record_historical_event(db: Session, day: int, event_type: str, detail: Dict[str, Any]) -> None:
-    """Record a historical event for timeline querying.
-
-    Event types: demographic, economic, infrastructure, environmental,
-    construction, family, migration, population, district_change.
-    """
-    row = database.CivilizationHistory(
-        day_index=int(day),
-        event_type=event_type,
-        detail=detail,
-    )
-    db.add(row)
-
-
 def _metric(db: Session, *, day: int, key: str, value: int, details: Dict[str, Any]) -> None:
 
     row = database.CivilizationMetric(day_index=int(day), metric_key=str(key), value=int(value), details=details)

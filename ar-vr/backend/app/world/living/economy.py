@@ -57,12 +57,10 @@ def _apply_property_market_pressure(db: Session, day_index: int) -> Dict[str, in
 
 
 def _apply_business_pressure(db: Session, day_index: int) -> Dict[str, int]:
-    pressure = _district_pressure(db)
     changed = 0
     for row in db.query(database.BusinessFinances).all():
-        biz = db.query(database.PlayerBusiness).filter_by(business_id=row.business_id).first()
-        dest = str(getattr(biz, "destination_id", "") or "")
-        p = pressure.get(dest, {"demand": 0.3})
+        # Finances are not tied to a destination yet, so demand is neutral.
+        p = {"demand": 0.3}
         income = int(row.weekly_income or 0)
         expenses = int(row.weekly_expenses or 0)
         delta = int(round(income * (0.05 + float(p["demand"]) * 0.05) - expenses * 0.1))

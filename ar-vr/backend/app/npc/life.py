@@ -626,7 +626,6 @@ def _daily_life(state: Any, t: float) -> List[Dict[str, Any]]:
 
 def _check_random_encounters(state: Any, day: int, events: List[Dict[str, Any]], t: float) -> None:
     """Check for deterministic random encounters based on NPC state."""
-    from . import goals as npc_goals
     # Encounter chance based on social need and time of day
     social_need = float(state.needs.get("social", 0.6))
     hour = hour_of(t)

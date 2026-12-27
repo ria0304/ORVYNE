@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Sequence
 from . import goals as npc_goals
 from . import life as npc_life
 from . import society as npc_society
+from .relationships import mark_relationship_status
 
 # ── Family depth: extended relations, support and history ──────────────
 
@@ -125,7 +126,7 @@ def inherit_estate(heir: Any, deceased: Any, *, day: float) -> Dict[str, Any]:
         npc_society.earn(heir, estate, day=day, reason="inheritance")
     business = npc_society.inherit_business(heir, deceased, day=day)
     try:
-        npc_life.mark_relationship_status(heir, str(getattr(deceased, "npc_id", "")), status="deceased", now=float(day), note="inherited estate")
+        mark_relationship_status(heir, str(getattr(deceased, "npc_id", "")), status="deceased", now=float(day), note="inherited estate")
     except Exception:  # noqa: BLE001,S110
         pass
     try:

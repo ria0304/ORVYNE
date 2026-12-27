@@ -114,9 +114,9 @@ def validate_partnership(
         return False, f"Age difference too large ({age_diff:.1f} years)"
     # Existing partner check
     if existing_partner_a:
-        return False, f"Partner A already has a partner"
+        return False, "Partner A already has a partner"
     if existing_partner_b:
-        return False, f"Partner B already has a partner"
+        return False, "Partner B already has a partner"
     # Threshold check (would need relationship data; placeholder)
     return True, "valid"
 

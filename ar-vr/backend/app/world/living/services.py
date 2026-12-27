@@ -11,12 +11,12 @@ from . import core
 
 logger = logging.getLogger(__name__)
 
-UTILITY_TYPES = ("water", "electricity", "gas", "internet", " sanitation")
+UTILITY_TYPES = ("water", "electricity", "gas", "internet", "sanitation")
 
 HEALTH_INDICATORS = ("healthy", "sick", "recovering", "critical")
 
 EDUCATION_PROGRAMMES = (
-    "literacy", "numeracy", "secondary", " tertiary", "vocational", "apprenticeship",
+    "literacy", "numeracy", "secondary", "tertiary", "vocational", "apprenticeship",
 )
 
 
@@ -63,6 +63,7 @@ def install_utility(
         db, user_id, amount=-cost, kind="utility_install",
         description=f"Installed {utility_type} utility at {destination_id}",
         idempotency_key=f"utility:{utility_type}:{destination_id}",
+        commit=False,
     )
     row = database.UtilityService(  # type: ignore
         service_id=f"utility:{utility_type}:{destination_id}:{user_id}",
@@ -170,7 +171,7 @@ def enroll_education(
 
 def city_governance_overview(db: Session) -> Dict[str, Any]:
     """Get city governance overview: districts, projects, services."""
-    from . import city_development
+    from .. import city_development
     districts = city_development.list_districts(db)
     projects = city_development.list_projects(db)
     utilities = list_utilities(db)

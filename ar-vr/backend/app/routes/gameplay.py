@@ -2,28 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from .. import database
+from .. import database, mall, velaris_catalogue
 from ..auth import get_current_user
 from ..game import clock as game_clock
-from ..game.events import MINIGAME_KEYS, _quest_for_day
+from ..game.events import MINIGAME_KEYS, trend_for_day
 from ..npc import friendship as npc_friendship
-from ..npc.life import load_or_create as npc_load_or_create
-from ..services import inventory_service, progression_service
-from ..world.simulation import WorldSimulation, season_for_day, weather_for, event_for
-from ..world.player_progression import (
-    record_wya_activity, record_velaris_activity, record_tryon_activity,
-    record_batisse_activity, record_luna_activity, record_social_activity,
-    record_economy_activity, ActivityKinds
-)
+from ..npc.friendship import PERSONAS
 from ..routes.npcs import NPC_CATALOG, _npc_schedule_entry
-from ..game.scoring import score_outfit, classify_colour
-from ..npc.friendship import level_for_points, FRIENDSHIP_LEVELS, PERSONAS
-
+from ..world.destinations import UnknownDestination, is_district, is_known, is_landmark, require
+from ..world.simulation import WorldSimulation
 
 router = APIRouter(prefix="/gameplay", tags=["gameplay"])
 
@@ -69,10 +60,9 @@ def gameplay_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
         friends = npc_friendship.friendships_payload(db, auth_user_id)
 
         # Get progression summary
-        progression = database.PlayerProgression.query(db).filter_by(user_id=auth_user_id).first()
-        if progression is None:
-            from ..world.player_progression import ensure_progression
-            progression = ensure_progression(db, auth_user_id)
+        from ..world.player_progression import ensure_progression
+        progression = ensure_progression(db, auth_user_id)
+        db.commit()
 
         # Get nearby NPCs
         current_hour = hour if hour is not None else 12
@@ -102,8 +92,8 @@ def gameplay_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
                 "current_landmark": current_landmark,
             },
             "town": {
-                "district": current_district and get_district(current_district),
-                "landmark": current_landmark and get_landmark_name(current_landmark),
+                "district": current_district if current_district and is_district(current_district) else None,
+                "landmark": require(current_landmark).name if current_landmark and is_known(current_landmark) else None,
                 "district_name": current_district,
                 "landmark_name": current_landmark,
             },
@@ -145,28 +135,10 @@ def get_ready(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
         season = world_state.get("season", "spring")
         weather = world_state.get("weather", "clear")
 
-        # Get Luna's suggestions
-        from ..routes.luna import load_luna_state
-        luna_state = load_luna_state(auth_user_id)
-
-        # Get current trend
-        trend = PROPhecy.trend_for_day(day_index) if hasattr(PROPhecy, 'trend_for_day') else {"family": "neutral", "tags": [], "label": "Neutral style"}
-
-        # Get WYA outfit recommendations
-        from ..services.wya_service import get_wya_service
-        wya_svc = get_wya_service()
-        # Get user's wardrobe
-        wardrobe = db.query(database.WardrobeItems).filter_by(user_id=auth_user_id).all() if hasattr(db, 'query') else []
-
-        # Get current season's trend
-        from ..game.events import trend_for_week, RANK_THRESHOLDS
-        mastery = progression_service.mastery_payload(db, auth_user_id)
-        xp = max(0, int(mastery.get("global_xp") or 0))
-        rank_index = max(index for index, threshold in enumerate(RANK_THRESHOLDS) if xp >= threshold)
-        multiplier = 1 + rank_index * 0.2
+        trend = trend_for_day(day_index)
 
         # Luna's suggestion based on weather and season
-        luna_suggestion = _generate_luna_suggestion(season, weather, luna_state)
+        luna_suggestion = _generate_luna_suggestion(season, weather)
 
         # WYA outfit recommendation based on weather, season, and occasion
         wya_recommendation = _generate_wya_outfit(season, weather, current_hour=state.get("hour", 12))
@@ -190,8 +162,8 @@ def get_ready(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
         db.close()
 
 
-def _generate_luna_suggestion(season: str, weather: str, luna_state: Dict[str, Any]) -> str:
-    """Generate a Luna suggestion based on season, weather, and player state."""
+def _generate_luna_suggestion(season: str, weather: str) -> str:
+    """Generate a Luna suggestion based on season and weather."""
     suggestions = {
         ("spring", "clear"): "The spring sunshine is perfect for light, airy layers. Have you tried the pastel collection at the boutique?",
         ("spring", "rain"): "Rainy days are great for cozy indoor styling. Why not organize your wardrobe?",
@@ -288,34 +260,31 @@ def explore_town(
 
         # If destination specified, validate and provide info
         if dest_id:
-            from ..world.destinations import require, is_known, is_district, is_landmark, is_enterable
+            from ..world.destinations import is_enterable
+            from ..world.destinations import is_hidden as is_hidden_destination
             try:
                 dest = require(dest_id)
                 is_enterable_build = is_enterable(dest_id)
                 is_district_flag = is_district(dest_id)
                 is_landmark_flag = is_landmark(dest_id)
-                is_hidden = dest.get("hidden", False)
+                is_hidden = is_hidden_destination(dest_id)
 
                 return {
                     "success": True,
                     "destination": {
                         "id": dest_id,
-                        "name": dest["name"],
-                        "kind": dest["kind"],
-                        "category": dest["category"],
+                        "name": dest.name,
+                        "kind": dest.kind,
+                        "category": dest.category,
                         "enterable": is_enterable_build,
                         "district": is_district_flag,
                         "landmark": is_landmark_flag,
                         "hidden": is_hidden,
                     },
-                    "message": f"Exploring {dest['name']}" if is_known(dest_id) else f"Destination {dest_id} not found",
+                    "message": f"Exploring {dest.name}" if is_known(dest_id) else f"Destination {dest_id} not found",
                 }
-            except Exception as e:
-                return {
-                    "success": True,
-                    "destination": {"id": dest_id, "error": str(e)},
-                    "message": f"Cannot explore {dest_id}",
-                }
+            except UnknownDestination as error:
+                raise HTTPException(status_code=404, detail=f"Unknown destination: {dest_id}") from error
 
         # Get current town state
         current_district = state.get("current_district")
@@ -434,7 +403,7 @@ def _get_activities_for_district(
     return activities
 
 
-@router.post("/shop", summary="Shop at VELARIS or mall: try on and purchase")
+@router.post("/shop", summary="Browse VELARIS or mall items to try on")
 def shop_authenticated(
     store: str = Query(default="velaris", description="Store to shop at: velaris or mall"),
     item_type: str = Query(default="necklace", description="Type of item: necklace, earrings, ring, bracelet"),
@@ -443,100 +412,39 @@ def shop_authenticated(
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        day_index = _get_current_day_hour(db, auth_user_id, None, None)[0]
-
+        if not try_on_first:
+            raise HTTPException(
+                status_code=409,
+                detail="Buying is not supported here. Use /api/velaris/catalogue/{product_id}/purchase or /api/mall/purchase.",
+            )
         if store == "velaris":
-            return _shop_velaris(db, auth_user_id, item_type, try_on_first, day_index)
-        elif store == "mall":
-            return _shop_mall(db, auth_user_id, item_type, try_on_first, day_index)
-        else:
-            raise HTTPException(status_code=400, detail=f"Unknown store: {store}")
+            return _shop_velaris(db, auth_user_id, item_type)
+        if store == "mall":
+            return _shop_mall(db, auth_user_id, item_type)
+        raise HTTPException(status_code=400, detail=f"Unknown store: {store}")
     finally:
         db.close()
 
 
-def _shop_velaris(
-    db: Any, user_id: str, item_type: str, try_on_first: bool, day_index: int
-) -> Dict[str, Any]:
-    """Handle VELARIS jewellery shopping."""
-    from ..services.velaris_service import get_velaris_service
-    from ..routes.velaris import get_velaris_catalogue
-
-    velaris_svc = get_velaris_service()
-
-    # Get catalogue
-    catalogue = get_velaris_catalogue(db, user_id)
-
-    # Filter by item type
-    items = [i for i in catalogue if item_type in str(i.get("category") or "").lower()]
-
-    if not items:
-        return {
-            "success": True,
-            "store": "velaris",
-            "items": [],
-            "message": f"No {item_type} items found in VELARIS catalogue",
-        }
-
-    # If trying on first, we'd need avatar integration
-    # For now, just present the items
-    if try_on_first:
-        return {
-            "success": True,
-            "store": "velaris",
-            "try_on": True,
-            "items": items[:8],  # Show first 8 items
-            "message": "Select a piece to try on virtualy",
-        }
-    else:
-        # Purchase item
-        # Record the activity
-        from ..world.player_progression import record_velaris_activity
-        record_velaris_activity(db, user_id, day_index, f"purchased {item_type}")
-
-        return {
-            "success": True,
-            "store": "velaris",
-            "purchased": items[0] if items else None,
-            "message": "Item purchased and added to your inventory",
-        }
+def _shop_velaris(db: Any, user_id: str, item_type: str) -> Dict[str, Any]:
+    """Browse VELARIS jewellery of one type."""
+    pieces = velaris_catalogue.catalogue_payload(db, user_id)["pieces"]
+    needle = item_type.strip().lower()
+    items = [p for p in pieces if needle in {str(p.get("slot") or "").lower(), str(p.get("category") or "").lower()}
+             or needle in str(p.get("name") or "").lower()]
+    return _storefront("velaris", items, item_type)
 
 
-def _shop_mall(
-    db: Any, user_id: str, item_type: str, try_on_first: bool, day_index: int
-) -> Dict[str, Any]:
-    """Handle mall shopping."""
-    from ..routes.mall import get_mall_products
+def _shop_mall(db: Any, user_id: str, item_type: str) -> Dict[str, Any]:
+    """Browse mall products in one category."""
+    needle = item_type.strip().lower()
+    items = [dict(p) for p in mall.PRODUCTS.values() if str(p.get("category") or "").lower() == needle]
+    return _storefront("mall", items, item_type)
 
-    products = get_mall_products(db, user_id, item_type)
 
-    if not products:
-        return {
-            "success": True,
-            "store": "mall",
-            "items": [],
-            "message": f"No {item_type} items found in mall",
-        }
-
-    if try_on_first:
-        return {
-            "success": True,
-            "store": "mall",
-            "try_on": True,
-            "items": products[:8],
-            "message": "Select an item to try on virtualy",
-        }
-    else:
-        # Record activity
-        from ..world.player_progression import record_economy_activity
-        record_economy_activity(db, user_id, day_index, "mall_purchase", amount=50)
-
-        return {
-            "success": True,
-            "store": "mall",
-            "purchased": products[0] if products else None,
-            "message": "Item purchased and added to your inventory",
-        }
+def _storefront(store: str, items: List[Dict[str, Any]], item_type: str) -> Dict[str, Any]:
+    message = "Select an item to try on virtually" if items else f"No {item_type} items found in {store}"
+    return {"success": True, "store": store, "try_on": bool(items), "items": items[:8], "message": message}
 
 
 @router.post("/tryon", summary="Virtual try-on: experiment with items")
@@ -552,6 +460,7 @@ def tryon_experiment(
         # Record the TryOn activity
         from ..world.player_progression import record_tryon_activity
         record_tryon_activity(db, auth_user_id, day_index, f"experimented with {len(items)} items", item_type=occasion)
+        db.commit()
 
         # Score the outfit
         from ..game.scoring import score_outfit
@@ -581,6 +490,7 @@ def batisse_activities(
         # Record the BATISSE activity
         from ..world.player_progression import record_batisse_activity
         record_batisse_activity(db, auth_user_id, day_index, f"{activity} in {room}", room=room, furniture_count=3)
+        db.commit()
 
         # Provide activity-specific response
         if activity == "cook":
@@ -641,7 +551,7 @@ def npc_invite(
         # Validate NPC
         if not npc_id:
             # Suggest NPCs based on current district and friendship level
-            from ..npc.friendship import PERSONAS, level_for_points, FRIENDSHIP_LEVELS
+            from ..npc.friendship import FRIENDSHIP_LEVELS, PERSONAS, level_for_points
             friends = db.query(database.NpcFriendship).filter_by(user_id=auth_user_id).all()
             if friends:
                 # Get best friend
@@ -684,6 +594,7 @@ def npc_invite(
         from ..world.player_progression import record_social_activity
         record_social_activity(db, auth_user_id, _get_current_day_hour(db, auth_user_id, None, None)[0],
                            f"invited to {activity}", npc_id=npc_id, relationship_gain=1)
+        db.commit()
 
         return {
             "success": True,

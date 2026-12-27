@@ -10,20 +10,32 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from .. import database
 from ..auth import get_current_user
+from ..game.events import MINIGAME_KEYS, RANK_THRESHOLDS, _grant_coins, _grant_xp, season_for_day
+from ..game.scoring import classify_colour
 from ..npc import friendship as npc_friendship
+from ..npc.friendship import FRIENDSHIP_LEVELS, level_for_points
 from ..npc.life import load_or_create as npc_load_or_create
 from ..world.player_progression import (
-    ActivityKinds, record_wya_activity, record_velaris_activity,
-    record_tryon_activity, record_social_activity, record_achievement
+    ActivityKinds,
+    record_achievement,
+    record_social_activity,
+    record_tryon_activity,
+    record_velaris_activity,
+    record_wya_activity,
 )
-from ..game.events import MINIGAME_KEYS, _grant_xp, _grant_coins, season_for_day, RANK_THRESHOLDS
-from backend.app.npc.friendship import level_for_points, FRIENDSHIP_LEVELS
-
 
 router = APIRouter(prefix="/activities", tags=["life-activities"])
+
+
+class ActivityItemsBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    npc_id: str = ""
+    items: list[dict[str, Any]] = []
+
 
 # Activity completion tracking (dedupe per user per day)
 _COMPLETED_ACTIVITIES: Dict[str, set] = {}
@@ -92,7 +104,7 @@ CAFE_ORDER_TEMPLATES = [
 def _calculate_cafe_score(items: List[Dict[str, Any]], npc_id: str) -> int:
     """Calculate a score for a café order based on items matching NPC preferences."""
     from ..game.scoring import score_outfit
-    from ..npc.friendship import classify_colour, PERSONAS
+    from ..npc.friendship import PERSONAS
     
     persona = PERSONAS.get(npc_id, {})
     fav_tags = set(persona.get("fav_tags", []))
@@ -114,10 +126,11 @@ def _calculate_cafe_score(items: List[Dict[str, Any]], npc_id: str) -> int:
 
 @router.post("/cafe/order", summary="Café order challenge")
 def cafe_order_challenge(
-    npc_id: str = Query(..., description="NPC who placed the order"),
-    items: List[Dict[str, Any]] = Query(..., description="Items being ordered"),
+    body: ActivityItemsBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    npc_id = body.npc_id
+    items = body.items
     """Café order challenge — serve NPCs their preferred orders.
     
     Players choose items to fulfill NPC café orders. Success depends on
@@ -181,7 +194,7 @@ def cafe_order_challenge(
                 "items": items,
                 "day_index": day_index,
                 "npc_id": npc_id,
-                "location_label": f"Lane café",
+                "location_label": "Lane café",
             }
             # Process gives relationship points
             result = process_talk(db, auth_user_id, npc_id, body)
@@ -255,10 +268,11 @@ STYLING_TEMPLATES = [
 
 @router.post("/styling/challenge", summary="Fashion styling challenge")
 def fashion_styling_challenge(
-    npc_id: str = Query(..., description="NPC who needs styling"),
-    items: List[Dict[str, Any]] = Query(..., description="WYA/TryOn/VELARIS items to style with"),
+    body: ActivityItemsBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    npc_id = body.npc_id
+    items = body.items
     """Fashion styling challenge — style NPCs using the integrated fashion systems.
     
     Players select items from their WARDROBE (WYA), try them on (TryOn), and
@@ -322,7 +336,7 @@ def fashion_styling_challenge(
         )
         
         # Record activity
-        from ..world.player_progression import record_wya_activity, record_tryon_activity, record_velaris_activity
+        from ..world.player_progression import record_tryon_activity, record_velaris_activity, record_wya_activity
         
         # Track which systems were used
         systems_used = []
@@ -430,10 +444,11 @@ JEWELLERY_TEMPLATES = [
 
 @router.post("/jewellery/design", summary="Jewellery design challenge")
 def jewellery_design_challenge(
-    npc_id: str = Query(..., description="NPC requesting the design"),
-    items: List[Dict[str, Any]] = Query(..., description="VELARIS gem and design items"),
+    body: ActivityItemsBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    npc_id = body.npc_id
+    items = body.items
     """Jewellery design challenge — design and craft jewellery using the VELARIS system.
     
     Players select gemstones and design elements to create jewellery pieces for NPCs.
@@ -527,7 +542,7 @@ def jewellery_design_challenge(
                 "items": items,
                 "day_index": day_index,
                 "npc_id": npc_id,
-                "location_label": f"Jewellery District",
+                "location_label": "Jewellery District",
             }
             result = process_talk(db, auth_user_id, npc_id, body)
         finally:

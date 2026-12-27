@@ -256,7 +256,7 @@ class MigrationHistory(Base):
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    version_num = Column(String(32), index=True, nullable=False)
+    version_num = Column(String(128), index=True, nullable=False)
     migration_name = Column(String(128), nullable=False)
     started_at = Column(DateTime(timezone=True), nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)

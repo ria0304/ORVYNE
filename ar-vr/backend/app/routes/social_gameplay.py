@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .. import database
 from ..auth import get_current_user
 from ..npc import friendship as npc_friendship
-from ..npc.life import load_or_create as npc_load_or_create
-from ..routes.home import _home_visit_allowed, _is_blocked
+from ..npc.friendship import FRIENDSHIP_LEVELS, MAX_MEMORIES, PERSONAS, level_for_points
+from ..routes.home import _is_blocked
 from ..world.simulation import WorldSimulation
-from ..world.player_progression import (
-    record_social_activity, record_wya_activity, record_velaris_activity,
-    record_tryon_activity, record_batisse_activity, record_luna_activity,
-    ActivityKinds
-)
-from ..npc.friendship import PERSONAS, level_for_points, FRIENDSHIP_LEVELS
-
+from .gameplay import _get_current_day_hour
 
 router = APIRouter(prefix="/social", tags=["social-gameplay"])
 
@@ -170,7 +164,6 @@ def home_visit_request(
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
         
         # Create visit session
-        from .. import home as home_module
         session_id = f"visit_{host_user_id}_{auth_user_id}_{datetime.now(timezone.utc).timestamp()}"
         
         # Check if host has a home assignment

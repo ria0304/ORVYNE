@@ -62,7 +62,7 @@ SYNC_JOBS_TABLE = Table(
 MIGRATION_VERSION_TABLE = Table(
     "alembic_version",
     Base.metadata,
-    Column("version_num", String(32), primary_key=True, index=True),
+    Column("version_num", String(128), primary_key=True, index=True),
 )
 
 

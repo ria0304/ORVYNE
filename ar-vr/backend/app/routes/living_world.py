@@ -643,8 +643,10 @@ def living_utility_install(
             db, auth_user_id, utility_type=utility_type, destination_id=destination_id, cost=cost,
         )
     except HTTPException:
+        db.rollback()
         raise
     except Exception as exc:
+        db.rollback()
         raise _payload_from(exc) from exc
     finally:
         db.commit()
@@ -703,7 +705,8 @@ def living_governance_overview(auth_user_id: str = Depends(get_current_user)) ->
         db.close()
 
 
-@router.api_route("/api/world/living/transit", methods=["GET", "POST"], tags=["world"])
+@router.get("/api/world/living/transit", tags=["world"])
+@router.post("/api/world/living/transit", tags=["world"])
 def living_transit_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:

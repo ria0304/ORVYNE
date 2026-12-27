@@ -51,9 +51,9 @@ FRIENDSHIP_LEVELS = {
     0: {"name": "Acquaintance", "threshold": 0, "description": "Just met, polite conversation"},
     1: {"name": "Friend", "threshold": 1, "description": "Regular conversation, building rapport"},
     2: {"name": "Close Friend", "threshold": 4, "description": "Deep conversations, shared interests"},
-    2: {"name": "Best Friend", "threshold": 10, "description": "Intimate friendship, frequent interactions"},
-    3: {"name": "Confidant", "threshold": 20, "description": "Trusted companion, personal secrets"},
-    4: {"name": "Soul Mate", "threshold": 35, "description": "Deepest bond, life-long friend"},
+    3: {"name": "Best Friend", "threshold": 10, "description": "Intimate friendship, frequent interactions"},
+    4: {"name": "Confidant", "threshold": 20, "description": "Trusted companion, personal secrets"},
+    5: {"name": "Soul Mate", "threshold": 35, "description": "Deepest bond, life-long friend"},
 }
 
 # Level thresholds in friendship points (talk = +1 base via build_npc_reply,
@@ -103,7 +103,6 @@ def update_all_schedules(hour: int) -> List[Dict[str, Any]]:
     updates = []
     for npc_id, schedule in NPC_SCHEDULES.items():
         # Get the NPC's relationships from the friendship system
-        from ..npc.life import load_or_create as npc_load_or_create
         # Simulate autonomous interactions based on schedule
         updated = schedule.update_status(hour)
         updates.append(updated)
@@ -116,8 +115,6 @@ def update_all_schedules(hour: int) -> List[Dict[str, Any]]:
 
 def _autonomous_interactions(npc_id: str, schedule: NPCSchedule, hour: int) -> None:
     """Handle spontaneous interactions between NPCs based on schedules."""
-    from . import PERSONAS
-    from .. import database
     
     # Get this NPC's current location and activity
     location = schedule.current_location
@@ -156,8 +153,8 @@ def _related_locations(loc1: str, loc2: str) -> bool:
 
 def _trigger_autonomous_talk(npc_id1: str, npc_id2: str, hour: int) -> None:
     """Trigger a brief autonomous conversation between two NPCs."""
-    from .friendship import process_talk
     from .. import database
+    from .friendship import process_talk
     
     # Both NPCs should have player-specific friendship records
     # For autonomous interactions, we use a neutral "world" user_id
@@ -181,7 +178,7 @@ def _trigger_autonomous_talk(npc_id1: str, npc_id2: str, hour: int) -> None:
         
         # Log the interaction
         print(f"Autonomous talk: {PERSONAS[npc_id1]['name']} <-> {PERSONAS[npc_id2]['name']} at hour {hour}")
-    except Exception as e:
+    except Exception:
         # Log but don't crash
         pass
 
@@ -300,7 +297,6 @@ def relationship_decay(points: int, talks_last_day: int, level: int) -> int:
     Returns the adjusted points after decay.
     Higher friendship levels decay more slowly.
     """
-    import math
     modifier = DECAY_MODIFIERS.get(level, 1.0)
     # Decay increases with days since last talk; talks_last_day = 0 means no interaction
     if talks_last_day <= 0:
@@ -673,7 +669,6 @@ def _apply_decay_and_check_conflicts(row: Any, current_hour: int) -> Dict[str, A
     
     Returns dict with updated points, conflict status, and resolution suggestions.
     """
-    from ..npc.life import load_or_create as npc_load_or_create
     
     # Get days since last interaction (simplified: use talks count as proxy)
     talks = int(row.talks or 0)
@@ -1060,7 +1055,6 @@ def calculate_reputation(npc_id: str, db: Any) -> Dict[str, Any]:
     
     Reputation is based on their relationship points with all other NPCs.
     """
-    from .friendship import friendships_payload
     
     # Get all friendships for this NPC (as the "user")
     # In the world context, we look at who has relationships with this NPC
@@ -1069,7 +1063,6 @@ def calculate_reputation(npc_id: str, db: Any) -> Dict[str, Any]:
     positive_interactions = 0
     total_npcs = 0
     
-    from . import PERSONAS
     for other_id, persona in PERSONAS.items():
         if other_id == npc_id:
             continue

@@ -69,11 +69,11 @@ def _row(db: Session, vehicle_id: str, *, create: bool, owner_user_id: str = DEF
             occupants=[],
             status="parked",
         )
-        db.add(row)
         try:
-            db.flush()
+            # Savepoint so a lost race does not discard the caller's other work.
+            with db.begin_nested():
+                db.add(row)
         except IntegrityError:
-            db.rollback()
             row = db.query(database.VehicleSessions).filter_by(vehicle_id=vehicle_id).first()
     return row
 

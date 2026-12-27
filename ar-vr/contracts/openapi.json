@@ -48972,14 +48972,14 @@
         ]
       },
       "post": {
-        "operationId": "living_transit_list_api_world_living_transit_get",
+        "operationId": "living_transit_list_api_world_living_transit_post",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Living Transit List Api World Living Transit Get",
+                  "title": "Response Living Transit List Api World Living Transit Post",
                   "type": "object"
                 }
               }
@@ -50409,7 +50409,7 @@
             "OAuth2PasswordBearer": []
           }
         ],
-        "summary": "Shop at VELARIS or mall: try on and purchase",
+        "summary": "Browse VELARIS or mall items to try on",
         "tags": [
           "gameplay"
         ]

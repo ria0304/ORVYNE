@@ -13,6 +13,8 @@ import socket
 import uuid
 from typing import Any, Dict, Optional
 
+from sqlalchemy.exc import IntegrityError
+
 from .events import DomainEvent, WorldEventBus, get_event_bus
 
 logger = logging.getLogger(__name__)
@@ -66,8 +68,6 @@ def enqueue_domain_event(
             occurred_at=occurred_at,
             source=existing.source,
         )
-    from sqlalchemy.exc import IntegrityError
-
     row = database.WorldDomainEvent(
         event_id=key,
         event_type=event.type,
@@ -75,11 +75,12 @@ def enqueue_domain_event(
         source=event.source,
         payload=event.payload,
     )
-    db.add(row)
     try:
-        db.flush()
+        # Savepoint: losing the insert race must undo only this insert, never
+        # the simulation work the caller already has in the same transaction.
+        with db.begin_nested():
+            db.add(row)
     except IntegrityError:
-        db.rollback()
         existing = db.query(database.WorldDomainEvent).filter_by(event_id=key).first()
         if existing is not None:
             return DomainEvent(
@@ -108,11 +109,10 @@ def pump_domain_events(
     cursor = db.get(database.WorldDomainEventCursor, owner)
     if cursor is None:
         cursor = database.WorldDomainEventCursor(gateway_id=owner, last_event_id=0)
-        db.add(cursor)
         try:
-            db.flush()
-        except Exception:
-            db.rollback()
+            with db.begin_nested():
+                db.add(cursor)
+        except IntegrityError:
             cursor = db.get(database.WorldDomainEventCursor, owner)
             if cursor is None:
                 raise

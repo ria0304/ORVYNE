@@ -193,4 +193,4 @@ async def list_user_products(
             "cross_app_ownership": p.cross_app_ownership,
         }
         for p in products
-    ]]
+    ]

@@ -21,7 +21,8 @@ import httpx
 from .. import database
 from ..config import BATISSE_BASE_URL, TRYON_BASE_URL, VELARIS_BASE_URL, WYA_BASE_URL
 from ..request_context import client_ip_var
-from .http_client import LoopBoundClient, downstream_event_hooks, downstream_headers
+from ..downstream_tokens import downstream_headers
+from .http_client import LoopBoundClient, downstream_event_hooks
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +202,7 @@ class FashionIntegrationService:
     async def _reserve_in_wya(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Reserve a product in the WYA wardrobe system."""
         token = product.reservation_token
-        headers = downstream_headers(token=token, user_id=user_id)
+        headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['wya']}/api/wardrobe/reserve",
             json={"product_id": product.product_id, "product_name": product.name},
@@ -215,7 +216,7 @@ class FashionIntegrationService:
     async def _trigger_tryon(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Trigger a TryOn fitting session for the product."""
         token = product.reservation_token
-        headers = downstream_headers(token=token, user_id=user_id)
+        headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['tryon']}/api/fitting/session",
             json={"product_id": product.product_id, "user_id": user_id, "garment_type": product.kind},
@@ -229,7 +230,7 @@ class FashionIntegrationService:
     async def _record_in_velaris(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Record a jewellery product in the VELARIS system."""
         token = product.reservation_token
-        headers = downstream_headers(token=token, user_id=user_id)
+        headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['velaris']}/api/jewellery/ownership",
             json={"product_id": product.product_id, "owner_id": user_id, "product_name": product.name},
@@ -243,7 +244,7 @@ class FashionIntegrationService:
     async def _record_in_batisse(self, product: database.FashionProduct, user_id: str) -> Dict[str, Any]:
         """Record a furniture product in the BATISSE system."""
         token = product.reservation_token
-        headers = downstream_headers(token=token, user_id=user_id)
+        headers = downstream_headers(user_id, "wya")
         response = await self.client.post(
             f"{self.base_urls['batisse']}/api/furniture/ownership",
             json={"product_id": product.product_id, "owner_id": user_id, "product_name": product.name},

@@ -226,14 +226,18 @@ def inventory_degrade(
 @router.post("/api/inventory/repair", tags=["inventory"], summary="Restore durability on an item, charging coins from the user's wallet")
 def inventory_repair(
     item_id: str = Body(..., embed=True),
-    amount: int = Body(1, embed=True),
+    amount: int = Body(1, embed=True, ge=1, le=100),
+    idempotency_key: str | None = Body(None, embed=True, max_length=64),
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        result = inventory_service.repair_item(db, auth_user_id, item_id, amount=amount)
+        result = inventory_service.repair_item(
+            db, auth_user_id, item_id, amount=amount, idempotency_key=idempotency_key,
+        )
         if not result["success"]:
             return {"ok": False, "item_id": item_id, "error": "Item already at maximum durability or insufficient coins"}
+        db.commit()
         return {"ok": True, "item_id": item_id, "new_durability": result["new_durability"], "coins_charged": result["coins_charged"]}
     except Exception as exc:
         db.rollback()

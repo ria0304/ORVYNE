@@ -447,8 +447,22 @@
         "properties": {
           "amount": {
             "default": 1,
+            "maximum": 100.0,
+            "minimum": 1.0,
             "title": "Amount",
             "type": "integer"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
           },
           "item_id": {
             "title": "Item Id",

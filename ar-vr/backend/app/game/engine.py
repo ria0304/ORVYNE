@@ -321,9 +321,7 @@ def _grant_coins(db: Any, user_id: str, amount: int, key: str, mission_id: str) 
     if row is None:
         mall.get_wallet(db, user_id)
         row = db.query(database.MallWallets).filter_by(user_id=user_id).one()
-    balance = int(row.credits or 0) + max(0, int(amount))
-    row.credits = balance
-    row.version = int(row.version or 0) + 1
+    balance = mall.adjust_credits(db, row, max(0, int(amount)))
     db.add(database.MallTransactions(
         user_id=user_id,
         wallet_id=row.id,

@@ -275,10 +275,34 @@ def _begin_write_transaction(db: Any) -> None:
         db.execute(text("BEGIN IMMEDIATE"))
 
 
+def adjust_credits(db: Any, row: database.MallWallets, delta: int) -> int | None:
+    """Add ``delta`` to a wallet in SQL and return the new balance.
+
+    The database does the arithmetic, so a balance loaded earlier in this
+    session can never overwrite a concurrent spend or reward. Returns ``None``,
+    changing nothing, if the wallet would go negative. Does not commit.
+    """
+    db.flush()
+    wallets = database.MallWallets
+    matched = (
+        db.query(wallets)
+        .filter(wallets.id == row.id, wallets.credits + delta >= 0)
+        .update(
+            {wallets.credits: wallets.credits + delta, wallets.version: wallets.version + 1},
+            synchronize_session=False,
+        )
+    )
+    db.refresh(row)
+    return int(row.credits) if matched else None
+
+
 def _locked_wallet(db: Any, user_id: str) -> database.MallWallets:
+    # Flush first: populate_existing would otherwise discard pending changes.
+    db.flush()
     row = (
         db.query(database.MallWallets)
         .filter_by(user_id=user_id)
+        .populate_existing()
         .with_for_update()
         .one_or_none()
     )

@@ -1054,7 +1054,8 @@ def _set_durability(db: Any, user_id: str, item_id: str, durability: int) -> Non
     )
     if row is None:
         return
-    details = row.details or {}
+    # Copy: an in-place edit of a JSON column is not detected or saved.
+    details = dict(row.details or {})
     details["durability"] = max(MIN_DURABILITY, min(DEFAULT_DURABILITY, durability))
     row.details = details
 
@@ -1140,46 +1141,59 @@ def degrade_item(db: Any, user_id: str, item_id: str, amount: int = 1) -> int:
     return new_val
 
 
-def repair_item(db: Any, user_id: str, item_id: str, amount: int = 1, cost_per_point: int = REPAIR_COST_PER_POINT) -> dict[str, Any]:
+def repair_item(
+    db: Any,
+    user_id: str,
+    item_id: str,
+    amount: int = 1,
+    cost_per_point: int = REPAIR_COST_PER_POINT,
+    idempotency_key: str | None = None,
+) -> dict[str, Any]:
     """Restore durability on an item, charging coins from the user's wallet.
 
-    The wallet row is locked with FOR UPDATE and the charge is idempotent per
-    ``(user_id, item_id, amount)``, so concurrent or repeated repairs cannot
-    double-charge or exceed the wallet balance.
+    A retry with the same ``idempotency_key`` is not charged again. Does not commit.
     """
+    from .. import mall  # local import avoids an import cycle
+
+    refused = {"success": False, "new_durability": DEFAULT_DURABILITY, "coins_charged": 0}
+    if amount < 1:
+        return refused
+    row = db.query(database.MallWallets).filter_by(user_id=user_id).one_or_none()
+    if row is None:
+        return refused
+    # A no-op write takes the wallet lock first, so parallel repairs run one at a time.
+    mall.adjust_credits(db, row, 0)
+    db.expire_all()
+
+    ledger_key = f"repair:{_clean(item_id)}:{idempotency_key}"[:128] if idempotency_key else None
+    if ledger_key is not None:
+        done = db.query(database.MallTransactions).filter_by(user_id=user_id, idempotency_key=ledger_key).first()
+        if done is not None:
+            return {"success": True, "new_durability": _get_durability(db, user_id, item_id),
+                    "coins_charged": -int(done.amount)}
+
     current = _get_durability(db, user_id, item_id)
+    refused["new_durability"] = current
     if current >= DEFAULT_DURABILITY:
-        return {"success": False, "new_durability": current, "coins_charged": 0}
+        return refused
 
     needed = min(amount, DEFAULT_DURABILITY - current)
     cost = needed * cost_per_point
-    idempotency_key = f"repair:{user_id}:{item_id}:{amount}"
-    row = (
-        db.query(database.MallWallets)
-        .filter_by(user_id=user_id)
-        .with_for_update()
-        .one_or_none()
-    )
-    if row is None or int(row.credits or 0) < cost:
-        return {"success": False, "new_durability": current, "coins_charged": 0}
+    new_credits = mall.adjust_credits(db, row, -cost)
+    if new_credits is None:
+        return refused
 
-    # Charge coins under the wallet row lock.
-    new_credits = int(row.credits or 0) - cost
-    row.credits = new_credits
-    row.version = int(row.version or 0) + 1
     db.add(database.MallTransactions(
         user_id=user_id, wallet_id=row.id, type="repair",
         amount=-cost, balance_after=new_credits,
         currency=row.currency or "ORV",
+        idempotency_key=ledger_key,
         description=f"Item repair · {item_id}",
-        details={"repair_idempotency_key": idempotency_key, "repaired_item": item_id, "points_restored": needed},
+        details={"repaired_item": item_id, "points_restored": needed},
         created_at=datetime.now(timezone.utc),
     ))
-
-    # Restore durability
     new_durability = current + needed
     _set_durability(db, user_id, item_id, new_durability)
-
     return {"success": True, "new_durability": new_durability, "coins_charged": cost}
 
 

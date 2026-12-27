@@ -97,9 +97,7 @@ def _grant_coins_once(db: Any, user_id: str, amount: int, key: str, description:
     if row is None:
         mall.get_wallet(db, user_id)
         row = db.query(database.MallWallets).filter_by(user_id=user_id).one()
-    balance = int(row.credits or 0) + amount
-    row.credits = balance
-    row.version = int(row.version or 0) + 1
+    balance = mall.adjust_credits(db, row, amount)
     db.add(database.MallTransactions(
         user_id=user_id,
         wallet_id=row.id,
@@ -121,11 +119,9 @@ def _spend_coins(db: Any, user_id: str, amount: int, key: str, description: str)
     if row is None:
         mall.get_wallet(db, user_id)
         row = db.query(database.MallWallets).filter_by(user_id=user_id).one()
-    if int(row.credits or 0) < int(amount):
+    balance = mall.adjust_credits(db, row, -int(amount))
+    if balance is None:
         raise HTTPException(status_code=402, detail="Not enough ORV credits for this piece")
-    balance = int(row.credits or 0) - int(amount)
-    row.credits = balance
-    row.version = int(row.version or 0) + 1
     db.add(database.MallTransactions(
         user_id=user_id,
         wallet_id=row.id,

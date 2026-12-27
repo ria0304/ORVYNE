@@ -16,6 +16,11 @@ import math
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
+
+def new_id(prefix: str) -> str:
+    """Generate a new ID with the given prefix."""
+    return f"{prefix}:{uuid.uuid4().hex[:12]}"
+
 from sqlalchemy.orm import Session
 
 from ... import database

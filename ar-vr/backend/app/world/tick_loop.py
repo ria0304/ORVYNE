@@ -41,10 +41,13 @@ class WorldTickLoop:
         self.last_outcome: Dict[str, Any] = {}
 
     @staticmethod
-    def _game_segment(game_hour: int, game_day: int, segment_index: int) -> Tuple[int, int, int]:
-        """Compute game day/hour/segment for a given segment index."""
-        total_seconds = game_hour * 3600 + (game_day * 86400)
-        segment_start_sec = total_seconds + segment_index * SUB_DAY_SECONDS
+    def _game_segment(game_day: int, segment_index: int) -> Tuple[int, int, int]:
+        """Compute game day/hour/segment for a given segment index.
+        
+        Each game day is divided into SUB_DAY_SECONDS-second segments.
+        The segment_index is 0-based (0 = first segment of the day).
+        """
+        segment_start_sec = segment_index * SUB_DAY_SECONDS
         seg_hour = (segment_start_sec // 3600) % 24
         seg_day = game_day + (segment_start_sec // 86400)
         seg_index = segment_index
@@ -99,7 +102,7 @@ class WorldTickLoop:
                 # Don't submit future segments; let them be submitted when
                 # the game clock reaches that time.
                 break
-            seg_day, seg_hour, seg_index = self._game_segment(game_hour, game_day, seg)
+            seg_day, seg_hour, seg_index = self._game_segment(game_day, seg)
 
             # NPC tick job per segment - more granular distribution
             npc_key = f"npc-tick:{seg_day}:{seg_hour}:{seg_index}"
@@ -156,8 +159,8 @@ class WorldTickLoop:
                 )
                 submitted["simulation_job"] = simulation_job.get("job_id")
 
-            # Transit seed job (shared across all instances, one per day)
-            transit_key = "living-transit-seed"
+            # Transit seed job per segment (idempotency key includes segment index)
+            transit_key = f"living-transit-seed:{seg_index}"
             transit_seed_job = jw.submit_job(
                 db,
                 job_type=living_world.transit.TRANSIT_SEED_JOB,

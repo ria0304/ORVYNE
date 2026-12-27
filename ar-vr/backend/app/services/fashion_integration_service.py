@@ -151,7 +151,7 @@ class FashionIntegrationService:
             logger.warning("WYA reservation failed, rolled back: %s", e)
             db_session = database.get_db_session()
             try:
-                database.record_sync_job(
+                inventory_service.record_sync_job(
                     db_session, user_id,
                     service="wya",
                     job_type="fashion_purchase_sync",
@@ -209,7 +209,7 @@ class FashionIntegrationService:
         try:
             for svc_name, result in (("tryon", tryon_result), ("velaris", velaris_result), ("batisse", batisse_result)):
                 if isinstance(result, dict) and result.get("status") == "error":
-                    database.record_sync_job(
+                    inventory_service.record_sync_job(
                         db_session, user_id,
                         service=svc_name,
                         job_type="fashion_purchase_sync",

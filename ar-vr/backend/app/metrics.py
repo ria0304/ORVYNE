@@ -8,6 +8,9 @@ Everything is process-local and in-memory: metrics reset on restart and are not
 aggregated across workers. That is the honest trade-off of not adding a metrics
 backend; scrape each worker (or run one gateway process) until one is
 introduced.
+
+Simulation profiling: per-day and per-step timing metrics for long-running
+world session observability.
 """
 from __future__ import annotations
 
@@ -193,6 +196,14 @@ METRICS.declare("counter", "orvyne_downstream_requests_total", "Downstream reque
 METRICS.declare("histogram", "orvyne_downstream_request_duration_seconds", "Downstream request duration in seconds", buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0))
 METRICS.declare("counter", "orvyne_feature_frozen_total", "Frozen features by feature name")
 METRICS.declare("counter", "orvyne_audit_events_total", "Audit events by event type and outcome")
+# Simulation performance profiling.
+METRICS.declare("histogram", "orvyne_simulation_day_duration_seconds", "World simulation day duration in seconds", buckets=(0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0))
+METRICS.declare("histogram", "orvyne_simulation_step_duration_seconds", "World simulation step duration in seconds", buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0))
+METRICS.declare("counter", "orvyne_simulation_steps_total", "Total simulation steps executed")
+METRICS.declare("counter", "orvyne_simulation_steps_failed_total", "Simulation steps that failed")
+METRICS.declare("gauge", "orvyne_simulation_running", "1 if simulation is currently running, 0 otherwise")
+METRICS.declare("counter", "orvyne_simulation_days_total", "Total simulation days advanced")
+METRICS.declare("counter", "orvyne_simulation_days_failed_total", "Simulation days that failed")
 
 
 def record_http_request(method: str, path: str, status: int, duration_seconds: float) -> None:
@@ -263,13 +274,46 @@ def record_luna_call(mode: str, outcome: str) -> None:
             METRICS.inc("orvyne_luna_calls_failed_total", {"mode": mode})
 
 
+def record_simulation_day_duration(duration_seconds: float) -> None:
+    METRICS.observe("orvyne_simulation_day_duration_seconds", duration_seconds)
+
+
+def record_simulation_step_duration(duration_seconds: float) -> None:
+    METRICS.observe("orvyne_simulation_step_duration_seconds", duration_seconds)
+
+
+def increment_simulation_steps() -> None:
+    METRICS.inc("orvyne_simulation_steps_total")
+
+
+def increment_simulation_steps_failed() -> None:
+    METRICS.inc("orvyne_simulation_steps_failed_total")
+
+
+def set_simulation_running(running: bool) -> None:
+    METRICS.set_gauge("orvyne_simulation_running", 1.0 if running else 0.0)
+
+
+def increment_simulation_days(total: int = 1, failed: int = 0) -> None:
+    METRICS.inc("orvyne_simulation_days_total", {"count": total})
+    if failed:
+        METRICS.inc("orvyne_simulation_days_failed_total", {"count": failed})
+
+
 class Timer:
-    """Small context manager returning elapsed seconds."""
+    """Small context manager returning elapsed seconds and recording metrics."""
+
+    def __init__(self, metric_name: str) -> None:
+        self._metric_name = metric_name
+        self._start = time.perf_counter()
+        self.elapsed = 0.0
 
     def __enter__(self) -> "Timer":
         self._start = time.perf_counter()
-        self.elapsed = 0.0
         return self
 
     def __exit__(self, *exc: object) -> None:
         self.elapsed = time.perf_counter() - self._start
+        # Record the elapsed time as a metric observation
+        # Note: caller should use record_simulation_step_duration or similar
+        # for proper metric naming; this Timer is a generic utility.

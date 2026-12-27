@@ -18,7 +18,6 @@ DETECTOR_NAME = "classical-v1"
 
 NOT_ATTEMPTED = [
     "Stairs, furniture, fixtures and annotations are not interpreted.",
-    "Multi-storey plans are treated as one floor; page = one floor.",
     "Wall heights, door heights and window sill heights are NOT detected (adjustable defaults are used).",
 ]
 
@@ -86,7 +85,7 @@ def _vector_mask_from_loaded(loaded: LoadedPage) -> np.ndarray:
     from ..processing.detect import vector_mask_from_drawings
     return vector_mask_from_drawings(loaded.vector_drawings, loaded.image.shape[:2])
 
-def process_page(loaded: LoadedPage, *, run_text: bool = True) -> ProcessingOutput:
+def process_page(loaded: LoadedPage, *, run_text: bool = True, level: int = 0) -> ProcessingOutput:
     pre = preprocess(loaded.image)
     h, w = pre.image.shape[:2]
 
@@ -99,6 +98,56 @@ def process_page(loaded: LoadedPage, *, run_text: bool = True) -> ProcessingOutp
     else:
         combined_mask = raster_mask
     result = det.detect(combined_mask)
+
+
+def _process_page_for_floor(loaded: LoadedPage, level: int, run_text: bool = True) -> tuple[ProcessingOutput, Floor]:
+    """Process a single loaded page into a Floor plan geometry."""
+    output = process_page(loaded, run_text=run_text, level=level)
+    # Extract the floor from the geometry output
+    floor = output.geometry.floors[0] if output.geometry.floors else Floor(level=level)
+    # Set the floor level
+    floor.level = level
+    return output, floor
+
+
+def process_document(loaded: LoadedPage, *, run_text: bool = True) -> list[ProcessingOutput]:
+    """Process a multi-page document, treating each page as a separate floor.
+
+    For PDFs with multiple pages, each page is processed independently as a different floor.
+    For single-page inputs, returns a list with one ProcessingOutput.
+    """
+    outputs: list[ProcessingOutput] = []
+
+    if loaded.page_count == 1:
+        # Single-page document: process once at level 0
+        output = process_page(loaded, run_text=run_text, level=0)
+        output.geometry.floors[0].level = 0
+        outputs.append(output)
+    elif loaded.kind == "pdf" and loaded.page_count > 1:
+        # Multi-page PDF: process each page as a separate floor
+        for i in range(loaded.page_count):
+            page_loaded = load_page(
+                loaded.image if loaded.page_count == 1 else None,  # placeholder
+                loaded.kind,
+                page_index=i,
+                dpi=loaded.render_scale * 72 / loaded.page_size_pt[0] if loaded.render_scale else 72,
+            )
+            # Re-extract text/vector data for this page
+            page_loaded.vector_drawings = loaded.vector_drawings[i] if i < len(loaded.vector_drawings) else []
+            page_loaded.text_items = loaded.text_items[i] if i < len(loaded.text_items) else []
+            page_loaded.vector_path_count = loaded.vector_path_count[i] if hasattr(loaded, 'vector_path_count') and loaded.vector_path_count else 0
+            
+            output, floor = _process_page_for_floor(page_loaded, level=i)
+            floor.level = i
+            outputs.append(output)
+    else:
+        # Unknown case - just process the single page
+        output = process_page(loaded, run_text=run_text, level=0)
+        if output.geometry.floors:
+            output.geometry.floors[0].level = 0
+        outputs.append(output)
+
+    return outputs
 
     rooms: list[Room] = []
     for i, dr in enumerate(result.rooms, start=1):

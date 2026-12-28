@@ -29,6 +29,12 @@ TICK_INTERVAL_SECONDS = float(os.getenv("ORVYNE_WORLD_TICK_INTERVAL_SECONDS", "3
 # Default is 7200 seconds (2 hours), giving 12 segments per day.
 SUB_DAY_SECONDS = 7200
 SEGMENTS_PER_DAY = int(86400.0 / SUB_DAY_SECONDS)
+# World identity keeps job keys unique when several persistent worlds share a queue.
+WORLD_ID = os.getenv("ORVYNE_WORLD_ID", "orvyne")
+
+
+def _world_id() -> str:
+    return os.getenv("ORVYNE_WORLD_ID", WORLD_ID) or "orvyne"
 
 
 class WorldTickLoop:
@@ -159,12 +165,13 @@ class WorldTickLoop:
                 )
                 submitted["simulation_job"] = simulation_job.get("job_id")
 
-            # Transit seed job per segment (idempotency key includes segment index)
-            transit_key = f"living-transit-seed:{seg_index}"
+            # Transit seed job per segment; the key includes world, game day and
+            # segment so a later day never collides with a retained completed key.
+            transit_key = f"living-transit-seed:{_world_id()}:{seg_day}:{seg_index}"
             transit_seed_job = jw.submit_job(
                 db,
                 job_type=living_world.TRANSIT_SEED_JOB,
-                payload={"segment_index": seg_index},
+                payload={"segment_index": seg_index, "day": seg_day, "world_id": _world_id()},
                 idempotency_key=transit_key,
             )
             submitted["transit_seed_job"] = transit_seed_job.get("job_id")

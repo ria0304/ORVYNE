@@ -83,13 +83,144 @@ def loaded_regions(camera_x: float, camera_z: float, radius: Optional[float] = N
     return regions
 
 # ─── presentation snapshot cleanup ───────────────────────────────────────
-def should_prune_snapshot(day_index: int, *, ttl_days: int = SNAPSHOT_TTL_DAYS) -> bool:
-    """Return True if a snapshot from ``day_index`` should be pruned."""
-    from datetime import datetime, timedelta, timezone
-    cutoff = datetime.now(timezone.utc) - timedelta(days=ttl_days)
-    # day_index is a game day number; we compare against real time elapsed
-    # This is a simplified check; in production would use actual timestamps
-    return day_index < 0  # placeholder: always prune negative game days
+def _coerce_utc(value: Any) -> Optional[Any]:
+    """Coerce a timestamp-like value into a timezone-aware UTC datetime."""
+    from datetime import date, datetime, timezone
+
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        try:
+            return _coerce_utc(float(raw))
+        except ValueError:
+            pass
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
+def should_prune_snapshot(
+    day_index: int,
+    *,
+    ttl_days: int = SNAPSHOT_TTL_DAYS,
+    created_at: Any = None,
+    timestamp: Any = None,
+    now: Any = None,
+    current_day: Optional[int] = None,
+    important: bool = False,
+    milestone: bool = False,
+    is_milestone: bool = False,
+    required_for_recovery: bool = False,
+    keep_latest: bool = False,
+    pinned: bool = False,
+) -> bool:
+    """Return True if an ordinary presentation snapshot should be pruned.
+
+    Retention is based on a real timestamp when available, or on an explicit
+    ``current_day`` game-day comparison. Without either, expiry cannot be
+    proven, so the snapshot is kept (never delete history blindly). Important
+    or milestone snapshots and snapshots required to restore the world are
+    always preserved.
+    """
+    from datetime import datetime, timezone
+
+    if important or milestone or is_milestone or required_for_recovery or keep_latest or pinned:
+        return False
+
+    ttl = max(0, int(ttl_days))
+    stamp = _coerce_utc(created_at if created_at is not None else timestamp)
+    if stamp is not None:
+        current = _coerce_utc(now) or datetime.now(timezone.utc)
+        age_days = (current - stamp).total_seconds() / 86400.0
+        return age_days > ttl
+
+    if current_day is not None:
+        return (int(current_day) - int(day_index)) > ttl
+
+    # No timestamp and no current game day: only clearly invalid negative day
+    # numbers are safe to prune.
+    return int(day_index) < 0
+
+
+def prune_presentation_snapshots(
+    snapshots: List[Dict[str, Any]],
+    *,
+    now: Any = None,
+    current_day: Optional[int] = None,
+    ttl_days: int = SNAPSHOT_TTL_DAYS,
+    max_per_npc: int = MAX_PRESENTATION_SNAPSHOTS,
+) -> Dict[str, Any]:
+    """Apply timestamp/game-day retention while preserving recoverable history.
+
+    Protects important/milestone/pinned snapshots, always keeps the newest
+    snapshot for each NPC, then caps the remaining ordinary snapshots per NPC.
+    Returns ``{"kept": [...], "removed": [...], "kept_count": n, "removed_count": n}``.
+    """
+    def _npc_key(item: Dict[str, Any]) -> str:
+        return str(item.get("npc_id") or item.get("id") or "__global__")
+
+    def _is_protected(item: Dict[str, Any]) -> bool:
+        return bool(
+            item.get("important")
+            or item.get("milestone")
+            or item.get("is_milestone")
+            or item.get("pinned")
+            or item.get("required_for_recovery")
+        )
+
+    def _order(item: Dict[str, Any]) -> Tuple[float, int]:
+        stamp = _coerce_utc(item.get("created_at") or item.get("timestamp") or item.get("captured_at"))
+        epoch = stamp.timestamp() if stamp is not None else 0.0
+        return (epoch, int(item.get("day_index") or item.get("day") or 0))
+
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for snapshot in snapshots:
+        groups.setdefault(_npc_key(snapshot), []).append(snapshot)
+
+    kept: List[Dict[str, Any]] = []
+    removed: List[Dict[str, Any]] = []
+    cap = max(1, int(max_per_npc))
+    for items in groups.values():
+        ordered = sorted(items, key=_order, reverse=True)
+        newest = ordered[0] if ordered else None
+        ordinary_kept = 0
+        for index, item in enumerate(ordered):
+            if _is_protected(item) or (index == 0 and item is newest):
+                kept.append(item)
+                continue
+            expired = should_prune_snapshot(
+                int(item.get("day_index") or item.get("day") or 0),
+                ttl_days=ttl_days,
+                created_at=item.get("created_at") or item.get("timestamp") or item.get("captured_at"),
+                now=now,
+                current_day=current_day,
+            )
+            if expired or ordinary_kept >= cap:
+                removed.append(item)
+                continue
+            ordinary_kept += 1
+            kept.append(item)
+    return {
+        "kept": kept,
+        "removed": removed,
+        "kept_count": len(kept),
+        "removed_count": len(removed),
+    }
 
 # ─── exports ─────────────────────────────────────────────────────────────────
 
@@ -104,6 +235,7 @@ __all__ = [
     "MAX_PRESENTATION_SNAPSHOTS",
     "SNAPSHOT_TTL_DAYS",
     "should_prune_snapshot",
+    "prune_presentation_snapshots",
     "new_id",
 ]
 

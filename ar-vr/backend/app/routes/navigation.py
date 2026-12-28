@@ -59,7 +59,7 @@ def remove_obstacle(obstacle_id: str) -> bool:
     return False
 
 
-def get_obstacles_in_range(x: float, z: float, radius: float) -> List[Dict[str, Any]]:
+def query_obstacles_in_range(x: float, z: float, radius: float) -> List[Dict[str, Any]]:
     """Return obstacles within the given radius of world position."""
     obstacles: List[Dict[str, Any]] = []
     for obs in _dynamic_obstacles.values():
@@ -69,7 +69,7 @@ def get_obstacles_in_range(x: float, z: float, radius: float) -> List[Dict[str, 
     return obstacles
 
 
-def clear_stale_obstacles(now: Optional[float] = None) -> int:
+def clear_stale_obstacles_internal(now: Optional[float] = None) -> int:
     """Remove obstacles older than OBSTACLE_TTL_SECONDS. Returns count removed."""
     if now is None:
         now = time.time()
@@ -82,6 +82,11 @@ def clear_stale_obstacles(now: Optional[float] = None) -> int:
         del _dynamic_obstacles[oid]
         removed += 1
     return removed
+
+
+# Backwards-compatible helper names (safe now that route handlers are uniquely named).
+get_obstacles_in_range = query_obstacles_in_range
+clear_stale_obstacles = clear_stale_obstacles_internal
 
 
 # ── Navigation state (persisted per user in player_state) ───────────────────
@@ -219,19 +224,19 @@ async def remove_navigation_obstacle(
 
 
 @router.post("/api/navigation/obstacles/clear-stale", tags=["navigation"], summary="Clear stale navigation obstacles")
-async def clear_stale_obstacles(auth_user: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def clear_stale_navigation_obstacles(auth_user: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Remove obstacles older than the TTL."""
-    count = clear_stale_obstacles()
+    count = clear_stale_obstacles_internal()
     return {"success": True, "removed_count": count, "message": f"Removed {count} stale obstacles"}
 
 
 @router.get("/api/navigation/obstacles/in-range", tags=["navigation"], summary="Get obstacles near a position")
-async def get_obstacles_in_range(
+async def get_nearby_navigation_obstacles(
     x: float,
     z: float,
     radius: float = 50.0,
     auth_user: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Get dynamic obstacles within radius of world position."""
-    obstacles = get_obstacles_in_range(x, z, radius)
+    obstacles = query_obstacles_in_range(x, z, radius)
     return {"success": True, "obstacles": obstacles}

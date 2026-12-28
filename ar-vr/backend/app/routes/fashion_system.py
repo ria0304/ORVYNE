@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
 from .. import database
@@ -274,13 +274,46 @@ def get_body(auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> 
 
 
 @router.put("/body", summary="Update body proportions, measurements or preset")
-def put_body(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+async def put_body(body: FashionBody, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
     data = _data(body)
-    return {"success": True, "body": fashion_wardrobe.update_body_profile(
+    result = fashion_wardrobe.update_body_profile(
         db, auth_user_id, proportions=data.get("proportions"),
         measurements_cm=data.get("measurements_cm"),
         avatar_type=data.get("avatar_type"), preset=data.get("preset"),
-    )}
+    )
+    # Best-effort cross-service sync (#45/#47): WYA owns wardrobe/profile context.
+    # Failures are recorded as sync jobs for reconciliation; never block local save.
+    try:
+        from ..auth import get_wya_token
+        from ..services.inventory_service import record_sync_job, resolve_sync_jobs
+        from ..services.wya_service import get_wya_service
+
+        token = get_wya_token(auth_user_id)
+        payload = {
+            "measurements_cm": result.get("measurements_cm"),
+            "body_shape": result.get("shape"),
+            "avatar_type": result.get("avatar_type"),
+        }
+        await get_wya_service().update_preferences(auth_user_id, token, {"body_profile": payload})
+        resolve_sync_jobs(db, auth_user_id, service="wya", job_type="body_profile_sync")
+        db.commit()
+    except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+        try:
+            from ..services.inventory_service import record_sync_job
+            record_sync_job(db, auth_user_id, service="wya", job_type="body_profile_sync",
+                            details={"error": str(exc)[:200], "error_type": type(exc).__name__}, status="failed")
+            db.commit()
+        except (RuntimeError, ValueError, OSError):
+            db.rollback()
+    except Exception as exc:  # noqa: BLE001 - downstream client errors vary; sync must not block local save
+        try:
+            from ..services.inventory_service import record_sync_job
+            record_sync_job(db, auth_user_id, service="wya", job_type="body_profile_sync",
+                            details={"error": str(exc)[:200], "error_type": type(exc).__name__}, status="failed")
+            db.commit()
+        except Exception:  # noqa: BLE001 - audit failure must not mask saved profile
+            db.rollback()
+    return {"success": True, "body": result}
 
 
 @router.get("/body/presets", summary="Available body presets")

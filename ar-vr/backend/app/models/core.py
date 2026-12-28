@@ -29,7 +29,9 @@ class IntegrationMetadata(BaseModelMixin, Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(String(255), unique=True, index=True, nullable=False)  # Central user identifier
-    batisse_project_id = Column(Integer, nullable=True, index=True)  # Linked BATISSE project
+    batisse_project_id = Column(Integer, nullable=True, index=True)  # Active/legacy linked BATISSE project
+    batisse_project_ids = Column(JSON, nullable=True, default=list)  # All projects owned by this user
+    active_batisse_project_id = Column(Integer, nullable=True)  # Currently selected owned project
     room_assignments = Column(JSON, nullable=True, default=dict)  # room_id → function mapping
     material_overrides = Column(JSON, nullable=True, default=dict)  # furniture/room material overrides
     __table_args__ = (

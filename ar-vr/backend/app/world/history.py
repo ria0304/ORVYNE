@@ -568,7 +568,12 @@ def restore_world_state(
 
 
 def prune_snapshots(db: Any, *, user_id: Optional[str] = None, state_key: Optional[str] = None) -> int:
-    """Keep only the newest ``MAX_SNAPSHOTS_PER_KEY`` snapshots per key."""
+    """Trim snapshots per key while preserving milestones and recovery bases.
+
+    The newest snapshot is always retained for recovery. Manual snapshots
+    (historical milestones) are never part of the rolling cap; only ordinary
+    periodic/incremental snapshots beyond ``MAX_SNAPSHOTS_PER_KEY`` are pruned.
+    """
     query = db.query(database.WorldSnapshots)
     if user_id:
         query = query.filter_by(user_id=user_id)
@@ -577,14 +582,25 @@ def prune_snapshots(db: Any, *, user_id: Optional[str] = None, state_key: Option
     keys = {(row.user_id, row.state_key) for row in query.all()}
     removed = 0
     for owner, key in keys:
-        ids = [
-            row.id
-            for row in db.query(database.WorldSnapshots)
+        rows = (
+            db.query(database.WorldSnapshots)
             .filter_by(user_id=owner, state_key=key)
             .order_by(database.WorldSnapshots.id.desc())
             .all()
-        ]
-        stale = ids[MAX_SNAPSHOTS_PER_KEY:]
+        )
+        if not rows:
+            continue
+        manual_ids = {
+            row.id for row in rows
+            if str(getattr(row, "snapshot_type", "") or "") in ("manual", "milestone")
+        }
+        latest_id = rows[0].id
+        preserved_ids = manual_ids | {latest_id}
+        ordinary_ids = [row.id for row in rows if row.id not in preserved_ids]
+        # The newest ordinary snapshot counts toward the rolling cap so a key
+        # with only periodic snapshots still keeps exactly MAX entries.
+        ordinary_cap = max(0, MAX_SNAPSHOTS_PER_KEY - (0 if latest_id in manual_ids else 1))
+        stale = ordinary_ids[ordinary_cap:]
         if stale:
             db.execute(delete(database.WorldSnapshots).where(database.WorldSnapshots.id.in_(stale)))
             removed += len(stale)

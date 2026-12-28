@@ -17,6 +17,7 @@ from ..auth import get_current_user
 from ..gateway_helpers import _require_admin
 from ..schemas import IntegrationHealth
 from ..services.batisse_service import get_batisse_service
+from ..services.health import compatibility_issues, parse_service_contract
 from ..services.tryon_service import get_tryon_service
 from ..services.velaris_service import get_velaris_service
 from ..services.wya_service import get_wya_service
@@ -151,6 +152,51 @@ def capability_matrix() -> Dict[str, Any]:
     Live downstream reachability is a separate question answered by /api/health.
     """
     return capabilities_mod.build_matrix()
+
+
+@router.get("/api/health/contracts", tags=["meta"], summary="Downstream API contract/version compatibility")
+async def health_contracts() -> Dict[str, Any]:
+    """Best-effort contract compatibility report.
+
+    Never claims reachability beyond actual responses. Missing version fields are
+    reported as unknown (not a hard failure) unless status/service mismatch.
+    """
+    services = {
+        "batisse": (get_batisse_service(), f"{config.BATISSE_BASE_URL}/api/health", {"ok"}),
+        "wya": (get_wya_service(), f"{config.WYA_BASE_URL}/health/ready", {"ready", "ok"}),
+        "tryon": (get_tryon_service(), f"{config.TRYON_BASE_URL}/api/health", {"ok", "healthy"}),
+        "velaris": (get_velaris_service(), f"{config.VELARIS_BASE_URL}/api/health", {"ok", "healthy"}),
+    }
+    report: Dict[str, Any] = {}
+    for name, (svc, url, allowed) in services.items():
+        expected = {"service": name, "status": next(iter(allowed))}
+        try:
+            response = await svc.client.get(url)
+            try:
+                body = response.json()
+            except Exception:
+                body = None
+            actual = parse_service_contract(body)
+            issues = compatibility_issues(expected, actual)
+            # version unknown is informational; don't fail hard on missing version
+            hard = [i for i in issues if not i.startswith("version mismatch")]
+            report[name] = {
+                "reachable": response.status_code < 500,
+                "http_status": response.status_code,
+                "contract": actual,
+                "issues": issues,
+                "compatible": response.status_code < 300 and not hard,
+            }
+        except Exception as e:
+            report[name] = {
+                "reachable": False,
+                "http_status": None,
+                "contract": None,
+                "issues": [f"unreachable: {type(e).__name__}"],
+                "compatible": False,
+            }
+    overall = "ok" if all(v["compatible"] for v in report.values()) else "degraded"
+    return {"status": overall, "services": report}
 
 
 @router.get("/metrics", include_in_schema=False)

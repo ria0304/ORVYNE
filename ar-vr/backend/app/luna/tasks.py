@@ -73,6 +73,32 @@ def _task_payload(row: LunaTask) -> dict[str, Any]:
     }
 
 
+def plan_for_goal(goal: str) -> list[dict[str, Any]]:
+    """Deterministic, safe plan builder for common Luna goals.
+
+    Only emits registered tool steps with conservative args. Unknown goals return
+    an empty list so callers can fall back to manual planning/chat.
+    """
+    text = " ".join(str(goal or "").lower().split())
+    if not text:
+        return []
+    if any(k in text for k in ("reconcile", "sync state", "sync jobs", "repair sync", "ownership sync")):
+        return [
+            {"title": "Read reconciliation state", "tool": "reconcile_state", "args": {}},
+            {"title": "Check inventory", "tool": "get_inventory", "args": {}},
+        ]
+    if any(k in text for k in ("wardrobe", "outfit", "what am i wearing")):
+        return [{"title": "Read wardrobe", "tool": "get_wardrobe", "args": {}}]
+    if any(k in text for k in ("shop", "catalog", "browse")):
+        return [{"title": "Read shop catalog", "tool": "get_shop", "args": {}}]
+    if any(k in text for k in ("home", "room", "furniture", "house")):
+        return [{"title": "Read home state", "tool": "get_home", "args": {}}]
+    if any(k in text for k in ("memory", "remembered", "what do you remember")):
+        query = text.replace("what do you remember about", "").replace("remember", "").strip() or "user preference"
+        return [{"title": "Read relevant memories", "tool": "get_memory", "args": {"query": query, "limit": 6}}]
+    return []
+
+
 def create_task(db: Session, user_id: str, goal: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
     clean_goal = str(goal or "").strip()[:240]
     if not clean_goal:

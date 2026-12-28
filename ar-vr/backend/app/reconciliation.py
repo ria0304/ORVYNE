@@ -539,7 +539,20 @@ def full_reconciliation(
         result.errors.append(f"purchase_completeness: {type(e).__name__}: {e}")
         logger.warning("Purchase completeness reconciliation error: %s", e, exc_info=True)
 
-    # 5. Record all repairs in audit
+    # 5. Retry pending sync jobs (best-effort; only marks jobs that are actually resolved).
+    try:
+        sync_result = reconcile_sync_jobs(
+            db,
+            user_id,
+            wya_wardrobe=wya_wardrobe if wya_status == "ok" else None,
+        )
+        result.repairs += int(sync_result.get("succeeded") or 0)
+        result.records.append({"type": "sync_jobs", **sync_result})
+    except Exception as e:
+        result.errors.append(f"sync_jobs: {type(e).__name__}: {e}")
+        logger.warning("Sync job reconciliation error: %s", e, exc_info=True)
+
+    # 6. Record all repairs in audit
     if result.repairs > 0 or result.missing_inventory > 0 or result.missing_creation_assets > 0:
         log_audit_event(
             AuditEvent(

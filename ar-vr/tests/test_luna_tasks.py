@@ -1,8 +1,9 @@
 import asyncio
 
+import pytest
 import sqlalchemy
 from app import database
-from app.luna.tasks import create_task, execute_task, get_task
+from app.luna.tasks import create_task, execute_task
 from sqlalchemy.orm import sessionmaker
 
 
@@ -31,10 +32,7 @@ def test_task_executes_read_only_tool():
 def test_task_rejects_unknown_tool():
     engine, db = _db()
     try:
-        try:
+        with pytest.raises(ValueError):
             create_task(db, 'u1', 'bad', [{'tool': 'rm_rf', 'args': {}}])
-            assert False, 'expected ValueError'
-        except ValueError:
-            pass
     finally:
         db.close(); engine.dispose()

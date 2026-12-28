@@ -1,13 +1,12 @@
 import asyncio
 
 import sqlalchemy
-from sqlalchemy.orm import sessionmaker
-
 from app import database
 from app.luna.chat_actions import detect_chat_tool
 from app.luna.intent import IntentContext, detect_intent
 from app.luna.memory import MemoryCreateRequest, create_memory, retrieve_relevant_memories
 from app.luna.tasks import create_task, execute_task, get_task
+from sqlalchemy.orm import sessionmaker
 
 
 def _db():

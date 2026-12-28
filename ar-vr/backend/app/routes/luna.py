@@ -558,6 +558,22 @@ async def luna_create_task(
         db.close()
 
 
+@router.post("/api/luna/tasks/plan", tags=["luna"], summary="Create a safe deterministic Luna task plan from a goal")
+async def luna_plan_task(
+    body: Dict[str, Any],
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    goal = str((body or {}).get("goal") or "").strip()
+    steps = luna_tasks.plan_for_goal(goal)
+    if not steps:
+        raise HTTPException(status_code=400, detail="No safe deterministic plan for goal; provide explicit steps")
+    db = database.get_db_session()
+    try:
+        return luna_tasks.create_task(db, auth_user_id, goal, steps)
+    finally:
+        db.close()
+
+
 @router.get("/api/luna/tasks", tags=["luna"], summary="List Luna task plans")
 async def luna_list_tasks(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()

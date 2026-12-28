@@ -185,6 +185,12 @@ METRICS.declare(
     "Presence outbox events dead-lettered for this consumer.",
 )
 METRICS.declare("gauge", "orvyne_job_queue_pending", "Pending durable jobs visible to this worker.")
+METRICS.declare("gauge", "orvyne_job_queue_running", "Jobs currently being processed by workers")
+METRICS.declare("gauge", "orvyne_job_queue_dead_letter", "Dead-lettered jobs awaiting operator review")
+METRICS.declare("gauge", "orvyne_worker_active", "1 if a job worker is currently active, 0 otherwise")
+METRICS.declare("gauge", "orvyne_job_lease_stale", "Count of jobs whose lease has expired but still show as running")
+METRICS.declare("counter", "orvyne_job_reconciliations_total", "Job reconciliations (startup, deadline, crash recovery) by outcome")
+METRICS.declare("counter", "orvyne_job_heartbeats_total", "Heartbeat renewals by outcome (success/stale/dead_letter)")
 # Inventory sync job metrics.
 METRICS.declare(
     "counter",

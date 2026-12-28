@@ -11,6 +11,9 @@ Builds on the persisted ``jobs`` table to provide:
 
 The database is always authoritative. A job is never marked succeeded unless
 its handler actually completed successfully.
+
+Enhanced monitoring: gauges for active workers, job queues, lease expiry
+staleness, dead-letter counts, and deadline enforcement.
 """
 from __future__ import annotations
 
@@ -146,6 +149,53 @@ def _claimable_filter(now: datetime):
         |
         ((j.status == "running") & (j.lease_expires_at < now))
     )
+
+
+def _update_job_queue_metrics(db: Session) -> None:
+    """Update job queue gauges based on current database state."""
+    try:
+        pending = int(
+            db.execute(
+                select(func.count())
+                .select_from(database.JOBS_TABLE)
+                .where(database.JOBS_TABLE.c.status == "pending")
+            ).scalar()
+            or 0
+        )
+        running = int(
+            db.execute(
+                select(func.count())
+                .select_from(database.JOBS_TABLE)
+                .where(database.JOBS_TABLE.c.status == "running")
+            ).scalar()
+            or 0
+        )
+        dead_letter = int(
+            db.execute(
+                select(func.count())
+                .select_from(database.JOBS_TABLE)
+                .where(database.JOBS_TABLE.c.status == "dead_letter")
+            ).scalar()
+            or 0
+        )
+        stale = int(
+            db.execute(
+                select(func.count())
+                .select_from(database.JOBS_TABLE)
+                .where(
+                    database.JOBS_TABLE.c.status == "running",
+                    database.JOBS_TABLE.c.lease_expires_at < datetime.now(timezone.utc),
+                )
+            ).scalar()
+            or 0
+        )
+        metrics.METRICS.set_gauge("orvyne_job_queue_pending", pending)
+        metrics.METRICS.set_gauge("orvyne_job_queue_running", running)
+        metrics.METRICS.set_gauge("orvyne_job_queue_dead_letter", dead_letter)
+        metrics.METRICS.set_gauge("orvyne_worker_active", 1 if (pending or running > 0) else 0)
+        metrics.METRICS.set_gauge("orvyne_job_lease_stale", stale)
+    except Exception:
+        logger.debug("Job queue metrics could not be recorded", exc_info=True)
 
 
 def claim_job(db: Session, worker_id: str, *, max_attempts: int = 5) -> Optional[Dict[str, Any]]:
@@ -338,6 +388,7 @@ def recover_expired_jobs(db: Session) -> int:
         )
     )
     db.commit()
+    metrics.METRICS.inc("orvyne_job_reconciliations_total", {"outcome": "crash_recovery"})
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
@@ -369,6 +420,7 @@ def reconcile_deadlines(db: Session) -> int:
         )
     )
     db.commit()
+    metrics.METRICS.inc("orvyne_job_reconciliations_total", {"outcome": "deadline_exceeded"})
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
@@ -481,6 +533,7 @@ class JobWorker:
         db = database.get_db_session()
         try:
             try:
+                _update_job_queue_metrics(db)
                 pending = int(
                     db.execute(
                         select(func.count())
@@ -489,7 +542,7 @@ class JobWorker:
                     ).scalar()
                     or 0
                 )
-                metrics.METRICS.set_gauge("orvyne_job_queue_pending", pending)
+                metrics.METRICS.inc("orvyne_job_reconciliations_total", {"outcome": "pending_check"})
             except Exception:
                 logger.debug("Job queue gauge could not be recorded", exc_info=True)
             recover_expired_jobs(db)
@@ -509,12 +562,20 @@ class JobWorker:
             # Execute handler with heartbeat tracking bound to our claim
             # generation so a stale worker cannot renew/complete a lost claim.
             stop_heartbeat = threading.Event()
+            heartbeat_count = [0]
 
             def hb():
                 while not stop_heartbeat.wait(HEARTBEAT_SECONDS):
                     hb_db = database.get_db_session()
                     try:
-                        heartbeat(hb_db, job_id, self.worker_id, claim_generation=gen)
+                        result = heartbeat(hb_db, job_id, self.worker_id, claim_generation=gen)
+                        heartbeat_count[0] += 1
+                        if result:
+                            metrics.METRICS.inc("orvyne_job_heartbeats_total", {"outcome": "success"})
+                        else:
+                            metrics.METRICS.inc("orvyne_job_heartbeats_total", {"outcome": "stale_claim"})
+                    except Exception:
+                        metrics.METRICS.inc("orvyne_job_heartbeats_total", {"outcome": "heartbeat_error"})
                     finally:
                         hb_db.close()
 
@@ -524,11 +585,14 @@ class JobWorker:
                 result = handler(db, job.get("payload") or {})
                 completed = complete_job(db, job_id, self.worker_id, result or {}, claim_generation=gen)
                 if completed:
+                    metrics.METRICS.inc("orvyne_job_heartbeats_total", {"outcome": "handler_success"})
                     _audit("job_execution", job_id, "success", job_type=job_type)
                 else:
+                    metrics.METRICS.inc("orvyne_job_heartbeats_total", {"outcome": "handler_stale_rejected"})
                     _audit("job_execution", job_id, "stale_claim_rejected", job_type=job_type)
             except Exception as exc:  # noqa: BLE001 - handler failures mark the job failed, never crash the worker
                 status = fail_job(db, job_id, self.worker_id, exc, claim_generation=gen)
+                metrics.METRICS.inc("orvyne_job_heartbeats_total", {"outcome": f"handler_failed:{status}"})
                 _audit("job_execution", job_id, status, job_type=job_type,
                        error=str(exc)[:200])
             finally:

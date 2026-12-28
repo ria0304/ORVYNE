@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from .. import database
 from ..auth import get_current_user
 from ..reconciliation import fetch_wya_wardrobe, full_reconciliation
+from ..services.inventory_service import get_pending_sync_jobs, reconcile_sync_jobs
 
 router = APIRouter(prefix="/api/reconciliation", tags=["reconciliation"])
 
@@ -175,6 +176,54 @@ async def reconcile_purchases_endpoint(
     except Exception as e:
         logger.error("Purchase reconciliation failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Reconciliation failed: {e}") from e
+    finally:
+        db.close()
+
+
+@router.get("/sync-jobs", summary="List pending cross-service sync jobs for the authenticated user")
+async def list_sync_jobs_endpoint(
+    service: str | None = None,
+    job_type: str | None = None,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Expose pending sync jobs so callers can see what reconciliation will retry."""
+    db = database.get_db_session()
+    try:
+        jobs = get_pending_sync_jobs(db, user_id, service=service, job_type=job_type)
+        return {"success": True, "user_id": user_id, "count": len(jobs), "jobs": jobs}
+    finally:
+        db.close()
+
+
+@router.post("/sync-jobs/retry", summary="Retry pending cross-service sync jobs")
+async def retry_sync_jobs_endpoint(
+    service: str | None = None,
+    job_type: str | None = None,
+    user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Retry failed sync jobs. WYA wardrobe jobs use live fetched wardrobe when available."""
+    db = database.get_db_session()
+    try:
+        wya_wardrobe, wya_status = await fetch_wya_wardrobe(user_id)
+        result = reconcile_sync_jobs(
+            db,
+            user_id,
+            wya_wardrobe=wya_wardrobe if wya_status == "ok" else None,
+        )
+        db.commit()
+        remaining = get_pending_sync_jobs(db, user_id, service=service, job_type=job_type)
+        return {
+            "success": True,
+            "user_id": user_id,
+            "wya_wardrobe_status": wya_status,
+            "result": result,
+            "remaining_count": len(remaining),
+            "remaining_jobs": remaining,
+        }
+    except Exception as e:
+        db.rollback()
+        logger.error("Sync job retry failed for %s: %s", user_id, e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Sync job retry failed: {e}") from e
     finally:
         db.close()
 

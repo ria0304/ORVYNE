@@ -82,6 +82,28 @@ async def lifespan(_: FastAPI):
     database.init_db()
     logger.info("ar-vr integration service starting up (v%s)", config.APP_VERSION)
 
+    # Initialize OpenTelemetry tracing if enabled
+    if config.OTel_TRACING_ENABLED:
+        try:
+            from opentelemetry import trace as _trace
+            from opentelemetry.sdk.trace import TracerProvider
+            from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+            provider = TracerProvider()
+            _trace.set_tracer_provider(provider)
+
+            if config.OTel_TRACER_EXPORTER == "jaeger":
+                from opentelemetry.exporter.jaeger.thrift import JaegerExporter as _JaegerExporter
+                provider.add_span_processor(BatchSpanProcessor(_JaegerExporter(endpoint=config.OTel_TRACER_ENDPOINT)))
+            elif config.OTel_TRACER_EXPORTER == "otlp":
+                from opentelemetry.exporter.otlp.proto.thrift import Exporter as _OTLPExporter
+                provider.add_span_processor(BatchSpanProcessor(_OTLPExporter(endpoint=config.OTel_TRACER_ENDPOINT)))
+            else:
+                logger.info("OpenTelemetry tracing enabled (no-op exporter)")
+            logger.info("OpenTelemetry tracing enabled (exporter: %s)", config.OTel_TRACER_EXPORTER)
+        except Exception as e:
+            logger.warning("OpenTelemetry initialization failed: %s", e)
+
     # Recovery: prune expired world history and close version rows left behind
     # by a crashed gateway before any worker starts processing new outbox jobs.
     try:

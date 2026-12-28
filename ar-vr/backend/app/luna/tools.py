@@ -358,6 +358,38 @@ async def _tool_get_recent_memories(user_id: str, db, args: dict[str, Any], wya_
     )
 
 
+async def _tool_reconcile_state(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Run safe cross-service reconciliation (read/repair only; no purchases)."""
+    from .. import reconciliation
+    wya_wardrobe = None
+    wya_status = "not_requested"
+    if wya_token:
+        try:
+            wya_wardrobe, wya_status = await reconciliation.fetch_wya_wardrobe(user_id)
+            if wya_status != "ok":
+                wya_wardrobe = None
+        except Exception:  # noqa: BLE001 - reconciliation must report status, not crash tool
+            wya_wardrobe = None
+            wya_status = "error"
+    result = reconciliation.full_reconciliation(db, user_id, wya_wardrobe=wya_wardrobe, wya_status=wya_status)
+    return ToolResult(
+        ok=result.ok,
+        tool="reconcile_state",
+        data={
+            "ok": result.ok,
+            "errors": result.errors[:10],
+            "wya_wardrobe_status": wya_status,
+            "missing_inventory": result.missing_inventory,
+            "inconsistent_ownership": result.inconsistent_ownership,
+            "incomplete_purchases": result.incomplete_purchases,
+            "failed_wardrobe_sync": result.failed_wardrobe_sync,
+            "missing_creation_assets": result.missing_creation_assets,
+            "repairs": result.repairs,
+        },
+        error=("; ".join(result.errors[:3])[:300] if not result.ok else None),
+    )
+
+
 async def _tool_get_careers(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
     from .. import careers
     data = careers.payload(db, user_id)
@@ -1364,6 +1396,17 @@ _read_only_tools = [
             category="memory",
         ),
         _tool_get_daily_briefing,
+    ),
+    (
+        "reconcile_state",
+        ToolSpec(
+            name="reconcile_state",
+            description="Safely reconcile cross-service inventory/ownership/purchase/wardrobe drift for the current user. Repairs only missing/unlinked records; does not buy items.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="inventory",
+        ),
+        _tool_reconcile_state,
     ),
     (
         "consult_agent",

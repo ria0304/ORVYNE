@@ -66,7 +66,7 @@ class FashionIntegrationService:
             try:
                 response = await self.client.get(f"{url}/api/health")
                 results[name] = response.status_code < 500
-            except Exception:
+            except Exception:  # noqa: BLE001 - health probe reports any failure
                 results[name] = False
         return results
 
@@ -146,7 +146,7 @@ class FashionIntegrationService:
             try:
                 inventory_service.resolve_sync_jobs(db_session, user_id, service="wya", job_type="fashion_purchase_sync")
                 db_session.commit()
-            except Exception:
+            except Exception:  # noqa: BLE001 - sync-job audit must not mask purchase result
                 db_session.rollback()
             finally:
                 db_session.close()
@@ -167,7 +167,7 @@ class FashionIntegrationService:
                     status="failed",
                 )
                 db_session.commit()
-            except Exception:
+            except Exception:  # noqa: BLE001 - sync-job audit must not mask purchase result
                 db_session.rollback()
             finally:
                 db_session.close()
@@ -176,7 +176,7 @@ class FashionIntegrationService:
         # Step 3: Trigger TryOn fitting session
         try:
             tryon_result = await self._trigger_tryon(product, user_id)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - best-effort downstream step
             logger.warning("TryOn session trigger failed: %s", e)
             tryon_result = {"status": "error", "detail": str(e)[:200], "retryable": True}
 
@@ -185,7 +185,7 @@ class FashionIntegrationService:
         if product.kind == "jewellery":
             try:
                 velaris_result = await self._record_in_velaris(product, user_id)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - best-effort downstream step
                 logger.warning("VELARIS recording failed: %s", e)
                 velaris_result = {"status": "error", "detail": str(e)[:200], "retryable": True}
 
@@ -194,7 +194,7 @@ class FashionIntegrationService:
         if product.kind == "furniture":
             try:
                 batisse_result = await self._record_in_batisse(product, user_id)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - best-effort downstream step
                 logger.warning("BATISSE recording failed: %s", e)
                 batisse_result = {"status": "error", "detail": str(e)[:200], "retryable": True}
 

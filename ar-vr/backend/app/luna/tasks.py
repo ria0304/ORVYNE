@@ -40,11 +40,17 @@ def _normalize_steps(steps: Any) -> list[dict[str, Any]]:
             raise ValueError(f"step {i} uses unknown tool: {tool or '(missing)'}")
         args = raw.get("args") if isinstance(raw.get("args"), dict) else {}
         title = str(raw.get("title") or tool)[:120]
+        max_attempts = raw.get("max_attempts", 1)
+        try:
+            max_attempts = max(1, min(int(max_attempts), 3))
+        except (TypeError, ValueError):
+            max_attempts = 1
         normalized.append({
             "id": str(raw.get("id") or f"step_{i}"),
             "title": title,
             "tool": tool,
             "args": args,
+            "max_attempts": max_attempts,
             "status": "pending",
             "attempts": 0,
             "result": None,

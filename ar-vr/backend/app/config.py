@@ -196,6 +196,16 @@ if LUNA_CHAT_MODE not in {"mock", "live"}:
     raise RuntimeError("LUNA_CHAT_MODE must be 'mock' or 'live'")
 if LUNA_LIVE_PROVIDER != "wya":
     raise RuntimeError("LUNA_LIVE_PROVIDER must be 'wya'")
+
+
+# ─── Distributed Tracing (OpenTelemetry) ──────────────────────────────────────
+
+OTel_TRACING_ENABLED = os.getenv("OTel_TRACING_ENABLED", "false").strip().lower() == "true"
+OTel_TRACER_EXPORTER = os.getenv("OTel_TRACER_EXPORTER", "none").strip().lower()
+OTel_TRACER_ENDPOINT = os.getenv("OTel_TRACER_ENDPOINT", "http://localhost:4317/v1/traces").strip()
+
+# Note: OTel initialization is deferred to the FastAPI lifespan in main.py
+# to avoid import-time failures when the opentelemetry SDK is not installed.
 if LUNA_CHAT_TIMEOUT_SECONDS <= 0:
     raise RuntimeError("LUNA_CHAT_TIMEOUT_SECONDS must be greater than zero")
 

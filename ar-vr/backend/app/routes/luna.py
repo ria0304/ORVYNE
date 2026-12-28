@@ -17,9 +17,10 @@ from ..luna import context as luna_context
 from ..luna import intent as luna_intent
 from ..luna import memory as luna_memory
 from ..luna import service as luna_service
+from ..luna import tasks as luna_tasks
 from ..luna import tools as luna_tools
 from ..request_context import REQUEST_ID_HEADER, client_ip_var, get_request_id
-from ..schemas import LunaChatBody
+from ..schemas import LunaChatBody, LunaTaskCreateBody, LunaTaskExecuteBody
 from .wardrobe import _wya_call
 
 router = APIRouter()
@@ -540,6 +541,66 @@ def _record_luna_turn(
     finally:
         db.close()
 
+
+
+@router.post("/api/luna/tasks", tags=["luna"], summary="Create a Luna multi-step task plan")
+async def luna_create_task(
+    body: LunaTaskCreateBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        try:
+            return luna_tasks.create_task(db, auth_user_id, body.goal, [s.model_dump() for s in body.steps])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        db.close()
+
+
+@router.get("/api/luna/tasks", tags=["luna"], summary="List Luna task plans")
+async def luna_list_tasks(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"tasks": luna_tasks.list_tasks(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@router.get("/api/luna/tasks/{task_id}", tags=["luna"], summary="Get a Luna task plan")
+async def luna_get_task(task_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        task = luna_tasks.get_task(db, auth_user_id, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
+    finally:
+        db.close()
+
+
+@router.post("/api/luna/tasks/{task_id}/execute", tags=["luna"], summary="Execute/resume a Luna task plan")
+async def luna_execute_task(
+    task_id: str,
+    body: LunaTaskExecuteBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        wya_token = None
+        try:
+            wya_token = get_wya_token(auth_user_id)
+        except Exception:  # noqa: BLE001 - missing/invalid WYA link should not block task
+            wya_token = None
+        try:
+            return await luna_tasks.execute_task(
+                db, auth_user_id, task_id, wya_token=wya_token,
+                confirm_token=body.confirm_token, max_steps=body.max_steps,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Task not found") from exc
+    finally:
+        db.close()
 
 @router.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
 async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:

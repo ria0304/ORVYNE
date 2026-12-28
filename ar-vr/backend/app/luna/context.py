@@ -796,7 +796,7 @@ class LunaContextEngine:
                 "room_functions": {},
                 "furniture": geometry.get("rooms", []),
             }, ContextSource.BATISSE)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - context fetch must not break chat
             logger.warning("BATISSE context fetch failed: %s", exc)
             return _slice_unavailable(str(exc)[:160], ContextSource.BATISSE)
 
@@ -822,7 +822,7 @@ class LunaContextEngine:
                 "recent_events": [],
             }
             return _slice_available(value, ContextSource.GATEWAY_DB)
-        except Exception:  # noqa: BLE001 - context fetch must degrade, not break chat
+        except Exception:
             logger.exception("unexpected error in %s", "LunaContextEngine._fetch_memory")
             return _slice_available({"relevant_facts": [], "recent_events": [], "query": query}, ContextSource.GATEWAY_DB)
 

@@ -142,6 +142,14 @@ class FashionIntegrationService:
         # Step 2: Reserve in WYA wardrobe
         try:
             wya_result = await self._reserve_in_wya(product, user_id)
+            db_session = database.get_db_session()
+            try:
+                inventory_service.resolve_sync_jobs(db_session, user_id, service="wya", job_type="fashion_purchase_sync")
+                db_session.commit()
+            except Exception:
+                db_session.rollback()
+            finally:
+                db_session.close()
         except Exception as e:
             # Roll back reservation
             product.is_reserved = False
@@ -215,6 +223,10 @@ class FashionIntegrationService:
                         job_type="fashion_purchase_sync",
                         details={"product_id": product_id, "error": result.get("detail")},
                         status="failed",
+                    )
+                elif isinstance(result, dict) and result.get("status") in {"ok", "owned", "reserved", "available", "created", "synced"}:
+                    inventory_service.resolve_sync_jobs(
+                        db_session, user_id, service=svc_name, job_type="fashion_purchase_sync"
                     )
             db_session.commit()
         except Exception:

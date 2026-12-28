@@ -1,0 +1,189 @@
+"""Persistent multi-step Luna task plans.
+
+Small, safe foundation for #41/#42:
+- plans are user-scoped and stored in DB
+- steps call only registered Luna tools (no arbitrary code)
+- confirmation-required tools pause execution (never auto-confirm)
+- failures are recorded per step; execution can resume/retry
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy.orm import Session
+
+from ..models.luna_state import LunaTask
+from . import tools as luna_tools
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _new_task_id() -> str:
+    return f"task_{uuid.uuid4().hex[:16]}"
+
+
+def _normalize_steps(steps: Any) -> list[dict[str, Any]]:
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("steps must be a non-empty list")
+    normalized: list[dict[str, Any]] = []
+    known = {spec.name for spec in luna_tools.list_tools()}
+    for i, raw in enumerate(steps, start=1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"step {i} must be an object")
+        tool = str(raw.get("tool") or "").strip()
+        if tool not in known:
+            raise ValueError(f"step {i} uses unknown tool: {tool or '(missing)'}")
+        args = raw.get("args") if isinstance(raw.get("args"), dict) else {}
+        title = str(raw.get("title") or tool)[:120]
+        normalized.append({
+            "id": str(raw.get("id") or f"step_{i}"),
+            "title": title,
+            "tool": tool,
+            "args": args,
+            "status": "pending",
+            "attempts": 0,
+            "result": None,
+            "error": None,
+        })
+    return normalized
+
+
+def _task_payload(row: LunaTask) -> dict[str, Any]:
+    return {
+        "task_id": row.task_id,
+        "user_id": row.user_id,
+        "goal": row.goal,
+        "status": row.status,
+        "current_step": int(row.current_step or 0),
+        "steps": row.steps if isinstance(row.steps, list) else [],
+        "error": row.error,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def create_task(db: Session, user_id: str, goal: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    clean_goal = str(goal or "").strip()[:240]
+    if not clean_goal:
+        raise ValueError("goal is required")
+    row = LunaTask(
+        task_id=_new_task_id(),
+        user_id=user_id,
+        goal=clean_goal,
+        status="pending",
+        current_step=0,
+        steps=_normalize_steps(steps),
+        error=None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _task_payload(row)
+
+
+def get_task(db: Session, user_id: str, task_id: str) -> Optional[dict[str, Any]]:
+    row = db.query(LunaTask).filter_by(user_id=user_id, task_id=task_id).first()
+    return _task_payload(row) if row else None
+
+
+def list_tasks(db: Session, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    rows = (
+        db.query(LunaTask)
+        .filter_by(user_id=user_id)
+        .order_by(LunaTask.updated_at.desc(), LunaTask.id.desc())
+        .limit(max(1, min(limit, 100)))
+        .all()
+    )
+    return [_task_payload(row) for row in rows]
+
+
+async def execute_task(
+    db: Session,
+    user_id: str,
+    task_id: str,
+    *,
+    wya_token: str | None = None,
+    confirm_token: str | None = None,
+    max_steps: int = 5,
+) -> dict[str, Any]:
+    row = db.query(LunaTask).filter_by(user_id=user_id, task_id=task_id).first()
+    if row is None:
+        raise KeyError("task not found")
+    steps = row.steps if isinstance(row.steps, list) else []
+    if row.status in {"completed", "cancelled"}:
+        return _task_payload(row)
+    row.status = "running"
+    row.error = None
+    executed = 0
+    i = max(0, int(row.current_step or 0))
+    # If resuming a confirmation step, provide confirm_token only to that step.
+    pending_confirm_used = False
+    while i < len(steps) and executed < max(1, min(max_steps, 20)):
+        step = steps[i] if isinstance(steps[i], dict) else {"tool": "", "args": {}}
+        tool = str(step.get("tool") or "")
+        args = step.get("args") if isinstance(step.get("args"), dict) else {}
+        step_token = None
+        if confirm_token and step.get("status") == "awaiting_confirmation" and not pending_confirm_used:
+            step_token = confirm_token
+            pending_confirm_used = True
+        step["status"] = "running"
+        step["attempts"] = int(step.get("attempts") or 0) + 1
+        row.steps = list(steps)
+        row.current_step = i
+        db.commit()
+        result = await luna_tools.execute_tool(tool, user_id, db, args, wya_token=wya_token, confirm_token=step_token)
+        payload = result.model_dump()
+        step["result"] = {
+            "ok": payload.get("ok"),
+            "tool": payload.get("tool"),
+            "data": payload.get("data"),
+            "error": payload.get("error"),
+            "confirmation_required": payload.get("confirmation_required"),
+            "confirmation_prompt": payload.get("confirmation_prompt"),
+            "confirmation_token": payload.get("confirmation_token"),
+        }
+        if payload.get("confirmation_required"):
+            step["status"] = "awaiting_confirmation"
+            row.status = "awaiting_confirmation"
+            row.steps = list(steps)
+            row.current_step = i
+            row.updated_at = _now()
+            db.commit()
+            db.refresh(row)
+            return _task_payload(row)
+        if not payload.get("ok"):
+            step["status"] = "failed"
+            step["error"] = str(payload.get("error") or "tool failed")[:300]
+            row.status = "failed"
+            row.error = step["error"]
+            row.steps = list(steps)
+            row.current_step = i
+            row.updated_at = _now()
+            db.commit()
+            db.refresh(row)
+            return _task_payload(row)
+        step["status"] = "completed"
+        step["error"] = None
+        i += 1
+        executed += 1
+        row.current_step = i
+        row.steps = list(steps)
+        row.updated_at = _now()
+        db.commit()
+
+    if i >= len(steps):
+        row.status = "completed"
+        row.error = None
+    elif row.status == "running":
+        row.status = "pending"
+    row.steps = list(steps)
+    row.current_step = i
+    row.updated_at = _now()
+    db.commit()
+    db.refresh(row)
+    return _task_payload(row)

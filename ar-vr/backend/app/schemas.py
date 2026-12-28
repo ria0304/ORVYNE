@@ -413,6 +413,25 @@ class ToolExecuteBody(BaseModel):
     confirm_token: Optional[str] = None
 
 
+class LunaTaskStepBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    tool: str = Field(..., min_length=1, max_length=80)
+    args: dict[str, Any] = Field(default_factory=dict)
+    title: str | None = Field(default=None, max_length=120)
+
+
+class LunaTaskCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    goal: str = Field(..., min_length=1, max_length=240)
+    steps: list[LunaTaskStepBody] = Field(default_factory=list)
+
+
+class LunaTaskExecuteBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    confirm_token: Optional[str] = None
+    max_steps: int = Field(default=5, ge=1, le=20)
+
+
 class ToolConfirmBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

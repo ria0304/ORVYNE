@@ -155,3 +155,27 @@ class LunaProactiveConfig(Base):
     __table_args__ = (
         Index("ux_luna_proactive_config_user", "user_id", unique=True),
     )
+
+class LunaTask(Base):
+    """Durable, user-scoped multi-step Luna task plan.
+
+    Stores planned tool steps and execution state so a task can be resumed
+    after confirmation, failure, or restart without replaying side effects.
+    """
+
+    __tablename__ = "luna_tasks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(String(80), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    goal = Column(String(240), nullable=False)
+    status = Column(String(32), nullable=False, default="pending")  # pending|running|awaiting_confirmation|failed|completed|cancelled
+    current_step = Column(Integer, nullable=False, default=0)
+    steps = Column(JSON, nullable=False, default=list)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_luna_task_user_task", "user_id", "task_id", unique=True),
+    )

@@ -186,14 +186,14 @@ def parse_drawing_ratio(text: str) -> Optional[int]:
     return r if 2 <= r <= 2000 else None
 
 
-_ANNOTATION_WORDS: list[tuple[str, tuple[str, ...]]] = [
+_ANNOTATION_WORDS = [
     ("stairs", ("stairs", "staircase", "stair", "stairwell", "stairs up", "stairs down")),
     ("furniture", (" furniture", "cupboard", "closet", "wardrobe", "shelving", "bookcase", "desk", "table", "chair")),
     ("fixture", ("sink", "toilet", "wc", "basin", "lavatory", "shower", "bathtub", "fixture", "appliance")),
     ("annotation", ("note", "label", "dimension", "annotation", "mark")),
 ]
 
-_ROOM_WORDS: list[tuple[str, tuple[str, ...]]] = [
+_ROOM_WORDS = [
     ("bedroom", ("bedroom", "bed room", "master", "bed", "br", "guest room", "kids")),
     ("bathroom", ("bathroom", "bath", "toilet", "wc", "washroom", "lavatory", "powder")),
     ("kitchen", ("kitchen", "kitchenette", "pantry")),
@@ -202,7 +202,8 @@ _ROOM_WORDS: list[tuple[str, tuple[str, ...]]] = [
     ("hallway", ("hall", "hallway", "corridor", "passage", "foyer", "entry", "lobby")),
     ("balcony", ("balcony", "terrace", "patio", "porch", "deck", "verandah")),
     ("utility", ("utility", "laundry", "wash")),
-    ("storage", ("store", "storage", "closet", "wardrobe", "garage")),
+    ("storage", ("store", "storage", "closet", "wardrobe", "garage"))]
+
 
 
 def classify_label(text: str) -> Optional[str]:

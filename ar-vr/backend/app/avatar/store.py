@@ -2,8 +2,11 @@
 
 Layout (all under ``config.AVATAR_ASSETS_DIR`` when using local backend;
 
-when using minio backend, assets are stored in the configured bucket with the
-same key structure).
+when using minio backend, assets use the same key structure:
+
+    avatars/public/<asset_id>.glb     render-only GLB, opaque id, safe for other players
+    avatars/private/<user_id>/raw.png only when the user explicitly opts in to keep the photo
+    avatars/private/<user_id>/atlas.png derived texture atlas (deleted with the avatar)
 
 The raw photograph is never written to disk by the default flow and is never
 placed in ``AvatarProfiles.full_body_image`` for reconstructed avatars.
@@ -14,33 +17,38 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .. import config, database
 from ..storage import (
-    ASSETS_DIR as STORAGE_ASSETS_DIR,
-    GARMENTS_DIR as STORAGE_GARMENTS_DIR,
-    AVATAR_ASSETS_DIR as STORAGE_AVATAR_ASSETS_DIR,
     write_bytes,
     read_bytes,
     delete_path,
     path_exists,
-    list_dir,
-    get_size,
+    ASSETS_DIR,
+    GARMENTS_DIR,
+    AVATAR_ASSETS_DIR,
+    STORAGE_BACKEND,
 )
 
 MAX_VERSIONS_KEPT = 5
-_ASSET_ID = re.compile(r"^[0-9a-f]{32}$")
+_ASSET_ID = __import__("re").compile(r"^[0-9a-f]{32}$")
+
+
+def _is_minio() -> bool:
+    return STORAGE_BACKEND == "minio"
+
+
+def _asset_key(public: bool, asset_id: str, suffix: str) -> str:
+    prefix = "avatars/public" if public else f"avatars/private"
+    return f"{prefix}/{asset_id}{suffix}"
 
 
 def assets_root() -> Path:
-    if os.getenv("STORAGE_BACKEND", "local").strip().lower() == "minio":
-        from ..storage import MINIO_BUCKET as _BUCKET  # type: ignore[attr-defined]
-        return STORAGE_AVATAR_ASSETS_DIR  # type: ignore[return-value]  # placeholder; minio uses keys not paths
-    root = Path(getattr(config, "AVATAR_ASSETS_DIR", os.path.join(config.ASSETS_DIR, "avatars")))
+    if _is_minio():
+        return Path("minio://avatars")
+    root = AVATAR_ASSETS_DIR
     (root / "public").mkdir(parents=True, exist_ok=True)
     return root
 
@@ -48,7 +56,8 @@ def assets_root() -> Path:
 def _private_dir(user_id: str) -> Path:
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", user_id)[:80]
     path = assets_root() / "private" / safe
-    path.mkdir(parents=True, exist_ok=True)
+    if not _is_minio():
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
@@ -59,13 +68,23 @@ def valid_asset_id(asset_id: Any) -> bool:
 def write_public_glb(asset_id: str, glb_bytes: bytes) -> str:
     if not valid_asset_id(asset_id):
         raise ValueError("invalid asset id")
+    if _is_minio():
+        key = _asset_key(True, asset_id, ".glb")
+        write_bytes(key, glb_bytes)
+        return key
     target = assets_root() / "public" / f"{asset_id}.glb"
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(glb_bytes)
     return str(target)
 
 
 def public_glb_path(asset_id: str) -> Optional[Path]:
     if not valid_asset_id(asset_id):
+        return None
+    if _is_minio():
+        key = _asset_key(True, asset_id, ".glb")
+        if path_exists(key):
+            return Path(f"minio://{key}")
         return None
     path = assets_root() / "public" / f"{asset_id}.glb"
     return path if path.is_file() else None
@@ -74,6 +93,10 @@ def public_glb_path(asset_id: str) -> Optional[Path]:
 def write_private_bytes(user_id: str, name: str, data: bytes) -> str:
     if name not in {"raw.png", "atlas.png"}:
         raise ValueError("unsupported private asset name")
+    if _is_minio():
+        key = _asset_key(False, user_id, f"/{name}")
+        write_bytes(key, data)
+        return key
     target = _private_dir(user_id) / name
     target.write_bytes(data)
     try:
@@ -84,11 +107,18 @@ def write_private_bytes(user_id: str, name: str, data: bytes) -> str:
 
 
 def read_raw_photo(user_id: str) -> Optional[bytes]:
+    if _is_minio():
+        key = _asset_key(False, user_id, "/raw.png")
+        return read_bytes(key) if path_exists(key) else None
     path = _private_dir(user_id) / "raw.png"
     return path.read_bytes() if path.is_file() else None
 
 
 def delete_raw_photo(user_id: str) -> bool:
+    if _is_minio():
+        key = _asset_key(False, user_id, "/raw.png")
+        delete_path(key)
+        return True
     path = _private_dir(user_id) / "raw.png"
     if path.is_file():
         path.unlink()
@@ -97,31 +127,56 @@ def delete_raw_photo(user_id: str) -> bool:
 
 
 def remove_asset(asset_id: str) -> None:
-    path = public_glb_path(asset_id)
-    if path is not None:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+    if _is_minio():
+        key = _asset_key(True, asset_id, ".glb")
+        delete_path(key)
+        return
+    path = assets_root() / "public" / f"{asset_id}.glb"
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def delete_all_for_user(db: Any, user_id: str, *, keep_profile: bool = False) -> Dict[str, Any]:
     """Hard delete the photo, derived textures, GLB assets, versions and consent."""
-    versions = db.query(database.AvatarVersions).filter_by(user_id=user_id).all()
+    from .. import database as db_module
+
+    versions = db.query(db_module.AvatarVersions).filter_by(user_id=user_id).all()
     removed_assets = 0
     for row in versions:
         if valid_asset_id(row.asset_id):
-            path = assets_root() / "public" / f"{row.asset_id}.glb"
-            if path.is_file():
-                try:
-                    path.unlink()
-                    removed_assets += 1
-                except OSError:
-                    pass
+            if _is_minio():
+                key = _asset_key(True, row.asset_id, ".glb")
+                if path_exists(key):
+                    delete_path(key)
+            else:
+                path = assets_root() / "public" / f"{row.asset_id}.glb"
+                if path.is_file():
+                    try:
+                        path.unlink()
+                        removed_assets += 1
+                    except OSError:
+                        pass
         db.delete(row)
-    private = assets_root() / "private" / re.sub(r"[^A-Za-z0-9_.-]", "_", user_id)[:80]
-    if private.is_dir():
-        shutil.rmtree(private, ignore_errors=True)
+
+    if _is_minio():
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", user_id)[:80]
+        prefix = f"avatars/private/{safe}/"
+        # List and delete all objects under the prefix
+        try:
+            from ..storage import list_dir as _list_dir
+            objects = _list_dir(prefix)
+            for obj_key in objects:
+                delete_path(f"{prefix}{obj_key}")
+        except Exception:
+            pass
+    else:
+        private = assets_root() / "private" / re.sub(r"[^A-Za-z0-9_.-]", "_", user_id)[:80]
+        if private.is_dir():
+            import shutil
+            shutil.rmtree(private, ignore_errors=True)
+
     consent = db.query(database.AvatarConsents).filter_by(user_id=user_id).first()
     if consent is not None:
         db.delete(consent)

@@ -221,12 +221,11 @@ def urls_to_url(base_url: str, path: str) -> str:
 
 
 def _mode_base(base_url: str, paths: List[str], headers: Dict[str, str],
-                timeout: float, requests: int, concurrency: int, rng) -> dict[str, Any]:
+                timeout: float, requests: int, concurrency: int, rng, **kwargs) -> dict[str, Any]:
     """Base mode handler — just hit the configured paths.
     
-    All other mode handlers should use this as their core pattern;
-    they receive the same 7 positional args plus any mode-specific
-    kwargs dict.
+    All other mode handlers receive the same 7 positional args plus
+    an optional kwargs dict for mode-specific parameters (e.g. npc_count, asset_count).
     """
     results = []
     paths_to_use = paths or ["/api/health"]
@@ -242,7 +241,7 @@ def _mode_base(base_url: str, paths: List[str], headers: Dict[str, str],
 
 
 def _mode_multiplayer(base_url: str, paths: List[str], headers: Dict[str, str],
-                       timeout: float, requests: int, concurrency: int, rng) -> dict[str, Any]:
+                       timeout: float, requests: int, concurrency: int, rng, **kwargs) -> dict[str, Any]:
     """Multiplayer concurrency: enter destinations, sync world state."""
     results = []
     paths_to_use = paths or ["/api/health", "/api/multiplayer/enter"]
@@ -268,8 +267,9 @@ def _mode_multiplayer(base_url: str, paths: List[str], headers: Dict[str, str],
 
 
 def _mode_npc_tick(base_url: str, paths: List[str], headers: Dict[str, str],
-                    timeout: float, requests: int, concurrency: int, rng) -> dict[str, Any]:
+                    timeout: float, requests: int, concurrency: int, rng, **kwargs) -> dict[str, Any]:
     """NPC tick rate benchmark: invoke NPC processing endpoints."""
+    npc_count = kwargs.get("npc_count", 10)
     results = []
     paths_to_use = paths or ["/api/npc/tick", "/api/world/state"]
     total = requests
@@ -286,7 +286,7 @@ def _mode_npc_tick(base_url: str, paths: List[str], headers: Dict[str, str],
 
 
 def _mode_ai_chat(base_url: str, paths: List[str], headers: Dict[str, str],
-                   timeout: float, requests: int, concurrency: int, rng) -> dict[str, Any]:
+                   timeout: float, requests: int, concurrency: int, rng, **kwargs) -> dict[str, Any]:
     """AI chat provider round-trip (if OpenRouter key is configured)."""
     results = []
     paths_to_use = paths or ["/api/luna/chat"]
@@ -305,7 +305,7 @@ def _mode_ai_chat(base_url: str, paths: List[str], headers: Dict[str, str],
 
 def _mode_asset_upload(base_url: str, paths: List[str], headers: Dict[str, str],
                         timeout: float, requests: int, concurrency: int,
-                        asset_count: int, rng) -> dict[str, Any]:
+                        asset_count: int, rng, **kwargs) -> dict[str, Any]:
     """Asset upload throughput test: avatar GLBs, garments, etc."""
     results = []
     paths_to_use = paths or ["/api/avatar/assets"]

@@ -797,6 +797,7 @@ class RedisPresenceStore(PresenceStore):
         return f"{self.SCOPE_PREFIX}{scope}"
 
     def upsert_session(self, *, user_id: str, scope: str, instance_id: str, display_name: str, state: Dict[str, Any]) -> Dict[str, Any]:
+        scope = _require_presence_scope(scope)
         client = self._require()
         now = time.time()
         key = self._session_key(user_id)
@@ -814,6 +815,8 @@ class RedisPresenceStore(PresenceStore):
         return {"session_id": session_id, "previous_instance": previous_instance}
 
     def update_session(self, *, user_id: str, instance_id: str, state: Dict[str, Any], scope: Optional[str] = None) -> bool:
+        if scope is not None:
+            scope = _require_presence_scope(scope)
         client = self._require()
         key = self._session_key(user_id)
         if client.hget(key, "instance_id") != instance_id or client.hget(key, "closed_epoch"):
@@ -835,6 +838,7 @@ class RedisPresenceStore(PresenceStore):
         return True
 
     def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        scope = _require_presence_scope(scope)
         client = self._require()
         cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
         rows: List[Dict[str, Any]] = []
@@ -908,6 +912,7 @@ class RedisPresenceStore(PresenceStore):
         return closed
 
     def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
+        scope = _require_presence_scope(scope)
         client = self._require()
         encoded = json.dumps({"scope": scope, "origin": origin, "kind": kind, "payload": payload, "created_epoch": time.time()})
         if len(encoded.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:

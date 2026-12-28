@@ -96,6 +96,15 @@ def plan_for_goal(goal: str) -> list[dict[str, Any]]:
     if any(k in text for k in ("memory", "remembered", "what do you remember")):
         query = text.replace("what do you remember about", "").replace("remember", "").strip() or "user preference"
         return [{"title": "Read relevant memories", "tool": "get_memory", "args": {"query": query, "limit": 6}}]
+    if any(k in text for k in ("buy", "purchase", "order")):
+        query = text.split(maxsplit=1)[1] if len(text.split()) > 1 else ""
+        return [{"title": "Read shop catalog for purchase", "tool": "get_shop", "args": {"query": query}}]
+    if any(k in text for k in ("wear", "dress", "outfit")):
+        query = text.split(maxsplit=1)[1] if len(text.split()) > 1 else ""
+        return [{"title": "Read wardrobe for wear", "tool": "get_wardrobe", "args": {"query": query}}]
+    if any(k in text for k in ("place", "furniture", "arrange")):
+        query = text.split(maxsplit=1)[1] if len(text.split()) > 1 else ""
+        return [{"title": "Read home state for placement", "tool": "get_home", "args": {"query": query}}]
     return []
 
 

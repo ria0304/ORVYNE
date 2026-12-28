@@ -28,6 +28,7 @@ from ..models.game import NpcFriendship, NpcStates
 from ..models.npc_life import NpcLifeState
 from ..presence import core as presence
 from ..services.batisse_service import get_batisse_service
+from ..services.batisse_ownership import resolve_project_id as _resolve_batisse_project_id
 from ..services.wya_service import get_wya_service
 from ..world import civilization as world_civilization
 from ..world import society_layer as world_society
@@ -801,12 +802,35 @@ class LunaContextEngine:
 
     async def _fetch_batisse(self) -> ContextSlice:
         try:
+            project_id = _resolve_batisse_project_id(self.db, self.user_id)
+            if project_id is None:
+                return _slice_unavailable("No linked BATISSE project", ContextSource.BATISSE)
             service = get_batisse_service()
-            geometry = await service.get_geometry(project_id=1)  # placeholder; real implementation would use user's project
+            raw = await service.get_geometry(project_id=project_id)
+            geometry = raw.get("geometry") if isinstance(raw, dict) and isinstance(raw.get("geometry"), dict) else raw
+            if not isinstance(geometry, dict):
+                return _slice_unavailable("BATISSE returned no geometry", ContextSource.BATISSE)
+            rooms = geometry.get("rooms")
+            if not isinstance(rooms, list):
+                rooms = [
+                    room
+                    for floor in geometry.get("floors", []) if isinstance(floor, dict)
+                    for room in floor.get("rooms", []) if isinstance(room, dict)
+                ]
+            current_room = None
+            player = self.db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
+            player_room = getattr(player, "current_room", None) if player is not None else None
+            if player_room:
+                matching = next((room for room in rooms if room.get("id") == player_room or room.get("name") == player_room), None)
+                current_room = (matching or {}).get("name") or player_room
+            if current_room is None and rooms:
+                current_room = rooms[0].get("name")
             return _slice_available({
-                "current_room": geometry.get("rooms", [{}])[0].get("name") if geometry.get("rooms") else None,
+                "project_id": project_id,
+                "current_room": current_room,
+                "rooms": rooms,
                 "room_functions": {},
-                "furniture": geometry.get("rooms", []),
+                "furniture": rooms,
             }, ContextSource.BATISSE)
         except Exception as exc:  # noqa: BLE001 - context fetch must not break chat
             logger.warning("BATISSE context fetch failed: %s", exc)

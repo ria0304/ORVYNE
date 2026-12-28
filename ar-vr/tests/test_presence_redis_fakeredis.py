@@ -99,6 +99,45 @@ def test_activities_round_trip_with_cas(redis_store):
     assert redis_store.list_activities("mall") == []
 
 
+def test_redis_scopes_isolate_homes_venues_and_studios(redis_store):
+    redis_store.upsert_session(
+        user_id="studio-owner", scope="studio:creation-1", instance_id="gw-a",
+        display_name="Studio", state={"user_id": "studio-owner"},
+    )
+    redis_store.upsert_session(
+        user_id="home-guest", scope="home:host-1", instance_id="gw-a",
+        display_name="Guest", state={"user_id": "home-guest"},
+    )
+    redis_store.upsert_session(
+        user_id="venue-visitor", scope="venue:museum", instance_id="gw-a",
+        display_name="Visitor", state={"user_id": "venue-visitor"},
+    )
+    redis_store.upsert_session(
+        user_id="mall-user", scope="mall", instance_id="gw-a",
+        display_name="Mall", state={"user_id": "mall-user"},
+    )
+    assert [row["user_id"] for row in redis_store.list_sessions("mall")] == ["mall-user"]
+    assert [row["user_id"] for row in redis_store.list_sessions("home:host-1")] == ["home-guest"]
+    assert [row["user_id"] for row in redis_store.list_sessions("venue:museum")] == ["venue-visitor"]
+    assert [row["user_id"] for row in redis_store.list_sessions("studio:creation-1")] == ["studio-owner"]
+    with pytest.raises(ValueError):
+        redis_store.list_sessions("home:../mall")
+    with pytest.raises(ValueError):
+        redis_store.publish("private", "gw-a", "chat", {"text": "no"})
+
+
+def test_redis_event_delivery_is_ordered_and_duplicates_are_stable(redis_store):
+    first = redis_store.publish("home:host-1", "gw-a", "update", {"n": 1})
+    second = redis_store.publish("home:host-1", "gw-b", "update", {"n": 2})
+    assert second > first
+    once = redis_store.read_events(after_id=0, limit=200)
+    twice = redis_store.read_events(after_id=0, limit=200)
+    assert [event["id"] for event in once] == sorted(event["id"] for event in once)
+    assert [event["payload"]["n"] for event in once] == [1, 2]
+    assert [event["id"] for event in twice] == [event["id"] for event in once]
+    assert redis_store.read_events(after_id=first) [0]["payload"]["n"] == 2
+
+
 def test_broker_outage_degrades_to_the_database_transport(redis_store, db_session, monkeypatch):
     import redis as redis_pkg
 

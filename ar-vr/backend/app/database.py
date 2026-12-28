@@ -447,19 +447,114 @@ def _check_data_integrity(inspector, target_version: str) -> list[str]:
     return issues
 
 
-def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[str, Any]]:
-    """Create a backup before schema-altering operations.
+def _cli_database_url() -> str:
+    """Database URL without a SQLAlchemy driver suffix and with password visible for tools."""
+    url = engine.url.render_as_string(hide_password=False)
+    for prefix in ("postgresql+psycopg2://", "postgresql+psycopg://", "postgresql+asyncpg://"):
+        if url.startswith(prefix):
+            return "postgresql://" + url[len(prefix):]
+    return url
 
-    SQLite: copies the DB file and also writes a compressed copy; verifies the
-    backup with an isolated integrity check before reporting success.
-    PostgreSQL: backup/restore is not fabricated — returns None and logs an
-    explicit operator action (pg_dump/pg_restore) so callers do not treat it as
-    a verified backup.
+
+def _safe_db_error(stderr: str) -> str:
+    """Strip credentials from a database CLI error before logging."""
+    text_value = (stderr or "").strip()[:400]
+    try:
+        password = engine.url.password
+    except Exception:
+        password = None
+    if password:
+        text_value = text_value.replace(str(password), "***")
+    return text_value
+
+
+def _backup_checksum(path: str) -> tuple[str, int]:
+    import hashlib
+
+    digest = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def restore_postgres_backup(backup_path: str) -> dict[str, Any]:
+    """Restore a verified custom-format PostgreSQL dump into the configured DB."""
+    import os
+    import shutil
+    import subprocess
+
+    if not backup_path or not os.path.exists(backup_path):
+        raise FileNotFoundError("PostgreSQL backup not found")
+    if not verify_backup(backup_path, set()):
+        raise RuntimeError("PostgreSQL backup verification failed")
+    pg_restore = shutil.which("pg_restore") or "pg_restore"
+    clean_url = _cli_database_url()
+    completed = subprocess.run(
+        [
+            pg_restore,
+            "--clean",
+            "--if-exists",
+            "--no-owner",
+            "--no-privileges",
+            f"--dbname={clean_url}",
+            str(backup_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(f"pg_restore failed: {_safe_db_error(completed.stderr or '')}")
+    return {"kind": "postgres", "restored": True, "from": str(backup_path)}
+
+
+def restore_backup(backup_path: str, *, target_path: str | None = None) -> dict[str, Any]:
+    """Restore a SQLite or PostgreSQL backup created by ``create_backup``.
+
+    PostgreSQL restores into the currently configured database. SQLite restores
+    to ``target_path`` (defaulting to the live SQLite file) after verifying.
+    """
+    import gzip
+    import os
+    import shutil
+
+    if not backup_path or not os.path.exists(backup_path):
+        raise FileNotFoundError("Backup not found")
+    if backup_path.endswith(".dump"):
+        return restore_postgres_backup(backup_path)
+    if not verify_backup(backup_path, set()):
+        raise RuntimeError("Backup verification failed")
+    destination = target_path or str(engine.url).replace("sqlite:///", "")
+    if not destination:
+        raise ValueError("No SQLite restore target configured")
+    os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
+    tmp = destination + ".restore.tmp"
+    if backup_path.endswith(".gz"):
+        with gzip.open(backup_path, "rb") as src, open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    else:
+        shutil.copy2(backup_path, tmp)
+    os.replace(tmp, destination)
+    return {"kind": "sqlite", "restored": True, "restored_to": destination, "from": str(backup_path)}
+
+
+def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[str, Any]]:
+    """Create a verified backup before schema-altering operations.
+
+    SQLite: uses the online backup API, writes a compressed copy and verifies
+    integrity in an isolated connection. PostgreSQL: runs ``pg_dump`` in custom
+    format, writes a checksum sidecar and verifies the archive with
+    ``pg_restore --list`` before reporting success. Returns None (never fakes
+    success) if the engine tool is unavailable or verification fails.
     """
     import hashlib
     import os
     import shutil
     import sqlite3
+    import subprocess
 
     try:
         if backup_dir is None:
@@ -516,9 +611,39 @@ def create_backup(db: Session, backup_dir: str | None = None) -> Optional[dict[s
                 "verified": True,
             }
 
-        # PostgreSQL / other: do not claim a backup exists.
+        if engine.dialect.name == "postgresql":
+            dump_path = os.path.join(backup_dir, "database.dump")
+            pg_dump = shutil.which("pg_dump") or "pg_dump"
+            clean_url = _cli_database_url()
+            completed = subprocess.run(
+                [pg_dump, "--format=custom", f"--file={dump_path}", clean_url],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=float(os.getenv("PG_BACKUP_TIMEOUT_SECONDS", "3600")),
+            )
+            if completed.returncode != 0:
+                raise RuntimeError(f"pg_dump failed: {_safe_db_error(completed.stderr or '')}")
+            if not os.path.exists(dump_path):
+                raise RuntimeError("pg_dump did not create a dump file")
+            digest, size = _backup_checksum(dump_path)
+            with open(dump_path + ".sha256", "w", encoding="utf-8") as sidecar:
+                sidecar.write(f"{digest}  {os.path.basename(dump_path)}\n")
+            verified = verify_backup(dump_path, set())
+            if not verified:
+                raise RuntimeError("PostgreSQL backup verification failed")
+            return {
+                "path": dump_path,
+                "raw_path": dump_path,
+                "kind": "postgres",
+                "sha256": digest,
+                "size": size,
+                "verified": True,
+            }
+
+        # Unknown engine: do not claim a backup exists.
         logger.warning(
-            "Automatic DB backup is not implemented for %s; use pg_dump before migrations",
+            "Automatic DB backup is not implemented for %s; configure an external backup",
             engine.dialect.name,
         )
         return None
@@ -571,6 +696,42 @@ def verify_backup(backup_path: str, required_tables: set[str] | None = None) -> 
                 data = f.read()
         if not data:
             return False
+
+        # PostgreSQL custom-format archive: verify checksum and read the TOC.
+        if data[:5] == b"PGDMP" or backup_path.endswith(".dump"):
+            sidecar_path = backup_path + ".sha256"
+            if os.path.exists(sidecar_path):
+                with open(sidecar_path, "r", encoding="utf-8") as handle:
+                    expected = (handle.read().split() or [""])[0]
+                if expected:
+                    import hashlib
+                    actual = hashlib.sha256(data).hexdigest()
+                    if actual != expected:
+                        return False
+            import shutil
+            import subprocess
+            pg_restore = shutil.which("pg_restore") or "pg_restore"
+            completed = subprocess.run(
+                [pg_restore, "--list", backup_path],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if completed.returncode != 0:
+                return False
+            entries = [
+                line for line in (completed.stdout or "").splitlines()
+                if line.strip() and not line.lstrip().startswith(";")
+            ]
+            if not entries:
+                return False
+            required = set() if required_tables is None else set(required_tables)
+            if required:
+                toc_text = "\n".join(entries)
+                for table in required:
+                    if f" {table} " not in toc_text and not toc_text.rstrip().endswith(f" {table}"):
+                        return False
+            return True
 
         # SQLite: integrity_check in an isolated temp file.
         if data[:16] == b"SQLite format 3\x00":
@@ -661,9 +822,10 @@ def recover_from_interrupted_migration(db: Session, backup: bool = True) -> dict
                                 f"Restored from backup for failed migration {failure.migration_name}"
                             )
                         else:
-                            # PostgreSQL: note that restoration requires pg_dump restore
+                            restore_report = restore_postgres_backup(failure.backup_path)
+                            result["restored_from_backup"] = bool(restore_report.get("restored"))
                             result["issues"].append(
-                                f"Backup verified but PostgreSQL restoration requires manual pg_restore for {failure.migration_name}"
+                                f"Restored PostgreSQL backup for failed migration {failure.migration_name}"
                             )
                     except Exception as restore_e:  # noqa: BLE001 - best-effort fallback must not abort the request
                         result["issues"].append(
@@ -831,6 +993,8 @@ _ADDITIVE_COLUMNS = {
     },
     "integration_metadata": {
         "material_overrides": "JSON",
+        "batisse_project_ids": "JSON DEFAULT '[]' NOT NULL",
+        "active_batisse_project_id": "INTEGER",
     },
     "luna_companions": {
         "share_in_presence": "BOOLEAN DEFAULT TRUE NOT NULL",
@@ -869,6 +1033,8 @@ def _column_definition(table: str, name: str, definition: str) -> str:
         return "JSON DEFAULT '{}'::json NOT NULL"
     if table == "story_progress" and name == "fate_chapters" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
+    if table == "integration_metadata" and name == "batisse_project_ids" and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '[]'::json NOT NULL"
     if table == "npc_friendships" and name == "memories" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"
     if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":

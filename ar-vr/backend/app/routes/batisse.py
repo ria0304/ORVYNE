@@ -18,6 +18,13 @@ from ..home import generation as home_generation
 from ..home import glb_export as home_glb_export
 from ..permissions import AuditEvent, log_audit_event
 from ..services.batisse_service import get_batisse_service
+from ..services.batisse_ownership import (
+    link_project as _ownership_link_project,
+    linked_project_ids as _ownership_linked_project_ids,
+    owns_project as _ownership_owns_project,
+    resolve_project_id as _ownership_resolve_project_id,
+    select_project as _ownership_select_project,
+)
 from ..upload_security import validate_upload_file
 from .navigation import _player_to_dict
 from .social import (
@@ -34,11 +41,26 @@ logger = logging.getLogger(__name__)
 
 # ── BATISSE — Floor plan to virtual home ──────────────────────────────────────
 
-def _linked_project_id(user_id: str) -> int | None:
+def _linked_project_id(user_id: str, project_id: int | None = None) -> int | None:
     db = database.get_db_session()
     try:
-        meta = db.query(database.IntegrationMetadata).filter_by(user_id=user_id).first()
-        return meta.batisse_project_id if meta else None
+        return _ownership_resolve_project_id(db, user_id, project_id)
+    finally:
+        db.close()
+
+
+def _linked_project_ids(user_id: str) -> list[int]:
+    db = database.get_db_session()
+    try:
+        return _ownership_linked_project_ids(db, user_id)
+    finally:
+        db.close()
+
+
+def _owns_project(user_id: str, project_id: int) -> bool:
+    db = database.get_db_session()
+    try:
+        return _ownership_owns_project(db, user_id, project_id)
     finally:
         db.close()
 
@@ -50,15 +72,10 @@ def _require_project(user_id: str) -> int:
     return pid
 
 
-def _link_project(user_id: str, project_id: int) -> None:
+def _link_project(user_id: str, project_id: int, *, activate: bool = True) -> None:
     db = database.get_db_session()
     try:
-        meta = db.query(database.IntegrationMetadata).filter_by(user_id=user_id).first()
-        if meta is None:
-            meta = database.IntegrationMetadata(user_id=user_id, room_assignments={})
-            db.add(meta)
-        meta.batisse_project_id = project_id
-        db.commit()
+        _ownership_link_project(db, user_id, project_id, activate=activate)
     finally:
         db.close()
 
@@ -206,12 +223,44 @@ async def home_batisse_geometry_for_host(request: Request, host_user_id: str, au
 @router.get("/api/batisse/projects/{project_id}/geometry", tags=["batisse"],
          summary="Geometry for a project (only the user's own)")
 async def batisse_get_geometry(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if project_id != _linked_project_id(auth_user_id):
+    if not _owns_project(auth_user_id, project_id):
         raise HTTPException(status_code=403, detail="That BATISSE project does not belong to you")
     try:
         return await get_batisse_service().get_geometry(project_id)
     except Exception as e:
         raise downstream_error("BATISSE", e) from e
+
+
+@router.get("/api/batisse/projects", tags=["batisse"], summary="List the signed-in user's linked BATISSE projects")
+async def batisse_list_projects(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    active = _linked_project_id(auth_user_id)
+    return {
+        "success": True,
+        "projects": _linked_project_ids(auth_user_id),
+        "active_project_id": active,
+    }
+
+
+@router.post("/api/batisse/projects/{project_id}/select", tags=["batisse"],
+             summary="Select an owned BATISSE project as the active home")
+async def batisse_select_project(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        selected = _ownership_select_project(db, auth_user_id, project_id)
+    finally:
+        db.close()
+    if not selected:
+        raise HTTPException(status_code=403, detail="That BATISSE project does not belong to you")
+    return {"success": True, "active_project_id": project_id}
+
+
+@router.post("/api/batisse/projects/{project_id}/link", tags=["batisse"],
+             summary="Link an existing BATISSE project to the signed-in user")
+async def batisse_link_project(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if project_id <= 0:
+        raise HTTPException(status_code=422, detail="project_id must be positive")
+    _link_project(auth_user_id, project_id)
+    return {"success": True, "projects": _linked_project_ids(auth_user_id), "active_project_id": project_id}
 
 
 class ScaleReferenceBody(BaseModel):
@@ -441,7 +490,7 @@ async def batisse_export_glb_default(request: Request, auth_user_id: str = Depen
 
 @router.post("/api/batisse/projects/{project_id}/geometry/export-glb", tags=["batisse"], summary="Export a project's geometry as GLB")
 async def batisse_export_glb(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Response:
-    if project_id != _linked_project_id(auth_user_id):
+    if not _owns_project(auth_user_id, project_id):
         raise HTTPException(status_code=403, detail="That BATISSE project does not belong to you")
     try:
         geometry = await get_batisse_service().get_geometry(project_id)

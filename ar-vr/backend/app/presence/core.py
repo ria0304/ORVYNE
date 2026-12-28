@@ -1135,8 +1135,8 @@ class PresenceBridge:
         # Determine event priority for adaptive retry logic
         event_type = str(event.get("type", "")).lower()
         priority = DELIVERY_PRIORITY.get(event_type, DELIVERY_PRIORITY["presence_update"])
-        max_attempts = self._max_delivery_attempts - priority  # higher priority = more attempts allowed
-        max_attempts = max(1, max_attempts)
+        # Priority affects backoff scheduling, never the configured attempt budget.
+        max_attempts = max(1, self._max_delivery_attempts)
 
         try:
             await self._hub.deliver_remote(event)
@@ -1159,13 +1159,10 @@ class PresenceBridge:
             # Exponential backoff: wait longer between retries for high-priority events
             backoff = min(2 ** (attempts + priority), 60)
             if attempts < max_attempts:
-                # Store backoff time for next retry cycle
-                self._pending_ack = event_id
                 return "retry"
             if fail is not None and recorded < max_attempts:
                 # Without a durable dead letter the cursor would advance past an
                 # event that was never delivered and never recorded: keep retrying.
-                self._pending_ack = event_id
                 return "retry"
             # Poison event: dead-letter it so the queue can make progress.
             self._attempts.pop(event_id, None)

@@ -174,7 +174,7 @@ async def health_contracts() -> Dict[str, Any]:
             response = await svc.client.get(url)
             try:
                 body = response.json()
-            except Exception:
+            except Exception:  # noqa: BLE001 - health contract probe is best-effort
                 body = None
             actual = parse_service_contract(body)
             issues = compatibility_issues(expected, actual)
@@ -187,7 +187,7 @@ async def health_contracts() -> Dict[str, Any]:
                 "issues": issues,
                 "compatible": response.status_code < 300 and not hard,
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - contract probe must report any downstream failure
             report[name] = {
                 "reachable": False,
                 "http_status": None,

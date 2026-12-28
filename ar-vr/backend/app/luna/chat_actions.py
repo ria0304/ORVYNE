@@ -290,7 +290,12 @@ def detect_chat_tool(message: str, context: dict[str, Any] | None = None) -> dic
     if re.search(r"\b(where am i|my location|what zone|weather|time of day)\b", text):
         return {"tool": "get_world"}
     if re.search(r"\b(what do you remember|memories|memory)\b", text):
-        return {"tool": "get_memory"}
+        q = re.sub(r"\b(what do you remember|do you remember|remember|memories|memory|about|my|me)\b", " ", text)
+        q = re.sub(r"\s+", " ", q).strip(" ?!.")[:120]
+        return {"tool": "get_memory", "args": {"query": q} if q else {}}
+
+    if re.search(r"\b(sync|reconcile)\b.*\b(wardrobe|inventory|ownership|purchases?)\b|\b(reconcile|sync)\b", text):
+        return {"tool": "reconcile_state"}
     if re.search(r"\b(inventory|bag|items i own)\b", text):
         return {"tool": "get_inventory"}
     if re.search(r"\b(pets?|companions?)\b", text):

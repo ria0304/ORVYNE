@@ -1274,10 +1274,10 @@ def db_exists_product(product_id: str) -> bool:
         ).first() is not None
         return exists
     finally:
-        close_db_session()
+        db.close()
 
 
-def db_add_product(product: database.FashionProduct) -> None:
+def db_add_product(product: FashionProduct) -> None:
     """Add a new fashion product to the coordination database."""
     db = get_db_session()
     try:
@@ -1287,10 +1287,10 @@ def db_add_product(product: database.FashionProduct) -> None:
         db.rollback()
         raise
     finally:
-        close_db_session()
+        db.close()
 
 
-def db_get_product(product_id: str) -> Optional[database.FashionProduct]:
+def db_get_product(product_id: str) -> Optional[FashionProduct]:
     """Get a fashion product by product_id, or None if not found."""
     db = get_db_session()
     try:
@@ -1298,7 +1298,7 @@ def db_get_product(product_id: str) -> Optional[database.FashionProduct]:
             FashionProduct.product_id == product_id
         ).first()
     finally:
-        close_db_session()
+        db.close()
 
 
 def db_session() -> Any:

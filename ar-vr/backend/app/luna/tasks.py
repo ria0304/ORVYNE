@@ -91,6 +91,19 @@ def get_task(db: Session, user_id: str, task_id: str) -> Optional[dict[str, Any]
     return _task_payload(row) if row else None
 
 
+def cancel_task(db: Session, user_id: str, task_id: str) -> Optional[dict[str, Any]]:
+    row = db.query(LunaTask).filter_by(user_id=user_id, task_id=task_id).first()
+    if row is None:
+        return None
+    if row.status not in {"completed", "cancelled"}:
+        row.status = "cancelled"
+        row.error = row.error or "cancelled by user"
+        row.updated_at = _now()
+        db.commit()
+        db.refresh(row)
+    return _task_payload(row)
+
+
 def list_tasks(db: Session, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
     rows = (
         db.query(LunaTask)
@@ -117,65 +130,93 @@ async def execute_task(
     steps = row.steps if isinstance(row.steps, list) else []
     if row.status in {"completed", "cancelled"}:
         return _task_payload(row)
+    # Resume: a failed step is retried from the same position.
+    if row.status == "failed":
+        row.status = "pending"
+        row.error = None
     row.status = "running"
     row.error = None
     executed = 0
     i = max(0, int(row.current_step or 0))
-    # If resuming a confirmation step, provide confirm_token only to that step.
     pending_confirm_used = False
     while i < len(steps) and executed < max(1, min(max_steps, 20)):
         step = steps[i] if isinstance(steps[i], dict) else {"tool": "", "args": {}}
         tool = str(step.get("tool") or "")
         args = step.get("args") if isinstance(step.get("args"), dict) else {}
+        max_attempts = max(1, min(int(step.get("max_attempts") or 1), 3))
         step_token = None
         if confirm_token and step.get("status") == "awaiting_confirmation" and not pending_confirm_used:
             step_token = confirm_token
             pending_confirm_used = True
-        step["status"] = "running"
-        step["attempts"] = int(step.get("attempts") or 0) + 1
-        row.steps = list(steps)
-        row.current_step = i
-        db.commit()
-        result = await luna_tools.execute_tool(tool, user_id, db, args, wya_token=wya_token, confirm_token=step_token)
-        payload = result.model_dump()
-        step["result"] = {
-            "ok": payload.get("ok"),
-            "tool": payload.get("tool"),
-            "data": payload.get("data"),
-            "error": payload.get("error"),
-            "confirmation_required": payload.get("confirmation_required"),
-            "confirmation_prompt": payload.get("confirmation_prompt"),
-            "confirmation_token": payload.get("confirmation_token"),
-        }
-        if payload.get("confirmation_required"):
-            step["status"] = "awaiting_confirmation"
-            row.status = "awaiting_confirmation"
+        while True:
+            step["status"] = "running"
+            step["attempts"] = int(step.get("attempts") or 0) + 1
             row.steps = list(steps)
             row.current_step = i
-            row.updated_at = _now()
             db.commit()
-            db.refresh(row)
-            return _task_payload(row)
-        if not payload.get("ok"):
+            result = await luna_tools.execute_tool(tool, user_id, db, args, wya_token=wya_token, confirm_token=step_token)
+            payload = result.model_dump()
+            step["result"] = {
+                "ok": payload.get("ok"),
+                "tool": payload.get("tool"),
+                "data": payload.get("data"),
+                "error": payload.get("error"),
+                "confirmation_required": payload.get("confirmation_required"),
+                "confirmation_prompt": payload.get("confirmation_prompt"),
+                "confirmation_token": payload.get("confirmation_token"),
+            }
+            if payload.get("confirmation_required"):
+                step["status"] = "awaiting_confirmation"
+                row.status = "awaiting_confirmation"
+                row.steps = list(steps)
+                row.current_step = i
+                row.updated_at = _now()
+                db.commit()
+                db.refresh(row)
+                return _task_payload(row)
+            if payload.get("ok"):
+                step["status"] = "completed"
+                step["error"] = None
+                i += 1
+                executed += 1
+                row.current_step = i
+                row.steps = list(steps)
+                row.updated_at = _now()
+                db.commit()
+                break
+            err = str(payload.get("error") or "tool failed")[:300]
+            step["error"] = err
+            # Bad/expired confirmation: keep awaiting so user can retry confirmation.
+            if step_token and "confirmation" in err.lower():
+                step["status"] = "awaiting_confirmation"
+                row.status = "awaiting_confirmation"
+                row.steps = list(steps)
+                row.current_step = i
+                row.updated_at = _now()
+                db.commit()
+                db.refresh(row)
+                return _task_payload(row)
+            retryable = not step_token and int(step.get("attempts") or 0) < max_attempts
+            if retryable:
+                step["status"] = "pending_retry"
+                row.steps = list(steps)
+                row.current_step = i
+                row.updated_at = _now()
+                db.commit()
+                continue
             step["status"] = "failed"
-            step["error"] = str(payload.get("error") or "tool failed")[:300]
             row.status = "failed"
-            row.error = step["error"]
+            row.error = err
             row.steps = list(steps)
             row.current_step = i
             row.updated_at = _now()
             db.commit()
             db.refresh(row)
             return _task_payload(row)
-        step["status"] = "completed"
-        step["error"] = None
-        i += 1
-        executed += 1
-        row.current_step = i
-        row.steps = list(steps)
-        row.updated_at = _now()
-        db.commit()
 
+    row = db.query(LunaTask).filter_by(user_id=user_id, task_id=task_id).first()
+    if row is None:
+        raise KeyError("task not found")
     if i >= len(steps):
         row.status = "completed"
         row.error = None

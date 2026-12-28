@@ -105,14 +105,25 @@ def get_pending_sync_jobs(
     db: Any,
     user_id: str,
     service: str | None = None,
+    job_type: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return pending (unreconciled) sync jobs for a user, optionally filtered by service."""
     stmt = select(SYNC_JOBS).filter_by(user_id=user_id, status="failed")
     if service is not None:
         stmt = stmt.filter_by(service=service)
+    if job_type is not None:
+        stmt = stmt.filter_by(job_type=job_type)
     stmt = stmt.order_by(SYNC_JOBS.c.created_at.asc())
     rows = db.execute(stmt).mappings().all()
     return [dict(row) for row in rows]
+
+
+def _clear_sync_job(db: Any, job_id: Any, *, status: str) -> None:
+    db.execute(
+        update(SYNC_JOBS)
+        .where(SYNC_JOBS.c.id == job_id)
+        .values(status=status, completed_at=datetime.now(timezone.utc))
+    )
 
 
 def reconcile_sync_jobs(
@@ -131,7 +142,6 @@ def reconcile_sync_jobs(
     jobs = get_pending_sync_jobs(db, user_id)
     succeeded = 0
     still_failed = 0
-    now = datetime.now(timezone.utc)
 
     for job in jobs:
         try:
@@ -149,13 +159,28 @@ def reconcile_sync_jobs(
                     metrics.record_sync_reconciliation(service, job_type, "still_failed")
                     continue
                 sync_wya_wardrobe(db, user_id, wya_wardrobe)
-                db.execute(
-                    update(SYNC_JOBS)
-                    .where(SYNC_JOBS.c.id == job["id"])
-                    .values(status="succeeded", completed_at=now)
-                )
+                _clear_sync_job(db, job["id"], status="succeeded")
                 succeeded += 1
                 metrics.record_sync_reconciliation(service, job_type, "succeeded")
+            elif job_type == "fashion_purchase_sync":
+                details = job.get("details") if isinstance(job.get("details"), dict) else {}
+                product_id = str(details.get("product_id") or "")
+                resolved = False
+                if product_id:
+                    row = db.query(database.FashionProduct).filter_by(product_id=product_id).first()
+                    if row is not None:
+                        ownership = row.cross_app_ownership if isinstance(row.cross_app_ownership, dict) else {}
+                        svc_state = ownership.get(service.upper()) if isinstance(ownership, dict) else None
+                        if isinstance(svc_state, dict) and svc_state.get("status") not in {"error", "pending"}:
+                            resolved = True
+                if resolved:
+                    _clear_sync_job(db, job["id"], status="succeeded")
+                    succeeded += 1
+                    metrics.record_sync_reconciliation(service, job_type, "succeeded")
+                else:
+                    # Downstream still unavailable/unknown; keep job for a later retry.
+                    still_failed += 1
+                    metrics.record_sync_reconciliation(service, job_type, "still_failed")
             else:
                 # Unknown job type; mark as still failed
                 still_failed += 1

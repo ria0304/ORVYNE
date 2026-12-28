@@ -331,12 +331,24 @@ class LunaContextEngine:
             }
             for p in products
         ]
+        body_profile = self.db.query(database.FashionBodyProfile).filter_by(user_id=self.user_id).first()
+        style_profile = self.db.query(database.StyleProfiles).filter_by(user_id=self.user_id).first()
         value = {
             "avatar": avatar_value or {},
             "equipped": equipped_value,
             "owned_products": owned_products,
+            "body_measurements": {
+                "shape": getattr(body_profile, "shape", None),
+                "preset": getattr(body_profile, "preset", None),
+                "measurements_cm": getattr(body_profile, "measurements_cm", None) or {},
+            } if body_profile is not None else None,
+            "aesthetic_preferences": {
+                "colour_season": getattr(style_profile, "colour_season", None),
+                "style_dna": getattr(style_profile, "style_dna", None) or {},
+                "green_score": int(getattr(style_profile, "green_score", 0) or 0),
+            } if style_profile is not None else None,
         }
-        status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value or owned_products else RetrievalStatus.EMPTY
+        status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value or owned_products or body_profile or style_profile else RetrievalStatus.EMPTY
         return ContextSlice(value, status, ContextSource.GATEWAY_DB)
 
     async def _fetch_world(self) -> ContextSlice:

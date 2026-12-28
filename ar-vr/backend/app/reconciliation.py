@@ -472,9 +472,7 @@ def reconcile_purchase_completeness(db: Session, user_id: str) -> ReconcileResul
     # 2. Check sync jobs that failed but may have succeeded
     pending_jobs = get_pending_sync_jobs(db, user_id)
     for job in pending_jobs:
-        if job["job_type"] in ("purchase_mirror", "equip_state"):
-            # These jobs mirror purchases from downstream services
-            # If they're still failed, attempt re-reconciliation
+        if job["job_type"] in ("purchase_mirror", "equip_state", "fashion_purchase_sync"):
             records.append({
                 "type": "incomplete_purchase",
                 "job_id": job["id"],
@@ -482,6 +480,7 @@ def reconcile_purchase_completeness(db: Session, user_id: str) -> ReconcileResul
                 "job_type": job["job_type"],
                 "action": "pending_reconciliation",
             })
+            result.incomplete_purchases += 1
 
     result.records = records
     return result

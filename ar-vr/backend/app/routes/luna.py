@@ -602,6 +602,21 @@ async def luna_execute_task(
     finally:
         db.close()
 
+
+@router.post("/api/luna/tasks/{task_id}/cancel", tags=["luna"], summary="Cancel a Luna task plan")
+async def luna_cancel_task(
+    task_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        task = luna_tasks.cancel_task(db, auth_user_id, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
+    finally:
+        db.close()
+
 @router.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
 async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Return a Luna turn from the configured provider with an explicit source label.

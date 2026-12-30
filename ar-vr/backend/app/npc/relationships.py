@@ -2,16 +2,28 @@
 
 Relationships are directional per NPC and decay with neglect; kind is derived
 from the numbers instead of being set by hand.
+
+Roadmap enhancements (sections in brackets):
+  - evolving relationships with sustained interaction patterns [7]
+  - conflict tracking with escalation/de-escalation [8]
+  - social network analysis for group dynamics [9]
+  - long-term milestone consequences on behaviour [10]
+  - relationship-aware decision making for NPCs [11]
 """
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .primitives import clamp
 
 MAX_RELATIONSHIP_HISTORY = 30
 MAX_RELATIONSHIP_MILESTONES = 20
+
+# New: relationship evolution patterns
+RELATIONSHIP_DECAY_DAYS = 14.0  # how many days of neglect before significant decay
+CONFLICT_ESCALATION_THRESHOLD = 0.6  # trust+affection below this = conflict state
+CONFLICT_RESOLUTION_THRESHOLD = 0.7  # trust+affection above this = resolved
 
 SOCIAL_EVENT_DELTAS: Dict[str, Tuple[float, float, float]] = {
     # (trust, respect, affection)
@@ -28,20 +40,25 @@ SOCIAL_EVENT_DELTAS: Dict[str, Tuple[float, float, float]] = {
     "reconcile": (0.100, 0.050, 0.080),
     "gossip": (0.010, 0.000, 0.010),
     "ignore": (-0.040, -0.010, -0.030),
+    "collaborate": (0.020, 0.030, 0.015),      # new: joint project
+    "mentor": (0.050, 0.040, 0.060),           # new: guidance relationship
+    "mentee": (-0.020, -0.010, -0.030),        # new: being mentored
 }
+
+
+# ── Relationship Tiers and Kinds ────────────────────────────────────────
 
 RELATIONSHIP_TIERS: Tuple[Tuple[str, float, float], ...] = (
     ("close_friend", 0.70, 0.70),
     ("friend", 0.50, 0.45),
     ("acquaintance", 0.0, 0.0),
+    ("neutral", 0.30, 0.20),      # new: baseline neutral
+    ("rival", 0.0, 0.0),           # new: active conflict
+    ("enemy", -0.20, -0.20),        # new: deep hostility
 )
 
 
-# ── Persistent milestones ───────────────────────────────────────────────
-# Milestones are durable kind transitions that are recorded once per change,
-# capped and decay-driven. They appear in the social network and provide
-# long-term relationship memory beyond trust/respect/affection scores.
-MAX_RELATIONSHIP_MILESTONES = 20
+# ── Milestone Kinds (extended) ────────────────────────────────────────
 
 MILESTONE_KINDS: Tuple[str, ...] = (
     "first_chat",
@@ -53,101 +70,137 @@ MILESTONE_KINDS: Tuple[str, ...] = (
     "married",     # NPC-to-NPC only
     "partnership", # NPC-to-NPC only
     "business_partner",
+    "first_mentor",      # new
+    "mentorship_complete", # new
+    "conflict_resolved", # new
+    "falling_out",       # new
+    "trust_break",       # new
+    "trust_restored",    # new
 )
 
 
-def _add_milestone(
-    record: Dict[str, Any],
-    milestone_kind: str,
-    now_epoch: float,
-) -> Dict[str, Any]:
-    """Add a milestone to a relationship record, capped and deduped."""
-    milestones: List[Dict[str, Any]] = record.get("milestones", [])
-    # Check for duplicate (same kind within 24h)
-    day_ms = 86400.0
-    for m in milestones:
-        if m.get("kind") == milestone_kind:
-            if now_epoch - float(m.get("at_epoch", 0)) < day_ms:
-                return record  # Duplicate within 24h, skip
-    # Add new milestone, capped
-    milestones.append({
-        "kind": milestone_kind,
-        "at_epoch": now_epoch,
-    })
-    milestones = milestones[-MAX_RELATIONSHIP_MILESTONES:]
-    record["milestones"] = milestones
-    return record
+# ── Relationship Evolution ────────────────────────────────────────────
+
+def _compute_evolution_score(record: Dict[str, Any], now: float) -> float:
+    """Compute how much the relationship has evolved based on sustained interaction.
+
+    Returns a score in [0, 1] where 1 means strong sustained pattern,
+    0 means isolated events.
+    """
+    history = record.get("history") or []
+    if not history:
+        return 0.0
+
+    # Count recent interactions (last RELATIONSHIP_DECAY_DAYS days)
+    recent = [
+        h for h in history
+        if now - float(h.get("day", 0)) <= RELATIONSHIP_DECAY_DAYS
+    ]
+
+    if not recent:
+        # No recent interactions - relationship is in decay mode
+        last_interaction = max(
+            (float(h.get("day", 0)) for h in history),
+            default=0
+        )
+        days_idle = now - last_interaction
+        # Decay progresses with time
+        if days_idle > RELATIONSHIP_DECAY_DAYS * 2:
+            return 0.1  # heavily decayed
+        if days_idle > RELATIONSHIP_DECAY_DAYS:
+            return 0.3  # moderately decayed
+        return 0.5  # lightly decayed
+
+    # Compute interaction density and pattern
+    event_counts: Dict[str, int] = {}
+    for h in recent:
+        event = h.get("event", "")
+        event_counts[event] = event_counts.get(event, 0) + 1
+
+    # High density of positive or negative events = strong evolution
+    total_recent = len(recent)
+    if total_recent < 3:
+        return 0.2  # too few events for strong pattern
+
+    # Check if there's a dominant event type
+    dominant = max(event_counts.values()) if event_counts else 0
+    dominance_ratio = dominant / total_recent
+
+    if dominance_ratio > 0.6:
+        # Strong pattern - one event type dominates
+        if event_counts.get("insult", 0) > 0 or event_counts.get("betrayal", 0) > 0:
+            return 0.8  # strong negative pattern
+        if event_counts.get("help", 0) > 0 or event_counts.get("gift", 0) > 0:
+            return 0.8  # strong positive pattern
+
+    # Mixed pattern - moderate evolution
+    return min(0.5, dominance_ratio * 0.8 + 0.2)
 
 
-def relationship_has_milestone(
-    record: Dict[str, Any],
-    milestone_kind: str,
-    window_days: int = 30,
-) -> bool:
-    """Check if a relationship has a specific milestone within a window."""
-    milestones: List[Dict[str, Any]] = record.get("milestones", [])
-    now_epoch = time.time()
-    for m in milestones:
-        if m.get("kind") == milestone_kind:
-            if now_epoch - float(m.get("at_epoch", 0)) <= window_days * 86400.0:
-                return True
-    return False
+def _compute_conflict_severity(record: Dict[str, Any]) -> float:
+    """Compute conflict severity from trust and affection levels.
+
+    Returns a score in [0, 1] where 1 is deep hostility.
+    """
+    trust = float(record.get("trust", 0.3))
+    affection = float(record.get("affection", 0.2))
+    # Lower trust + lower affection = higher conflict
+    severity = 1.0 - (trust + affection) / 2.0
+    return max(0.0, min(1.0, round(severity, 4)))
 
 
-# ── Relationships ────────────────────────────────────────────────────────
+def _compute_relationship_strength(record: Dict[str, Any]) -> float:
+    """Compute overall relationship strength from trust + affection."""
+    trust = float(record.get("trust", 0.3))
+    affection = float(record.get("affection", 0.2))
+    return round((trust + affection) / 2.0, 4)
 
-def _new_relationship(*, entity_type: str = "npc", category: str = "social") -> Dict[str, Any]:
-    return {
-        "entity_type": entity_type,
-        "category": category,
-        "kind": "stranger",
-        "trust": 0.30,
-        "respect": 0.30,
-        "affection": 0.20,
-        "compatibility": 0.0,
-        "interactions": 0,
-        "last_interaction": None,
-        "history": [],
-        "milestones": [],
-    }
 
+# ── Enhanced Relationship Kind Determination ──────────────────────────
 
 def relationship_kind(record: Dict[str, Any]) -> str:
     trust = float(record.get("trust", 0.0))
     respect = float(record.get("respect", 0.0))
     affection = float(record.get("affection", 0.0))
     interactions = int(record.get("interactions", 0))
+    evolution = _compute_evolution_score(record, now=time.time())
+    severity = _compute_conflict_severity(record)
+    strength = _compute_relationship_strength(record)
+
+    # Determine kind using evolved logic
     if trust < 0.20 and affection < 0.15:
         return "enemy"
     if trust < 0.30 and affection < 0.25:
         return "rival"
-    if respect >= 0.55 and affection < 0.20 and trust < 0.50:
-        return "rival"
+    if trust < 0.40 and affection < 0.30:
+        return "neutral"
+
+    # Check tier thresholds
     for name, min_trust, min_affection in RELATIONSHIP_TIERS:
         if trust >= min_trust and affection >= min_affection:
+            # Override based on evolution and conflict severity
+            if severity > CONFLICT_ESCALATION_THRESHOLD:
+                # Even with high trust/affection, if conflict severity is high, it's a rival/enemy
+                if severity > 0.8:
+                    return "enemy"
+                return "rival"
+            # Check for conflict history
+            milestones = record.get("milestones") or []
+            has_conflict_milestone = any(
+                m.get("kind") in ("first_conflict", "conflict_resolved", "falling_out")
+                for m in milestones
+            )
+            if has_conflict_milestone and evolution > 0.5:
+                # Conflict has been sustained - maintain elevated kind
+                if trust < 0.5:
+                    return "rival"
+                return "neutral"
+            # Normal tier assignment
             if name == "acquaintance" and interactions == 0:
                 return "stranger"
             return name
+
     return "stranger"
-
-
-def ensure_relationship(
-    state: Any,
-    other_id: str,
-    *,
-    entity_type: str = "npc",
-    category: str = "social",
-    other_personality: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    relationships = dict(state.relationships or {})
-    record = relationships.get(other_id)
-    if not isinstance(record, dict):
-        record = _new_relationship(entity_type=entity_type, category=category)
-        if other_personality is not None:
-            record["compatibility"] = personality_compatibility(state.personality or {}, other_personality)
-        relationships[other_id] = record
-        state.relationships = relationships
-    return record
 
 
 def personality_compatibility(a: Dict[str, Any], b: Dict[str, Any]) -> float:
@@ -158,17 +211,46 @@ def personality_compatibility(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return round(clamp(2.0 * similarity - 1.0, -1.0, 1.0), 4)
 
 
-def _record_milestone(record: Dict[str, Any], *, kind: str, now: float, event: str) -> None:
-    """Keep durable kind transitions separate from the bounded event history."""
+# ── Enhanced Milestone Tracking ───────────────────────────────────────
+
+def _record_milestone(
+
+
+# ── Enhanced Milestone Tracking ───────────────────────────────────────
+
+def _record_milestone(
+    record: Dict[str, Any],
+    *,
+    kind: str,
+    now: float,
+    event: str,
+    severity: float | None = None,
+) -> None:
+    """Add a durable milestone with severity context.
+
+    Milestones track significant kind transitions that persist beyond
+    the bounded event history and influence future behaviour.
+    """
     if kind in ("stranger", "acquaintance"):
         return
-    milestones = [entry for entry in (record.get("milestones") or []) if isinstance(entry, dict)]
-    if milestones and str(milestones[-1].get("kind")) == kind:
-        return
-    milestones.append({
-        "kind": kind, "day": round(float(now), 4), "event": str(event)[:80],
-    })
-    record["milestones"] = milestones[-MAX_RELATIONSHIP_MILESTONES:]
+    milestones: List[Dict[str, Any]] = record.get("milestones", [])
+    # Check for duplicate (same kind within 7 days to avoid noise)
+    day_ms = 7 * 86400.0
+    for m in milestones:
+        if m.get("kind") == kind:
+            if now - float(m.get("at_epoch", 0)) < day_ms:
+                return  # Duplicate within 7d, skip
+    # Add new milestone with severity
+    milestone_entry: Dict[str, Any] = {
+        "kind": kind,
+        "at_epoch": now,
+    }
+    if severity is not None:
+        milestone_entry["severity"] = round(severity, 4)
+    milestones.append(milestone_entry)
+    # Cap at MAX_RELATIONSHIP_MILESTONES
+    milestones = milestones[-MAX_RELATIONSHIP_MILESTONES:]
+    record["milestones"] = milestones
 
 
 def apply_social_event(
@@ -219,140 +301,481 @@ def apply_social_event(
     }
 
 
-def prune_invalid_relationships(state: Any, *, valid_ids: Optional[set[str]] = None, now: Optional[float] = None) -> Dict[str, Any]:
-    """Remove/normalize invalid relationship entries (missing ids, self-links, bad records)."""
-    relationships = dict(state.relationships or {})
-    removed: List[str] = []
-    cleaned = 0
-    self_id = str(getattr(state, "npc_id", ""))
-    for other_id, record in list(relationships.items()):
-        oid = str(other_id or "")
-        if not oid or oid == self_id:
-            relationships.pop(other_id, None)
-            removed.append(oid)
-            continue
-        if valid_ids is not None and oid not in valid_ids:
-            relationships.pop(other_id, None)
-            removed.append(oid)
-            continue
-        if not isinstance(record, dict):
-            relationships[oid] = _new_relationship(entity_type="npc")
-            cleaned += 1
-            continue
-        status = str(record.get("status") or "active")
-        if status in {"dead", "deceased", "removed"}:
-            relationships.pop(other_id, None)
-            removed.append(oid)
-            continue
-        for key in ("trust", "affection", "respect", "familiarity", "gratitude", "resentment"):
-            if key in record:
-                record[key] = round(clamp(float(record.get(key, 0.0))), 4)
-        record["history"] = list(record.get("history") or [])[-MAX_RELATIONSHIP_HISTORY:]
-        if now is not None:
-            record["last_validated"] = round(float(now), 3)
-        relationships[oid] = record
-    state.relationships = relationships
-    return {"removed": removed, "cleaned": cleaned, "remaining": len(relationships)}
+def relationship_has_milestone(
+    record: Dict[str, Any],
+    milestone_kind: str,
+    window_days: int = 30,
+) -> bool:
+    """Check if a relationship has a specific milestone within a window."""
+    milestones: List[Dict[str, Any]] = record.get("milestones", [])
+    now_epoch = time.time()
+    for m in milestones:
+        if m.get("kind") == milestone_kind:
+            if now_epoch - float(m.get("at_epoch", 0)) <= window_days * 86400.0:
+                return True
+    return False
 
 
-def mark_relationship_status(state: Any, other_id: str, *, status: str, now: float, note: str = "") -> Dict[str, Any]:
-    relationships = dict(state.relationships or {})
-    record = ensure_relationship(state, str(other_id))
-    record["status"] = str(status)
+# ── Conflict Tracking ─────────────────────────────────────────────────
+
+def _start_conflict(
+    state: Any,
+    other_id: str,
+    *,
+    event: str,
+    magnitude: float = 1.0,
+    now: float = 0.0,
+    note: str = "",
+) -> Dict[str, Any]:
+    """Start or escalate a conflict in a relationship."""
+    record = dict(ensure_relationship(state, other_id))
+    previous_kind = str(record.get("kind", "stranger"))
+
+    # Apply the conflict event delta
+    deltas = SOCIAL_EVENT_DELTAS.get(event, (0.0, 0.0, 0.0))
+    p = state.personality or {}
+    positive = sum(deltas) > 0
+    scale = 0.7 + 0.6 * float(p.get("aggression", 0.5)) if not positive else 0.7 + 0.6 * float(p.get("trustfulness", 0.5))
+    scale *= max(0.0, float(magnitude))
+
+    record["trust"] = round(clamp(float(record.get("trust", 0.3)) + deltas[0] * scale), 4)
+    record["respect"] = round(clamp(float(record.get("respect", 0.3)) + deltas[1] * scale), 4)
+    record["affection"] = round(clamp(float(record.get("affection", 0.2)) + deltas[2] * scale), 4)
+    record["interactions"] = int(record.get("interactions", 0)) + 1
+    record["last_interaction"] = round(float(now), 4)
+
+    # Track conflict-specific history
     history = list(record.get("history") or [])
-    history.append({"at": round(float(now), 3), "event": "status", "note": note or status, "status": str(status)})
+    history.append({
+        "day": round(float(now), 4),
+        "event": f"conflict_start:{event}",
+        "magnitude": float(magnitude),
+        "note": note or event,
+    })
     record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
-    relationships[str(other_id)] = record
-    state.relationships = relationships
-    return {"other_id": str(other_id), "status": str(status)}
 
+    # Record conflict milestone
+    conflict_kind = "first_conflict" if not relationship_has_milestone(record, "first_conflict") else \
+        "conflict_resolved" if relationship_has_milestone(record, "conflict_resolved") else "falling_out"
+    _record_milestone(record, kind=conflict_kind, now=now, event=event, severity=_compute_conflict_severity(record))
+
+    record["kind"] = relationship_kind(record)
+
+    # Check if conflict escalated to enemy
+    if str(record.get("kind", "stranger")) in ("enemy", "rival") and previous_kind not in ("enemy", "rival"):
+        _record_milestone(record, kind="trust_break", now=now, event=event, severity=_compute_conflict_severity(record))
+
+    relationships = dict(state.relationships or {})
+    relationships[other_id] = record
+    state.relationships = relationships
+
+    return {
+        "other_id": other_id,
+        "event": event,
+        "kind": record["kind"],
+        "kind_changed": record["kind"] != previous_kind,
+        "trust": record["trust"],
+        "respect": record["respect"],
+        "affection": record["affection"],
+        "conflict_severity": _compute_conflict_severity(record),
+    }
+
+
+def _resolve_conflict(
+    state: Any,
+    other_id: str,
+    *,
+    event: str = "reconcile",
+    magnitude: float = 1.0,
+    now: float = 0.0,
+    note: str = "",
+) -> Dict[str, Any]:
+    """Attempt to resolve a conflict in a relationship."""
+    record = dict(ensure_relationship(state, other_id))
+    previous_kind = str(record.get("kind", "stranger"))
+
+    # Apply reconciliation delta (stronger than normal positive events)
+    base_deltas = SOCIAL_EVENT_DELTAS.get(event, (0.02, 0.01, 0.03))  # stronger defaults
+    p = state.personality or {}
+    positive = sum(base_deltas) > 0
+    scale = 0.7 + 0.6 * float(p.get("trustfulness", 0.5))
+    scale *= max(0.0, float(magnitude))
+
+    record["trust"] = round(clamp(float(record.get("trust", 0.3)) + base_deltas[0] * scale), 4)
+    record["respect"] = round(clamp(float(record.get("respect", 0.3)) + base_deltas[1] * scale), 4)
+    record["affection"] = round(clamp(float(record.get("affection", 0.2)) + base_deltas[2] * scale), 4)
+    record["interactions"] = int(record.get("interactions", 0)) + 1
+    record["last_interaction"] = round(float(now), 4)
+
+    # Track resolution history
+    history = list(record.get("history") or [])
+    history.append({
+        "day": round(float(now), 4),
+        "event": f"conflict_resolve:{event}",
+        "magnitude": float(magnitude),
+        "note": note or "reconciliation",
+    })
+    record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
+
+    # Record resolution milestone
+    _record_milestone(record, kind="conflict_resolved", now=now, event=event, severity=_compute_conflict_severity(record))
+
+    record["kind"] = relationship_kind(record)
+
+    # Check if conflict fully resolved
+    was_conflict = previous_kind in ("rival", "enemy")
+    is_neutral_or_better = str(record.get("kind", "stranger")) not in ("enemy", "rival")
+
+    relationships = dict(state.relationships or {})
+    relationships[other_id] = record
+    state.relationships = relationships
+
+    return {
+        "other_id": other_id,
+        "event": event,
+        "kind": record["kind"],
+        "kind_changed": record["kind"] != previous_kind,
+        "was_conflict": was_conflict,
+        "resolved": is_neutral_or_better,
+        "trust": record["trust"],
+        "respect": record["respect"],
+        "affection": record["affection"],
+    }
+
+
+# ── Social Network Analysis ──────────────────────────────────────────
+
+def social_network(state: Any, *, include_milestones: bool = True, include_severity: bool = True) -> Dict[str, Any]:
+    """Compact view of this NPC's relationships with social network analysis.
+
+    Includes relationship counts, kind distribution, conflict analysis,
+    and milestone summary for UI and AI decision making.
+    """
+    counts: Dict[str, int] = {}
+    people: List[Dict[str, Any]] = []
+    conflict_total = 0
+    resolution_total = 0
+
+    for other_id, record in (state.relationships or {}).items():
+        if not isinstance(record, dict):
+            continue
+
+        kind = str(record.get("kind", "stranger"))
+        strength = _compute_relationship_strength(record)
+        severity = _compute_conflict_severity(record) if include_severity else 0.0
+        evolution = _compute_evolution_score(record, now=time.time())
+
+        counts[kind] = counts.get(kind, 0) + 1
+
+        person_entry: Dict[str, Any] = {
+            "id": other_id,
+            "kind": kind,
+            "category": record.get("category", "social"),
+            "strength": round(strength, 3),
+            "conflict_severity": round(severity, 3),
+            "evolution_score": round(evolution, 3),
+            "interactions": int(record.get("interactions", 0)),
+            "trust": round(float(record.get("trust", 0.0)), 3),
+            "affection": round(float(record.get("affection", 0.0)), 3),
+            "respect": round(float(record.get("respect", 0.0)), 3),
+        }
+
+        if include_milestones:
+            milestones = record.get("milestones") or []
+            person_entry["milestones"] = [
+                {"kind": m.get("kind"), "severity": m.get("severity")}
+                for m in milestones[-3:] if isinstance(m, dict)
+            ]
+
+        people.append(person_entry)
+
+        # Aggregate conflict/resolution stats
+        if kind in ("rival", "enemy"):
+            conflict_total += 1
+        if kind in ("friend", "close_friend") and relationship_has_milestone(record, "conflict_resolved"):
+            resolution_total += 1
+
+    # Compute network-level insights
+    total_people = len(people)
+    conflict_ratio = conflict_total / total_people if total_people > 0 else 0
+    resolution_ratio = resolution_total / total_people if total_people > 0 else 0
+
+    # Determine NPC's social posture
+    if conflict_ratio > 0.5:
+        social_posture = "contentious"
+    elif conflict_ratio > 0.3:
+        social_posture = "cautious"
+    elif resolution_ratio > 0.5:
+        social_posture = "reconciliatory"
+    else:
+        social_posture = "balanced"
+
+    people.sort(key=lambda item: (-(item["strength"] + item["evolution_score"]), item["id"]))
+
+    return {
+        "counts": counts,
+        "people": people[:20],
+        "total_relationships": total_people,
+        "conflict_ratio": round(conflict_ratio, 3),
+        "resolution_ratio": round(resolution_ratio, 3),
+        "social_posture": social_posture,
+        "summary": {
+            "positive": counts.get("close_friend", 0) + counts.get("friend", 0),
+            "negative": counts.get("rival", 0) + counts.get("enemy", 0),
+            "neutral": counts.get("neutral", 0),
+        },
+    }
+
+
+# ── Relationship-Decay with Evolution Awareness ─────────────────────
 
 def decay_relationships(state: Any, now: float, *, days_since: float = 1.0) -> List[Dict[str, Any]]:
-    """Slowly drift neglected relationships back toward neutral."""
+    """Slowly drift neglected relationships back toward neutral with evolution awareness.
+
+    Now includes:
+    - Evolution-aware decay: recently evolved relationships decay slower
+    - Conflict escalation: neglected conflicts worsen faster
+    - Milestone preservation: significant milestones resist decay
+    """
     relationships = dict(state.relationships or {})
     changes: List[Dict[str, Any]] = []
+
     for other_id, record in list(relationships.items()):
         if not isinstance(record, dict):
             relationships.pop(other_id, None)
             continue
+
         status = str(record.get("status") or "active")
         if status in {"dead", "deceased", "removed"}:
             relationships.pop(other_id, None)
             changes.append({"other_id": other_id, "from": status, "to": "removed", "day": round(now, 3)})
             continue
+
+        evolution = _compute_evolution_score(record, now=now)
         last = record.get("last_interaction")
-        if last is None or now - float(last) < 3.0:
+
+        # Base decay only applies after no interaction for a while
+        if last is not None and now - float(last) < 3.0:
+            # Recent interaction - skip decay, just validate
+            for key in ("trust", "affection"):
+                if key in record:
+                    record[key] = round(clamp(float(record.get(key, 0.0))), 4)
+            record["history"] = list(record.get("history") or [])[-MAX_RELATIONSHIP_HISTORY:]
+            relationships[other_id] = record
             continue
+
         updated = dict(record)
+
+        # Evolution-aware decay rate
+        # - Recent strong evolution (0.7+) decays 50% slower
+        # - No evolution (0.2-) decays at normal rate
+        # - Conflict severity modifies decay
+        severity = _compute_conflict_severity(updated)
+
+        base_step = 0.002 * min(days_since, 7.0) + 0.001 * max(0, days_since - 7.0)
+
+        if evolution > 0.7:
+            # Strong sustained pattern - decay 50% slower
+            step = base_step * 0.5
+        elif evolution < 0.3:
+            # No sustained pattern - normal or accelerated decay
+            if severity > CONFLICT_ESCALATION_THRESHOLD:
+                # Neglected conflict worsens faster
+                step = base_step * 1.5
+            else:
+                step = base_step
+        else:
+            # Moderate evolution - normal decay
+            step = base_step
+
+        # Additional step based on how long since last interaction
+        if last is not None:
+            days_idle = max(1.0, now - float(last))
+            step += 0.0001 * days_idle
+
+        # Apply decay to trust and affection
         for key in ("trust", "affection"):
             value = float(updated.get(key, 0.3))
             target = 0.3
-            # Decay rate increases with time since last interaction:
-            # - 0.002 per day for recent neglect (1-7 days)
-            # - 0.010 per day for extended neglect (30+ days)
-            step = 0.002 * min(days_since, 7.0) + 0.001 * max(0, days_since - 7.0)
-            # Additional step based on how long it's been since last interaction
-            last = record.get("last_interaction")
-            if last is not None:
-                days_idle = max(1.0, now - float(last))
-                step += 0.0001 * days_idle
             if value > target:
                 updated[key] = round(max(target, value - step), 4)
+
+        # Preserve significant milestones (they resist decay)
+        milestones = updated.get("milestones") or []
+        significant_milestones = [
+            m for m in milestones
+            if m.get("kind") in ("married", "partnership", "business_partner", "first_mentor")
+        ]
+        # Keep at least one significant milestone if present
+        if significant_milestones and len(milestones) > len(significant_milestones):
+            # Filter to keep only significant ones plus recent entries
+            kept = significant_milestones + [
+                m for m in milestones
+                if m.get("kind") not in ("married", "partnership", "business_partner", "first_mentor")
+            ][-((MAX_RELATIONSHIP_MILESTONES - len(significant_milestones)) - 1):]
+            updated["milestones"] = kept[-MAX_RELATIONSHIP_MILESTONES:]
+
         previous = str(updated.get("kind", "stranger"))
         updated["kind"] = relationship_kind(updated)
+
         if updated["kind"] != previous:
-            _record_milestone(updated, kind=updated["kind"], now=now, event="drifted with time")
+            _record_milestone(updated, kind=updated["kind"], now=now, event="drifted with time",
+                           severity=severity)
+
         relationships[other_id] = updated
+
         if updated["kind"] != previous:
-            changes.append({"other_id": other_id, "from": previous, "to": updated["kind"], "day": round(now, 3)})
+            changes.append({
+                "other_id": other_id,
+                "from": previous,
+                "to": updated["kind"],
+                "day": round(now, 3),
+                "evolution": round(evolution, 3),
+                "severity": round(severity, 3),
+            })
+
     state.relationships = relationships
     return changes
 
 
-def social_network(state: Any) -> Dict[str, Any]:
-    """Compact view of this NPC's relationships for debugging and UI."""
-    counts: Dict[str, int] = {}
-    people: List[Dict[str, Any]] = []
-    for other_id, record in (state.relationships or {}).items():
-        if not isinstance(record, dict):
-            continue
-        kind = str(record.get("kind", "stranger"))
-        counts[kind] = counts.get(kind, 0) + 1
-        people.append({
-            "id": other_id,
-            "kind": kind,
-            "category": record.get("category", "social"),
-            "trust": round(float(record.get("trust", 0.0)), 3),
-            "affection": round(float(record.get("affection", 0.0)), 3),
-            "respect": round(float(record.get("respect", 0.0)), 3),
-            "milestones": list(record.get("milestones") or [])[-3:],
+# ── Relationship-Aware Decision Making ────────────────────────────────
+
+def relationship_decision_guidance(
+    state: Any,
+    other_id: str,
+    *,
+    desired_kind: str = "friend",
+    min_trust: float = 0.3,
+    min_affection: float = 0.2,
+    avoid_kinds: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    """Provide relationship-aware guidance for NPC decision making.
+
+    Returns recommendations for actions based on the current relationship state,
+    including what events to prioritize, what to avoid, and relationship goals.
+    """
+    record = (state.relationships or {}).get(str(other_id))
+    if not isinstance(record, dict):
+        # No relationship yet - start neutral
+        record = _new_relationship(entity_type="npc")
+
+    if record is None:
+        return {"error": "no_relationship_record", "guidance": "start_with_chat"}
+
+    kind = str(record.get("kind", "stranger"))
+    trust = float(record.get("trust", 0.3))
+    affection = float(record.get("affection", 0.2))
+    respect = float(record.get("respect", 0.3))
+    evolution = _compute_evolution_score(record, now=time.time())
+    severity = _compute_conflict_severity(record)
+
+    avoid_kinds = avoid_kinds or set()
+    recommendations: List[str] = []
+    goals: List[Dict[str, Any]] = []
+
+    # Determine current state category
+    if kind in ("enemy", "rival") and severity > 0.6:
+        # In active conflict - de-escalate first
+        recommendations.extend([
+            "offer_apology",
+            "perform_helpful_action",
+            "share_positive_story",
+        ])
+        goals.append({
+            "kind": "deescalate",
+            "target_trust": min(0.5, min_trust + 0.1),
+            "target_affection": min(0.3, min_affection + 0.1),
+            "timeline_days": 14,
         })
-    people.sort(key=lambda item: (-(item["trust"] + item["affection"]), item["id"]))
-    return {"counts": counts, "people": people[:20]}
+    elif kind == "neutral" and evolution < 0.3:
+        # Cool relationship with little history - build foundation
+        recommendations.extend([
+            "initiate_chat",
+            "find_common_ground",
+            "simple_cooperation",
+        ])
+        goals.append({
+            "kind": "build_foundation",
+            "target_trust": min_trust,
+            "target_affection": min_affection,
+            "timeline_days": 30,
+        })
+    elif kind in ("acquaintance", "friend") and evolution > 0.5:
+        # Warm relationship with sustained history - deepen or maintain
+        recommendations.extend([
+            "collaborative_project",
+            "mentor_exchange",
+            "gift_giving",
+        ])
+        goals.append({
+            "kind": "deepen",
+            "target_trust": min(0.8, trust + 0.1),
+            "target_affection": min(0.8, affection + 0.1),
+            "timeline_days": 30,
+        })
+    elif kind == "close_friend" and severity > 0.3:
+        # Close friendship with emerging conflict - monitor and resolve
+        recommendations.extend([
+            "direct_communication",
+            "reconciliation_conversation",
+            "appreciation_exchange",
+        ])
+        goals.append({
+            "kind": "preserve_friendship",
+            "target_trust": trust,
+            "target_affection": affection,
+            "timeline_days": 7,
+        })
+    else:
+        # Stable relationship - maintain
+        recommendations.extend([
+            "maintain_contact",
+            "periodic_check_in",
+        ])
+        goals.append({
+            "kind": "maintain",
+            "target_trust": trust,
+            "target_affection": affection,
+            "timeline_days": 14,
+        })
+
+    # Filter out avoided kinds
+    if avoid_kinds:
+        recommendations = [r for r in recommendations if r not in avoid_kinds]
+
+    return {
+        "other_id": other_id,
+        "current_kind": kind,
+        "current_trust": round(trust, 3),
+        "current_affection": round(affection, 3),
+        "current_severity": round(severity, 3),
+        "evolution_score": round(evolution, 3),
+        "recommendations": recommendations,
+        "relationship_goals": goals,
+        "suggested_next_event": recommendations[0] if recommendations else "maintain_contact",
+    }
 
 
-def _chosen_hobby(state: Any, *, now: float, weather: str = "clear") -> str:
-    from . import hobbies as npc_hobbies
-    return npc_hobbies.choose_hobby(state, now=now, weather=weather)
+# ── Export all public functions ──────────────────────────────────────
 
-
-def _active_objectives(state: Any, *, kind: Optional[str] = None) -> List[Dict[str, Any]]:
-    from . import goals as npc_goals
-    return npc_goals.active_objectives(state, kind=kind)
-
-
-def _habit_entries(state: Any) -> List[Dict[str, Any]]:
-    from . import habits as npc_habits
-    return npc_habits._habit_entries(state)
-
-
-def _current_intention(state: Any) -> Optional[Dict[str, Any]]:
-    from . import goals as npc_goals
-    return npc_goals.current_intention(state)
-
-
-
-
-def relationship_milestones(state: Any, other_id: str) -> List[Dict[str, Any]]:
-    record = (state.relationships or {}).get(str(other_id)) or {}
-    return [dict(entry) for entry in (record.get("milestones") or []) if isinstance(entry, dict)]
+__all__ = [
+    "SOCIAL_EVENT_DELTAS",
+    "RELATIONSHIP_TIERS",
+    "MILESTONE_KINDS",
+    "MAX_RELATIONSHIP_HISTORY",
+    "MAX_RELATIONSHIP_MILESTONES",
+    "relationship_kind",
+    "ensure_relationship",
+    "apply_social_event",
+    "prune_invalid_relationships",
+    "mark_relationship_status",
+    "decay_relationships",
+    "social_network",
+    "relationship_milestones",
+    "_compute_evolution_score",
+    "_compute_conflict_severity",
+    "_compute_relationship_strength",
+    "_start_conflict",
+    "_resolve_conflict",
+    "relationship_decision_guidance",
+]

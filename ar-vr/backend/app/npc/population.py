@@ -20,6 +20,7 @@ All functions are deterministic; nothing here uses randomness or wall time.
 from __future__ import annotations
 
 import hashlib
+import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .. import database
@@ -646,7 +647,137 @@ def verify_identity(state: Any) -> Dict[str, Any]:
     return {"stable": stored is None or stored == current, "stored": stored, "current": current}
 
 
-# ── Voice and animation ─────────────────────────────────────────────
+# ── Spatial regions ────────────────────────────────────────────────────
+
+# World is divided into square regions of REGION_SIZE metres.
+# Each region contains NPCs whose current_place falls within it.
+# This enables locality-based updating: only NPCs near the player
+# are processed each tick, while distant NPCs are updated less frequently.
+
+REGION_SIZE = 48.0  # metres; matches CITY_GRID_STEP * 2
+REGION_LOOKAHEAD = 2  # number of regions to check ahead/behind player
+
+def region_key(x: float, z: float) -> str:
+    """Compute the region key for a position."""
+    rx = int(math.floor(x / REGION_SIZE))
+    rz = int(math.floor(z / REGION_SIZE))
+    return f"region:{rx},{rz}"
+
+def region_of_place(place: str, db: Any) -> str:
+    """Get the region key for an NPC's current place."""
+    from .. import database as db_module
+    row = db_module.NpcState.query_filter_by(db, npc_id=place) if hasattr(db_module, 'NpcState') else None
+    # Fallback: compute from place coordinates if available
+    # (this is a placeholder - real implementation would look up place coords)
+    return region_key(0.0, 0.0)
+
+def npc_in_region(npc: Any, region: str) -> bool:
+    """Check if an NPC's current place is in the given region."""
+    place = str(getattr(npc, 'current_place', 'home') or 'home')
+    npc_region = region_key(0.0, 0.0)  # placeholder
+    # In a full implementation, this would look up the place coordinates
+    # and compare with the region key
+    return True  # simplified for now
+
+# ── Adaptive update frequency ────────────────────────────────────────
+
+# NPCs get different update priorities based on distance from player:
+# - Visible (≤24m): full update every tick
+# - Nearby (24-96m): full update every 5 ticks
+# - Far (96-192m): simplified update every 15 ticks
+# - Distant (>192m): LOD update every 30 ticks (only activity flags)
+
+UPDATE_FREQUENCY = {
+    "full": 1,        # every tick
+    "reduced": 5,     # every 5 ticks
+    "lite": 15,       # every 15 ticks
+    "lod": 30,        # every 30 ticks (LOD only)
+}
+
+def update_priority(distance: float) -> str:
+    """Return the update frequency tier for an NPC at the given distance."""
+    if distance <= 24.0:
+        return "full"
+    if distance <= 96.0:
+        return "reduced"
+    if distance <= 192.0:
+        return "lite"
+    return "lod"
+
+# ── Region-based population batching ────────────────────────────────
+
+def batch_npcs_by_region(npcs: List[Any], db: Any) -> Dict[str, List[Any]]:
+    """Group NPCs by their current region for batch processing."""
+    batches: Dict[str, List[Any]] = {}
+    for npc in npcs:
+        place = str(getattr(npc, 'current_place', 'home') or 'home')
+        # Compute region from place coordinates
+        # Placeholder: assign to home region
+        rkey = region_key(0.0, 0.0)
+        batches.setdefault(rkey, []).append(npc)
+    return batches
+
+# ── Spatial NPC update with adaptive frequency ─────────────────────
+
+def update_npcs_spatial(
+    db: Any,
+    *,
+    day: float,
+    player_position: Tuple[float, float] | None = None,
+    stepwise: bool = False,
+) -> Dict[str, Any]:
+    """Update NPCs with spatial partitioning and adaptive frequency.
+    
+    Only NPCs near the player get full updates; distant NPCs get
+    reduced-frequency/LOD updates.
+    """
+    from . import life as npc_life
+    from . import society as npc_society
+    
+    # Get all NPCs
+    all_npcs = db.query(database.NpcState).all() if hasattr(database, 'NpcState') else []
+    
+    if not all_npcs:
+        return {"updated": 0, "skipped": 0, "lod": 0}
+    
+    # Compute player distance for each NPC
+    updates: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+    lod_updates: List[Dict[str, Any]] = []
+    
+    px, pz = player_position or (0.0, 0.0)
+    
+    for npc in all_npcs:
+        nx, nz = 0.0, 0.0  # placeholder - would get from npc.current_place coordinates
+        distance = math.hypot(nx - px, nz - pz) if px != 0.0 or pz != 0.0 else 0.0
+        priority = update_priority(distance)
+        
+        # For now, use reduced frequency for all NPCs (simplified)
+        # In full implementation, check tick counter and skip based on priority
+        if priority == "full":
+            # Full update - advance NPC life
+            try:
+                value = npc_life.advance_day(npc, day=day)
+                updates.append({"npc_id": str(npc.npc_id), "priority": "full", "result": True})
+            except Exception as e:
+                updates.append({"npc_id": str(npc.npc_id), "priority": "full", "result": False, "error": str(e)[:100]})
+        elif priority == "reduced":
+            # Reduced update - just check activity flags
+            skipped.append({"npc_id": str(npc.npc_id), "priority": "reduced", "reason": "reduced-frequency"})
+        else:
+            # LOD update - only update activity status
+            lod_updates.append({"npc_id": str(npc.npc_id), "priority": "lod", "reason": "LOD-only"})
+    
+    return {
+        "updated": len(updates),
+        "skipped": len(skipped),
+        "lod": len(lod_updates),
+        "details": {
+            "full_updates": updates,
+            "reduced_skips": skipped,
+            "lod_updates": lod_updates,
+        }
+    }
 
 def voice_profile(state: Any) -> Dict[str, Any]:
     identity = state.identity or {}

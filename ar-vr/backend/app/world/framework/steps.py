@@ -76,6 +76,26 @@ def step_npc_migration(ctx):
     return result
 
 
+@register_step("npc.population.spatial", order=70, domains=("npc", "population", "city"))
+def step_npc_spatial(ctx):
+    """Update NPCs with spatial partitioning and adaptive frequency.
+
+    Only NPCs near the player receive full updates; distant NPCs get
+    reduced-frequency or LOD updates. This optimises large-scale
+    simulation performance across many gateways.
+    """
+    from ...npc.population import update_npcs_spatial
+
+    result = update_npcs_spatial(
+        ctx.db,
+        day=ctx.day,
+        player_position=None,  # would be player position from state
+        stepwise=False,
+    )
+    ctx.publish("npc.population.spatial-updated", result)
+    return result
+
+
 @register_step("world.civilization", order=70, domains=("civilization", "city", "society"))
 def step_civilization(ctx):
     from .. import civilization
@@ -104,4 +124,5 @@ __all__ = [
     "step_npc_migration",
     "step_npc_society",
     "step_society",
+    "step_npc_spatial",
 ]

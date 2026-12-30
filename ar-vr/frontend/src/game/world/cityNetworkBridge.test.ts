@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { cityRouteTo, laneCityNetwork } from './cityNetworkBridge'
+import { describe, expect, it, beforeAll, afterAll } from 'vitest'
+import { cityRouteTo, laneCityNetwork, primeNavigationGraph } from './cityNetworkBridge'
 import { DESTINATION_SITES } from './destinations'
 import { findCityDestinationAt } from '../../lib/cityNetwork'
 
 describe('city network bridge (active Lane path)', () => {
+  beforeAll(async () => {
+    await primeNavigationGraph()
+  })
+
   it('pins every active destination entrance at its physical Lane door', () => {
     const plan = laneCityNetwork()
     expect(plan.entrances).toHaveLength(DESTINATION_SITES.length)
@@ -14,9 +18,9 @@ describe('city network bridge (active Lane path)', () => {
     }
   })
 
-  it('routes from the home spawn to every door and ends at the exact entrance', () => {
+  it('routes from the home spawn to every door and ends at the exact entrance', async () => {
     for (const site of DESTINATION_SITES) {
-      const route = cityRouteTo({ x: 0, z: 9 }, site.destinationId)
+      const route = await cityRouteTo({ x: 0, z: 9 }, site.destinationId)
       expect(route, site.destinationId).not.toBeNull()
       const last = route!.path[route!.path.length - 1]
       expect(Math.hypot(last.x - site.entrance.x, last.z - site.entrance.z), site.destinationId).toBeLessThan(0.05)
@@ -32,7 +36,8 @@ describe('city network bridge (active Lane path)', () => {
     expect(found?.destinationId).toBe(site.destinationId)
   })
 
-  it('returns null for unknown destinations', () => {
-    expect(cityRouteTo({ x: 0, z: 9 }, 'no-such-place')).toBeNull()
+  it('returns null for unknown destinations', async () => {
+    const route = await cityRouteTo({ x: 0, z: 9 }, 'no-such-place')
+    expect(route).toBeNull()
   })
 })

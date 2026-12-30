@@ -215,23 +215,25 @@ def plan_route(
     db: Any = None,
 ) -> Dict[str, Any]:
     """Shortest feasible route with explicit legs (doors, crossings, buses)."""
-    if db is not None and not (start in PLACE_GRAPH and destination in PLACE_GRAPH):
+    if db is not None:
         from ..world import navigation_graph
 
         world_route = navigation_graph.plan_world_route(
             db, start, destination, mode=mode, avoid=avoid,
             blocked_edges=blocked_edges,
         )
-        return {
-            "reachable": bool(world_route.get("reachable")),
-            "reason": world_route.get("reason"),
-            "mode": mode,
-            "route": world_route.get("route", []),
-            "legs": world_route.get("legs", []),
-            "minutes": world_route.get("minutes"),
-            "world_graph": True,
-            "revision": world_route.get("revision"),
-        }
+        if world_route.get("reachable"):
+            return {
+                "reachable": True,
+                "reason": world_route.get("reason"),
+                "mode": mode,
+                "route": world_route.get("route", []),
+                "legs": world_route.get("legs", []),
+                "minutes": world_route.get("minutes"),
+                "world_graph": True,
+                "revision": world_route.get("revision"),
+            }
+
     blocked = set(avoid)
     if destination in blocked:
         return {"reachable": False, "reason": "destination-avoided", "route": [], "legs": [], "minutes": None}

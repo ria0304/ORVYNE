@@ -8,14 +8,22 @@
  * routing layer guidance/autopilot use: street distance, next-waypoint
  * targets and door arrival all come from `nextCityWaypoint` over this plan,
  * so "Guide me" follows real streets instead of a crow-flies bearing.
+ *
+ * The backend navigation graph (`/api/navigation/graph`) is consumed when
+ * available, providing obstacle-aware, fingerprint-synced routing across
+ * all gateways.  When the backend is unreachable or the manifest is stale,
+ * the local plan is used as before.
  */
 import {
   buildCityNetwork, nextCityWaypoint, planCityPath,
   type CityNetworkPlan, type CityPoint, type CityRouteGuide,
+  type CityRoute,
 } from '../../lib/cityNetwork'
 import { DESTINATION_SITES } from './destinations'
+import { planRoute, getManifest } from './navigationGraph'
 
 let cached: CityNetworkPlan | null = null
+let manifestPending = false
 
 /** The one city plan for the active Lane: 24 destinations at their real doors. */
 export function laneCityNetwork(): CityNetworkPlan {
@@ -29,22 +37,44 @@ export function laneCityNetwork(): CityNetworkPlan {
   return cached
 }
 
-export interface CityRoute {
-  guide: CityRouteGuide
-  /** Street-following path points from `from` to the exact entrance. */
-  path: { x: number; z: number }[]
-}
-
 /** Route from a live position to a destination door over the street grid. */
-export function cityRouteTo(from: CityPoint, destinationId: string): CityRoute | null {
-  const plan = laneCityNetwork()
-  const guide = nextCityWaypoint(from, destinationId, plan)
-  if (!guide) return null
-  const path = planCityPath(from, destinationId, plan).map(point => ({ x: point.x, z: point.z }))
-  return { guide, path }
+export async function cityRouteTo(
+  from: CityPoint,
+  destinationId: string,
+  options: { mode?: 'walk' | 'drive'; snapDistance?: number } = {},
+): Promise<CityRoute | null> {
+  try {
+    const result = await planRoute(from, destinationId, options)
+    if (!result.reachable) return null
+    const path = result.coordinates.map(pt => ({ x: pt.x, z: pt.z }))
+    const guide: CityRouteGuide = {
+      destinationId,
+      remaining: Math.round(result.minutes * 72.0),
+      next: { x: result.coordinates[1]?.x ?? result.coordinates[0]?.x ?? from.x, z: result.coordinates[1]?.z ?? result.coordinates[0]?.z ?? from.z },
+    }
+    return { guide, path }
+  } catch {
+    const plan = laneCityNetwork()
+    const guide = nextCityWaypoint(from, destinationId, plan)
+    if (!guide) return null
+    const path = planCityPath(from, destinationId, plan).map(point => ({ x: point.x, z: point.z }))
+    return { guide, path }
+  }
 }
 
 /** Test hook: drop the cached plan (sites are module-constant, so this is inert in play). */
 export function resetLaneCityNetwork(): void {
   cached = null
+}
+
+/** Pre-fetch the backend navigation manifest so it is available for the first `cityRouteTo` call. */
+export async function primeNavigationGraph(): Promise<void> {
+  if (!manifestPending) {
+    manifestPending = true
+    try {
+      await getManifest()
+    } finally {
+      manifestPending = false
+    }
+  }
 }

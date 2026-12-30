@@ -357,7 +357,7 @@ def active_obstacles(
             expires = _coerce_utc(row.expires_at)
             if expires is not None and expires <= now_dt:
                 continue
-        if not row.durable and row.last_seen and now_dt.timestamp() - float(row.last_seen) > OBSTACLE_TTL_SECONDS:
+        if not row.durable and now_dt.timestamp() - float(row.last_seen or 0.0) > OBSTACLE_TTL_SECONDS:
             continue
         payload = obstacle_payload(row)
         if x is not None and z is not None and radius is not None:
@@ -383,8 +383,9 @@ def upsert_obstacle(
     ttl_seconds: Optional[float] = None,
     details: Optional[Dict[str, Any]] = None,
     now: Optional[float] = None,
+    last_seen: Optional[float] = None,
 ) -> Dict[str, Any]:
-    timestamp = float(now if now is not None else time.time())
+    timestamp = float(last_seen if last_seen is not None else (now if now is not None else time.time()))
     row = db.query(database.NavigationObstacle).filter_by(obstacle_id=obstacle_id).first()
     if row is None:
         row = database.NavigationObstacle(obstacle_id=obstacle_id, created_at=datetime.now(timezone.utc))
@@ -425,7 +426,7 @@ def clear_stale_obstacles(db: Session, *, now: Optional[Any] = None) -> int:
     removed = 0
     for row in rows:
         expired = row.expires_at is not None and (_coerce_utc(row.expires_at) or now_dt) <= now_dt
-        stale = bool(row.last_seen) and now_dt.timestamp() - float(row.last_seen) > OBSTACLE_TTL_SECONDS
+        stale = now_dt.timestamp() - float(row.last_seen or 0.0) > OBSTACLE_TTL_SECONDS
         if expired or stale:
             row.active = False
             row.updated_at = now_dt
@@ -478,8 +479,8 @@ def _fingerprint(plan: CityPlan, blocked: Dict[str, str]) -> str:
 
 
 def _replace_graph_rows(db: Session, plan: CityPlan, blocked: Dict[str, str], revision: int) -> None:
-    db.query(database.NavigationEdge).delete(synchronize_session=False)
-    db.query(database.NavigationNode).delete(synchronize_session=False)
+    db.query(database.NavigationEdge).delete(synchronize_session="fetch")
+    db.query(database.NavigationNode).delete(synchronize_session="fetch")
     for node in plan.nodes.values():
         db.add(database.NavigationNode(
             node_id=node.node_id, revision=revision, x=node.x, z=node.z,

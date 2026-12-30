@@ -39,8 +39,8 @@ def _headers(user_id: str = "nav-user") -> dict[str, str]:
 
 def test_city_graph_mirrors_real_street_plan_and_site_entrances(db_session):
     plan = navigation_graph.build_city_plan(db_session)
-    assert len([node for node in plan.nodes.values() if node.kind == "junction"]) == 81
-    assert len(plan.segments) == 144
+    assert len([node for node in plan.nodes.values() if node.node_id.startswith("grid:")]) == 81
+    assert len(plan.segments) == 144 + len(navigation_graph.SITE_ENTRANCES)
     assert set(navigation_graph.SITE_ENTRANCES).issubset(plan.entrances)
     assert plan.nodes[plan.entrances["orvyne-museum"]].x == -8.7
     assert plan.nodes[plan.entrances["orvyne-museum"]].z == -16.5
@@ -158,8 +158,9 @@ def test_real_building_geometry_and_construction_change_graph(db_session):
     updated = navigation_graph.sync_navigation_graph(db_session)
     db_session.commit()
     assert updated["revision"] == base["revision"] + 1
-    assert "door:building:custom-workshop" in navigation_graph.build_city_plan(db_session).entrances
-    assert "door:city:closed-street" not in navigation_graph.build_city_plan(db_session).entrances
+    entrances = navigation_graph.build_city_plan(db_session).entrances
+    assert entrances["building:custom-workshop"] == "door:building:custom-workshop"
+    assert "city:closed-street" not in entrances
     route = navigation_graph.plan_world_route(db_session, "food-markets", "building:custom-workshop")
     assert route["reachable"] is True
     assert route["route"][-1] == "door:building:custom-workshop"
@@ -177,6 +178,10 @@ def test_npc_routing_uses_world_graph_and_recovers_from_shared_obstacles(db_sess
     assert isinstance(alternatives, list)
 
     state = type("State", (), {})()
+    state.memories = []
+    state.emotions = {}
+    state.personality = {}
+    state.mood = "neutral"
     state.current_place = route["route"][2]
     state.movement = {"journey": {
         "origin": "food-markets", "destination": "art-galleries",

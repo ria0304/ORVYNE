@@ -873,6 +873,7 @@ from .models.journey import *  # noqa: F403
 from .models.living_world import *  # noqa: F403
 from .models.luna_state import *  # noqa: F403
 from .models.multiplayer import *  # noqa: F403
+from .models.navigation import *  # noqa: F403
 from .models.npc_communities import *  # noqa: F403  # type: ignore[assignment]
 from .models.npc_depth import *  # noqa: F403
 from .models.npc_families import *  # noqa: F403

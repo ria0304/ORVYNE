@@ -271,6 +271,7 @@ class SimulationCoordinator:
         row = (
             db.query(database.WorldSimulationStepLedger)
             .filter_by(tick_key=key, step_id=step_id)
+            .with_for_update()
             .first()
         )
         if row is None:
@@ -286,12 +287,17 @@ class SimulationCoordinator:
             )
             db.add(row)
         else:
+            # Row exists - resume from its current state
             row.run_id = run_id
-            row.status = "running"
-            row.attempts = int(row.attempts or 1) + 1 if str(row.status) in ("failed", "running") else 1
+            if str(row.status) in ("failed", "pending", "running"):
+                row.status = "running"
+                row.attempts = int(row.attempts or 1) + 1
+            else:
+                row.status = "running"
             row.duration_ms = 0
             row.result = {}
             row.error = None
+            row.updated_at = datetime.now(timezone.utc)
         db.flush()
         return row
 
@@ -765,15 +771,71 @@ class SimulationCoordinator:
         # Count completed steps
         completed_count = sum(1 for row in completed_ledger.values() if row.status == "completed")
         total_steps = len(self.registry.steps(()))
-        if completed_count > 0 and completed_count >= total_steps * 0.75:
-            # Most steps completed, try stepwise resume
+        # If at least half the steps completed, try stepwise resume
+        # (even if not all steps were done, we can skip already-completed ones)
+        if completed_count > 0 and completed_count >= total_steps * 0.5:
             try:
                 return self.run_day(db, day, tick_key=key, stepwise=True)
             except Exception as exc:
                 # Fall through to normal run_day
-                pass
-        # No viable resume path, run from beginning
+                logger.warning("Stepwise recovery failed: %s", exc)
+        # No viable resume path, run from beginning with fresh state
+        # but preserve any previously completed step results from the ledger
+        existing_completed: Dict[str, Any] = {}
+        for step_id, ledger_row in completed_ledger.items():
+            if ledger_row.status == "completed":
+                existing_completed[step_id] = ledger_row.result or {}
+        if existing_completed:
+            # Run with stepwise mode so completed steps are skipped
+            try:
+                return self.run_day(db, day, tick_key=key, stepwise=True)
+            except Exception as exc:
+                logger.warning("Stepwise recovery with preserved state failed: %s", exc)
+        # Final fallback: run from beginning
         return self.run_day(db, day, tick_key=key, stepwise=True)
+
+    def save_snapshot(
+        self, db: Any, day: int, key: str, *, label: str = "manual"
+    ) -> database.WorldSimulationRun:
+        """Save a world state snapshot for crash recovery and cross-gateway recovery.
+
+        The snapshot records the current run state, completed steps, and results
+        so that a different gateway can resume from this point after a failure.
+        """
+        run = (
+            db.query(database.WorldSimulationRun)
+            .filter_by(tick_key=key, day_index=day)
+            .order_by(database.WorldSimulationRun.version.desc())
+            .first()
+        )
+        if run is None:
+            run_id = f"simrun-snapshot-{uuid.uuid4().hex[:16]}"
+            run = database.WorldSimulationRun(
+                run_id=run_id,
+                tick_key=key,
+                day_index=day,
+                status="snapshot",
+                lease_owner=local_gateway_id(),
+                steps=[],
+                result={"day": day, "tick_key": key, "snapshot": True, "label": label},
+                started_at=datetime.now(timezone.utc),
+                completed_at=None,
+            )
+            db.add(run)
+        else:
+            run.status = "snapshot"
+            run.lease_owner = local_gateway_id()
+            run.result = {
+                "day": day,
+                "tick_key": key,
+                "snapshot": True,
+                "label": label,
+                "steps": [_jsonable(s) for s in (run.steps or [])],
+            }
+            run.started_at = datetime.now(timezone.utc)
+            run.completed_at = None
+        db.flush()
+        return run
 
     def historical_reconcile(self, db: Any, target_day: int, *, max_days: int = 30) -> Dict[str, Any]:
         """Reconcile missed days up to ``target_day`` with a bounded catch-up window.

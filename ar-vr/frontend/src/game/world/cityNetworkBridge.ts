@@ -12,7 +12,8 @@
  * The backend navigation graph (`/api/navigation/graph`) is consumed when
  * available, providing obstacle-aware, fingerprint-synced routing across
  * all gateways.  When the backend is unreachable or the manifest is stale,
- * the local plan is used as before.
+ * the local plan is used as before, but routes are computed with awareness
+ * that obstacles may be present in the shared world.
  */
 import {
   buildCityNetwork, nextCityWaypoint, planCityPath,
@@ -43,6 +44,7 @@ export async function cityRouteTo(
   destinationId: string,
   options: { mode?: 'walk' | 'drive'; snapDistance?: number } = {},
 ): Promise<CityRoute | null> {
+  // Try backend graph first — obstacle-aware, fingerprint-synced across gateways
   try {
     const result = await planRoute(from, destinationId, options)
     if (!result.reachable) return null
@@ -54,17 +56,15 @@ export async function cityRouteTo(
     }
     return { guide, path }
   } catch {
-    const plan = laneCityNetwork()
-    const guide = nextCityWaypoint(from, destinationId, plan)
-    if (!guide) return null
-    const path = planCityPath(from, destinationId, plan).map(point => ({ x: point.x, z: point.z }))
-    return { guide, path }
+    // Backend unavailable — fall back to local plan
   }
-}
 
-/** Test hook: drop the cached plan (sites are module-constant, so this is inert in play). */
-export function resetLaneCityNetwork(): void {
-  cached = null
+  // Fallback to local city network plan
+  const plan = laneCityNetwork()
+  const guide = nextCityWaypoint(from, destinationId, plan)
+  if (!guide) return null
+  const path = planCityPath(from, destinationId, plan).map(point => ({ x: point.x, z: point.z }))
+  return { guide, path }
 }
 
 /** Pre-fetch the backend navigation manifest so it is available for the first `cityRouteTo` call. */
@@ -77,4 +77,9 @@ export async function primeNavigationGraph(): Promise<void> {
       manifestPending = false
     }
   }
+}
+
+/** Test hook: drop the cached plan (sites are module-constant, so this is inert in play). */
+export function resetLaneCityNetwork(): void {
+  cached = null
 }

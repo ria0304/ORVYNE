@@ -21,6 +21,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -265,69 +266,400 @@ def drilpostgres_restore(backup_path: Path, target_url: str) -> dict[str, object
         }
 
 
-# ─── Main ──────────────────────────────────────────────────────────────────
+# ─── WAL archiving / PITR ──────────────────────────────────────────────────
 
-parser = argparse.ArgumentParser(description="ORVYNE coordination DB backup & DR")
-sub = parser.add_subparsers(dest="command", required=True)
+_WAL_SEGMENT_HEX = set("0123456789ABCDEFabcdef")
 
-b = sub.add_parser("backup")
-b.add_argument("--database-url", default=os.getenv("DATABASE_URL", "sqlite:///./arvr_integration.db"))
-b.add_argument("--out-dir", default="./backups")
 
-v = sub.add_parser("verify")
-v.add_argument("backup_file")
+def _copy_backup_file(source: Path, target: Path) -> dict[str, object]:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    shutil.copy2(source, tmp)
+    tmp.replace(target)
+    checksum = _sha256(target)
+    target.with_suffix(target.suffix + ".sha256").write_text(
+        f"{checksum}  {target.name}\n", encoding="utf-8"
+    )
+    return {"source": str(source), "target": str(target), "sha256": checksum}
 
-r = sub.add_parser("restore")
-r.add_argument("backup_file")
-r.add_argument("--target", required=True)
 
-p = sub.add_parser("prune")
-p.add_argument("--dir", default="./backups")
-p.add_argument("--keep-latest", type=int, default=7)
-p.add_argument("--max-age-days", type=int, default=30)
+def _is_wal_file(path: Path) -> bool:
+    name = path.name
+    if not path.is_file() or name.startswith("."):
+        return False
+    if name.endswith(".partial") or name.endswith(".tmp"):
+        return False
+    if len(name) == 24 and all(char in _WAL_SEGMENT_HEX for char in name):
+        return True
+    return name.endswith(".history") or name.endswith(".backup")
 
-d = sub.add_parser("drill")
-d.add_argument("--database-url", default=os.getenv("DATABASE_URL", "sqlite:///./arvr_integration.db"))
-d.add_argument("--backup-dir", default="./backups")
 
-args = parser.parse_args()
+def archive_wal(wal_source: Path, archive_dir: Path) -> dict[str, object]:
+    """Copy completed PostgreSQL WAL segments (or one segment) into the archive.
 
-if args.command == "backup":
-    sqlite_path = _sqlite_path_from_url(args.database_url)
-    result = backup_sqlite(sqlite_path, Path(args.out_dir)) if sqlite_path else backup_postgres(args.database_url, Path(args.out_dir))
-
-elif args.command == "verify":
-    backup_file = Path(args.backup_file)
-    result = verify_postgres(backup_file) if backup_file.suffix == ".dump" else verify_sqlite(backup_file)
-
-elif args.command == "restore":
-    backup_file = Path(args.backup_file)
-    if backup_file.suffix == ".dump":
-        result = restore_postgres(backup_file, args.target)
+    Accepts either a directory to scan or a single WAL file (for use as a
+    PostgreSQL ``archive_command``). Incomplete segments are skipped, copies
+    are atomic, and each segment gets a ``.sha256`` sidecar.
+    """
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    if wal_source.is_file():
+        candidates = [wal_source] if _is_wal_file(wal_source) else []
+    elif wal_source.is_dir():
+        candidates = sorted(path for path in wal_source.iterdir() if _is_wal_file(path))
     else:
-        result = restore_sqlite(backup_file, Path(args.target))
+        raise FileNotFoundError(f"WAL source not found: {wal_source}")
+    archived = []
+    for path in candidates:
+        archived.append(_copy_backup_file(path, archive_dir / path.name))
+    return {"ok": True, "archived": len(archived), "files": archived, "archive_dir": str(archive_dir)}
 
-elif args.command == "prune":
-    result = prune_backups(Path(args.dir), keep_latest=args.keep_latest, max_age_days=args.max_age_days)
 
-elif args.command == "drill":
-    sqlite_path = _sqlite_path_from_url(args.database_url)
-    backup_dir = Path(args.backup_dir)
-    # Ensure backup dir exists and has at least one backup
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    # Run a backup first so there's something to drill from
-    if not any(backup_dir.iterdir()):
-        init_result = backup_sqlite(sqlite_path, backup_dir) if sqlite_path else backup_postgres(args.database_url, backup_dir)
-        result = drillsqlite_restore(sqlite_path, backup_dir) if sqlite_path else drilpostgres_restore(Path(init_result["backup_path"]), args.database_url)
-    else:
-        result = drillsqlite_restore(sqlite_path, backup_dir) if sqlite_path else drilpostgres_restore(Path(args.database_url.replace("postgresql+psycopg2://", "postgresql://")), args.database_url)
+def prune_wal_archive(archive_dir: Path, *, keep: int = 32) -> dict[str, object]:
+    """Keep the newest ``keep`` WAL segments and their sidecars/backup markers."""
+    if not archive_dir.is_dir():
+        return {"ok": True, "removed": 0, "kept": 0}
+    wal_files = sorted(
+        [
+            path for path in archive_dir.iterdir()
+            if _is_wal_file(path) and not path.name.endswith((".history", ".backup"))
+        ],
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    keep = max(1, int(keep))
+    removed = 0
+    for path in wal_files[keep:]:
+        path.unlink(missing_ok=True)
+        path.with_suffix(path.suffix + ".sha256").unlink(missing_ok=True)
+        removed += 1
+    return {"ok": True, "removed": removed, "kept": min(len(wal_files), keep)}
 
-else:
-    backup_file = Path(args.backup_file)
-    if backup_file.suffix == ".dump":
-        result = restore_postgres(backup_file, args.target)
-    else:
-        result = restore_sqlite(backup_file, Path(args.target))
 
-print(json.dumps(result, indent=2))
-raise SystemExit(0 if result.get("ok") else 1)
+def basebackup_postgres(
+    database_url: str, dest_dir: Path, *, label: str = "orvyne",
+) -> dict[str, object]:
+    """Create a physical PostgreSQL base backup suitable for PITR."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target_dir = dest_dir / f"orvyne-pg-base-{stamp}"
+    target_dir.mkdir(parents=True, exist_ok=False)
+    clean_url = database_url.replace("postgresql+psycopg2://", "postgresql://", 1)
+    subprocess.run(  # noqa: S603
+        [
+            shutil.which("pg_basebackup") or "pg_basebackup",
+            "-D", str(target_dir),
+            "--format=tar",
+            "--gzip",
+            "--wal-method=stream",
+            "--checkpoint=fast",
+            f"--label={label}",
+            clean_url,
+        ],
+        check=True,
+    )
+    archives = sorted(target_dir.glob("*.tar.gz"))
+    if not archives:
+        raise RuntimeError("pg_basebackup did not create any tar.gz archives")
+    files = []
+    for archive in archives:
+        with tarfile.open(archive, "r:gz") as handle:
+            members = handle.getmembers()
+        if not members:
+            raise RuntimeError(f"base backup archive {archive.name} is empty")
+        checksum = _sha256(archive)
+        archive.with_suffix(archive.suffix + ".sha256").write_text(
+            f"{checksum}  {archive.name}\n", encoding="utf-8"
+        )
+        files.append({"name": archive.name, "sha256": checksum, "members": len(members)})
+    manifest = {
+        "kind": "postgres_basebackup",
+        "created_at": stamp,
+        "label": label,
+        "files": files,
+    }
+    (target_dir / "backup-manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
+    return {"ok": True, "kind": "postgres_basebackup", "backup_path": str(target_dir), "files": files}
+
+
+def configure_postgres_recovery(
+    data_dir: Path,
+    wal_archive_dir: Path,
+    *,
+    recovery_target_time: str | None = None,
+    recovery_target_action: str = "promote",
+) -> dict[str, object]:
+    """Configure a restored data directory to replay WAL and stop at a target time."""
+    if recovery_target_time and any(char in recovery_target_time for char in ("'", "\n", "\r")):
+        raise ValueError("invalid recovery_target_time")
+    if recovery_target_action not in {"promote", "pause", "shutdown"}:
+        raise ValueError("recovery_target_action must be promote, pause or shutdown")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    archive = str(wal_archive_dir.resolve()).replace("'", "''")
+    restore_command = f"cp \"{archive}/%f\" \"%p\""
+    lines = [
+        "# Managed by ORVYNE backup_db.py",
+        f"restore_command = '{restore_command}'",
+        f"recovery_target_action = '{recovery_target_action}'",
+    ]
+    if recovery_target_time:
+        lines.append(f"recovery_target_time = '{recovery_target_time}'")
+    auto_conf = data_dir / "postgresql.auto.conf"
+    existing = auto_conf.read_text(encoding="utf-8") if auto_conf.is_file() else ""
+    marker = "# Managed by ORVYNE backup_db.py"
+    if marker in existing:
+        existing = existing.split(marker, 1)[0].rstrip() + "\n"
+    auto_conf.write_text(existing + "\n".join(lines) + "\n", encoding="utf-8")
+    signal = data_dir / ("recovery.signal" if recovery_target_time else "standby.signal")
+    signal.write_text("", encoding="utf-8")
+    return {
+        "ok": True,
+        "data_dir": str(data_dir),
+        "signal": str(signal),
+        "recovery_target_time": recovery_target_time,
+    }
+
+
+def restore_basebackup_pitr(
+    basebackup_path: Path,
+    target_data_dir: Path,
+    wal_archive_dir: Path,
+    *,
+    recovery_target_time: str | None = None,
+) -> dict[str, object]:
+    """Restore a base backup locally and configure WAL replay for PITR.
+
+    PostgreSQL performs the actual replay when the restored instance starts.
+    The target directory must be empty to avoid overwriting a live cluster.
+    """
+    if not basebackup_path.is_dir():
+        raise FileNotFoundError(f"base backup directory not found: {basebackup_path}")
+    if not wal_archive_dir.is_dir():
+        raise FileNotFoundError(f"WAL archive directory not found: {wal_archive_dir}")
+    if target_data_dir.exists() and any(target_data_dir.iterdir()):
+        raise RuntimeError(f"target data directory is not empty: {target_data_dir}")
+    target_data_dir.mkdir(parents=True, exist_ok=True)
+    base_archive = basebackup_path / "base.tar.gz"
+    wal_archive = basebackup_path / "pg_wal.tar.gz"
+    if not base_archive.is_file():
+        raise FileNotFoundError(f"base.tar.gz not found in {basebackup_path}")
+    for archive in (base_archive, wal_archive):
+        if archive.is_file():
+            sidecar = archive.with_suffix(archive.suffix + ".sha256")
+            if sidecar.is_file():
+                expected = sidecar.read_text(encoding="utf-8").split()[0]
+                if expected != _sha256(archive):
+                    raise RuntimeError(f"Checksum mismatch for {archive}")
+    with tarfile.open(base_archive, "r:gz") as handle:
+        handle.extractall(target_data_dir, filter="data")
+    if wal_archive.is_file():
+        pg_wal = target_data_dir / "pg_wal"
+        pg_wal.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(wal_archive, "r:gz") as handle:
+            handle.extractall(pg_wal, filter="data")
+    recovery = configure_postgres_recovery(
+        target_data_dir, wal_archive_dir, recovery_target_time=recovery_target_time
+    )
+    return {
+        "ok": True,
+        "kind": "postgres_pitr",
+        "basebackup": str(basebackup_path),
+        "restored_to": str(target_data_dir),
+        **{key: recovery[key] for key in ("signal", "recovery_target_time")},
+    }
+
+
+# ─── Off-host / object-storage transfer ───────────────────────────────────
+
+def _upload_command(local: Path, remote: str) -> list[str]:
+    if remote.startswith("s3://"):
+        return [shutil.which("aws") or "aws", "s3", "cp", str(local), remote]
+    if remote.startswith("gs://"):
+        return [shutil.which("gsutil") or "gsutil", "cp", str(local), remote]
+    raise ValueError(f"Unsupported remote backup target: {remote}")
+
+
+def upload_backup(backup_path: Path, remote_target: str) -> dict[str, object]:
+    """Copy a verified backup and its checksum sidecar to off-host storage.
+
+    Supports local/network directories (including ``file://``) and S3/GCS via
+    the official ``aws``/``gsutil`` CLIs. Credentials are never logged.
+    """
+    if not backup_path.is_file():
+        raise FileNotFoundError(f"backup not found: {backup_path}")
+    sidecar = backup_path.with_suffix(backup_path.suffix + ".sha256")
+    candidates = [backup_path] + ([sidecar] if sidecar.is_file() else [])
+    if remote_target.startswith(("s3://", "gs://")):
+        base = remote_target.rstrip("/")
+        uploaded = []
+        for path in candidates:
+            destination = f"{base}/{path.name}"
+            subprocess.run(_upload_command(path, destination), check=True, capture_output=True, text=True)  # noqa: S603
+            uploaded.append(destination)
+        return {"ok": True, "uploaded": uploaded, "remote": remote_target}
+    local_target = remote_target.removeprefix("file://")
+    destination = Path(local_target)
+    file_suffixes = {".db", ".dump", ".gz", ".sqlite", ".sqlite3"}
+    is_directory_target = (
+        remote_target.endswith("/")
+        or destination.is_dir()
+        or (not destination.exists() and destination.suffix.lower() not in file_suffixes)
+    )
+    if is_directory_target:
+        destination.mkdir(parents=True, exist_ok=True)
+        destination = destination / backup_path.name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    uploaded = []
+    for path in candidates:
+        target = destination if path == backup_path else destination.with_name(destination.name + ".sha256")
+        tmp = target.with_name(target.name + ".tmp")
+        shutil.copy2(path, tmp)
+        tmp.replace(target)
+        uploaded.append(str(target))
+    return {"ok": True, "uploaded": uploaded, "remote": remote_target}
+
+
+def download_backup(remote_source: str, local_path: Path) -> dict[str, object]:
+    """Fetch a backup from off-host storage to ``local_path``."""
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    if remote_source.startswith(("s3://", "gs://")):
+        tool = (shutil.which("aws") or "aws", "s3", "cp") if remote_source.startswith("s3://") else (shutil.which("gsutil") or "gsutil", "cp")
+        subprocess.run([*tool, remote_source, str(local_path)], check=True, capture_output=True, text=True)  # noqa: S603
+        return {"ok": True, "downloaded": str(local_path), "remote": remote_source}
+    source = Path(remote_source.removeprefix("file://"))
+    if not source.is_file():
+        raise FileNotFoundError(f"remote backup not found: {remote_source}")
+    shutil.copy2(source, local_path)
+    source_sidecar = source.with_suffix(source.suffix + ".sha256")
+    if source_sidecar.is_file():
+        shutil.copy2(source_sidecar, local_path.with_suffix(local_path.suffix + ".sha256"))
+    return {"ok": True, "downloaded": str(local_path), "remote": remote_source}
+
+
+# ─── CLI ───────────────────────────────────────────────────────────────────
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="ORVYNE coordination DB backup & DR")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    b = sub.add_parser("backup")
+    b.add_argument("--database-url", default=os.getenv("DATABASE_URL", "sqlite:///./arvr_integration.db"))
+    b.add_argument("--out-dir", default="./backups")
+    b.add_argument("--upload-target", default=os.getenv("ORVYNE_BACKUP_UPLOAD_TARGET", ""))
+
+    v = sub.add_parser("verify")
+    v.add_argument("backup_file")
+
+    r = sub.add_parser("restore")
+    r.add_argument("backup_file")
+    r.add_argument("--target", required=True)
+    r.add_argument("--source-url", default="")
+
+    p = sub.add_parser("prune")
+    p.add_argument("--dir", default="./backups")
+    p.add_argument("--keep-latest", type=int, default=7)
+    p.add_argument("--max-age-days", type=int, default=30)
+
+    d = sub.add_parser("drill")
+    d.add_argument("--database-url", default=os.getenv("DATABASE_URL", "sqlite:///./arvr_integration.db"))
+    d.add_argument("--backup-dir", default="./backups")
+    d.add_argument("--report-dir", default="")
+
+    wal = sub.add_parser("archive-wal")
+    wal.add_argument("source")
+    wal.add_argument("archive_dir")
+
+    prunewal = sub.add_parser("prune-wal")
+    prunewal.add_argument("archive_dir")
+    prunewal.add_argument("--keep", type=int, default=32)
+
+    base = sub.add_parser("basebackup")
+    base.add_argument("--database-url", default=os.getenv("DATABASE_URL", "sqlite:///./arvr_integration.db"))
+    base.add_argument("--out-dir", default="./backups")
+    base.add_argument("--label", default="orvyne")
+
+    pitr = sub.add_parser("restore-pitr")
+    pitr.add_argument("backup_dir")
+    pitr.add_argument("target_data_dir")
+    pitr.add_argument("--wal-archive", required=True)
+    pitr.add_argument("--target-time", default=None)
+
+    return parser
+
+
+def _latest_backup(backup_dir: Path, suffix: str) -> Path | None:
+    candidates = sorted(
+        [path for path in backup_dir.iterdir() if path.is_file() and path.suffix == suffix],
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    return candidates[0] if candidates else None
+
+
+def run_cli(argv: list[str] | None = None) -> dict[str, object]:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "backup":
+        sqlite_path = _sqlite_path_from_url(args.database_url)
+        result = backup_sqlite(sqlite_path, Path(args.out_dir)) if sqlite_path else backup_postgres(args.database_url, Path(args.out_dir))
+        if result.get("ok") and args.upload_target:
+            result["upload"] = upload_backup(Path(str(result["backup_path"])), args.upload_target)
+    elif args.command == "verify":
+        backup_file = Path(args.backup_file)
+        result = verify_postgres(backup_file) if backup_file.suffix == ".dump" else verify_sqlite(backup_file)
+    elif args.command == "restore":
+        backup_file = Path(args.backup_file)
+        if args.source_url and not backup_file.exists():
+            download_backup(args.source_url, backup_file)
+        if backup_file.suffix == ".dump":
+            result = restore_postgres(backup_file, args.target)
+        else:
+            result = restore_sqlite(backup_file, Path(args.target))
+    elif args.command == "prune":
+        result = prune_backups(Path(args.dir), keep_latest=args.keep_latest, max_age_days=args.max_age_days)
+    elif args.command == "drill":
+        sqlite_path = _sqlite_path_from_url(args.database_url)
+        backup_dir = Path(args.backup_dir)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        if sqlite_path:
+            if not any(backup_dir.iterdir()):
+                backup_sqlite(sqlite_path, backup_dir)
+            result = drillsqlite_restore(sqlite_path, backup_dir)
+        else:
+            latest = _latest_backup(backup_dir, ".dump")
+            if latest is None:
+                initial = backup_postgres(args.database_url, backup_dir)
+                latest = Path(str(initial["backup_path"]))
+            result = drilpostgres_restore(latest, args.database_url)
+        report_dir = Path(args.report_dir) if args.report_dir else None
+        if report_dir is not None:
+            report_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            report_path = report_dir / f"drill-{stamp}.json"
+            report_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+            result["report_path"] = str(report_path)
+    elif args.command == "archive-wal":
+        result = archive_wal(Path(args.source), Path(args.archive_dir))
+    elif args.command == "prune-wal":
+        result = prune_wal_archive(Path(args.archive_dir), keep=args.keep)
+    elif args.command == "basebackup":
+        result = basebackup_postgres(args.database_url, Path(args.out_dir), label=args.label)
+    elif args.command == "restore-pitr":
+        result = restore_basebackup_pitr(
+            Path(args.backup_dir), Path(args.target_data_dir), Path(args.wal_archive),
+            recovery_target_time=args.target_time,
+        )
+    else:  # pragma: no cover - argparse enforces the choices
+        parser.error(f"unknown command: {args.command}")
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    result = run_cli(argv)
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

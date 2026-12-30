@@ -12,6 +12,7 @@ from sqlalchemy import or_
 
 from ... import database
 from ...job_worker import register_handler
+from ...metrics import record_simulation_day_duration, record_simulation_step_duration
 from .durable_events import enqueue_domain_event, local_gateway_id
 from .events import DomainEvent, WorldEventBus, get_event_bus
 from .registry import StepRegistry, get_step_registry
@@ -509,6 +510,7 @@ class SimulationCoordinator:
                 self.bus.publish(failure_event.type, failure_event.payload, day=day, source=failure_event.source)
             raise
         duration = _time.monotonic() - start
+        record_simulation_day_duration(duration)
         emit_durable_event(
             db, self.bus, context.after_commit_hooks,
             "simulation.day_completed",
@@ -771,7 +773,7 @@ class SimulationCoordinator:
                 # Fall through to normal run_day
                 pass
         # No viable resume path, run from beginning
-        return self.run_day(db, day, tick_key=key, stepwise=stepwise)
+        return self.run_day(db, day, tick_key=key, stepwise=True)
 
     def historical_reconcile(self, db: Any, target_day: int, *, max_days: int = 30) -> Dict[str, Any]:
         """Reconcile missed days up to ``target_day`` with a bounded catch-up window.
@@ -802,7 +804,7 @@ class SimulationCoordinator:
                     existing.lease_owner = local_gateway_id()
                     existing.started_at = datetime.now(timezone.utc)
                     existing.steps = []
-                    existing.result = {"day": day, "tick_key": key}
+                    existing.result = {"day": day, "tick_key": key, "retry_count": retry_count + 1}
                     db.add(existing)
                     db.flush()
                     retry_failed.append(day)

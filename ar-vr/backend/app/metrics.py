@@ -320,6 +320,4 @@ class Timer:
 
     def __exit__(self, *exc: object) -> None:
         self.elapsed = time.perf_counter() - self._start
-        # Record the elapsed time as a metric observation
-        # Note: caller should use record_simulation_step_duration or similar
-        # for proper metric naming; this Timer is a generic utility.
+        record_simulation_step_duration(self.elapsed)

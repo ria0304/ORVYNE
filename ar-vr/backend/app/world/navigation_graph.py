@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from .. import database
@@ -169,6 +170,7 @@ def _world_geometry(db: Optional[Session]) -> List[Tuple[str, Tuple[float, float
     if db is None:
         return []
     geometry: List[Tuple[str, Tuple[float, float], str, Dict[str, Any]]] = []
+    inspector = sa.inspect(db.get_bind())
     for model, metadata_attr in (
         (database.CityBuilding, "building_metadata"),
         (database.CityDistrict, "district_metadata"),
@@ -176,11 +178,9 @@ def _world_geometry(db: Optional[Session]) -> List[Tuple[str, Tuple[float, float
         (database.DistrictLandmark, "details"),
         (database.UtilityService, None),
     ):
-        try:
-            rows = db.query(model).all()
-        except Exception:
+        if not inspector.has_table(model.__tablename__):
             continue
-        for row in rows:
+        for row in db.query(model).all():
             point = _metadata_point(getattr(row, metadata_attr, None)) if metadata_attr else None
             if point is None:
                 continue
@@ -584,7 +584,7 @@ def gateway_snapshot(db: Session, *, auto_sync: bool = True) -> Dict[str, Any]:
     return manifest
 
 
-def _load_graph(db: Session, *, auto_sync: bool = True) -> Tuple[int, Dict[str, NavNode], Dict[str, List[NavSegment]], Dict[str, str]]:
+def _load_graph(db: Session, *, auto_sync: bool = True) -> Tuple[int, Dict[str, NavNode], Dict[str, List[NavSegment]], Dict[frozenset, str]]:
     manifest = navigation_manifest(db, auto_sync=auto_sync)
     revision = int(manifest["revision"])
     nodes: Dict[str, NavNode] = {
@@ -597,7 +597,7 @@ def _load_graph(db: Session, *, auto_sync: bool = True) -> Tuple[int, Dict[str, 
         for row in db.query(database.NavigationNode).filter_by(revision=revision).all()
     }
     adjacency: Dict[str, List[NavSegment]] = {node_id: [] for node_id in nodes}
-    blocked: Dict[str, str] = {}
+    blocked: Dict[frozenset, str] = {}
     for row in db.query(database.NavigationEdge).filter_by(revision=revision).all():
         segment = NavSegment(
             edge_id=row.edge_id, from_node=row.from_node, to_node=row.to_node,
@@ -670,7 +670,7 @@ def plan_world_route(
     *,
     mode: str = "walk",
     avoid: Iterable[str] = (),
-    blocked_edges: Iterable[str] = (),
+    blocked_edges: Iterable[Any] = (),
     auto_sync: bool = True,
     snap_distance: float = CITY_SNAP_DISTANCE,
 ) -> Dict[str, Any]:
@@ -685,7 +685,7 @@ def plan_world_route(
     resolved_avoid: set = set()
     for item in avoided:
         resolved_avoid.update(goal for goal, _ in _resolve_endpoint(item, nodes, entrances, snap_distance=snap_distance))
-    extra_blocked = set(blocked_edges)
+    extra_blocked = {item for item in blocked_edges if isinstance(item, str)}
     heap: List[Tuple[float, Tuple[str, ...], str]] = []
     best: Dict[str, float] = {}
     previous: Dict[str, Tuple[str, NavSegment]] = {}
@@ -734,14 +734,14 @@ def plan_world_route(
     distance = 0.0
     for a, b in zip(route, route[1:]):
         pair = frozenset({a, b})
-        segment = next((item for item in adjacency.get(a, []) if frozenset({item.from_node, item.to_node}) == pair), None)
-        if segment is None:
+        leg_segment = next((item for item in adjacency.get(a, []) if frozenset({item.from_node, item.to_node}) == pair), None)
+        if leg_segment is None:
             continue
-        distance += segment.distance
+        distance += leg_segment.distance
         legs.append({
-            "from": a, "to": b, "edge_id": segment.edge_id,
-            "feature": segment.feature, "distance": round(segment.distance, 3),
-            "minutes": round(float(_edge_minutes(segment, mode) or 0.0), 4),
+            "from": a, "to": b, "edge_id": leg_segment.edge_id,
+            "feature": leg_segment.feature, "distance": round(leg_segment.distance, 3),
+            "minutes": round(float(_edge_minutes(leg_segment, mode) or 0.0), 4),
             "indoor_start": nodes[a].indoor, "indoor_end": nodes[b].indoor,
         })
     return {

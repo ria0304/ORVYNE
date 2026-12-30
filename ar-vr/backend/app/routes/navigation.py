@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from .. import database
 from ..auth import get_current_user
-from ..home import generation as home_generation
+from ..world import navigation_graph
 from .social import _require_visit_context
 
 router = APIRouter()
@@ -28,8 +28,6 @@ OBSTACLE_ROAD_WORK = "road_work"
 OBSTACLE_BUILDING = "building"
 OBSTACLE_VEHICLE = "vehicle"
 OBSTACLE_TEMPORARY = "temporary"
-
-from ..world import navigation_graph
 
 _dynamic_obstacles: Dict[str, Dict[str, Any]] = {}
 

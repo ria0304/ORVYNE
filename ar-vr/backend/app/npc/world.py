@@ -212,8 +212,26 @@ def plan_route(
     mode: str = "walk",
     avoid: Iterable[str] = (),
     blocked_edges: Iterable[frozenset] = (),
+    db: Any = None,
 ) -> Dict[str, Any]:
     """Shortest feasible route with explicit legs (doors, crossings, buses)."""
+    if db is not None and not (start in PLACE_GRAPH and destination in PLACE_GRAPH):
+        from ..world import navigation_graph
+
+        world_route = navigation_graph.plan_world_route(
+            db, start, destination, mode=mode, avoid=avoid,
+            blocked_edges=blocked_edges,
+        )
+        return {
+            "reachable": bool(world_route.get("reachable")),
+            "reason": world_route.get("reason"),
+            "mode": mode,
+            "route": world_route.get("route", []),
+            "legs": world_route.get("legs", []),
+            "minutes": world_route.get("minutes"),
+            "world_graph": True,
+            "revision": world_route.get("revision"),
+        }
     blocked = set(avoid)
     if destination in blocked:
         return {"reachable": False, "reason": "destination-avoided", "route": [], "legs": [], "minutes": None}
@@ -241,15 +259,19 @@ def route_alternatives(
     mode: str = "walk",
     avoid: Iterable[str] = (),
     limit: int = 2,
+    db: Any = None,
 ) -> List[Dict[str, Any]]:
     """Distinct alternative routes, found by banning one leg of the best route."""
-    primary = plan_route(start, destination, mode=mode, avoid=avoid)
+    primary = plan_route(start, destination, mode=mode, avoid=avoid, db=db)
     if not primary.get("reachable"):
         return []
     alternatives: Dict[Tuple[str, ...], Dict[str, Any]] = {}
     for leg in primary["legs"]:
-        banned = frozenset({leg["from"], leg["to"]})
-        candidate = plan_route(start, destination, mode=mode, avoid=avoid, blocked_edges=[banned])
+        if primary.get("world_graph"):
+            banned: Any = str(leg.get("edge_id") or "")
+        else:
+            banned = frozenset({leg["from"], leg["to"]})
+        candidate = plan_route(start, destination, mode=mode, avoid=avoid, blocked_edges=[banned], db=db)
         if candidate.get("reachable") and tuple(candidate["route"]) != tuple(primary["route"]):
             alternatives[tuple(candidate["route"])] = candidate
     ordered = sorted(alternatives.values(), key=lambda route: (route["minutes"], route["route"]))
@@ -420,7 +442,7 @@ def block_journey(state: Any, place: str) -> None:
     state.movement = movement
 
 
-def recover_navigation(state: Any, *, now: float) -> Dict[str, Any]:
+def recover_navigation(state: Any, *, now: float, db: Any = None) -> Dict[str, Any]:
     """Replan around blocked places; if impossible, strand safely and remember it."""
     ensure_movement(state)
     movement = dict(state.movement)
@@ -430,7 +452,7 @@ def recover_navigation(state: Any, *, now: float) -> Dict[str, Any]:
     destination = str(journey.get("destination"))
     blocked = list(journey.get("blocked") or [])
     start = str(state.current_place or journey.get("origin") or "home")
-    route = plan_route(start, destination, mode=str(journey.get("mode", "walk")), avoid=blocked)
+    route = plan_route(start, destination, mode=str(journey.get("mode", "walk")), avoid=blocked, db=db)
     if route.get("reachable"):
         journey.update({
             "path": route["route"], "legs": route["legs"], "minutes": route["minutes"],

@@ -104,16 +104,16 @@ def avoid_collision(state: Any, other: Any, *, now: float) -> Dict[str, Any]:
     }
 
 
-def avoid_obstacle(state: Any, *, place: str, now: float) -> Dict[str, Any]:
+def avoid_obstacle(state: Any, *, place: str, now: float, db: Any = None) -> Dict[str, Any]:
     """Dynamically route around a newly blocked place."""
     npc_world.block_journey(state, place)
-    return npc_world.recover_navigation(state, now=now)
+    return npc_world.recover_navigation(state, now=now, db=db)
 
 
-def crowd_navigation(state: Any, others: Sequence[Any], *, destination: str, now: float, mode: str = "walk") -> Dict[str, Any]:
+def crowd_navigation(state: Any, others: Sequence[Any], *, destination: str, now: float, mode: str = "walk", db: Any = None) -> Dict[str, Any]:
     """Pick the route that balances travel time against how crowded it is."""
     start = str(state.current_place or "home")
-    primary = npc_world.plan_route(start, destination, mode=mode)
+    primary = npc_world.plan_route(start, destination, mode=mode, db=db)
     if not primary.get("reachable"):
         return {"routed": False, "reason": primary.get("reason")}
     counts: Dict[str, int] = {}
@@ -121,7 +121,7 @@ def crowd_navigation(state: Any, others: Sequence[Any], *, destination: str, now
         place = str(getattr(other, "current_place", "") or "")
         if place:
             counts[place] = counts.get(place, 0) + 1
-    candidates = [primary] + npc_world.route_alternatives(start, destination, mode=mode)
+    candidates = [primary] + npc_world.route_alternatives(start, destination, mode=mode, db=db)
     scored = [
         {
             "route": route["route"], "minutes": route["minutes"],
@@ -137,7 +137,7 @@ def crowd_navigation(state: Any, others: Sequence[Any], *, destination: str, now
     }
 
 
-def prioritise_destination(state: Any, candidates: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def prioritise_destination(state: Any, candidates: Sequence[Dict[str, Any]], *, db: Any = None) -> List[Dict[str, Any]]:
     """Rank destinations by urgency, needs, goals and distance."""
     here = str(state.current_place or "home")
     needs = state.needs or {}
@@ -157,7 +157,7 @@ def prioritise_destination(state: Any, candidates: Sequence[Dict[str, Any]]) -> 
         for objective in objectives:
             if place in str(objective.get("title", "")) or place == str(objective.get("target", "")):
                 goal_bonus = max(goal_bonus, 0.3 * float(objective.get("priority", 0.5)))
-        route = npc_world.plan_route(here, place)
+        route = npc_world.plan_route(here, place, db=db)
         distance_cost = float(route["minutes"]) / 60.0 if route.get("reachable") else 2.0
         score = urgency + 0.6 * need_bonus + goal_bonus - 0.5 * distance_cost
         ranked.append({

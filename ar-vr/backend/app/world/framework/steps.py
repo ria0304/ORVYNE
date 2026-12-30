@@ -36,11 +36,16 @@ def step_city_development(ctx):
     from .. import city_development
 
     result = city_development.advance_city(ctx.db, ctx.day)
+    from .. import navigation_graph
+
+    nav = navigation_graph.sync_navigation_graph(ctx.db, day=ctx.day)
+    result["navigation_revision"] = nav["revision"]
     ctx.publish("city.day_advanced", result)
     ctx.publish("city.economy.linked", {
         "day": ctx.day,
         "domains": list(result.get("domains", ())),
     })
+    ctx.publish("world.navigation.synced", nav)
     return result
 
 

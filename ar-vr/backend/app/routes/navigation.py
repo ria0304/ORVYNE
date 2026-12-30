@@ -29,7 +29,8 @@ OBSTACLE_BUILDING = "building"
 OBSTACLE_VEHICLE = "vehicle"
 OBSTACLE_TEMPORARY = "temporary"
 
-# In-memory obstacle registry (per-gateway; durable state in DB recommended for production)
+from ..world import navigation_graph
+
 _dynamic_obstacles: Dict[str, Dict[str, Any]] = {}
 
 
@@ -37,8 +38,31 @@ def _obstacle_key(obstacle_id: str) -> str:
     return f"obstacle:{obstacle_id}"
 
 
-def add_obstacle(obstacle_id: str, *, x: float, z: float, kind: str, radius: float = 5.0, description: str = "") -> None:
-    """Add a dynamic obstacle to the navigation registry."""
+def add_obstacle(
+    obstacle_id: str,
+    *,
+    x: float,
+    z: float,
+    kind: str,
+    radius: float = 5.0,
+    description: str = "",
+    durable: bool = False,
+    source: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Add a shared durable obstacle and mirror it for legacy in-process callers."""
+    db = database.get_db_session()
+    try:
+        payload = navigation_graph.upsert_obstacle(
+            db, obstacle_id, x=x, z=z, kind=kind, radius=radius,
+            description=description, durable=durable, source=source, details=details,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
     _dynamic_obstacles[obstacle_id] = {
         "id": obstacle_id,
         "x": x,
@@ -47,40 +71,67 @@ def add_obstacle(obstacle_id: str, *, x: float, z: float, kind: str, radius: flo
         "radius": radius,
         "description": description,
         "created_at": time.time(),
-        "last_seen": time.time(),
+        "last_seen": payload["last_seen"],
     }
 
 
 def remove_obstacle(obstacle_id: str) -> bool:
-    """Remove a dynamic obstacle from the navigation registry."""
+    """Remove a shared obstacle across all gateways."""
+    db = database.get_db_session()
+    try:
+        removed = navigation_graph.remove_obstacle(db, obstacle_id)
+        if removed:
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
     if obstacle_id in _dynamic_obstacles:
         del _dynamic_obstacles[obstacle_id]
-        return True
-    return False
+        removed = True
+    return removed
 
 
 def query_obstacles_in_range(x: float, z: float, radius: float) -> List[Dict[str, Any]]:
-    """Return obstacles within the given radius of world position."""
-    obstacles: List[Dict[str, Any]] = []
-    for obs in _dynamic_obstacles.values():
-        dist = abs(obs["x"] - x) + abs(obs["z"] - z)  # Manhattan distance for grid
+    """Return shared obstacles within the given radius of world position."""
+    db = database.get_db_session()
+    try:
+        obstacles = navigation_graph.active_obstacles(db, x=x, z=z, radius=radius)
+    finally:
+        db.close()
+    by_id = {item["id"]: item for item in obstacles}
+    for oid, obs in _dynamic_obstacles.items():
+        if oid in by_id:
+            continue
+        dist = abs(obs["x"] - x) + abs(obs["z"] - z)
         if dist <= radius + obs.get("radius", 5.0):
-            obstacles.append(obs)
-    return obstacles
+            by_id[oid] = dict(obs)
+    return [by_id[oid] for oid in sorted(by_id)]
 
 
 def clear_stale_obstacles_internal(now: Optional[float] = None) -> int:
-    """Remove obstacles older than OBSTACLE_TTL_SECONDS. Returns count removed."""
-    if now is None:
-        now = time.time()
-    removed = 0
-    to_remove = [
-        oid for oid, obs in _dynamic_obstacles.items()
-        if now - obs.get("last_seen", obs.get("created_at", 0)) > OBSTACLE_TTL_SECONDS
-    ]
+    """Expire stale obstacles in the shared store and legacy mirror."""
+    timestamp = time.time() if now is None else float(now)
+    db = database.get_db_session()
+    try:
+        removed = navigation_graph.clear_stale_obstacles(db, now=timestamp)
+        to_remove = [
+            oid for oid, obs in _dynamic_obstacles.items()
+            if timestamp - float(obs.get("last_seen", obs.get("created_at", 0))) > OBSTACLE_TTL_SECONDS
+        ]
+        for oid in to_remove:
+            if navigation_graph.remove_obstacle(db, oid):
+                removed += 1
+        if removed:
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
     for oid in to_remove:
         del _dynamic_obstacles[oid]
-        removed += 1
     return removed
 
 
@@ -207,9 +258,18 @@ async def add_navigation_obstacle(
     description: str = "",
     auth_user: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Add a dynamic obstacle for navigation path recalculation."""
+    """Add a shared obstacle and recalculate affected navigation routes."""
     add_obstacle(obstacle_id, x=x, z=z, kind=kind, radius=radius, description=description)
-    return {"success": True, "obstacle_id": obstacle_id, "message": "Obstacle added for navigation"}
+    db = database.get_db_session()
+    try:
+        manifest = navigation_graph.sync_navigation_graph(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    return {"success": True, "obstacle_id": obstacle_id, "revision": manifest["revision"], "message": "Obstacle added for navigation"}
 
 
 @router.post("/api/navigation/obstacle/remove", tags=["navigation"], summary="Remove a dynamic navigation obstacle")
@@ -217,17 +277,35 @@ async def remove_navigation_obstacle(
     obstacle_id: str,
     auth_user: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Remove a dynamic obstacle."""
+    """Remove a shared obstacle and recalculate affected routes."""
     if remove_obstacle(obstacle_id):
-        return {"success": True, "obstacle_id": obstacle_id, "message": "Obstacle removed"}
+        db = database.get_db_session()
+        try:
+            manifest = navigation_graph.sync_navigation_graph(db)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+        return {"success": True, "obstacle_id": obstacle_id, "revision": manifest["revision"], "message": "Obstacle removed"}
     return {"success": False, "obstacle_id": obstacle_id, "message": "Obstacle not found"}
 
 
 @router.post("/api/navigation/obstacles/clear-stale", tags=["navigation"], summary="Clear stale navigation obstacles")
 async def clear_stale_navigation_obstacles(auth_user: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Remove obstacles older than the TTL."""
+    """Remove obstacles older than the TTL and refresh the graph."""
     count = clear_stale_obstacles_internal()
-    return {"success": True, "removed_count": count, "message": f"Removed {count} stale obstacles"}
+    db = database.get_db_session()
+    try:
+        manifest = navigation_graph.sync_navigation_graph(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    return {"success": True, "removed_count": count, "revision": manifest["revision"], "message": f"Removed {count} stale obstacles"}
 
 
 @router.get("/api/navigation/obstacles/in-range", tags=["navigation"], summary="Get obstacles near a position")
@@ -240,3 +318,56 @@ async def get_nearby_navigation_obstacles(
     """Get dynamic obstacles within radius of world position."""
     obstacles = query_obstacles_in_range(x, z, radius)
     return {"success": True, "obstacles": obstacles}
+
+
+@router.get("/api/navigation/graph", tags=["navigation"], summary="Shared navigation graph revision and manifest")
+async def get_navigation_graph(
+    include_geometry: bool = False,
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        manifest = navigation_graph.gateway_snapshot(db) if include_geometry else navigation_graph.navigation_manifest(db)
+        db.commit()
+        return {"success": True, **manifest}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/api/navigation/graph/sync", tags=["navigation"], summary="Rebuild the shared navigation graph")
+async def sync_navigation_graph_endpoint(
+    day: int = 0,
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = navigation_graph.sync_navigation_graph(db, day=day, force=True)
+        db.commit()
+        return {"success": True, **result}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.get("/api/navigation/route", tags=["navigation"], summary="Plan a route over the shared world navigation graph")
+async def get_world_route(
+    start: str,
+    destination: str,
+    mode: str = "walk",
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        route = navigation_graph.plan_world_route(db, start, destination, mode=mode)
+        db.commit()
+        return {"success": True, **route}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()

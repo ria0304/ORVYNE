@@ -105,7 +105,7 @@ def city_projects(
 def city_project_create(body: CityProjectCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return city_development.propose_city_project(
+        result = city_development.propose_city_project(
             db,
             auth_user_id,
             district_id=body.district_id,
@@ -115,6 +115,12 @@ def city_project_create(body: CityProjectCreateBody, auth_user_id: str = Depends
             required_progress=body.required_progress,
             required_credits=body.required_credits,
         )
+        from ..world import navigation_graph
+
+        nav = navigation_graph.sync_navigation_graph(db)
+        db.commit()
+        result["navigation_revision"] = nav["revision"]
+        return result
     except HTTPException:
         raise
     except Exception:

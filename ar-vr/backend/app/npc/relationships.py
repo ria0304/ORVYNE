@@ -156,7 +156,7 @@ def _compute_relationship_strength(record: Dict[str, Any]) -> float:
     return round((trust + affection) / 2.0, 4)
 
 
-# ── Enhanced Relationship Kind Determination ──────────────────────────
+# ── Relationship Kind Determination ───────────────────────────────────
 
 def relationship_kind(record: Dict[str, Any]) -> str:
     trust = float(record.get("trust", 0.0))
@@ -211,48 +211,6 @@ def personality_compatibility(a: Dict[str, Any], b: Dict[str, Any]) -> float:
     return round(clamp(2.0 * similarity - 1.0, -1.0, 1.0), 4)
 
 
-# ── Enhanced Milestone Tracking ───────────────────────────────────────
-
-def _record_milestone(
-
-
-# ── Enhanced Milestone Tracking ───────────────────────────────────────
-
-def _record_milestone(
-    record: Dict[str, Any],
-    *,
-    kind: str,
-    now: float,
-    event: str,
-    severity: float | None = None,
-) -> None:
-    """Add a durable milestone with severity context.
-
-    Milestones track significant kind transitions that persist beyond
-    the bounded event history and influence future behaviour.
-    """
-    if kind in ("stranger", "acquaintance"):
-        return
-    milestones: List[Dict[str, Any]] = record.get("milestones", [])
-    # Check for duplicate (same kind within 7 days to avoid noise)
-    day_ms = 7 * 86400.0
-    for m in milestones:
-        if m.get("kind") == kind:
-            if now - float(m.get("at_epoch", 0)) < day_ms:
-                return  # Duplicate within 7d, skip
-    # Add new milestone with severity
-    milestone_entry: Dict[str, Any] = {
-        "kind": kind,
-        "at_epoch": now,
-    }
-    if severity is not None:
-        milestone_entry["severity"] = round(severity, 4)
-    milestones.append(milestone_entry)
-    # Cap at MAX_RELATIONSHIP_MILESTONES
-    milestones = milestones[-MAX_RELATIONSHIP_MILESTONES:]
-    record["milestones"] = milestones
-
-
 def apply_social_event(
     state: Any,
     other_id: str,
@@ -299,6 +257,78 @@ def apply_social_event(
         "kind_changed": record["kind"] != previous_kind,
         "trust": record["trust"], "respect": record["respect"], "affection": record["affection"],
     }
+
+
+def ensure_relationship(
+    state: Any,
+    other_id: str,
+    *,
+    entity_type: str = "npc",
+    category: str = "social",
+    other_personality: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    relationships = dict(state.relationships or {})
+    record = relationships.get(other_id)
+    if not isinstance(record, dict):
+        record = _new_relationship(entity_type=entity_type, category=category)
+        if other_personality is not None:
+            record["compatibility"] = personality_compatibility(state.personality or {}, other_personality)
+        relationships[other_id] = record
+        state.relationships = relationships
+    return record
+
+
+def _new_relationship(*, entity_type: str = "npc", category: str = "social") -> Dict[str, Any]:
+    return {
+        "entity_type": entity_type,
+        "category": category,
+        "kind": "stranger",
+        "trust": 0.30,
+        "respect": 0.30,
+        "affection": 0.20,
+        "compatibility": 0.0,
+        "interactions": 0,
+        "last_interaction": None,
+        "history": [],
+        "milestones": [],
+    }
+
+
+# ── Enhanced Milestone Tracking ───────────────────────────────────────
+
+def _record_milestone(
+    record: Dict[str, Any],
+    *,
+    kind: str,
+    now: float,
+    event: str,
+    severity: float | None = None,
+) -> None:
+    """Add a durable milestone with severity context.
+
+    Milestones track significant kind transitions that persist beyond
+    the bounded event history and influence future behaviour.
+    """
+    if kind in ("stranger", "acquaintance"):
+        return
+    milestones: List[Dict[str, Any]] = record.get("milestones", [])
+    # Check for duplicate (same kind within 7 days to avoid noise)
+    day_ms = 7 * 86400.0
+    for m in milestones:
+        if m.get("kind") == kind:
+            if now - float(m.get("at_epoch", 0)) < day_ms:
+                return  # Duplicate within 7d, skip
+    # Add new milestone with severity
+    milestone_entry: Dict[str, Any] = {
+        "kind": kind,
+        "at_epoch": now,
+    }
+    if severity is not None:
+        milestone_entry["severity"] = round(severity, 4)
+    milestones.append(milestone_entry)
+    # Cap at MAX_RELATIONSHIP_MILESTONES
+    milestones = milestones[-MAX_RELATIONSHIP_MILESTONES:]
+    record["milestones"] = milestones
 
 
 def relationship_has_milestone(
@@ -756,6 +786,26 @@ def relationship_decision_guidance(
     }
 
 
+def mark_relationship_status(
+    state: Any,
+    other_id: str,
+    *,
+    status: str,
+    now: float,
+    note: str = "",
+) -> Dict[str, Any]:
+    """Mark a relationship with a status (e.g. 'active', 'dead', 'removed')."""
+    relationships = dict(state.relationships or {})
+    record = ensure_relationship(state, str(other_id))
+    record["status"] = str(status)
+    history = list(record.get("history") or [])
+    history.append({"at": round(float(now), 3), "event": "status", "note": note or status, "status": str(status)})
+    record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
+    relationships[str(other_id)] = record
+    state.relationships = relationships
+    return {"other_id": str(other_id), "status": str(status)}
+
+
 # ── Export all public functions ──────────────────────────────────────
 
 __all__ = [
@@ -772,6 +822,7 @@ __all__ = [
     "decay_relationships",
     "social_network",
     "relationship_milestones",
+    "personality_compatibility",
     "_compute_evolution_score",
     "_compute_conflict_severity",
     "_compute_relationship_strength",

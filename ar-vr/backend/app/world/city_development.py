@@ -394,6 +394,31 @@ def _complete_project(
             celebration_text=f"{district.name} has completed its first dynamic city project.",
         )
     db.flush()
+
+    # Emit building completed event for frontend world streaming
+    building_event = {
+        "event_type": "city.building_completed",
+        "building_id": building.building_id,
+        "destination_id": district.destination_id,
+        "building_name": building.name,
+        "building_type": building.building_type,
+        "level": int(building.level or 1),
+        "day": day,
+        "summary": {
+            "project_id": project.project_id,
+            "district_id": district.district_id,
+        }
+    }
+    core.emit_durable_event(
+        db,
+        core.get_event_bus(),
+        [],  # no after-commit hooks needed for streaming
+        "city.building_completed",
+        building_event,
+        day=day,
+        event_id=f"city:{building.building_id}:completed",
+    )
+
     return building
 
 

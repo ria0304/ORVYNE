@@ -105,6 +105,7 @@ function GameShell() {
   const visiting = home.visiting
 
   const playerPosRef = useRef({ x: 0, z: 9, yaw: 0 })
+  const worldEventHandlerRef = useRef<((notice: unknown) => void) | null>(null)
   const preVisitPosRef = useRef<{ x: number; z: number; yaw: number } | null>(null)
   const bumpCount = useRef(0)
   const initialResume = runtime.initialResume
@@ -258,6 +259,7 @@ function GameShell() {
       })),
     },
     positionRef: playerPosRef,
+    onWorldEvent: notice => worldEventHandlerRef.current?.(notice),
     onRevoked: () => {
       const current = runtime.getState().home.visiting
       if (!current) return
@@ -510,6 +512,7 @@ function GameShell() {
         colourBlind={gameSettings.colourBlind}
         remotePlayers={presence.players}
         remoteEmotes={presence.remoteEmotes}
+        worldEventHandlerRef={worldEventHandlerRef}
         remoteObjects={presence.remoteObjects}
         onVenueObjectChange={(objectKey, kind, objectState, version) => presence.sendObjectState(objectKey, kind, objectState, version)}
         onDrivingChange={next => {

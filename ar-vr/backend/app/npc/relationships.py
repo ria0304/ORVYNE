@@ -12,7 +12,6 @@ Roadmap enhancements (sections in brackets):
 """
 from __future__ import annotations
 
-import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .primitives import clamp
@@ -24,6 +23,42 @@ MAX_RELATIONSHIP_MILESTONES = 20
 RELATIONSHIP_DECAY_DAYS = 14.0  # how many days of neglect before significant decay
 CONFLICT_ESCALATION_THRESHOLD = 0.6  # trust+affection below this = conflict state
 CONFLICT_RESOLUTION_THRESHOLD = 0.7  # trust+affection above this = resolved
+
+# All relationship time values are fractional *simulation days* (the same
+# clock as NpcLifeState.simulated_until). Milestone de-duplication and windows
+# are therefore expressed in days, not wall-clock seconds.
+MILESTONE_DUPLICATE_DAYS = 7.0
+MILESTONE_WINDOW_DAYS = 30.0
+
+
+def _milestone_day(milestone: Any) -> float:
+    """Read a milestone's simulation day from the current or legacy key."""
+    if not isinstance(milestone, dict):
+        return 0.0
+    value = milestone.get("at_day")
+    if value is None:
+        value = milestone.get("at_epoch", 0.0)
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _record_clock(record: Dict[str, Any]) -> float:
+    """Best-known simulation day for a record when no explicit ``now`` is passed."""
+    candidates: List[float] = []
+    last = record.get("last_interaction")
+    if isinstance(last, (int, float)):
+        candidates.append(float(last))
+    for entry in record.get("history") or []:
+        if isinstance(entry, dict):
+            try:
+                candidates.append(float(entry.get("day", 0.0) or 0.0))
+            except (TypeError, ValueError):
+                continue
+    for milestone in record.get("milestones") or []:
+        candidates.append(_milestone_day(milestone))
+    return max(candidates) if candidates else 0.0
 
 SOCIAL_EVENT_DELTAS: Dict[str, Tuple[float, float, float]] = {
     # (trust, respect, affection)
@@ -158,12 +193,13 @@ def _compute_relationship_strength(record: Dict[str, Any]) -> float:
 
 # ── Relationship Kind Determination ───────────────────────────────────
 
-def relationship_kind(record: Dict[str, Any]) -> str:
+def relationship_kind(record: Dict[str, Any], now: Optional[float] = None) -> str:
     trust = float(record.get("trust", 0.0))
     respect = float(record.get("respect", 0.0))
     affection = float(record.get("affection", 0.0))
     interactions = int(record.get("interactions", 0))
-    evolution = _compute_evolution_score(record, now=time.time())
+    clock = float(now) if now is not None else _record_clock(record)
+    evolution = _compute_evolution_score(record, now=clock)
     severity = _compute_conflict_severity(record)
     strength = _compute_relationship_strength(record)
 
@@ -246,7 +282,7 @@ def apply_social_event(
     })
     record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
     previous_kind = str(record.get("kind", "stranger"))
-    record["kind"] = relationship_kind(record)
+    record["kind"] = relationship_kind(record, now=now)
     if record["kind"] != previous_kind:
         _record_milestone(record, kind=record["kind"], now=now, event=event)
     relationships = dict(state.relationships or {})
@@ -312,16 +348,16 @@ def _record_milestone(
     if kind in ("stranger", "acquaintance"):
         return
     milestones: List[Dict[str, Any]] = record.get("milestones", [])
-    # Check for duplicate (same kind within 7 days to avoid noise)
-    day_ms = 7 * 86400.0
-    for m in milestones:
-        if m.get("kind") == kind:
-            if now - float(m.get("at_epoch", 0)) < day_ms:
-                return  # Duplicate within 7d, skip
-    # Add new milestone with severity
+    # De-duplicate the same kind within the simulation-day window.
+    for milestone in milestones:
+        if milestone.get("kind") == kind and now - _milestone_day(milestone) < MILESTONE_DUPLICATE_DAYS:
+            return
+    # Add new milestone with severity. ``at_day`` is the canonical sim clock;
+    # ``at_epoch`` is kept as an alias for older readers/persisted JSON.
     milestone_entry: Dict[str, Any] = {
         "kind": kind,
-        "at_epoch": now,
+        "at_day": round(float(now), 4),
+        "at_epoch": round(float(now), 4),
     }
     if severity is not None:
         milestone_entry["severity"] = round(severity, 4)
@@ -334,16 +370,42 @@ def _record_milestone(
 def relationship_has_milestone(
     record: Dict[str, Any],
     milestone_kind: str,
-    window_days: int = 30,
+    window_days: float = MILESTONE_WINDOW_DAYS,
+    now: Optional[float] = None,
 ) -> bool:
-    """Check if a relationship has a specific milestone within a window."""
+    """Check if a relationship has a milestone of this kind within ``window_days`` sim days."""
     milestones: List[Dict[str, Any]] = record.get("milestones", [])
-    now_epoch = time.time()
-    for m in milestones:
-        if m.get("kind") == milestone_kind:
-            if now_epoch - float(m.get("at_epoch", 0)) <= window_days * 86400.0:
+    clock = float(now) if now is not None else _record_clock(record)
+    for milestone in milestones:
+        if milestone.get("kind") == milestone_kind:
+            if clock - _milestone_day(milestone) <= float(window_days):
                 return True
     return False
+
+
+def relationship_milestones(state: Any, other_id: str) -> List[Dict[str, Any]]:
+    """Return the durable milestone list for one relationship (oldest first)."""
+    record = (getattr(state, "relationships", None) or {}).get(str(other_id))
+    if not isinstance(record, dict):
+        return []
+    return [dict(milestone) for milestone in (record.get("milestones") or []) if isinstance(milestone, dict)]
+
+
+def prune_invalid_relationships(state: Any) -> List[str]:
+    """Drop structurally invalid / explicitly removed relationship entries.
+
+    Deceased relationships are retained as history; only non-mapping entries
+    and records explicitly marked ``removed`` are pruned. Returns removed ids.
+    """
+    relationships = dict(getattr(state, "relationships", None) or {})
+    removed: List[str] = []
+    for other_id, record in list(relationships.items()):
+        if not isinstance(record, dict) or str(record.get("status") or "") == "removed":
+            removed.append(str(other_id))
+            relationships.pop(other_id, None)
+    if removed:
+        state.relationships = relationships
+    return removed
 
 
 # ── Conflict Tracking ─────────────────────────────────────────────────
@@ -385,11 +447,11 @@ def _start_conflict(
     record["history"] = history[-MAX_RELATIONSHIP_HISTORY:]
 
     # Record conflict milestone
-    conflict_kind = "first_conflict" if not relationship_has_milestone(record, "first_conflict") else \
-        "conflict_resolved" if relationship_has_milestone(record, "conflict_resolved") else "falling_out"
+    conflict_kind = "first_conflict" if not relationship_has_milestone(record, "first_conflict", now=now) else \
+        "conflict_resolved" if relationship_has_milestone(record, "conflict_resolved", now=now) else "falling_out"
     _record_milestone(record, kind=conflict_kind, now=now, event=event, severity=_compute_conflict_severity(record))
 
-    record["kind"] = relationship_kind(record)
+    record["kind"] = relationship_kind(record, now=now)
 
     # Check if conflict escalated to enemy
     if str(record.get("kind", "stranger")) in ("enemy", "rival") and previous_kind not in ("enemy", "rival"):
@@ -450,7 +512,7 @@ def _resolve_conflict(
     # Record resolution milestone
     _record_milestone(record, kind="conflict_resolved", now=now, event=event, severity=_compute_conflict_severity(record))
 
-    record["kind"] = relationship_kind(record)
+    record["kind"] = relationship_kind(record, now=now)
 
     # Check if conflict fully resolved
     was_conflict = previous_kind in ("rival", "enemy")
@@ -475,7 +537,13 @@ def _resolve_conflict(
 
 # ── Social Network Analysis ──────────────────────────────────────────
 
-def social_network(state: Any, *, include_milestones: bool = True, include_severity: bool = True) -> Dict[str, Any]:
+def social_network(
+    state: Any,
+    *,
+    include_milestones: bool = True,
+    include_severity: bool = True,
+    now: Optional[float] = None,
+) -> Dict[str, Any]:
     """Compact view of this NPC's relationships with social network analysis.
 
     Includes relationship counts, kind distribution, conflict analysis,
@@ -493,7 +561,8 @@ def social_network(state: Any, *, include_milestones: bool = True, include_sever
         kind = str(record.get("kind", "stranger"))
         strength = _compute_relationship_strength(record)
         severity = _compute_conflict_severity(record) if include_severity else 0.0
-        evolution = _compute_evolution_score(record, now=time.time())
+        record_clock = float(now) if now is not None else _record_clock(record)
+        evolution = _compute_evolution_score(record, now=record_clock)
 
         counts[kind] = counts.get(kind, 0) + 1
 
@@ -522,7 +591,9 @@ def social_network(state: Any, *, include_milestones: bool = True, include_sever
         # Aggregate conflict/resolution stats
         if kind in ("rival", "enemy"):
             conflict_total += 1
-        if kind in ("friend", "close_friend") and relationship_has_milestone(record, "conflict_resolved"):
+        if kind in ("friend", "close_friend") and relationship_has_milestone(
+            record, "conflict_resolved", now=record_clock,
+        ):
             resolution_total += 1
 
     # Compute network-level insights
@@ -646,7 +717,7 @@ def decay_relationships(state: Any, now: float, *, days_since: float = 1.0) -> L
             updated["milestones"] = kept[-MAX_RELATIONSHIP_MILESTONES:]
 
         previous = str(updated.get("kind", "stranger"))
-        updated["kind"] = relationship_kind(updated)
+        updated["kind"] = relationship_kind(updated, now=now)
 
         if updated["kind"] != previous:
             _record_milestone(updated, kind=updated["kind"], now=now, event="drifted with time",
@@ -678,6 +749,7 @@ def relationship_decision_guidance(
     min_trust: float = 0.3,
     min_affection: float = 0.2,
     avoid_kinds: Optional[Set[str]] = None,
+    now: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Provide relationship-aware guidance for NPC decision making.
 
@@ -696,7 +768,8 @@ def relationship_decision_guidance(
     trust = float(record.get("trust", 0.3))
     affection = float(record.get("affection", 0.2))
     respect = float(record.get("respect", 0.3))
-    evolution = _compute_evolution_score(record, now=time.time())
+    guidance_clock = float(now) if now is not None else _record_clock(record)
+    evolution = _compute_evolution_score(record, now=guidance_clock)
     severity = _compute_conflict_severity(record)
 
     avoid_kinds = avoid_kinds or set()

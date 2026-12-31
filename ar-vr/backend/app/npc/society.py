@@ -510,7 +510,7 @@ def _leisure_activity(state: Any, day: float) -> Dict[str, Any]:
     """Add a random leisure activity based on life stage and personality."""
     ensure_society(state)
     personality = state.personality or {}
-    age = npc_society.age_years(state, day)
+    age = age_years(state, day)
     activities = []
     
     # Different activities based on life stage

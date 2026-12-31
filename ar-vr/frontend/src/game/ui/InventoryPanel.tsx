@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api } from '../../lib/api'
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useGameRuntime, useGameState } from "../runtime/useGameRuntime"
 import {
   HOTBAR_SIZE, INVENTORY_CATEGORIES, STORAGE_SIZE,
   assignToSlot, catalogItems, consumeSlot, createInventoryItem, emptySlots,
   matchesInventoryFilter, normalizeInventorySlots, ownedPlaceableItems, placeableFurnitureType, transferSlot,
   type InventoryCategory, type InventorySlot,
-} from '../../lib/inventory'
+} from "../../lib/inventory"
 
 interface Props {
   /** Place a placeable stack into the home build (kind is a furniture type). */
@@ -26,6 +26,8 @@ type Zone = 'slots' | 'storage'
  * instead of pretending the edit landed.
  */
 export function InventoryPanel({ onPlaceItem, ownedItems = [], mallProducts = [] }: Props) {
+  const runtime = useGameRuntime()
+  const { inventory } = useGameState()
   const [slots, setSlots] = useState<InventorySlot[]>(() => emptySlots(HOTBAR_SIZE))
   const [storage, setStorage] = useState<InventorySlot[]>(() => emptySlots(STORAGE_SIZE))
   const [loading, setLoading] = useState(true)
@@ -39,7 +41,7 @@ export function InventoryPanel({ onPlaceItem, ownedItems = [], mallProducts = []
 
   const load = useCallback(async () => {
     try {
-      const res = await api<{ slots?: unknown; storage?: unknown }>('/api/inventory/state')
+      const res = await runtime.api.get('/api/inventory/state')
       setSlots(normalizeInventorySlots(res.slots, HOTBAR_SIZE))
       setStorage(normalizeInventorySlots(res.storage, STORAGE_SIZE))
       setLoadError(null)
@@ -58,10 +60,7 @@ export function InventoryPanel({ onPlaceItem, ownedItems = [], mallProducts = []
     setSaveState('Saving…')
     setError(null)
     try {
-      await api('/api/inventory/state', {
-        method: 'PUT',
-        body: JSON.stringify({ slots: nextSlots, storage: nextStorage }),
-      })
+      await runtime.api.put('/api/inventory/state', { slots: nextSlots, storage: nextStorage })
       setSaveState('Saved')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save inventory')

@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { evaluateBook, type BookEvaluation } from '../../lib/bookOfFate'
-import { advanceStory, listDestinationVisits, listStories, startStory, type StoryProgress } from '../../lib/studio'
-import { loadEchoInspirations } from '../net/echoesApi'
-import { listStyleLooks } from '../net/styleApi'
-import type { GameState } from '../state/types'
+"use client";
+
+import { useEffect, useRef, useState } from "react"
+import { evaluateBook, type BookEvaluation } from "../../lib/bookOfFate"
+import { advanceStory, listDestinationVisits, listStories, startStory, type StoryProgress } from "../../lib/studio"
+import { loadEchoInspirations } from "../net/echoesApi"
+import { listStyleLooks } from "../net/styleApi"
+import type { GameState } from "../state/types"
+import { useGameRuntime } from "../runtime/useGameRuntime"
 
 /**
  * Book of Fate (Pack 10, F10.10): chapters are written by actually living
@@ -36,13 +39,8 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
   capturesCount?: number
   onClose: () => void
 }) {
-  const missions = state?.missions ?? []
-  const completed = missions.filter(m => m.status === 'completed')
-  const wears = completed.reduce((sum, m) => sum + (m.score?.items?.length ?? 0), 0)
-  const conversations = (state?.npcs ?? []).reduce((sum, n) => sum + n.talks, 0)
-  // Real destination visits recorded server-side on every venue entry
-  // (world sessions) — the wider-world chapter counts doors actually walked
-  // through, not just mission stages.
+  const runtime = useGameRuntime()
+  const { player } = state ?? {}
   const [serverVisits, setServerVisits] = useState(0)
   const [echoInspirations, setEchoInspirations] = useState(0)
   const [savedLooksCount, setSavedLooksCount] = useState(0)
@@ -51,22 +49,22 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
   const [storyError, setStoryError] = useState('')
   useEffect(() => {
     let active = true
-    listStories()
-      .then(response => { if (active) setStories(response.stories ?? []) })
+    runtime.api.get("/world/stories")
+      .then(response => { if (active) setStories(response.data?.stories ?? []) })
       .catch(() => undefined)
-    listDestinationVisits()
+    runtime.api.get("/world/destination-visits")
       .then(response => {
         if (!active) return
-        const ids = new Set((response.visits ?? []).map(visit => visit.destination_id).filter(Boolean))
+        const ids = new Set((response.data?.visits ?? []).map(visit => visit.destination_id).filter(Boolean))
         setServerVisits(ids.size)
       })
       .catch(() => undefined)
-    loadEchoInspirations().then(result => { if (active) setEchoInspirations(result.count) }).catch(() => undefined)
-    listStyleLooks()
-      .then(response => { if (active) setSavedLooksCount((response.looks ?? []).length) })
-      .catch(() => undefined)
+    runtime.api.get("/luna/echo-inspirations")
+      .then(result => { if (active) setEchoInspirations(result.data?.count ?? 0) }).catch(() => undefined)
+    runtime.api.get("/fashion/style-looks")
+      .then(response => { if (active) setSavedLooksCount((response.data?.looks ?? []).length) }).catch(() => undefined)
     return () => { active = false }
-  }, [])
+  }, [runtime, state?.player?.x, state?.player?.z])
   const completedStories = (stories ?? []).filter(story => story.status === 'completed')
   async function beginStory(storyId: string, replay = false) {
     setStoryBusy(storyId)

@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
-import { createWorldGateway, type CommissionStreak, type DestinationCommission, type ExplorerRoute } from '../../world/worldGateway'
+import { useCallback, useEffect, useState } from "react"
+import { createWorldGateway, type CommissionStreak, type DestinationCommission, type ExplorerRoute } from "../../world/worldGateway"
 import {
   type HistoryEntry, type LeaderboardEntry, formatExplorerRoute, parseHistory, parseLeaderboard,
   streakMilestoneSummary,
-} from './commissionBoard'
+} from "./commissionBoard"
+import { useGameRuntime } from "../runtime/useGameRuntime"
 
 const gateway = createWorldGateway()
 
 type BoardTab = 'board' | 'records' | 'leaderboard' | 'streak' | 'route'
 
 export function DestinationCommissionCard({ destinationId }: { destinationId: string }) {
+  const [commission, setCommission] = useState<DestinationCommission | null>(null)
+export function DestinationCommissionCard({ destinationId }: { destinationId: string }) {
+  const runtime = useGameRuntime()
+  const gw = runtime.gateway
   const [commission, setCommission] = useState<DestinationCommission | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -32,7 +37,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     setLeaderboard([])
     setStreak(null)
     setRoute(null)
-    gateway.loadCommission(destinationId)
+    gw.loadCommission(destinationId)
       .then(next => { if (active) setCommission(next) })
       .catch(() => { if (active) setError('The commission board is unavailable right now.') })
     return () => { active = false }
@@ -43,12 +48,12 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     let active = true
     setRecordsBusy(true)
     const load = tab === 'records'
-      ? gateway.loadCommissionHistory(destinationId).then(data => { if (active) setHistory(parseHistory(data.history)) })
+      ? gw.loadCommissionHistory(destinationId).then(data => { if (active) setHistory(parseHistory(data.history)) })
       : tab === 'leaderboard'
-        ? gateway.loadCommissionLeaderboard(destinationId).then(data => { if (active) setLeaderboard(parseLeaderboard(data.leaderboard)) })
+        ? gw.loadCommissionLeaderboard(destinationId).then(data => { if (active) setLeaderboard(parseLeaderboard(data.leaderboard)) })
         : tab === 'streak'
-          ? gateway.loadCommissionStreak().then(data => { if (active) setStreak(data) })
-          : gateway.loadExplorerRoute().then(data => { if (active) setRoute(data) })
+          ? gw.loadCommissionStreak().then(data => { if (active) setStreak(data) })
+          : gw.loadExplorerRoute().then(data => { if (active) setRoute(data) })
     load
       .catch(() => { if (active) setError('The commission records are unavailable right now.') })
       .finally(() => { if (active) setRecordsBusy(false) })
@@ -60,7 +65,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     setBusy(true)
     setError('')
     try {
-      const next = await gateway.startCommission(destinationId)
+      const next = await gw.startCommission(destinationId)
       setCommission(next)
       setTab('board')
       setFeedback('Your focus is limited — read each brief before choosing.')
@@ -76,7 +81,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     setBusy(true)
     setError('')
     try {
-      const result = await gateway.answerCommission(
+      const result = await gw.answerCommission(
         destinationId, commission.commission_id, commission.round_index, choiceId,
       )
       setCommission(result.commission)

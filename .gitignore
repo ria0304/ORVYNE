@@ -46,6 +46,7 @@ build/
 htmlcov/
 .ruff_cache/
 .pytest-tmp/pytest-of-user/
+ar-vr/.pytest-tmp/
 
 # Frontend tooling
 .vite/

@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useState } from "react"
-import { createWorldGateway, type CommissionStreak, type DestinationCommission, type ExplorerRoute } from "../../world/worldGateway"
+import type { CommissionStreak, DestinationCommission, ExplorerRoute } from "../../world/worldGateway"
 import {
   type HistoryEntry, type LeaderboardEntry, formatExplorerRoute, parseHistory, parseLeaderboard,
   streakMilestoneSummary,
 } from "./commissionBoard"
 import { useGameRuntime } from "../runtime/useGameRuntime"
 
-const gateway = createWorldGateway()
 
 type BoardTab = 'board' | 'records' | 'leaderboard' | 'streak' | 'route'
 
 export function DestinationCommissionCard({ destinationId }: { destinationId: string }) {
-  const [commission, setCommission] = useState<DestinationCommission | null>(null)
-export function DestinationCommissionCard({ destinationId }: { destinationId: string }) {
   const runtime = useGameRuntime()
-  const gw = runtime.gateway
+  const gw = runtime.gateway.world
   const [commission, setCommission] = useState<DestinationCommission | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -101,7 +98,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     setBusy(true)
     setError('')
     try {
-      const result = await gateway.claimCommissionStreak()
+      const result = await gw.claimCommissionStreak()
       setStreak(result)
       setFeedback(result.awarded_bonuses.length
         ? `Streak bonus paid: +${result.awarded_bonuses.reduce((sum, item) => sum + item.bonus_credits, 0)} credits.`
@@ -118,7 +115,7 @@ export function DestinationCommissionCard({ destinationId }: { destinationId: st
     setBusy(true)
     setError('')
     try {
-      const result = await gateway.claimExplorerRoute()
+      const result = await gw.claimExplorerRoute()
       setRoute(result)
       setFeedback(result.awarded
         ? `Explorer route bonus paid: +${result.bonus_credits} credits.`

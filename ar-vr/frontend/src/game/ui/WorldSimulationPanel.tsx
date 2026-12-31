@@ -39,36 +39,36 @@ export function WorldSimulationPanel() {
 
       <Spacer height={4} />
 
-      <Hstack justify="between" spacing={2}>
+      <HStack justify="between" spacing={2}>
         <Text fontSize={12} color="muted">
           Districts: {districts.length}
         </Text>
         <Text fontSize={12} color="muted">
           Population: {districts.reduce((sum, d) => sum + d.population, 0)}
         </Text>
-      </Hstack>
+      </HStack>
 
       <Spacer height={4} />
 
-      <Hstack justify="between" spacing={2}>
+      <HStack justify="between" spacing={2}>
         <Text fontSize={12} color="muted">
           Families: {familySummary.totalFamilies}
         </Text>
         <Text fontSize={12} color="muted">
           Members: {familySummary.totalMembers}
         </Text>
-      </Hstack>
+      </HStack>
 
       <Spacer height={4} />
 
-      <Hstack justify="between" spacing={2}>
+      <HStack justify="between" spacing={2}>
         <Text fontSize={12} color="muted">
           Growth: {economySummary.growthTrend}
         </Text>
         <Text fontSize={12} color="muted">
           Avg Land Value: {Math.round(economySummary.avgLandValue)}
         </Text>
-      </Hstack>
+      </HStack>
 
       <Spacer height={4} />
 

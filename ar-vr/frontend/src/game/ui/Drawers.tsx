@@ -30,6 +30,7 @@ import { CraftingPanel } from './CraftingPanel'
 import { DestinationCommissionCard } from './DestinationCommissionCard'
 import { PartyCard } from './PartyCard'
 import { InventoryPanel } from './InventoryPanel'
+import { ProductionPanel } from './panels/ProductionPanel'
 import { emptyCraftingState, type CraftingState } from '../../lib/crafting'
 
 interface Props {
@@ -559,15 +560,12 @@ export function Drawers(props: Props) {
             <InventoryPanel
               onPlaceItem={props.onPlaceInventoryItem}
               ownedItems={props.ownedItems}
-        {drawer === 'production' && (
-          <ProductionPanel
-            onFashionChanged={() => onFashionChanged?.()}
-          />
-        ),
-
               mallProducts={props.mallProducts}
             />
           </>
+        )}
+        {drawer === 'production' && (
+          <ProductionPanel onFashionChanged={() => onFashionChanged?.()} />
         )}
         {drawer === 'crafting' && (
           <>

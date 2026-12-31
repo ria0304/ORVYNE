@@ -61,23 +61,23 @@ export function MultiplayerReconnectPanel() {
           Multiplayer Session
         </Text>
         <Badge status={resumed ? "success" : "online"} />
-      </Hstack>
+      </HStack>
 
       <HStack justify="between" spacing={2}>
         <Text>Score: {myScore}</Text>
         <Text fontSize={10} color="muted">
           Tier: {myTier}
         </Text>
-      </Hstack>
+      </HStack>
 
-      <Hstack justify="between" spacing={2}>
+      <HStack justify="between" spacing={2}>
         <Text fontSize={11} color="muted">
           Peers: {peerCount}
         </Text>
         <Text fontSize={11} color="muted">
           Server time: {Math.round(serverTime)}s ago
         </Text>
-      </Hstack>
+      </HStack>
 
       {needsResync && (
         <VStack spacing={2}>

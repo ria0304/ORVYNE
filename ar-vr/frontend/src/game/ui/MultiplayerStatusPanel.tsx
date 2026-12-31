@@ -54,14 +54,14 @@ export function MultiplayerStatusPanel() {
         <Text>Version: {sharedStateVersion}</Text>
       </HStack>
 
-      <Hstack justify="between" spacing={2}>
+      <HStack justify="between" spacing={2}>
         <Text fontSize={12} color="muted">
           My Score: {myScore}
         </Text>
         <Text fontSize={12} color="muted">
           Tier: {myTier.name}
         </Text>
-      </Hstack>
+      </HStack>
 
       <Spacer height={4} />
 
@@ -72,7 +72,7 @@ export function MultiplayerStatusPanel() {
         <HStack justify="between" spacing={2} key={peer.userId} fontSize={10} color="muted">
           <Text>{peer.displayName}</Text>
           <Text>{peer.tier}</Text>
-        </Hstack>
+        </HStack>
       ))}
 
       <Spacer height={8} />

@@ -86,6 +86,7 @@ __all__ = [
     "buy_listing",
     "buy_studio_material",
     "cancel_listing",
+    "cancel_production",
     "cancel_styling_request",
     "career_leaderboard",
     "career_reward_table",

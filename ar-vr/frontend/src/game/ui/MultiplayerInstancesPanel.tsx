@@ -30,7 +30,7 @@ export function MultiplayerInstancesPanel() {
         <Text fontSize={12} color="muted">
           {totalAvailable} / {totalCapacity} places available
         </Text>
-      </Hstack>
+      </HStack>
 
       <Spacer height={4} />
 
@@ -77,7 +77,7 @@ export function MultiplayerInstancesPanel() {
               <Badge status={inst.available > 0 ? "success" : "critical"}>
                 {inst.available} available
               </Badge>
-            </Hstack>
+            </HStack>
           ))}
         </VStack>
       )}
@@ -89,7 +89,7 @@ export function MultiplayerInstancesPanel() {
         <Text fontSize={10} color="muted">
           {totalPopulation} / {totalCapacity} across {instances.length} instances
         </Text>
-      </Hstack>
+      </HStack>
 
       <Spacer height={4} />
       <Button onClick={refetch} size="small">

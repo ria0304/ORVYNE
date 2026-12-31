@@ -543,12 +543,22 @@ export interface FashionStudioState {
 
 export interface ProductionOrder {
   order_id: string
+  design_id?: string
+  collection_id?: string | null
   item_name: string
   category: string
   quantity: number
-  days_required: number
-  days_elapsed: number
+  quality?: number
+  cost?: number
+  progress: number
   status: string
+  due_day?: number
+  started_day?: number
+  failures?: number
+  materials?: Record<string, number>
+  created_at?: string
+  days_required?: number
+  days_elapsed?: number
 }
 
 export async function loadFashionStudio(): Promise<FashionStudioState> {
@@ -589,6 +599,13 @@ export async function advanceProduction(orderId: string, days = 1): Promise<Prod
   const res = await api<{ order: ProductionOrder }>(`/api/fashion/studio/production/${encodeURIComponent(orderId)}/advance`, {
     method: 'POST',
     body: JSON.stringify({ days }),
+  })
+  return res.order
+}
+
+export async function cancelProduction(orderId: string): Promise<ProductionOrder> {
+  const res = await api<{ order: ProductionOrder }>(`/api/fashion/studio/production/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
   })
   return res.order
 }

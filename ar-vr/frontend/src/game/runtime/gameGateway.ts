@@ -126,6 +126,7 @@ export interface GameGateway {
     listProductionOrders: typeof fashionApi.listProductionOrders
     startProduction: typeof fashionApi.startProduction
     advanceProduction: typeof fashionApi.advanceProduction
+    cancelProduction: typeof fashionApi.cancelProduction
     loadSupplyOrders: typeof fashionApi.loadSupplyOrders
     setBoutiquePricing: typeof fashionApi.setBoutiquePricing
     hireBoutiqueStaff: typeof fashionApi.hireBoutiqueStaff
@@ -463,6 +464,7 @@ export function createGameGateway(): GameGateway {
       listProductionOrders: fashionApi.listProductionOrders,
       startProduction: fashionApi.startProduction,
       advanceProduction: fashionApi.advanceProduction,
+      cancelProduction: fashionApi.cancelProduction,
       loadSupplyOrders: fashionApi.loadSupplyOrders,
       setBoutiquePricing: fashionApi.setBoutiquePricing,
       hireBoutiqueStaff: fashionApi.hireBoutiqueStaff,

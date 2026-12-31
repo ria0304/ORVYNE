@@ -585,3 +585,93 @@ def test_multi_week_world_evolution_replays_and_restores(db_session):
     assert restored["current_state"]["time_of_day"] == saved["time_of_day"]
     after = history.recovery_report(db_session, user_id, "environment")
     assert after["matches_world_state"] is True
+
+
+def test_cross_gateway_recovery_drill_recovers_consistent_state(db_session):
+    now = datetime.now(timezone.utc)
+    row = _user_row(db_session, "xgw-user")
+    saved = {"weather": "rain", "season": "autumn", "time_of_day": 0.5}
+    row.weather = saved["weather"]
+    row.season = saved["season"]
+    row.time_of_day = saved["time_of_day"]
+    db_session.add(
+        database.WorldSnapshots(
+            user_id="xgw-user",
+            snapshot_type="periodic",
+            state_key="environment",
+            state_data=saved,
+            generated_at=now - timedelta(minutes=5),
+            checksum=history._digest(saved),
+        )
+    )
+    db_session.add(
+        database.WorldStateHistory(
+            user_id="xgw-user",
+            change_type="environment",
+            new_state={"weather": "rain"},
+            changed_at=now - timedelta(minutes=2),
+        )
+    )
+    db_session.commit()
+
+    from app.world.framework import coordinator
+
+    result = coordinator.recover_cross_gateway_world_history(
+        db_session, "gateway-a", "gateway-b", user_id="xgw-user"
+    )
+    assert result["consistent"] is True
+    assert result["source_gateway"] == "gateway-a"
+    assert result["target_gateway"] == "gateway-b"
+    assert result["verified_snapshots"] == 1
+    assert result["verified_steps"] == 1
+    assert result["corrupt_snapshots"] == 0
+    assert result["reconstructed_state"] == saved
+
+
+def test_cross_gateway_recovery_drill_skips_corrupt_snapshots(db_session):
+    now = datetime.now(timezone.utc)
+    row = _user_row(db_session, "xgw-corrupt")
+    valid = {"weather": "cloudy", "season": "spring"}
+    row.weather = valid["weather"]
+    row.season = valid["season"]
+    db_session.add_all(
+        [
+            database.WorldSnapshots(
+                user_id="xgw-corrupt",
+                snapshot_type="periodic",
+                state_key="environment",
+                state_data=valid,
+                generated_at=now - timedelta(minutes=10),
+                checksum=history._digest(valid),
+            ),
+            database.WorldSnapshots(
+                user_id="xgw-corrupt",
+                snapshot_type="periodic",
+                state_key="environment",
+                state_data={"weather": "storm"},
+                generated_at=now - timedelta(minutes=1),
+                checksum="0" * 64,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    result = history.cross_gateway_recovery_drill(
+        db_session, "xgw-corrupt", source_gateway="a", target_gateway="b"
+    )
+    assert result["consistent"] is True
+    assert result["verified_snapshots"] == 1
+    assert result["corrupt_snapshots"] == 1
+    assert result["reconstructed_state"] == valid
+
+
+def test_cross_gateway_recovery_drill_defaults_to_first_world_row(db_session):
+    row = _user_row(db_session, "xgw-default")
+    row.weather = "clear"
+    db_session.commit()
+    from app.world.framework import coordinator
+
+    result = coordinator.recover_cross_gateway_world_history(db_session)
+    assert result["source_gateway"] == "gateway-a"
+    assert result["target_gateway"] == "gateway-b"
+    assert result["state_key"] == "environment"

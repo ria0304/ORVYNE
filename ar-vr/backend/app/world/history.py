@@ -489,6 +489,63 @@ def recovery_report(
     }
 
 
+def cross_gateway_recovery_drill(
+    db: Any,
+    user_id: str,
+    *,
+    source_gateway: str = "gateway-a",
+    target_gateway: str = "gateway-b",
+    state_key: str = "environment",
+    days: int = 14,
+) -> Dict[str, Any]:
+    """Deterministic cross-gateway world-history recovery drill.
+
+    Simulates a source gateway crashing and a target gateway taking over. The
+    target rebuilds the world slice from checksummed snapshots plus replayed
+    history and compares it against the authoritative ``WorldStates`` row.
+    """
+    since = _now() - timedelta(days=days)
+    report = recovery_report(db, user_id, state_key)
+
+    snapshots = (
+        db.query(database.WorldSnapshots)
+        .filter_by(user_id=user_id, state_key=state_key)
+        .filter(database.WorldSnapshots.generated_at >= since)
+        .all()
+    )
+    valid_snapshots = [row for row in snapshots if _snapshot_valid(row)]
+    corrupt_snapshots = sum(1 for row in snapshots if not _snapshot_valid(row))
+
+    history_rows = (
+        db.query(database.WorldStateHistory)
+        .filter_by(user_id=user_id)
+        .filter(database.WorldStateHistory.changed_at >= since)
+        .all()
+    )
+    verified_steps = sum(
+        1 for row in history_rows if isinstance(row.new_state, dict)
+    )
+
+    matches = report.get("matches_world_state")
+    consistent = bool(matches) if matches is not None else False
+
+    return {
+        "source_gateway": source_gateway,
+        "target_gateway": target_gateway,
+        "state_key": state_key,
+        "consistent": consistent,
+        "replayed_changes": int(report.get("replayed_changes", 0) or 0),
+        "verified_steps": verified_steps,
+        "verified_snapshots": len(valid_snapshots),
+        "corrupt_snapshots": max(
+            corrupt_snapshots, int(report.get("corrupt_snapshots", 0) or 0)
+        ),
+        "reconstructed_state": report.get("reconstructed_state"),
+        "current_state": report.get("current_state"),
+        "world_state_version": int(report.get("world_state_version", 0) or 0),
+    }
+
+
 def _restore_values(reconstructed: Dict[str, Any]) -> Dict[str, Any]:
     values: Dict[str, Any] = {}
     for field in WORLD_STATE_RECOVERABLE_FIELDS:

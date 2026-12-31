@@ -741,6 +741,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
 
   const animate = (dt: number, motion: AvatarMotion) => {
     const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
+    const motionDrape = motionDrapeFor(motion)
     const speed = Math.max(0, Math.min(1.5, Number.isFinite(motion.speed) ? Number(motion.speed) : 0))
     const moving = !!motion.moving
     const onGround = motion.onGround !== false
@@ -838,8 +839,8 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     }
     // Body locomotion inertia: feed forward velocity from avatar motion so
     // cloth responds to walking/running/jumping, not just arm swing and turning.
-    const bodyForward = Number.isFinite(motion.speed) ? Math.max(-1, Math.min(1, motion.speed)) : 0
-    const bodyLateral = Number.isFinite(motion.turnRate) ? Math.max(-1, Math.min(1, motion.turnRate)) : 0
+    const bodyForward = Number.isFinite(motion.speed) ? Math.max(-1, Math.min(1, Number(motion.speed ?? 0))) : 0
+    const bodyLateral = Number.isFinite(motion.turnRate) ? Math.max(-1, Math.min(1, Number(motion.turnRate ?? 0))) : 0
     const locomotionInertia = 0.3 * bodyForward
     clothInertia.x += locomotionInertia
     clothInertia.z += locomotionInertia * 0.35

@@ -261,6 +261,11 @@ export function planCityPath(
   return path
 }
 
+export interface CityRoute {
+  guide: CityRouteGuide
+  path: CityPoint[]
+}
+
 export interface CityRouteGuide {
   destinationId: string
   /** Next street point the player should walk toward. */

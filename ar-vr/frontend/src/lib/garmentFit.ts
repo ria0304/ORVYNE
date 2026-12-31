@@ -102,7 +102,7 @@ export const GARMENT_FIT_TARGETS: Record<GarmentKind, Partial<{ torsoRadius: num
   skirt: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0.02, collarGap: 0 },
   dress: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0.006, hemFlare: 0.006, collarGap: 0 },
   outer: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0, hemFlare: 0, collarGap: 0.015 },
-  bottoms: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0, collarGap: 0 },
+  bottom: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0, collarGap: 0 },
   accessories: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
   bag: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
 }

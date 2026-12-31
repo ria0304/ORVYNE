@@ -74,7 +74,7 @@ export function useMultiplayerReconnect() {
         peerCount: rest.peer_count || 0,
         peers: (rest.peers || []).map((p: any) => ({
           userId: p.user_id,
-          displayName: p.display_name || `Resident ${p.user_id[:6]}`,
+          displayName: p.display_name || `Resident ${String(p.user_id ?? '').slice(0, 6)}`,
           score: p.score,
           tier: p.tier?.key || "new_face",
           status: p.status || "online",

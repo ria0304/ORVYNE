@@ -39,27 +39,10 @@ export function laneCityNetwork(): CityNetworkPlan {
 }
 
 /** Route from a live position to a destination door over the street grid. */
-export async function cityRouteTo(
+export function cityRouteTo(
   from: CityPoint,
   destinationId: string,
-  options: { mode?: 'walk' | 'drive'; snapDistance?: number } = {},
-): Promise<CityRoute | null> {
-  // Try backend graph first — obstacle-aware, fingerprint-synced across gateways
-  try {
-    const result = await planRoute(from, destinationId, options)
-    if (!result.reachable) return null
-    const path = result.coordinates.map(pt => ({ x: pt.x, z: pt.z }))
-    const guide: CityRouteGuide = {
-      destinationId,
-      remaining: Math.round(result.minutes * 72.0),
-      next: { x: result.coordinates[1]?.x ?? result.coordinates[0]?.x ?? from.x, z: result.coordinates[1]?.z ?? result.coordinates[0]?.z ?? from.z },
-    }
-    return { guide, path }
-  } catch {
-    // Backend unavailable — fall back to local plan
-  }
-
-  // Fallback to local city network plan
+): CityRoute | null {
   const plan = laneCityNetwork()
   const guide = nextCityWaypoint(from, destinationId, plan)
   if (!guide) return null

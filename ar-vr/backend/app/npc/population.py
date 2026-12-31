@@ -603,50 +603,43 @@ def migrate_npcs_between_districts(
             # Check for economic migration
             if not migrated_away and pressure > 0.7:
                 # Economic pressure may drive migration
-                target_districts = _move_options(home_place)
-                if not target_districts:
-                    # Fallback: try employment-based migration
-                    target_districts = _employment_migration_options(npc, home_place, day)
-                if target_districts:
-                    # Prefer employment-driven moves under pressure
-                    if _unit("economic-mig", npc.npc_id, int(day)) < 0.7:
-                        target = target_districts[_seed("economic-mig2", npc.npc_id, int(day)) % len(target_districts)]
-                        # Emotional memory: migration creates lasting impact
-                        npc_life.remember_event(
-                            npc, kind="emotion", content=f"Migrated to {target} under economic pressure.",
-                            day=day, importance=0.7, valence=-0.2,
-                        )
-                        npc.home_place = target
-                        npc.current_place = target
-                        npc.activity_started_at = float(day)
-                        npc.current_activity = "settling"
-                        npc.activity_until = round(float(day) + 1.0/24.0, 4)
-                        migrated_away = True
-                        reasons.append(f"economic migration to {target}")
+                target, target_score = choose_migration_target(
+                    npc, home_place, migration_context, intent="economic",
+                    seed_parts=("economic-mig2", npc_id, int(day)),
+                )
+                if target is not None and _unit("economic-mig", npc_id, int(day)) < 0.7:
+                    # Emotional memory: migration creates lasting impact
+                    npc_life.remember_event(
+                        npc, kind="emotion", content=f"Migrated to {target} under economic pressure.",
+                        day=day, importance=0.7, valence=-0.2,
+                    )
+                    npc.home_place = target
+                    npc.current_place = target
+                    npc.activity_started_at = float(day)
+                    npc.current_activity = "settling"
+                    npc.activity_until = round(float(day) + 1.0 / 24.0, 4)
+                    migrated_away = True
+                    reasons.append(f"economic migration to {target}")
             
             # Check for career-driven migration
-            if not migrated_away and (npc.career or {}).get("status") == "employed":
-                # NPCs may migrate for better career opportunities
-                career_targets = _career_migration_options(npc, home_place, day)
-                if career_targets:
-                    # 20% chance of career-driven migration
-                    if _unit("career-mig", npc.npc_id, int(day)) < 0.2:
-                        if target_districts is None or len(career_targets) > len(target_districts):
-                            target_districts = career_targets
-                        if target_districts:
-                            target = target_districts[_seed("career-mig2", npc.npc_id, int(day)) % len(target_districts)]
-                            # Professional memory: career move for advancement
-                            npc_life.remember_event(
-                                npc, kind="career", content=f"Migrated to {target} for career advancement.",
-                                day=day, importance=0.5, valence=0.3,
-                            )
-                            npc.home_place = target
-                            npc.current_place = target
-                            npc.activity_started_at = float(day)
-                            npc.current_activity = "settling"
-                            npc.activity_until = round(float(day) + 1.0/24.0, 4)
-                            migrated_away = True
-                            reasons.append(f"career migration to {target}")
+            if not migrated_away and employed and _unit("career-mig", npc_id, int(day)) < 0.2:
+                target, target_score = choose_migration_target(
+                    npc, home_place, migration_context, intent="career",
+                    seed_parts=("career-mig2", npc_id, int(day)),
+                )
+                if target is not None:
+                    # Professional memory: career move for advancement
+                    npc_life.remember_event(
+                        npc, kind="career", content=f"Migrated to {target} for career advancement.",
+                        day=day, importance=0.5, valence=0.3,
+                    )
+                    npc.home_place = target
+                    npc.current_place = target
+                    npc.activity_started_at = float(day)
+                    npc.current_activity = "settling"
+                    npc.activity_until = round(float(day) + 1.0 / 24.0, 4)
+                    migrated_away = True
+                    reasons.append(f"career migration to {target}")
             
             # Check for random migration by life stage
             if not migrated_away:
@@ -657,16 +650,28 @@ def migrate_npcs_between_districts(
                 }.get(stage, MIGRATION_CHANCE_ADULT)
 
                 # Strong local social ties reduce random migration.
-                rel = getattr(npc, "social_relationships", None)
+                rel = getattr(npc, "relationships", None)
+                if not isinstance(rel, dict):
+                    rel = getattr(npc, "social_relationships", None)
                 if isinstance(rel, dict) and rel:
-                    avg_tie = sum(float(v) for v in rel.values()) / max(1, len(rel))
-                    if avg_tie > 0.35:
+                    tie_values: List[float] = []
+                    for tie in rel.values():
+                        if isinstance(tie, dict):
+                            tie_values.append(float(tie.get("trust", 0.0) or 0.0))
+                        else:
+                            try:
+                                tie_values.append(float(tie))
+                            except (TypeError, ValueError):
+                                continue
+                    if tie_values and sum(tie_values) / len(tie_values) > 0.35:
                         migration_chance *= 0.6
                 
-                if _unit("migration-roll", npc.npc_id, stage, int(day)) < migration_chance:
-                    target_districts = _move_options(home_place)
-                    if target_districts:
-                        target = target_districts[_seed("migration-target", npc.npc_id, stage, int(day)) % len(target_districts)]
+                if _unit("migration-roll", npc_id, stage, int(day)) < migration_chance:
+                    target, target_score = choose_migration_target(
+                        npc, home_place, migration_context, intent="lifestyle",
+                        seed_parts=("migration-target", npc_id, stage, int(day)),
+                    )
+                    if target is not None:
                         npc_life.remember_event(
                             npc, kind="location", content=f"Migrated to {target}.",
                             day=day, importance=0.5, valence=0.1,
@@ -706,12 +711,13 @@ def migrate_npcs_between_districts(
                     npc.family = {**npc.family, "events": family_events[-30:]}
                 
                 migrated.append({
-                    "npc_id": npc.npc_id,
+                    "npc_id": npc_id,
                     "name": npc.name,
                     "from": home_place,
                     "to": npc.home_place,
                     "stage": stage,
                     "reasons": reasons,
+                    "match": target_score,
                 })
     
     summary = {"migrated": len(migrated), "details": migrated}

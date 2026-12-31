@@ -218,8 +218,10 @@ export function relaxCloth(
   const edgeStiffness = options.edgeStiffness
     ? new Float32Array(options.edgeStiffness.length)
     : null
-  for (let e = 0; e < edgeStiffness?.length; e++) {
-    if (Number.isFinite(edgeStiffness[e])) edgeStiffness[e] = Math.max(0, Math.min(1, edgeStiffness[e]))
+  if (edgeStiffness) {
+    for (let e = 0; e < edgeStiffness.length; e++) {
+      if (Number.isFinite(edgeStiffness[e])) edgeStiffness[e] = Math.max(0, Math.min(1, edgeStiffness[e]))
+    }
   }
   const stretchStiffness = edgeStiffness ? edgeStiffness[0] : stretchStiffnessGlobal
   const edgeWeights = new Float32Array(rest.length).fill(1)

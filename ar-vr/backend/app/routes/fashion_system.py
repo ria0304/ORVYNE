@@ -615,6 +615,11 @@ def advance_production(order_id: str, body: FashionBody, auth_user_id: str = Dep
     return {"success": True, "order": fashion_industry.advance_production(db, auth_user_id, order_id, days=data.get("days", 1))}
 
 
+@router.delete("/studio/production/{order_id}", summary="Cancel a production order")
+def cancel_production(order_id: str, auth_user_id: str = Depends(get_current_user), db=Depends(_db)) -> Dict[str, Any]:
+    return {"success": True, "order": fashion_industry.cancel_production(db, auth_user_id, order_id)}
+
+
 # ── Runway show sessions ─────────────────────────────────────────
 
 

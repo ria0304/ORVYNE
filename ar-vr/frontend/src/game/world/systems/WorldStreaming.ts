@@ -22,7 +22,23 @@ import { buildFacade, destroyFacadeGroup } from '../district'
 /** Shared lit-glass material for dynamic facades (mirrors neighbourhood's). */
 const DYNAMIC_LIT_WINDOW_MAT = new THREE.MeshStandardMaterial({
   color: 0xffd79b, emissive: 0xffb45e, emissiveIntensity: 0.12, roughness: 0.4,
-}
+})
+
+import {
+  VenueLifeLayer, hydrateVenueAgents, snapshotVenueAgents, type VenueAgentSnapshot, type VenueNpcNear,
+} from '../venueLife'
+import { savedVenueStates, venueInteractionRequest, type VenueObjectRequest, type VenueObjectRow } from '../venueObjects'
+import { clockState } from '../laneClock'
+import { backdropVisible, facadeVisible, lodRanges } from '../lod'
+import {
+  captureWorldSnapshot, compareWorldSnapshots, totalTransitionMs, transitionTiming,
+  type WorldSnapshot,
+} from '../../../lib/worldTransition'
+import type { EffectiveTier } from '../quality'
+import type { PlaceInfo, VenueNearInfo } from '../worldTypes'
+import type { ResumePlace } from '../../settings'
+import type { VehicleSnapshot } from './VehicleController'
+import { acceptRemoteObjectUpdate, type RemoteObjectUpdate } from './remoteObjectOrdering'
 
 /** Region-based streaming constants. */
 const REGION_SIZE = 48.0  // metres; matches CITY_GRID_STEP * 2
@@ -83,21 +99,6 @@ function estimateVenueMemory(site: DestinationSite): number {
   const nodeCount = blueprint.size?.width ? Math.ceil(blueprint.size.width / 2) * Math.ceil(blueprint.size.depth / 2) : 20
   return (nodeCount * nodeEstimate) + materialEstimate + npcEstimate
 }
-import {
-  VenueLifeLayer, hydrateVenueAgents, snapshotVenueAgents, type VenueAgentSnapshot, type VenueNpcNear,
-} from '../venueLife'
-import { savedVenueStates, venueInteractionRequest, type VenueObjectRequest, type VenueObjectRow } from '../venueObjects'
-import { clockState } from '../laneClock'
-import { backdropVisible, facadeVisible, lodRanges } from '../lod'
-import {
-  captureWorldSnapshot, compareWorldSnapshots, totalTransitionMs, transitionTiming,
-  type WorldSnapshot,
-} from '../../../lib/worldTransition'
-import type { EffectiveTier } from '../quality'
-import type { PlaceInfo, VenueNearInfo } from '../worldTypes'
-import type { ResumePlace } from '../../settings'
-import type { VehicleSnapshot } from './VehicleController'
-import { acceptRemoteObjectUpdate, type RemoteObjectUpdate } from './remoteObjectOrdering'
 
 /** Gateway persistence for venue interactives (injected; defaults to net/worldObjectsApi in the canvas). */
 export interface WorldObjectPort {
@@ -182,6 +183,10 @@ export class WorldStreaming {
     region: string
   }>()
   private venueNpcSaveClock = 0
+  private pendingResume: ResumePlace | null = null
+  private pendingResumeAttempts = 0
+
+  constructor(private readonly deps: StreamingDeps) {
     const { layout } = deps
     this.colliders = layout.colliders
     // Vehicles may not drive through destination doorways: invisible blockers
@@ -463,7 +468,7 @@ export class WorldStreaming {
       const portal = group.children.find(child => child.userData.venuePortal === site.destinationId) as THREE.Mesh | undefined
       if (portal && this.activeVenue?.site.destinationId === site.destinationId) portal.visible = false
       const sign = group.getObjectByName('facade-sign') as THREE.Mesh | undefined
-      this.dynamicFacades.set(site.destinationId, { group, portal, sign, colliders, site })
+      this.dynamicFacades.set(site.destinationId, { group, portal, sign, colliders, site, region: regionKey(site) })
       this.refreshWorldCollision()
     }
   }

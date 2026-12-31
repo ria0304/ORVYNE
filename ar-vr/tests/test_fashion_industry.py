@@ -784,3 +784,23 @@ def test_boutique_opening_hours_handle_overnight_trading(db_session):
     assert industry.boutique_sale(db, "buyer", boutique_id, "mall:night-top", now_hour=1.0)["paid"] == 10
     with pytest.raises(FashionSystemError):
         industry.boutique_sale(db, "buyer", boutique_id, "mall:night-top", now_hour=12.0)
+
+
+def test_cancel_production_refunds_unused_materials(db_session):
+    db = db_session
+    studio = industry.get_studio(db, "canceller")
+    fabric_before = studio["materials"]["fabric"]
+    order = industry.start_production(db, "canceller", item_name="Scrap coat", quantity=3)
+    started = industry.get_studio(db, "canceller")
+    assert started["materials"]["fabric"] == fabric_before - 6
+
+    industry.advance_production(db, "canceller", order["order_id"], days=1)
+    cancelled = industry.cancel_production(db, "canceller", order["order_id"])
+    assert cancelled["status"] == "cancelled"
+
+    refunded = industry.get_studio(db, "canceller")
+    assert refunded["materials"]["fabric"] > started["materials"]["fabric"]
+    assert refunded["materials"]["fabric"] <= fabric_before
+
+    with pytest.raises(FashionSystemError):
+        industry.cancel_production(db, "canceller", order["order_id"])

@@ -1,10 +1,22 @@
 import { api } from '../../lib/api'
 import {
   buildCityNetwork, nextCityWaypoint, planCityPath,
-  type CityNetworkPlan, type CityPoint, type CityRouteGuide,
-  type CityRoute,
+  type CityNetworkPlan, type CityPoint,
 } from '../../lib/cityNetwork'
 import { DESTINATION_SITES } from './destinations'
+
+let localPlan: CityNetworkPlan | null = null
+
+function laneCityNetwork(): CityNetworkPlan {
+  if (localPlan) return localPlan
+  localPlan = buildCityNetwork({
+    destinationIds: DESTINATION_SITES.map(site => site.destinationId),
+    entrancePositions: Object.fromEntries(
+      DESTINATION_SITES.map(site => [site.destinationId, { x: site.entrance.x, z: site.entrance.z }]),
+    ),
+  })
+  return localPlan
+}
 
 export interface NavNode {
   node_id: string
@@ -125,6 +137,7 @@ export async function planRoute(
 
   try {
     const manifest = await getManifest()
+    if (!manifest) return fallbackRoute(from, destinationId, mode, snapDistance)
     return planRouteOnManifest(from, destinationId, manifest, mode, snapDistance)
   } catch {
     return fallbackRoute(from, destinationId, mode, snapDistance)
@@ -208,8 +221,8 @@ function planRouteOnManifest(
             feature: edge.feature,
             distance: edge.distance,
             minutes: Math.round((edge.distance / speed + edgePenalty(edge)) * 10000) / 10000,
-            indoor_start: edge.indoor_start !== undefined ? edge.indoor_start : nodes[edge.from_node].indoor,
-            indoor_end: edge.indoor_end !== undefined ? edge.indoor_end : nodes[edge.to_node].indoor,
+            indoor_start: nodes[edge.from_node]?.indoor ?? false,
+            indoor_end: nodes[edge.to_node]?.indoor ?? false,
           })
         }
       }
@@ -292,28 +305,16 @@ function _resolveGoal(
   entrances: Record<string, string>,
   snapDistance: number,
 ): string | null {
-  // Check if destination has an entrance node
   const doorNodeId = entrances[destinationId]
-  if (doorNodeId && nodes[doorNodeId]) {
-    const node = nodes[doorNodeId]
-    const dist = Math.hypot(node.x - 0, node.z - 0) // placeholder - will be computed with actual position
-    return doorNodeId
-  }
-  // Check for direct node match by destination_id
+  if (doorNodeId && nodes[doorNodeId]) return doorNodeId
   for (const [key, node] of Object.entries(nodes)) {
-    if (node.destination_id === destinationId) {
-      const dist = Math.hypot(node.x - 0, node.z - 0) // placeholder
-      return key
-    }
+    if (node.destination_id === destinationId) return key
   }
-  // Fallback: find nearest destination entrance
-  let best: { key: string; destId: string; dist: number } | null = null
+  let best: { key: string; dist: number } | null = null
   for (const [key, node] of Object.entries(nodes)) {
-    if (node.kind === 'door' && node.destination_id === destinationId) {
-      if (!best || node.x < (best.key as any).x) { // placeholder comparison
-        best = { key: key, destId: node.destination_id || '', dist: 0 }
-      }
-    }
+    if (node.kind !== 'door' || node.destination_id !== destinationId) continue
+    const dist = Math.hypot(node.x, node.z)
+    if (!best || dist < best.dist) best = { key, dist }
   }
   return best ? best.key : null
 }

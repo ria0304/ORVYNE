@@ -245,6 +245,33 @@ def advance_production(
     return _production_payload(row)
 
 
+def cancel_production(
+    db: Session,
+    user_id: str,
+    order_id: str,
+) -> Dict[str, Any]:
+    """Cancel a running production order, refunding unused materials."""
+    row = db.query(database.FashionProductionOrder).filter_by(user_id=user_id, order_id=order_id).first()
+    if row is None:
+        raise FashionSystemError(404, "Production order not found")
+    if row.status != "running":
+        raise FashionSystemError(409, "That production order is already finished.")
+    remaining = max(0, 100 - int(row.progress or 0)) / 100.0
+    materials = dict(row.materials or {})
+    studio = db.query(database.FashionStudio).filter_by(user_id=user_id).first()
+    if studio is not None and materials:
+        stock = dict(studio.materials or {})
+        for material, amount in materials.items():
+            refund = int(amount * remaining)
+            if refund > 0:
+                stock[material] = int(stock.get(material, 0)) + refund
+        studio.materials = stock
+    row.status = "cancelled"
+    db.commit()
+    db.refresh(row)
+    return _production_payload(row)
+
+
 def list_production_orders(db: Session, user_id: str) -> List[Dict[str, Any]]:
     rows = (
         db.query(database.FashionProductionOrder)

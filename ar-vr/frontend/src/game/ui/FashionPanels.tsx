@@ -2075,8 +2075,8 @@ export function BusinessPanel({ reloadKey, onChanged }: { reloadKey: number; onC
           </div>
           {orders.map(ord => (
             <div key={ord.order_id} className="ory-row">
-              <span><strong>{ord.item_name}</strong> ×{ord.quantity} · {ord.days_elapsed}/{ord.days_required}d · {ord.status}</span>
-              {ord.status !== 'completed' && (
+              <span><strong>{ord.item_name}</strong> ×{ord.quantity} · {ord.progress}% · {ord.status}</span>
+              {ord.status === 'running' && (
                 <button
                   type="button" className="ory-btn ory-btn--ghost" disabled={studioBusy}
                   onClick={() => {

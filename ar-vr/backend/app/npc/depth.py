@@ -537,6 +537,16 @@ def _serialize_memories(memories: list) -> list:
     return memories[-30:] if len(memories) > 30 else memories
 
 
+def _deep_state_for(db: Any, user_id: str, npc_id: str, row: Any, *, hour: float = 12.0,
+                    weather: str = "clear") -> Dict[str, Any]:
+    from . import state as npc_state
+
+    return npc_state.deep_state(
+        db, user_id, npc_id, hour=hour, weather=weather, depth_row=row,
+        now=float(getattr(row, "last_seen_day", 0.0) or 0.0),
+    )
+
+
 def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, weather: str = "clear",
                   district: str = "lane") -> Dict[str, Any]:
     p = persona(npc_id)
@@ -567,6 +577,7 @@ def state_payload(db: Any, user_id: str, npc_id: str, *, hour: float = 12.0, wea
         "outfit_hint": _outfit_hint(p, signals, weather, hour_of_day),
         "llm_used": False,
         "neighbor_positions": neighbor_info,
+        "deep_state": _deep_state_for(db, user_id, npc_id, row, hour=hour, weather=weather),
     }
 
 

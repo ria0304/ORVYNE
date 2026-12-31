@@ -245,6 +245,83 @@ describe('MultiplayerSessionController', () => {
     expect(states[states.length - 1].phase).toBe('active')
   })
 
+  it('deduplicates concurrent establish calls during a reconnect storm', async () => {
+    let releaseCurrent = () => {}
+    const currentGate = new Promise<void>(resolve => { releaseCurrent = resolve })
+    let currentCalls = 0
+    const calls = installFetch(call => {
+      if (pathEnding(call, '/sessions/current')) {
+        currentCalls += 1
+        return jsonResponse({ detail: 'none' }, 404, 'Not Found')
+      }
+      if (pathEnding(call, '/sessions/enter')) return jsonResponse(sessionPayload())
+      if (pathEnding(call, '/sessions/heartbeat')) return jsonResponse(heartbeatPayload())
+      return jsonResponse({ left: true, reason: 'left' })
+    })
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/sessions/current')) {
+        await currentGate
+        return originalFetch(input, init)
+      }
+      return originalFetch(input, init)
+    }))
+    const controller = track(new MultiplayerSessionController({
+      destinationId: 'orvyne-lane',
+      getPosition: () => ({ x: 0, z: 9, yaw: 0 }),
+      heartbeatMs: 5000,
+    }))
+
+    const first = controller.start()
+    const second = controller.onOnline()
+    const third = controller.onOnline()
+    releaseCurrent()
+    await Promise.all([first, second, third])
+
+    expect(currentCalls).toBe(1)
+    expect(calls.filter(call => pathEnding(call, '/sessions/enter')).length).toBe(1)
+  })
+
+  it('adds reconnect jitter and stops automatic retries at the attempt cap until online', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5)
+      let currentCalls = 0
+      installFetch(call => {
+        if (pathEnding(call, '/sessions/current')) {
+          currentCalls += 1
+          return jsonResponse({ detail: 'none' }, 404, 'Not Found')
+        }
+        if (pathEnding(call, '/sessions/enter')) return jsonResponse({ detail: 'down' }, 503, 'Service Unavailable')
+        return jsonResponse({ left: true, reason: 'left' })
+      })
+      const controller = track(new MultiplayerSessionController({
+        destinationId: 'orvyne-lane',
+        getPosition: () => ({ x: 0, z: 9, yaw: 0 }),
+        heartbeatMs: 5000,
+      }))
+
+      await controller.start()
+      expect(currentCalls).toBe(1)
+      // First retry waits base delay plus half of the jitter window.
+      await vi.advanceTimersByTimeAsync(5500)
+      expect(currentCalls).toBe(2)
+      // An online event during the retry window triggers one immediate check.
+      await controller.onOnline()
+      expect(currentCalls).toBe(3)
+
+      await vi.advanceTimersByTimeAsync(20 * 60_000)
+      const capped = currentCalls
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(currentCalls).toBe(capped)
+      await controller.onOnline()
+      expect(currentCalls).toBeGreaterThan(capped)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('stops beating after stop and leaves only once', async () => {
     const calls = installFetch(call => {
       if (pathEnding(call, '/sessions/current')) return jsonResponse({ detail: 'none' }, 404, 'Not Found')

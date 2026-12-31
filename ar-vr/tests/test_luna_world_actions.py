@@ -344,3 +344,28 @@ def test_luna_reads_and_changes_shared_vehicle_seats(monkeypatch, tmp_path):
         assert "u" not in left.data["session"]["occupants"]
     finally:
         db.close()
+
+
+def test_luna_reports_production_orders(monkeypatch, tmp_path):
+    from app.fashion.industry import studio as fashion_studio
+    from app.luna.chat_actions import detect_chat_tool
+
+    assert detect_chat_tool("what's in production?")["tool"] == "get_production"
+    assert detect_chat_tool("show my studio orders")["tool"] == "get_production"
+    assert detect_chat_tool("what am I making")["tool"] == "get_production"
+
+    db = _db(monkeypatch, tmp_path)
+    try:
+        fashion_studio.get_studio(db, "luna-maker")
+        first = fashion_studio.start_production(db, "luna-maker", item_name="Luna Coat", day=2)
+        second = fashion_studio.start_production(db, "luna-maker", item_name="Luna Scarf", day=2)
+        fashion_studio.advance_production(db, "luna-maker", first["order_id"], days=10)
+
+        result = asyncio.run(execute_tool("get_production", "luna-maker", db, {}))
+        assert result.ok is True, result.error
+        assert result.data["total"] == 2
+        assert result.data["counts"] == {"completed": 1, "running": 1}
+        assert [order["order_id"] for order in result.data["active"]] == [second["order_id"]]
+        assert result.data["active"][0]["progress"] == 0
+    finally:
+        db.close()

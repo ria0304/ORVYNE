@@ -13,6 +13,8 @@ COPY frontend/ .
 COPY shared /shared
 ARG VITE_API_URL=""
 ENV VITE_API_URL=${VITE_API_URL}
+ARG VITE_TRYON_FRONTEND_URL="http://localhost:3002"
+ENV VITE_TRYON_FRONTEND_URL=${VITE_TRYON_FRONTEND_URL}
 RUN npm run build
 
 FROM nginx:1.27-alpine

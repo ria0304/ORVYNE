@@ -7,6 +7,7 @@
  * without a renderer or a network.
  */
 import { api } from '../../lib/api'
+import type { NpcDeepStateSummary } from './npcDepthApi'
 
 export type NpcMemorySource = 'witnessed' | 'told' | 'rumour' | 'inferred'
 
@@ -109,6 +110,7 @@ export interface NpcSocialBond {
   respect: number
   interactions: number
   milestones: Array<{ kind: string; day: number; event?: string }>
+  deep_state?: NpcDeepStateSummary
 }
 
 /** One bounded read for the Lane friends panel (relationship + milestones). */

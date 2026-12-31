@@ -26,7 +26,6 @@ export const MULTIPLAYER_MAX_RETRY_MS = 60_000
 export const MULTIPLAYER_RECONNECT_JITTER_MS = 1_000
 export const MAX_RETRY_ATTEMPTS = 10
 export const MULTIPLAYER_RETRY_MS = 5_000
-const MAX_RETRY_MS = 30_000
 const QUALITY_WINDOW = 20
 
 export interface MultiplayerSessionState {
@@ -80,6 +79,9 @@ export class MultiplayerSessionController {
   private beatSamples = 0
   private beatFailures = 0
   private activeBeat: Promise<void> | null = null
+  private establishInFlight: Promise<void> | null = null
+  private enterInFlight: Promise<void> | null = null
+  private retryAttempts = 0
   private state: MultiplayerSessionState = { ...IDLE_MULTIPLAYER_STATE }
 
   constructor(options: MultiplayerSessionOptions) {
@@ -99,6 +101,7 @@ export class MultiplayerSessionController {
   /** Browser came back online or the tab became visible: beat now, or re-enter. */
   onOnline(): Promise<void> {
     if (this.stopped) return Promise.resolve()
+    this.retryAttempts = 0
     if (!this.session) {
       this.clearTimer()
       return this.establish()
@@ -118,12 +121,22 @@ export class MultiplayerSessionController {
     }
   }
 
-  private async establish(): Promise<void> {
+  private establish(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.establishInFlight) return this.establishInFlight
+    this.establishInFlight = this.runEstablish().finally(() => {
+      this.establishInFlight = null
+    })
+    return this.establishInFlight
+  }
+
+  private async runEstablish(): Promise<void> {
     this.clearTimer()
     const existing = await fetchMultiplayerSession().catch(() => null)
     if (this.stopped) return
     if (existing && existing.phase !== 'left' && existing.destinationId === this.destinationId) {
       this.adopt(existing)
+      this.retryAttempts = 0
       await this.beat()
       return
     }
@@ -145,7 +158,16 @@ export class MultiplayerSessionController {
     })
   }
 
-  private async enter(): Promise<void> {
+  private enter(): Promise<void> {
+    if (this.stopped) return Promise.resolve()
+    if (this.enterInFlight) return this.enterInFlight
+    this.enterInFlight = this.runEnter().finally(() => {
+      this.enterInFlight = null
+    })
+    return this.enterInFlight
+  }
+
+  private async runEnter(): Promise<void> {
     try {
       const session = await enterMultiplayer(this.destinationId, { position: this.positionPayload() })
       if (this.stopped) {
@@ -154,6 +176,7 @@ export class MultiplayerSessionController {
       }
       this.adopt(session)
       this.retryDelay = MULTIPLAYER_RETRY_MS
+      this.retryAttempts = 0
       this.schedule(this.heartbeatMs)
     } catch (error) {
       if (this.stopped) return
@@ -207,6 +230,7 @@ export class MultiplayerSessionController {
         this.onResync?.(heartbeat.reconciliation.authoritativePosition)
       }
       this.retryDelay = MULTIPLAYER_RETRY_MS
+      this.retryAttempts = 0
       this.emit({
         ...this.state,
         phase: 'active',
@@ -259,8 +283,15 @@ export class MultiplayerSessionController {
   }
 
   private scheduleRetry(): void {
-    this.schedule(this.retryDelay)
-    this.retryDelay = Math.min(MAX_RETRY_MS, this.retryDelay * 2)
+    if (this.stopped) return
+    if (this.retryAttempts >= MAX_RETRY_ATTEMPTS) {
+      this.clearTimer()
+      return
+    }
+    const jitter = Math.floor(Math.random() * (MULTIPLAYER_RECONNECT_JITTER_MS + 1))
+    this.schedule(Math.max(MULTIPLAYER_MIN_RETRY_MS, this.retryDelay) + jitter)
+    this.retryAttempts += 1
+    this.retryDelay = Math.min(MULTIPLAYER_MAX_RETRY_MS, this.retryDelay * 2)
   }
 
   private clearTimer(): void {

@@ -277,6 +277,8 @@ def detect_chat_tool(message: str, context: dict[str, Any] | None = None) -> dic
         return {"tool": "get_npc_businesses"}
     if re.search(r"\b(my|our)\s+(boutiques?|businesses?|shops?)\b", text) or re.search(r"\bbusiness (report|overview)\b", text):
         return {"tool": "get_my_businesses"}
+    if re.search(r"\bproduction\b|\bmanufactur\w*\b|\bwhat am i (making|producing)\b|\bstudio orders?\b|\bproduction (line|order|queue|run)s?\b", text):
+        return {"tool": "get_production"}
     if re.search(r"\b(my|the)\s+(looks|saved looks|saved outfits)\b", text) or re.search(r"\bshow me my looks\b", text):
         return {"tool": "get_looks"}
     if re.search(r"\b(wardrobe|clothes|closet)\b", text):

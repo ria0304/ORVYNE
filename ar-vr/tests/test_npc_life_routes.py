@@ -362,3 +362,38 @@ def test_social_bonds_summarizes_player_relationships(isolated_client):
     assert bonds["lumi"]["kind"] != "stranger"
     assert bonds["orin"]["kind"] == "stranger"
     assert isolated_client.get("/api/npc-life/social-bonds?npc_ids=lumi").status_code == 401
+
+
+def test_social_bonds_include_unified_deep_state(isolated_client):
+    headers = auth_headers("bond-deep-player")
+    interacted = isolated_client.post(
+        "/api/npc-life/lumi/interact",
+        json={"kind": "help", "note": "Shared a recipe"},
+        headers=headers,
+    )
+    assert interacted.status_code == 200, interacted.text
+    bonds = {
+        row["npc_id"]: row
+        for row in isolated_client.get(
+            "/api/npc-life/social-bonds?npc_ids=lumi", headers=headers
+        ).json()["bonds"]
+    }
+    deep = bonds["lumi"]["deep_state"]
+    assert deep["source"] == "npc_life"
+    assert deep["activity"]
+    assert deep["interactions"] == 1
+    assert deep["friendship_points"] == 0
+    assert deep["place"]
+
+
+def test_social_bonds_deep_state_handles_unknown_npc(isolated_client):
+    headers = auth_headers("bond-unknown-player")
+    bonds = {
+        row["npc_id"]: row
+        for row in isolated_client.get(
+            "/api/npc-life/social-bonds?npc_ids=nobody-here", headers=headers
+        ).json()["bonds"]
+    }
+    deep = bonds["nobody-here"]["deep_state"]
+    assert deep["source"] == "npc_depth"
+    assert deep["activity"] == "idle"

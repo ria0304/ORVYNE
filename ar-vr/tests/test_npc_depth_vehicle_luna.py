@@ -259,3 +259,19 @@ def test_luna_routes_context(client: Client):
     body = r.json()
     assert body["behaviour"]["mode"] == "ride" and body["llm_used"] is False
     assert body["world_signals"]["source"] == "neutral-default"
+
+
+def test_depth_state_includes_unified_deep_state(client):
+    h = headers("npc-unified-state")
+    response = client.post("/api/npc-depth/interact?npc_id=mara", headers=h,
+                           json={"kind": "chat", "hour": 10})
+    assert response.status_code == 200, response.text
+    deep = response.json()["deep_state"]
+    assert deep["npc_id"] == "mara"
+    assert deep["source"] == "npc_depth"
+    assert deep["sources"] == {"life": False, "depth": True, "legacy": False}
+    assert deep["player"]["interactions"] == 1
+    assert deep["player"]["relationship"] in ("neutral", "friend", "rival")
+    assert deep["summary"]["activity"]
+    fetched = client.get("/api/npc-depth/state?npc_id=mara&hour=10", headers=h).json()
+    assert fetched["deep_state"]["player"]["interactions"] == 1

@@ -15,6 +15,36 @@ export interface NpcDepthPersona {
   goal: { kind: string; target?: number; label: string; progress?: number }
 }
 
+export interface NpcDeepStateSummary {
+  name?: string
+  archetype?: string
+  activity?: string
+  place?: string
+  mood?: number
+  emotion?: string | null
+  relationship?: string
+  bond?: number
+  hour?: number
+  weather?: string
+  interactions?: number
+  friendship_points?: number
+  top_memory?: string | null
+}
+
+export interface NpcUnifiedDeepState {
+  npc_id: string
+  source: 'npc_life' | 'npc_depth' | string
+  canonical_source: string
+  sources: { life: boolean; depth: boolean; legacy: boolean }
+  summary: NpcDeepStateSummary
+  life: Record<string, unknown> | null
+  player: Record<string, unknown>
+  legacy: Record<string, unknown>
+  network: Record<string, string>
+  needs: Record<string, number>
+  memories: Array<Record<string, unknown>>
+}
+
 export interface NpcDepthState {
   npc_id: string
   name: string
@@ -40,6 +70,7 @@ export interface NpcDepthState {
   outfit_hint: Record<string, unknown>
   llm_used: boolean
   dialogue?: string
+  deep_state?: NpcUnifiedDeepState
 }
 
 export interface NpcDepthInteractBody {

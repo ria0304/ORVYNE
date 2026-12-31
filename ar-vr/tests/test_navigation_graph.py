@@ -241,8 +241,60 @@ def test_framework_day_syncs_navigation_graph(db_session):
     steps = [item["step"] for item in result["steps"]]
     assert steps == [
         "living.events", "living.environment", "living.economy", "city.development",
-        "npc.families", "npc.society", "npc.migration", "world.civilization", "world.society",
+        "npc.families", "npc.society", "npc.migration", "npc.population.spatial",
+        "world.civilization", "world.society",
     ]
     city_step = next(item for item in result["steps"] if item["step"] == "city.development")
     assert city_step["result"]["navigation_revision"] == 1
     assert db_session.query(database.NavigationGraphState).filter_by(scope="city", revision=1).count() == 1
+
+
+def test_every_destination_routes_both_directions_with_directional_legs(db_session):
+    navigation_graph.sync_navigation_graph(db_session)
+    db_session.commit()
+    navigation_graph.clear_route_cache()
+
+    destination_ids = sorted(navigation_graph.SITE_ENTRANCES)
+    assert len(destination_ids) >= 20
+
+    def assert_directional_legs(route, start, goal):
+        assert route["reachable"] is True, (start, goal, route.get("reason"))
+        assert route["route"][0] == f"door:{start}"
+        assert route["route"][-1] == f"door:{goal}"
+        assert len(route["legs"]) == len(route["route"]) - 1
+        for leg, node_a, node_b in zip(route["legs"], route["route"], route["route"][1:]):
+            # Legs must describe the actual direction of travel.
+            assert leg["from"] == node_a
+            assert leg["to"] == node_b
+            assert leg["distance"] > 0
+
+    # Every unordered pair is routed in BOTH directions (all ordered pairs).
+    for index, start in enumerate(destination_ids):
+        for goal in destination_ids[index + 1:]:
+            forward = navigation_graph.plan_world_route(db_session, start, goal)
+            assert_directional_legs(forward, start, goal)
+            reverse = navigation_graph.plan_world_route(db_session, goal, start)
+            assert_directional_legs(reverse, goal, start)
+            # The graph is undirected with symmetric weights.
+            assert abs(forward["distance"] - reverse["distance"]) <= 0.05
+            assert abs(forward["minutes"] - reverse["minutes"]) <= 0.05
+
+
+def test_coordinate_snap_is_counted_once(db_session):
+    navigation_graph.sync_navigation_graph(db_session)
+    db_session.commit()
+    navigation_graph.clear_route_cache()
+
+    hub = db_session.query(database.NavigationNode).filter_by(node_id="grid:0,0").one()
+    destination = "art-galleries"
+    from_node = navigation_graph.plan_world_route(db_session, "grid:0,0", destination)
+    assert from_node["reachable"] is True
+
+    # A point 6 m east of the hub snaps back to the same hub.
+    offset = navigation_graph.plan_world_route(
+        db_session, (hub.x + 6.0, hub.z), destination,
+    )
+    assert offset["reachable"] is True
+    snap_minutes = 6.0 / navigation_graph.WALK_METRES_PER_MINUTE
+    assert offset["minutes"] == pytest.approx(from_node["minutes"] + snap_minutes, abs=0.05)
+    assert offset["distance"] == pytest.approx(from_node["distance"] + 6.0, abs=0.05)

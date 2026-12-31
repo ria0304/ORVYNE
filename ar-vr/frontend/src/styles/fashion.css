@@ -197,3 +197,12 @@
 .ory-garment-card > .ory-row .ory-btn { padding: 4px 8px; font-size: 9px; }
 .ory-edit-form { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--ory-line); border-radius: var(--ory-radius-md); background: var(--ory-glass); }
 .ory-edit-form input { width: 100%; }
+
+.ory-tryon-embed { display: flex; flex-direction: column; gap: 10px; }
+.ory-tryon-studio-frame {
+  width: 100%;
+  min-height: 640px;
+  border: 1px solid var(--ory-line, rgba(255, 255, 255, 0.14));
+  border-radius: 12px;
+  background: #0d0e14;
+}

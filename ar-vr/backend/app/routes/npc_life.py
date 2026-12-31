@@ -242,12 +242,42 @@ def npc_life_social_bonds(
     ids = ids[:32]
     db = database.get_db_session()
     try:
+        from ..npc import state as npc_state
+
         rows = db.query(database.NpcLifeState).filter(database.NpcLifeState.npc_id.in_(ids)).all() if ids else []
         by_id = {str(row.npc_id): row for row in rows}
+        depth_by_id = {
+            str(row.npc_id): row
+            for row in (db.query(database.NpcDepthState).filter(
+                database.NpcDepthState.user_id == auth_user_id,
+                database.NpcDepthState.npc_id.in_(ids),
+            ).all() if ids else [])
+        }
+        legacy_by_id = {
+            str(row.npc_id): row
+            for row in (db.query(database.NpcStates).filter(
+                database.NpcStates.user_id == auth_user_id,
+                database.NpcStates.npc_id.in_(ids),
+            ).all() if ids else [])
+        }
+        friendship_by_id = {
+            str(row.npc_id): row
+            for row in (db.query(database.NpcFriendship).filter(
+                database.NpcFriendship.user_id == auth_user_id,
+                database.NpcFriendship.npc_id.in_(ids),
+            ).all() if ids else [])
+        }
         bonds = []
         for npc_id in ids:
             state = by_id.get(npc_id)
             record = dict(((state.relationships or {}) if state is not None else {}).get(auth_user_id) or {})
+            deep = npc_state.deep_state_from_rows(
+                user_id=auth_user_id, npc_id=npc_id, life_state=state,
+                depth_row=depth_by_id.get(npc_id),
+                legacy_row=legacy_by_id.get(npc_id),
+                friendship_row=friendship_by_id.get(npc_id),
+                now=float(getattr(state, "simulated_until", 0.0) or 0.0) if state is not None else None,
+            )
             bonds.append({
                 "npc_id": npc_id,
                 "name": state.name if state is not None else npc_id,
@@ -257,6 +287,7 @@ def npc_life_social_bonds(
                 "respect": round(float(record.get("respect", 0.0)), 3),
                 "interactions": int(record.get("interactions", 0)),
                 "milestones": list(record.get("milestones") or [])[-5:],
+                "deep_state": npc_state.summarize_deep_state(deep),
             })
         return {"success": True, "bonds": bonds}
     finally:

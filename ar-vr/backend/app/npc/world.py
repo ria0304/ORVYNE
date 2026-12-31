@@ -120,6 +120,21 @@ def _node(place: str) -> Dict[str, Any]:
     return PLACE_GRAPH.get(place, {"pos": (0.0, 0.0), "indoor": False, "neighbours": []})
 
 
+def _session_for(state: Any) -> Any:
+    """Return the session owning a persistent NPC row, else ``None``.
+
+    Lets journey planning/recovery use the authoritative world navigation graph
+    whenever the NPC is attached to a database session (request handler or job
+    worker), while transient in-memory simulations keep using the local graph.
+    """
+    try:
+        from sqlalchemy.orm import object_session
+
+        return object_session(state)
+    except Exception:  # noqa: BLE001 - non-persistent / detached state
+        return None
+
+
 def _indoor(place: str) -> bool:
     return bool(_node(place).get("indoor"))
 
@@ -335,7 +350,7 @@ def begin_journey(
     ensure_movement(state)
     start = str(state.current_place or state.home_place or "home")
     chosen = mode or choose_transport_mode(state, destination, weather=weather)
-    route = plan_route(start, destination, mode=chosen, avoid=avoid)
+    route = plan_route(start, destination, mode=chosen, avoid=avoid, db=_session_for(state))
     if not route.get("reachable"):
         return {"started": False, "reason": route.get("reason"), "mode": chosen}
     movement = dict(state.movement)
@@ -399,7 +414,7 @@ def advance_movement(state: Any, *, hours: float, now: float = 0.0) -> Dict[str,
         return {"moved": False, "reason": "no-journey"}
     blocked = set(journey.get("blocked") or [])
     if blocked & set((journey.get("path") or [])[1:]):
-        recovery = recover_navigation(state, now=now)
+        recovery = recover_navigation(state, now=now, db=_session_for(state))
         movement = dict(state.movement)
         journey = dict(movement.get("journey") or {})
         if not recovery.get("rerouted"):

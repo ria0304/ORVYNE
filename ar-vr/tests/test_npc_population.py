@@ -295,3 +295,60 @@ def test_presentation_includes_speech_when_there_is_text(db_session):
     assert payload["speech"]["visemes"]
     silent = npc_population.presentation_state(npc, session_id="session-1", day=1.0)
     assert silent["speech"] is None
+
+
+# ── Spatial partitioning ──────────────────────────────────────────────
+
+def test_regions_are_stable_and_depend_on_place(db_session):
+    plaza = npc_population.region_of_place("plaza", db_session)
+    city = npc_population.region_of_place("city", db_session)
+    assert plaza == "region:0,-1"
+    assert city == "region:0,1"
+    assert plaza != city
+    assert npc_population.region_of_place("plaza") == plaza
+    assert npc_population.update_priority(5.0) == "full"
+    assert npc_population.update_priority(60.0) == "reduced"
+    assert npc_population.update_priority(150.0) == "lite"
+    assert npc_population.update_priority(400.0) == "lod"
+
+
+def test_batch_npcs_by_region_uses_current_place(db_session):
+    near = _npc(db_session, "spatial-near")
+    near.current_place = "plaza"
+    far = _npc(db_session, "spatial-far")
+    far.current_place = "city"
+    db_session.commit()
+
+    batches = npc_population.batch_npcs_by_region([near, far], db_session)
+    assert [npc.npc_id for npc in batches["region:0,-1"]] == ["spatial-near"]
+    assert [npc.npc_id for npc in batches["region:0,1"]] == ["spatial-far"]
+    assert npc_population.npc_in_region(far, "region:0,1", db_session) is True
+
+
+def test_spatial_update_runs_nearby_and_throttles_distant_npcs(db_session):
+    near = _npc(db_session, "spatial-tick-near")
+    near.current_place = "plaza"
+    near.simulated_until = 0.0
+    far = _npc(db_session, "spatial-tick-far")
+    far.current_place = "art-galleries"
+    far.simulated_until = 0.0
+    db_session.commit()
+
+    first = npc_population.update_npcs_spatial(
+        db_session, day=2.0, player_position=(0.0, -48.0),
+    )
+    assert first["updated"] == 1
+    assert first["skipped"] == 1
+    assert first["regions"]["region:0,-1"] == 1
+    assert near.simulated_until == 2.0
+    assert far.simulated_until == 0.0
+    assert near.runtime["spatial_priority"] == "full"
+    assert far.runtime["spatial_priority"] == "reduced"
+    assert near.runtime["spatial_tick"] == 1
+
+    for _ in range(4):
+        npc_population.update_npcs_spatial(
+            db_session, day=3.0, player_position=(0.0, -48.0),
+        )
+    db_session.refresh(far)
+    assert far.simulated_until == 3.0

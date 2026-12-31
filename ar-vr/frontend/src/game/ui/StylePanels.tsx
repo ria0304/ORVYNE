@@ -59,6 +59,7 @@ export function StyleHub(props: HubProps) {
         ))}
       </div>
       {tab === 'passport' && <PassportPanel onSay={props.onSay} />}
+      {tab === 'production' && <ProductionPanel onFashionChanged={props.onFashionChanged} />}
       {tab === 'season' && <SeasonPanel onSay={props.onSay} onWearLook={props.onWearLook} />}
       {tab === 'capsule' && <CapsulePanel onSay={props.onSay} />}
       {tab === 'forecast' && (

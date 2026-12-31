@@ -436,6 +436,26 @@ async def _tool_get_my_businesses(user_id: str, db, args: dict[str, Any], wya_to
     return ToolResult(ok=True, tool="get_my_businesses", data=payload)
 
 
+async def _tool_get_production(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from ..fashion.industry import studio as fashion_studio
+    orders = fashion_studio.list_production_orders(db, user_id)
+    counts: dict[str, int] = {}
+    for order in orders:
+        status = str(order.get("status") or "unknown")
+        counts[status] = counts.get(status, 0) + 1
+    active = [order for order in orders if order.get("status") == "running"]
+    return ToolResult(
+        ok=True,
+        tool="get_production",
+        data={
+            "counts": counts,
+            "active": active,
+            "orders": orders[:20],
+            "total": len(orders),
+        },
+    )
+
+
 def _npc_day(db: Any, user_id: str) -> float:
     """The player's game time as a day fraction, for NPC patronage records."""
     from ..game import clock as game_clock
@@ -1359,6 +1379,17 @@ _read_only_tools = [
             category="economy",
         ),
         _tool_get_my_businesses,
+    ),
+    (
+        "get_production",
+        ToolSpec(
+            name="get_production",
+            description="Retrieve the user's fashion studio production orders with status, progress, materials and due day.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="economy",
+        ),
+        _tool_get_production,
     ),
     (
         "get_npc_businesses",

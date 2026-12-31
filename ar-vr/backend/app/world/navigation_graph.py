@@ -8,10 +8,12 @@ the same physical world.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import heapq
 import math
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -584,9 +586,10 @@ def gateway_snapshot(db: Session, *, auto_sync: bool = True) -> Dict[str, Any]:
     return manifest
 
 
-def _load_graph(db: Session, *, auto_sync: bool = True) -> Tuple[int, Dict[str, NavNode], Dict[str, List[NavSegment]], Dict[frozenset, str]]:
+def _load_graph(db: Session, *, auto_sync: bool = True) -> Tuple[int, str, Dict[str, NavNode], Dict[str, List[NavSegment]], Dict[frozenset, str]]:
     manifest = navigation_manifest(db, auto_sync=auto_sync)
     revision = int(manifest["revision"])
+    fingerprint = str(manifest.get("fingerprint") or "")
     nodes: Dict[str, NavNode] = {
         row.node_id: NavNode(
             node_id=row.node_id, x=float(row.x), z=float(row.z),
@@ -608,7 +611,63 @@ def _load_graph(db: Session, *, auto_sync: bool = True) -> Tuple[int, Dict[str, 
         adjacency.setdefault(segment.to_node, []).append(segment)
         if row.blocked:
             blocked[frozenset({segment.from_node, segment.to_node})] = row.block_reason or "blocked"
-    return revision, nodes, adjacency, blocked
+    return revision, fingerprint, nodes, adjacency, blocked
+
+
+# ── Route result cache ──────────────────────────────────────────────────
+# Routes are deterministic for a given graph fingerprint, mode, endpoints and
+# extra blocks. The graph is fully replaced (new revision/fingerprint) whenever
+# geometry or obstacles change, so fingerprint is the invalidation key.
+
+ROUTE_CACHE_MAX = 512
+_ROUTE_CACHE: "OrderedDict[Tuple[Any, ...], Dict[str, Any]]" = OrderedDict()
+
+
+def _route_cache_key(
+    fingerprint: str,
+    mode: str,
+    start: Any,
+    destination: Any,
+    snap_distance: float,
+    avoid: Iterable[str],
+    blocked_edges: Iterable[Any],
+) -> Tuple[Any, ...]:
+    def endpoint_key(value: Any) -> Any:
+        if isinstance(value, (tuple, list)) and len(value) >= 2:
+            try:
+                return ("xy", round(float(value[0]), 2), round(float(value[1]), 2))
+            except (TypeError, ValueError):
+                return ("raw", str(value))
+        return ("id", str(value))
+
+    return (
+        fingerprint,
+        mode,
+        round(float(snap_distance), 2),
+        endpoint_key(start),
+        endpoint_key(destination),
+        tuple(sorted(str(item) for item in avoid)),
+        tuple(sorted(str(item) for item in blocked_edges)),
+    )
+
+
+def _route_cache_get(key: Tuple[Any, ...]) -> Optional[Dict[str, Any]]:
+    cached = _ROUTE_CACHE.get(key)
+    if cached is None:
+        return None
+    _ROUTE_CACHE.move_to_end(key)
+    return copy.deepcopy(cached)
+
+
+def _route_cache_put(key: Tuple[Any, ...], result: Dict[str, Any]) -> None:
+    _ROUTE_CACHE[key] = copy.deepcopy(result)
+    _ROUTE_CACHE.move_to_end(key)
+    while len(_ROUTE_CACHE) > ROUTE_CACHE_MAX:
+        _ROUTE_CACHE.popitem(last=False)
+
+
+def clear_route_cache() -> None:
+    _ROUTE_CACHE.clear()
 
 
 def _resolve_endpoint(
@@ -673,8 +732,14 @@ def plan_world_route(
     blocked_edges: Iterable[Any] = (),
     auto_sync: bool = True,
     snap_distance: float = CITY_SNAP_DISTANCE,
+    use_cache: bool = True,
 ) -> Dict[str, Any]:
-    revision, nodes, adjacency, blocked = _load_graph(db, auto_sync=auto_sync)
+    revision, fingerprint, nodes, adjacency, blocked = _load_graph(db, auto_sync=auto_sync)
+    cache_key = _route_cache_key(fingerprint, mode, start, destination, snap_distance, avoid, blocked_edges)
+    if use_cache:
+        cached = _route_cache_get(cache_key)
+        if cached is not None:
+            return cached
     entrances = {node.destination_id: node.node_id for node in nodes.values() if node.destination_id}
     sources = dict(_resolve_endpoint(start, nodes, entrances, snap_distance=snap_distance))
     goals = dict(_resolve_endpoint(destination, nodes, entrances, snap_distance=snap_distance))
@@ -744,12 +809,22 @@ def plan_world_route(
             "minutes": round(float(_edge_minutes(leg_segment, mode) or 0.0), 4),
             "indoor_start": nodes[a].indoor, "indoor_end": nodes[b].indoor,
         })
-    return {
+    # The heap cost already includes the source snap (seeded as metres/speed);
+    # only the destination snap still has to be added. Distance adds both
+    # off-graph snap connectors.
+    source_snap_m = float(source_costs.get(route[0], 0.0) or 0.0)
+    goal_snap_m = float(goals.get(route[-1], 0.0) or 0.0)
+    total_minutes = round(float(minutes) + goal_snap_m / WALK_METRES_PER_MINUTE, 4)
+    total_distance = round(distance + source_snap_m + goal_snap_m, 3)
+    result = {
         "reachable": True, "route": route,
         "coordinates": [{"x": nodes[item].x, "z": nodes[item].z} for item in route],
-        "legs": legs, "minutes": round(minutes + source_costs.get(route[0], 0.0) / WALK_METRES_PER_MINUTE, 4),
-        "distance": round(distance, 3), "revision": revision,
+        "legs": legs, "minutes": total_minutes,
+        "distance": total_distance, "revision": revision,
     }
+    if use_cache:
+        _route_cache_put(cache_key, result)
+    return result
 
 
 def recalculate_routes(db: Session, *, day: int = 0) -> Dict[str, Any]:

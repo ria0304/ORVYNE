@@ -15,6 +15,7 @@ import { ownerSharePercent, parsePartnerShare, parsePriceMultiplier, parseSupply
 import { bodySpecPatchFromMeasurements, measurementDraft, measurementPatch } from '../../lib/bodyMeasurements'
 import { npcBusinessSubtitle, parsePatronageAmount } from '../../lib/npcBusiness'
 import { bondHearts, bondLabel, latestMilestoneLabel } from '../../lib/npcBonds'
+import { TryOnStudioEmbed } from './TryOnStudioEmbed'
 
 type Slot = LookItem['slot']
 
@@ -1342,6 +1343,7 @@ export function TryOnPanel({
   return (
     <div className="ory-tryon-panel">
       <p className="ory-lead">Virtual fitting (TryOn). Tap a garment to see it on your avatar in the trial room — previews never save. Buy puts the piece in your WYA wardrobe; wear it from there or right here.</p>
+      <TryOnStudioEmbed />
       {preview && (
         <div className="ory-tryon-preview" role="status">
           <span>Previewing: <strong>{preview.items.map(item => item.name).slice(-3).join(', ')}</strong></span>
@@ -2356,6 +2358,7 @@ export function FriendsPanel({ hour, onSay }: { hour: number; onSay: (line: stri
           const place = placeAt(npc, hour)
           const line = lineAt(npc, hour)
           const bond = bonds[npc.id]
+          const deep = bond?.deep_state
           const kind = bond?.kind ?? 'stranger'
           const color = `#${npc.primary.toString(16).padStart(6, '0')}`
           return (
@@ -2365,6 +2368,14 @@ export function FriendsPanel({ hour, onSay }: { hour: number; onSay: (line: stri
                 <strong>{npc.name}</strong>
                 <small>{npc.role} · {place.label}</small>
                 <p>“{line}”</p>
+                {deep && (
+                  <p className="ory-note" aria-label={`${npc.name} is ${deep.activity ?? 'idle'}${deep.place ? ` at ${deep.place}` : ''}`}>
+                    Now: {deep.activity ?? 'idle'}{deep.place ? ` at ${deep.place}` : ''}
+                    {deep.emotion ? ` · feeling ${deep.emotion}` : ''}
+                    {typeof deep.friendship_points === 'number' ? ` · ${deep.friendship_points} friendship pts` : ''}
+                    {deep.top_memory ? ` · remembers: ${deep.top_memory}` : ''}
+                  </p>
+                )}
                 <div className="ory-bonds" aria-label={`${npc.name} bond ${kind}`}>
                   <span>{bondHearts(kind)}</span>
                   <small>

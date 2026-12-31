@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodySpecPatchFromMeasurements, measurementDraft, measurementPatch, parseMeasurementCm, tapeMeasurementPatch } from './bodyMeasurements'
+import { bodySpecPatchFromMeasurements, calibrateBodyProportions, measurementDraft, measurementPatch, parseMeasurementCm, tapeMeasurementPatch } from './bodyMeasurements'
 
 describe('body measurement helpers', () => {
   it('accepts only plausible centimetre values', () => {
@@ -22,10 +22,23 @@ describe('body measurement helpers', () => {
       height_cm: 180, bust: 96, waist: 80, hip: 104, shoulder: 42, inseam: 84,
     })
     expect(patch.height_m).toBeCloseTo(1.8, 3)
-    expect(patch.build).toBeCloseTo(1.078, 2)
+    expect(patch.build).toBeCloseTo(1.108, 2)
     expect(patch.shoulderWidth).toBeCloseTo(1.044, 2)
     expect(patch.legLength).toBeCloseTo(1.017, 2)
     expect(bodySpecPatchFromMeasurements({})).toEqual({})
+  })
+
+  it('calibrates proportions against height-scaled body anchors', () => {
+    const average = calibrateBodyProportions({ bust: 86, waist: 68, hip: 92 })
+    expect(average.build).toBeCloseTo(1, 2)
+    const scaledAverage = calibrateBodyProportions({ height_cm: 180, bust: 86 * 180 / 170, waist: 68 * 180 / 170, hip: 92 * 180 / 170 }, 180)
+    expect(scaledAverage.build).toBeCloseTo(1, 2)
+    const curvy = calibrateBodyProportions({ bust: 96, waist: 74, hip: 108 })
+    const slim = calibrateBodyProportions({ bust: 82, waist: 64, hip: 88 })
+    expect(curvy.build).toBeGreaterThan(1)
+    expect(slim.build).toBeLessThan(1)
+    expect(calibrateBodyProportions({})).toEqual({ bust: 1, waist: 1, hips: 1 })
+    expect(bodySpecPatchFromMeasurements({ bust: 82, waist: 64, hip: 88 }).build).toBeLessThan(1)
   })
 
   it('validates tape drafts per zone', () => {

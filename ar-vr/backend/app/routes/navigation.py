@@ -357,11 +357,19 @@ async def get_world_route(
     start: str,
     destination: str,
     mode: str = "walk",
+    snap_distance: Optional[float] = None,
+    avoid: str = "",
     auth_user: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if mode not in ("walk", "drive"):
+        raise HTTPException(status_code=422, detail="mode must be 'walk' or 'drive'")
+    avoid_nodes = tuple(item.strip() for item in avoid.split(",") if item.strip())
+    snap = float(snap_distance) if snap_distance is not None else navigation_graph.CITY_SNAP_DISTANCE
     db = database.get_db_session()
     try:
-        route = navigation_graph.plan_world_route(db, start, destination, mode=mode)
+        route = navigation_graph.plan_world_route(
+            db, start, destination, mode=mode, avoid=avoid_nodes, snap_distance=snap,
+        )
         db.commit()
         return {"success": True, **route}
     except Exception:

@@ -111,6 +111,7 @@ def test_upgrade_rejects_stale_revision_and_non_owner(db_session):
 
 def test_upgrade_insufficient_credits_leaves_building_unchanged(db_session):
     building = _completed_building(db_session, user_id="lifecycle-poor", seed=1000)
+    building_id = building.building_id
     # Drain the wallet so the upgrade cannot be afforded.
     balance = _wallet(db_session, "lifecycle-poor")
     mall.apply_credit_delta(
@@ -118,6 +119,11 @@ def test_upgrade_insufficient_credits_leaves_building_unchanged(db_session):
         description="drain for insufficient-funds test",
         idempotency_key="drain:lifecycle-poor",
     )
+    db_session.flush()
+    # Re-fetch building instance after wallet delta to get fresh state
+    building = db_session.query(database.CityBuilding).filter_by(
+        building_id=building_id,
+    ).one()
     upgrade_cost = city_development.UPGRADE_COST_PER_LEVEL * (int(building.level or 1) + 1)
     assert _wallet(db_session, "lifecycle-poor") < upgrade_cost
     level_before = int(building.level or 1)

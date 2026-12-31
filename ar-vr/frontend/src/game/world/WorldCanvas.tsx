@@ -122,6 +122,7 @@ export interface WorldCanvasProps {
   colourBlind?: 'none' | 'protan' | 'deutan' | 'tritan'
   remotePlayers?: PresencePlayer[]
   remoteEmotes?: Record<string, { emote: string; nonce: number }>
+  worldEventHandlerRef?: { current: ((notice: unknown) => void) | null }
   /** Gateway venue-object persistence port (runtime-owned when provided). */
   worldObjectPort: WorldObjectPort
   /** Server vehicle driver-session port (cross-device cruiser state). */
@@ -158,7 +159,7 @@ export interface WorldCanvasProps {
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], homeFloors = [], homeVerticalLinks = [], homeRooms = [], wallPaint, floorStyle, lightingPreset, roomLighting, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech,   craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect, npcDepth = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], homeFloors = [], homeVerticalLinks = [], homeRooms = [], wallPaint, floorStyle, lightingPreset, roomLighting, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldEventHandlerRef, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech,   craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect, npcDepth = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -534,6 +535,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       void venueNpcPort.load()
         .then(state => { if (state) streaming.hydrateVenueNpcAgents(state) })
         .catch(() => undefined)
+    }
+
+    streaming.startCityBuildings()
+    if (worldEventHandlerRef) {
+      worldEventHandlerRef.current = notice => streaming.handleCityWorldEvent(notice)
     }
 
     travelActionRef.current = destinationId => streaming.travelTo(destinationId)
@@ -970,6 +976,7 @@ let lunaTarget: THREE.Vector3
       inputRef.current = null
       travelActionRef.current = null
       venueActionRef.current = null
+      if (worldEventHandlerRef) worldEventHandlerRef.current = null
       streaming.dispose()
       seatActionRef.current = null
       photoActionRef.current = null

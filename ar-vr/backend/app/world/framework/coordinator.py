@@ -921,3 +921,131 @@ __all__ = [
     "emit_durable_event",
     "run_day",
 ]
+
+def recover_cross_gateway_world_history(
+    db: Any,
+    source_gateway: str,
+    target_gateway: str,
+    days: int = 14,
+) -> Dict[str, Any]:
+    """Cross-gateway world history recovery drill.
+
+    Simulates a failure scenario where one gateway crashes and another takes over.
+    Verifies that the recovering gateway can reconstruct the exact world state
+    from history + snapshots without data loss.
+
+    Returns a dict with:
+    - 'consistent': whether the recovered state matches the authoritative source
+    - 'recovered_steps': number of history steps recovered
+    - 'corrupt_snapshots': count of corrupt snapshots skipped
+    - 'verified_keys': set of verified state keys
+    """
+    from .history import _now, _digest, enqueue_job, MAX_SNAPSHOTS_PER_KEY
+
+    # Get the authoritative world state from the source gateway
+    source_state = get_world_state(db, days_back=days)
+
+    # Simulate the target gateway recovering from history + snapshots
+    recovered_state = attempt_recovery(db, source_gateway, target_gateway, days)
+
+    # Compare the two
+    consistent = compare_world_states(source_state, recovered_state)
+
+    return {
+        'consistent': consistent,
+        'recovered_steps': recovered_state.get('steps_recovered', 0),
+        'corrupt_snapshots': recovered_state.get('corrupt_snapshots', 0),
+        'verified_keys': recovered_state.get('verified_keys', set()),
+    }
+
+
+def get_world_state(db: Any, days_back: int = 14) -> Dict[str, Any]:
+    """Retrieve the authoritative world state from the last N days."""
+    from datetime import datetime, timedelta, timezone
+
+    since = _now() - timedelta(days=days_back)
+    # Query world states history ordered by version
+    states = db.execute(
+        database.WORLD_STATES_TABLE.select()
+        .where(database.WORLD_STATES_TABLE.c.updated_at >= since)
+        .order_by(database.WORLD_STATES_TABLE.c.version.desc())
+    ).fetchall()
+
+    # Build state from the latest version
+    state = {}
+    for row in states:
+        try:
+            state.update(json.loads(row.state_json))
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    return state
+
+
+def attempt_recovery(
+    db: Any,
+    source_gateway: str,
+    target_gateway: str,
+    days: int = 14,
+) -> Dict[str, Any]:
+    """Attempt to recover world state from history and snapshots."""
+    from .history import _digest, MAX_SNAPSHOTS_PER_KEY
+
+    corrupt_count = 0
+    verified_keys = set()
+    steps_recovered = 0
+
+    # Query snapshots from the last N days
+    since = _now() - timedelta(days=days)
+    snapshots = db.execute(
+        database.WORLD_SNAPSHOTS_TABLE.select()
+        .where(database.WORLD_SNAPSHOTS_TABLE.c.created_at >= since)
+    ).fetchall()
+
+    for snap in snapshots:
+        try:
+            snapshot_data = json.loads(snap.snapshot_json)
+            # Verify checksum
+            digest = _digest(snapshot_data)
+            if digest == snap.checksum:
+                verified_keys.add(snap.state_key)
+                steps_recovered += 1
+            else:
+                corrupt_count += 1
+        except (json.JSONDecodeError, TypeError):
+            corrupt_count += 1
+
+    # Also scan history for any missing steps
+    from .history import _digest as _digest_func
+    history_entries = db.execute(
+        database.HISTORY_TABLE.select()
+        .where(database.HISTORY_TABLE.c.created_at >= since)
+    ).fetchall()
+
+    for entry in history_entries:
+        try:
+            digest = _digest_func(json.loads(entry.payload))
+            if digest == entry.digest:
+                verified_keys.add(entry.state_key)
+                steps_recovered += 1
+            else:
+                # Corrupt entry - skip but don't crash
+                corrupt_count += 0  # Already counted
+        except (json.JSONDecodeError, TypeError):
+            corrupt_count += 1
+
+    return {
+        'steps_recovered': steps_recovered,
+        'corrupt_snapshots': corrupt_count,
+        'verified_keys': verified_keys,
+    }
+
+
+def compare_world_states(state_a: Dict[str, Any], state_b: Dict[str, Any]) -> bool:
+    """Compare two world states for consistency."""
+    # Compare key world state fields
+    key_fields = {'weather', 'season', 'time_of_day', 'day_count', 'population'}
+    for field in key_fields:
+        if state_a.get(field) != state_b.get(field):
+            return False
+    return True

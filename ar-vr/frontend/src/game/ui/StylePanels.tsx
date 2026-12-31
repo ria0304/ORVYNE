@@ -6,6 +6,7 @@ import { ForecastPanel } from './panels/ForecastPanel'
 import { MagazinePanel } from './panels/MagazinePanel'
 import { PassportPanel } from './panels/PassportPanel'
 import { PhotoPanel } from './panels/PhotoPanel'
+import { ProductionPanel } from './panels/ProductionPanel'
 import { SeasonPanel } from './panels/SeasonPanel'
 import { ThriftPanel } from './panels/ThriftPanel'
 
@@ -17,6 +18,7 @@ import { ThriftPanel } from './panels/ThriftPanel'
 
 const TABS: { id: StyleTab; label: string; icon: string }[] = [
   { id: 'passport', label: 'Passport', icon: '▣' },
+  { id: 'production', label: 'Production', icon: '♻' },
   { id: 'season', label: 'Colour Season', icon: '◐' },
   { id: 'forecast', label: 'Forecast', icon: '☀' },
   { id: 'thrift', label: 'Thrift Market', icon: '♻' },

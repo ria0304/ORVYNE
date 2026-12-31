@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { BodyPreset, BodyProfile, FashionBrand, FashionCollection, FashionStudioState, FitReport, MallProduct, MyBoutiques, PlayerBoutique, ProductionOrder, RecommendedOutfit, SupplyCatalogueEntry, SupplyOrder, WardrobeItem, WearHistoryEntry } from '../net/fashionApi'
+import { ProductionPanel } from "./panels/ProductionPanel"
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'

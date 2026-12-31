@@ -133,7 +133,7 @@ export interface RewardResult {
 
 export type Screen = 'title' | 'avatar' | 'arrive' | 'play'
 export type DrawerId =
-  | 'missions' | 'map' | 'wardrobe' | 'fitting' | 'jewellery' | 'home' | 'shop' | 'crafting'
+  | 'missions' | 'map' | 'wardrobe' | 'fitting' | 'jewellery' | 'home' | 'shop' | 'crafting' | 'production'
   | 'friends' | 'stories' | 'memories' | 'studio' | 'luna' | 'settings' | 'phone' | 'agents'
   | 'more' | 'mirror' | 'challenge' | 'style' | 'events' | null
 

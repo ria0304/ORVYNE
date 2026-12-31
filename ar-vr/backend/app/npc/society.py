@@ -30,6 +30,7 @@ from .society_profiles import (
     TITLE_LADDER,
     _log,
     _money,
+    _pick,
     _profile,
     _record,
     _salary_for,
@@ -531,9 +532,10 @@ def _leisure_activity(state: Any, day: float) -> Dict[str, Any]:
         if _unit("storytelling", state.npc_id, int(day)) > 0.5:
             activities.append("storytelling")
     
-    # Execute a random selected activity
+    # Execute a deterministically selected activity
     if activities:
-        activity = _pick(activities, _unit("leisure-pick", state.npc_id, int(day)))
+        roll = _unit("leisure-pick", state.npc_id, int(day))
+        activity = activities[min(len(activities) - 1, int(roll * len(activities)))]
         if activity == "social_media":
             npc_life.remember_event(
                 state, kind="social", content="Browsed social media feed.", day=day,
@@ -954,8 +956,8 @@ def set_business_price(state: Any, price_index: float) -> Dict[str, Any]:
 def _district_demand_modifier(state: Any, day: float, db: Any = None) -> float:
     """Compute district-based demand modifier for NPC businesses.
     Businesses in growing, attractive districts have higher demand."""
-    from ..world import city_development
-    
+    from .. import database
+
     district_id = (state.housing or {}).get("place") or ""
     if not district_id:
         return 1.0

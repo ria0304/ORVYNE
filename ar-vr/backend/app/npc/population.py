@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .. import database
 from . import life as npc_life
-from .primitives import _unit
+from .primitives import _unit, clamp
 
 MAX_TOTAL_POPULATION = 40
 
@@ -266,101 +266,274 @@ def _move_options(current_place: str) -> List[str]:
     ]
 
 
-def _employment_migration_options(
-    npc: Any,
-    current_place: str,
-    day: float,
-) -> List[str]:
-    """Compute preferred migration targets based on NPC's occupation and employment.
+# Relative daily housing cost per neighbourhood place; a deterministic ranking
+# signal in the same credit economy as NpcLifeState.finances.wallet.
+PLACE_HOUSING_COST: Dict[str, float] = {
+    "lane": 62.0, "home": 55.0, "market": 68.0, "cafe": 78.0, "studio": 88.0,
+    "plaza": 82.0, "park": 44.0, "garden": 50.0, "workplace": 92.0, "school": 64.0,
+}
 
-    NPCs with jobs may migrate to districts where their occupation has businesses
-    or better employment prospects.
-    """
-    from . import society as npc_society
-    from .. import database as db_mod
-
-    occupation = str((npc.career or {}).get("occupation") or "resident")
-    current_district = current_place
-
-    # Find businesses of the same occupation in other districts
-    target_districts: List[str] = []
-    all_districts = list(POPULATION_PROFILES.keys())
-
-    for potential_district in all_districts:
-        if potential_district == current_place:
-            continue
-        # Check if this district has businesses of the same occupation
-        businesses = db_mod.query(db_mod.CityBuilding).filter(
-            db_mod.CityBuilding.building_type == "commercial",
-        ).all()
-        for building in businesses:
-            metadata = building.building_metadata or {}
-            # Check if this building has employees or is a business district
-            if not target_districts:
-                target_districts.append(potential_district)
-                break
-
-    if not target_districts:
-        # Fall back to residential options
-        target_districts = _move_options(current_place)
-
-    return target_districts
+# The ten neighbourhood places sit inside the single seeded lane district.
+PLACE_DISTRICT_ID = "district:orvyne-lane"
+DEFAULT_BUSINESS_STAFF_CAPACITY = 3
 
 
-def _career_migration_options(
-    npc: Any,
-    current_place: str,
-    day: float,
-) -> List[str]:
-    """Compute migration targets based on career advancement opportunities.
+def _occupation_profile(occupation: str) -> Dict[str, Any]:
+    from . import society_profiles
 
-    NPCs may migrate to districts where their occupation has better prospects,
-    higher-level positions, or more businesses.
-    """
-    from . import society as npc_society
-    from .. import database as db_mod
+    return society_profiles.OCCUPATION_PROFILES.get(
+        str(occupation or ""), society_profiles.DEFAULT_PROFILE,
+    )
 
-    occupation = str((npc.career or {}).get("occupation") or "resident")
-    current_district = current_place
 
-    target_districts: List[str] = []
-    all_districts = list(POPULATION_PROFILES.keys())
+def _occupation_workplace(occupation: str) -> str:
+    return str(_occupation_profile(occupation).get("workplace") or "workplace")
 
-    for potential_district in all_districts:
-        if potential_district == current_place:
-            continue
-        # Check if this district has more businesses of the same occupation
-        businesses_current = 0
-        businesses_target = 0
+
+def _place_neighbours(place: str) -> List[str]:
+    from . import world as npc_world
+
+    node = npc_world.PLACE_GRAPH.get(place) or {}
+    return [str(name) for name in (node.get("neighbours") or [])]
+
+
+def _commute_score(occupation_workplace: str, home_place: str) -> float:
+    """How short the commute is when living at ``home_place`` and working at the occupation workplace."""
+    if not occupation_workplace or occupation_workplace == "home":
+        return 0.5
+    if home_place == occupation_workplace:
+        return 1.0
+    if occupation_workplace in _place_neighbours(home_place):
+        return 0.85
+    central = {"lane", "plaza", "cafe", "market", "studio", "workplace", "garden"}
+    if home_place in central and occupation_workplace in central:
+        return 0.55
+    return 0.2
+
+
+def _business_place(row: Any, business: Dict[str, Any]) -> str:
+    explicit = str(business.get("place") or business.get("location") or "")
+    if explicit in POPULATION_PROFILES:
+        return explicit
+    career = getattr(row, "career", None) or {}
+    workplace = str((career or {}).get("workplace") or "")
+    if workplace in POPULATION_PROFILES:
+        return workplace
+    current = str(getattr(row, "current_place", "") or "")
+    if current in POPULATION_PROFILES:
+        return current
+    home = str(getattr(row, "home_place", "") or "")
+    return home if home in POPULATION_PROFILES else "lane"
+
+
+def _business_staff_capacity(business: Dict[str, Any]) -> int:
+    explicit = business.get("staff_capacity") or business.get("max_employees")
+    if explicit:
         try:
-            businesses_current = len(db_mod.query(db_mod.CityBuilding).filter(
-                db_mod.CityBuilding.building_type == "commercial",
-                db_mod.CityBuilding.district_id.like(f"%{current_place}%")
-            ).all())
-            businesses_target = len(db_mod.query(db_mod.CityBuilding).filter(
-                db_mod.CityBuilding.building_type == "commercial",
-                db_mod.CityBuilding.district_id.like(f"%{potential_district}%")
-            ).all())
-        except Exception:
+            return max(1, int(explicit))
+        except (TypeError, ValueError):
             pass
-        
-        # Target districts with more businesses of the same occupation
-        if businesses_target > businesses_current:
-            target_districts.append(potential_district)
+    capacity = float(business.get("capacity", 1.0) or 1.0)
+    level = int(business.get("level", 1) or 1)
+    return max(
+        1,
+        int(round(
+            DEFAULT_BUSINESS_STAFF_CAPACITY
+            + 1.5 * max(0.0, capacity - 1.0)
+            + 0.5 * max(0, level - 1),
+        )),
+    )
 
-    if not target_districts:
-        # Fall back to residential options with better development
-        all_districts_sorted = sorted(
-            list(POPULATION_PROFILES.keys()),
-            key=lambda d: POPULATION_PROFILES.get(d, {}).get("development_level", 0),
-            reverse=True,
-        )
-        for d in all_districts_sorted:
-            if d != current_place:
-                target_districts.append(d)
-                break
 
-    return target_districts
+def _family_member_ids(npc: Any) -> List[str]:
+    family = getattr(npc, "family", None) or {}
+    ids: List[str] = []
+    if isinstance(family, dict):
+        for key in ("partner_id", "spouse_id", "parent_id", "mother_id", "father_id"):
+            value = family.get(key)
+            if value:
+                ids.append(str(value))
+        for key in ("members", "children", "child_ids", "member_ids", "dependents"):
+            for value in family.get(key) or []:
+                if isinstance(value, str):
+                    ids.append(value)
+                elif isinstance(value, dict) and value.get("npc_id"):
+                    ids.append(str(value["npc_id"]))
+    return list(dict.fromkeys(ids))
+
+
+def build_migration_context(db: Any, rows: Sequence[Any]) -> Dict[str, Any]:
+    """Aggregate real businesses, jobs, housing and district data once per pass.
+
+    Every city lookup is read-only and defensive: lightweight unit tests may
+    run without city rows, and a missing table must never break migration.
+    """
+    home_by_id: Dict[str, str] = {}
+    businesses_by_place: Dict[str, List[Dict[str, Any]]] = {}
+    for row in rows:
+        npc_id = str(getattr(row, "npc_id", "") or "")
+        if npc_id:
+            home_by_id[npc_id] = str(getattr(row, "home_place", "") or "lane")
+        career = getattr(row, "career", None) or {}
+        business = career.get("business") if isinstance(career, dict) else None
+        if isinstance(business, dict) and not business.get("closed_day"):
+            businesses_by_place.setdefault(_business_place(row, business), []).append(business)
+
+    employment: Dict[str, Dict[str, float]] = {}
+    for place, businesses in businesses_by_place.items():
+        jobs = 0
+        vacancies = 0
+        wages: List[float] = []
+        for business in businesses:
+            employees = list(business.get("employees") or [])
+            jobs += len(employees)
+            vacancies += max(0, _business_staff_capacity(business) - len(employees))
+            for entry in employees:
+                if isinstance(entry, dict):
+                    try:
+                        wages.append(float(entry.get("salary", 0.0) or 0.0))
+                    except (TypeError, ValueError):
+                        continue
+        employment[place] = {
+            "businesses": len(businesses),
+            "jobs": jobs,
+            "vacancies": vacancies,
+            "avg_wage": round(sum(wages) / len(wages), 2) if wages else 0.0,
+        }
+
+    place_jobs: Dict[str, int] = {}
+    lane_land_value = 1200.0
+    lane_attractiveness = 0.5
+    if db is not None:
+        try:
+            for district in db.query(database.CityDistrict).all():
+                if str(district.district_id) == PLACE_DISTRICT_ID:
+                    lane_land_value = float(district.land_value or lane_land_value)
+                    lane_attractiveness = float(district.attractiveness or lane_attractiveness)
+        except Exception:  # noqa: BLE001 - city district table optional in focused tests
+            pass
+        try:
+            buildings = db.query(database.CityBuilding).all()
+        except Exception:  # noqa: BLE001 - city building table optional in focused tests
+            buildings = []
+        for building in buildings:
+            if str(getattr(building, "status", "operational")) in {
+                "demolished", "planned", "under_construction",
+            }:
+                continue
+            jobs = int(getattr(building, "jobs", 0) or 0)
+            metadata = getattr(building, "building_metadata", None) or {}
+            place_token = ""
+            if isinstance(metadata, dict):
+                place_token = str(metadata.get("place") or metadata.get("neighbourhood_place") or "")
+            if place_token in POPULATION_PROFILES and jobs:
+                place_jobs[place_token] = place_jobs.get(place_token, 0) + jobs
+
+    return {
+        "home_by_id": home_by_id,
+        "employment": employment,
+        "place_jobs": place_jobs,
+        "land_value": lane_land_value,
+        "attractiveness": lane_attractiveness,
+    }
+
+
+def score_migration_target(
+    npc: Any,
+    place: str,
+    context: Dict[str, Any],
+    *,
+    intent: str = "lifestyle",
+) -> Dict[str, Any]:
+    """Rank one residential target for an NPC using job, housing and tie data."""
+    career = getattr(npc, "career", None) or {}
+    occupation = str(career.get("occupation") or "resident")
+    workplace = _occupation_workplace(occupation)
+
+    employment = (context.get("employment") or {}).get(place, {})
+    vacancies = int(employment.get("vacancies", 0) or 0)
+    jobs = int(employment.get("jobs", 0) or 0) + int((context.get("place_jobs") or {}).get(place, 0))
+    avg_wage = float(employment.get("avg_wage", 0.0) or 0.0)
+    cost = PLACE_HOUSING_COST.get(place, 70.0)
+
+    home_by_id = context.get("home_by_id") or {}
+    family_ids = set(_family_member_ids(npc))
+    family_ties = sum(1 for member_id in family_ids if home_by_id.get(member_id) == place)
+    social_ties = 0
+    for other_id, record in (getattr(npc, "relationships", None) or {}).items():
+        if isinstance(record, dict) and home_by_id.get(str(other_id)) == place:
+            social_ties += 1
+
+    commute = _commute_score(workplace, place)
+    opportunity = clamp(
+        0.5 * min(1.0, vacancies / 2.0)
+        + 0.3 * min(1.0, jobs / 4.0)
+        + 0.2 * commute,
+    )
+    affordability = clamp(1.0 - cost / 120.0)
+    profile_salary = float(_occupation_profile(occupation).get("salary", 55.0) or 55.0)
+    wage_signal = clamp(avg_wage / 120.0) if avg_wage > 0 else clamp(profile_salary / 200.0)
+    residential = float(POPULATION_PROFILES.get(place, {}).get("residential", 0) or 0)
+    housing = clamp(0.6 * affordability + 0.4 * min(1.0, residential / 8.0))
+    ties = clamp((family_ties + min(3, social_ties) * 0.25) / 2.0)
+    commercial = float(POPULATION_PROFILES.get(place, {}).get("commercial", 0) or 0)
+    workplace_weight = float(POPULATION_PROFILES.get(place, {}).get("workplace", 0) or 0)
+    amenity = clamp((commercial + workplace_weight) / 8.0)
+
+    if intent == "career":
+        score = 0.40 * opportunity + 0.25 * commute + 0.15 * wage_signal + 0.10 * housing + 0.10 * amenity
+    elif intent == "economic":
+        score = 0.30 * opportunity + 0.25 * affordability + 0.20 * wage_signal + 0.15 * housing + 0.10 * ties
+    elif intent == "retire":
+        score = 0.30 * amenity + 0.25 * housing + 0.25 * affordability + 0.20 * ties
+    else:
+        score = 0.25 * housing + 0.20 * amenity + 0.20 * commute + 0.20 * ties + 0.15 * opportunity
+
+    return {
+        "place": place,
+        "score": round(clamp(score), 4),
+        "commute": round(commute, 3),
+        "vacancies": vacancies,
+        "jobs": jobs,
+        "avg_wage": round(avg_wage, 2),
+        "housing_cost": cost,
+        "family_ties": family_ties,
+        "social_ties": social_ties,
+        "occupation": occupation,
+        "workplace": workplace,
+    }
+
+
+def rank_migration_targets(
+    npc: Any,
+    current_place: str,
+    context: Dict[str, Any],
+    *,
+    intent: str = "lifestyle",
+) -> List[Dict[str, Any]]:
+    """Residential alternatives ranked for this NPC and intent."""
+    candidates = _move_options(current_place)
+    scored = [score_migration_target(npc, place, context, intent=intent) for place in candidates]
+    scored.sort(key=lambda item: (-float(item["score"]), str(item["place"])))
+    return scored
+
+
+def choose_migration_target(
+    npc: Any,
+    current_place: str,
+    context: Dict[str, Any],
+    *,
+    intent: str,
+    seed_parts: Sequence[Any],
+    top_k: int = 3,
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Pick deterministically among the best ``top_k`` ranked targets."""
+    ranked = rank_migration_targets(npc, current_place, context, intent=intent)
+    if not ranked:
+        return None, None
+    pool = ranked[: max(1, min(top_k, len(ranked)))]
+    chosen = pool[_seed(*seed_parts) % len(pool)]
+    return str(chosen["place"]), chosen
 
 
 def migrate_npcs_between_districts(
@@ -374,8 +547,9 @@ def migrate_npcs_between_districts(
     """
     rows = db.query(database.NpcLifeState).all()
     if not rows:
-        summary = {"migrated": 0, "details": []}
-        return summary
+        return {"migrated": 0, "details": []}
+
+    migration_context = build_migration_context(db, rows)
     
     # Group by current home place
     by_home: Dict[str, List[Any]] = {}
@@ -399,13 +573,18 @@ def migrate_npcs_between_districts(
             pressure = _financial_pressure(npc)
             migrated_away = False
             reasons: List[str] = []
+            target: Optional[str] = None
+            target_score: Optional[Dict[str, Any]] = None
+            employed = (npc.career or {}).get("status") == "employed"
             
             # Check for guaranteed migration on life stage transition
             if stage == "older_adult" and (npc.career or {}).get("status") == "employed":
                 # Retirement migration - guaranteed
-                target_districts = _move_options(home_place)
-                if target_districts:
-                    target = target_districts[_seed("retire-mig", npc.npc_id, int(day)) % len(target_districts)]
+                target, target_score = choose_migration_target(
+                    npc, home_place, migration_context, intent="retire",
+                    seed_parts=("retire-mig", npc_id, int(day)),
+                )
+                if target is not None:
                     # Record the migration
                     npc_life.remember_event(
                         npc, kind="location", content=f"Migrated to {target} for retirement.",

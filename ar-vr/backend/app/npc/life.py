@@ -461,6 +461,43 @@ def decide(
     add("wander", "plaza", "fallback")
     add("hobby", "studio", "fallback")
 
+    # ── Need conflict resolution ────────────────────────────────────────
+    # When multiple needs are urgent, resolve conflicts by considering
+    # interdependencies and time-of-day preferences. This prevents NPCs
+    # from repeatedly choosing between equally urgent needs.
+    urgent_activities: List[str] = []
+    for activity, entry in candidates.items():
+        if entry.get("urgency", 0.0) >= 0.35:
+            urgent_activities.append(activity)
+    
+    if len(urgent_activities) > 1:
+        # Resolve conflicts: prefer needs that are time-sensitive
+        # (eat during meal hours, sleep during night hours)
+        hour_of_day = hour % 24
+        time_preference: Dict[str, int] = {
+            "eat": 6 if 7 <= hour_of_day <= 19 else 0,
+            "sleep": 1 if 22 <= hour_of_day or hour_of_day <= 5 else 0,
+            "socialize": 3 if 18 <= hour_of_day <= 23 else 1,
+        }
+        # Sort by time preference relevance, then by urgency
+        urgent_activities.sort(
+            key=lambda a: (time_preference.get(a, 0), candidates[a].get("urgency", 0.0)),
+            reverse=True,
+        )
+        # Apply conflict penalty: the second-most-urgent need gets reduced score
+        if len(urgent_activities) >= 2:
+            second_idx = urgent_activities.index(urgent_activities[1])
+            # Reduce the urgency of the second-most-urgent need by 20%
+            # to prevent flip-flopping, but only if the gap is small
+            first_urgency = candidates[urgent_activities[0]].get("urgency", 0.0)
+            second_urgency = candidates[urgent_activities[1]].get("urgency", 0.0)
+            if first_urgency - second_urgency < 0.20:
+                candidates[urgent_activities[1]] = {
+                    **candidates[urgent_activities[1]],
+                    "urgency": max(0.0, second_urgency * 0.8),
+                }
+    # -----------------------------------------------------------
+
     # Hard constraints: exhaustion forces rest; home activities work at any hour.
     energy = float(needs.get("energy", 1.0))
     if energy < 0.12:

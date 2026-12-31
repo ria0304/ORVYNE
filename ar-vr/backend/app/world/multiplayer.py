@@ -1210,7 +1210,8 @@ def apply_state(
 
     Sequences are monotonic per session, so a retried or reordered packet is
     a no-op. A client that bases an update on an old server version is told to
-    resync instead of silently overwriting newer state.
+    resync instead of silently overwriting newer state. Includes enhanced
+    reconciliation for clients with significantly outdated state.
     """
     session = _require_session(db, user_id)
     member = _member_for(db, session)
@@ -1228,9 +1229,22 @@ def apply_state(
             "server_time": now_epoch,
         }
 
-    current = int(session.last_state_sequence or 0)
+    # Enhanced reconciliation: if the client's state version is more than 20
+    # steps behind, suggest a full resync rather than incremental apply.
     if sequence is not None:
         next_sequence = int(sequence)
+        current = int(session.last_state_sequence or 0)
+        if next_sequence < current - 20:
+            # Client is too far out of date; recommend full resync
+            return {
+                "accepted": False,
+                "reason": "state_too_stale",
+                "server_sequence": current,
+                "server_state_version": int(session.state_version or 0),
+                "resync": "full",
+                "server_time": now_epoch,
+                "stale_by_steps": current - next_sequence,
+            }
         if next_sequence <= current:
             return {
                 "accepted": False,
@@ -1259,7 +1273,7 @@ def apply_state(
             },
             synchronize_session="fetch",
         )
-    )
+        )
     if not updated:
         # Another writer advanced the version: reject the stale revision.
         return {

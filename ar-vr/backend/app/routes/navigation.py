@@ -5,11 +5,14 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from .. import database
 from ..auth import get_current_user
+from ..metrics import record_audit_event
+from ..permissions import user_is_admin, AuditEvent, log_audit_event
+from ..rate_limiter import limiter
 from ..world import navigation_graph
 from .social import _require_visit_context
 
@@ -247,6 +250,7 @@ async def get_navigation_position(user_id: str, auth_user_id: str = Depends(get_
 # ─── Dynamic obstacle management ───────────────────────────────────────────
 
 @router.post("/api/navigation/obstacle/add", tags=["navigation"], summary="Add a dynamic navigation obstacle")
+@limiter.limit("10/minute")
 async def add_navigation_obstacle(
     obstacle_id: str,
     x: float,
@@ -254,16 +258,32 @@ async def add_navigation_obstacle(
     kind: str,
     radius: float = 5.0,
     description: str = "",
+    request: Request = ...,
+    response: Response = ...,
     auth_user: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Add a shared obstacle and recalculate affected navigation routes."""
-    add_obstacle(obstacle_id, x=x, z=z, kind=kind, radius=radius, description=description)
+    if not user_is_admin(database.get_db_session(), auth_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin required to add navigation obstacles")
     db = database.get_db_session()
     try:
+        audit_event = AuditEvent(
+            event_type="admin_action",
+            user_id=auth_user,
+            resource_type="navigation_obstacle",
+            resource_id=obstacle_id,
+            details={"action": "add", "x": x, "z": z, "kind": kind},
+            outcome="success",
+        )
+        add_obstacle(obstacle_id, x=x, z=z, kind=kind, radius=radius, description=description)
         manifest = navigation_graph.sync_navigation_graph(db)
         db.commit()
+        audit_event.outcome = "success"
+        log_audit_event(audit_event, db=db)
     except Exception:
         db.rollback()
+        audit_event.outcome = "error"
+        log_audit_event(audit_event, db=db)
         raise
     finally:
         db.close()
@@ -271,39 +291,94 @@ async def add_navigation_obstacle(
 
 
 @router.post("/api/navigation/obstacle/remove", tags=["navigation"], summary="Remove a dynamic navigation obstacle")
+@limiter.limit("10/minute")
 async def remove_navigation_obstacle(
     obstacle_id: str,
+    request: Request = ...,
+    response: Response = ...,
     auth_user: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Remove a shared obstacle and recalculate affected routes."""
-    if remove_obstacle(obstacle_id):
-        db = database.get_db_session()
-        try:
-            manifest = navigation_graph.sync_navigation_graph(db)
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-        finally:
-            db.close()
-        return {"success": True, "obstacle_id": obstacle_id, "revision": manifest["revision"], "message": "Obstacle removed"}
-    return {"success": False, "obstacle_id": obstacle_id, "message": "Obstacle not found"}
-
-
-@router.post("/api/navigation/obstacles/clear-stale", tags=["navigation"], summary="Clear stale navigation obstacles")
-async def clear_stale_navigation_obstacles(auth_user: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Remove obstacles older than the TTL and refresh the graph."""
-    count = clear_stale_obstacles_internal()
     db = database.get_db_session()
     try:
-        manifest = navigation_graph.sync_navigation_graph(db)
-        db.commit()
+        if not user_is_admin(db, auth_user):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin required to remove navigation obstacles")
+        audit_event = AuditEvent(
+            event_type="admin_action",
+            user_id=auth_user,
+            resource_type="navigation_obstacle",
+            resource_id=obstacle_id,
+            details={"action": "remove"},
+            outcome="success",
+        )
+        if remove_obstacle(obstacle_id):
+            manifest = navigation_graph.sync_navigation_graph(db)
+            db.commit()
+            audit_event.outcome = "success"
+            log_audit_event(audit_event, db=db)
+            return {"success": True, "obstacle_id": obstacle_id, "revision": manifest["revision"], "message": "Obstacle removed"}
+        else:
+            audit_event.outcome = "not_found"
+            log_audit_event(audit_event, db=db)
+            return {"success": False, "obstacle_id": obstacle_id, "message": "Obstacle not found"}
+    except HTTPException:
+        raise
     except Exception:
         db.rollback()
+        audit_event = AuditEvent(
+            event_type="admin_action",
+            user_id=auth_user,
+            resource_type="navigation_obstacle",
+            resource_id=obstacle_id,
+            details={"action": "remove"},
+            outcome="error",
+        )
+        log_audit_event(audit_event, db=db)
         raise
     finally:
         db.close()
-    return {"success": True, "removed_count": count, "revision": manifest["revision"], "message": f"Removed {count} stale obstacles"}
+
+
+@router.post("/api/navigation/obstacles/clear-stale", tags=["navigation"], summary="Clear stale navigation obstacles")
+@limiter.limit("5/minute")
+async def clear_stale_navigation_obstacles(
+    request: Request = ...,
+    response: Response = ...,
+    auth_user: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Remove obstacles older than the TTL and refresh the graph."""
+    db = database.get_db_session()
+    try:
+        if not user_is_admin(db, auth_user):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin required to clear stale navigation obstacles")
+        audit_event = AuditEvent(
+            event_type="admin_action",
+            user_id=auth_user,
+            resource_type="navigation_obstacle",
+            details={"action": "clear_stale"},
+            outcome="success",
+        )
+        count = clear_stale_obstacles_internal()
+        manifest = navigation_graph.sync_navigation_graph(db)
+        db.commit()
+        audit_event.outcome = "success"
+        log_audit_event(audit_event, db=db)
+        return {"success": True, "removed_count": count, "revision": manifest["revision"], "message": f"Removed {count} stale obstacles"}
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        audit_event = AuditEvent(
+            event_type="admin_action",
+            user_id=auth_user,
+            resource_type="navigation_obstacle",
+            details={"action": "clear_stale"},
+            outcome="error",
+        )
+        log_audit_event(audit_event, db=db)
+        raise
+    finally:
+        db.close()
 
 
 @router.get("/api/navigation/obstacles/in-range", tags=["navigation"], summary="Get obstacles near a position")

@@ -4,11 +4,10 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List
-
-from sqlalchemy import or_
+from typing import Any, Callable, Dict, List, Optional
 
 from ... import database
 from ...job_worker import register_handler
@@ -98,6 +97,10 @@ class SimulationCoordinator:
     ) -> None:
         self.registry = registry or get_step_registry()
         self.bus = bus or get_event_bus()
+        # Adaptive simulation budget tracking
+        self._step_durations: deque = deque(maxlen=100)
+        self._budget_factor: float = 1.0
+        self._max_steps_adaptive: int = 20
 
     def _existing(self, db: Any, tick_key: str) -> Any:
         return db.query(database.WorldSimulationRun).filter_by(tick_key=tick_key).first()
@@ -117,7 +120,7 @@ class SimulationCoordinator:
     def _claim_day(
         self, db: Any, day: int, key: str, run_id: str, *, commit: bool
     ) -> tuple[Any | None, str]:
-        """Atomically claim the day via CAS on ``tick_key`` + lease owner.
+        """Atomically claim the day via CAS on ``tick_key`` + lease owner + fencing token.
 
         Returns ``(run_row, state)`` where state is one of ``completed``,
         ``active``, ``claimed`` or ``conflict``.
@@ -126,6 +129,8 @@ class SimulationCoordinator:
 
         owner = local_gateway_id()
         existing = self._existing(db, key)
+        new_token = str(uuid.uuid4())[:16]
+
         if existing is not None and str(getattr(existing, "status", "")) == "completed":
             return existing, "completed"
         if existing is not None and str(getattr(existing, "status", "")) == "running":
@@ -137,6 +142,15 @@ class SimulationCoordinator:
                     started = started.replace(tzinfo=timezone.utc)
                 age_seconds = (now - started).total_seconds()
             if age_seconds is None or age_seconds < RUN_LEASE_SECONDS:
+                # Renew the fencing token to prevent stale workers from operating
+                if existing.fencing_token != new_token:
+                    existing.fencing_token = new_token
+                    existing.lease_owner = owner
+                    db.add(existing)
+                    try:
+                        db.commit()
+                    except Exception:
+                        db.rollback()
                 return existing, "active"
             cutoff = datetime.now(timezone.utc) - timedelta(seconds=RUN_LEASE_SECONDS)
             reclaimed = (
@@ -155,6 +169,7 @@ class SimulationCoordinator:
                         "result": {"day": day, "tick_key": key, "failed": True, "error": "stale_running_reclaimed"},
                         "completed_at": datetime.now(timezone.utc),
                         "version": database.WorldSimulationRun.version + 1,
+                        "fencing_token": None,
                     },
                     synchronize_session="fetch",
                 )
@@ -177,6 +192,7 @@ class SimulationCoordinator:
                         "run_id": run_id,
                         "status": "running",
                         "lease_owner": owner,
+                        "fencing_token": new_token,
                         "steps": [],
                         "result": {"day": day, "tick_key": key},
                         "started_at": datetime.now(timezone.utc),
@@ -195,7 +211,11 @@ class SimulationCoordinator:
             except IntegrityError:
                 db.rollback()
                 return None, "conflict"
-            return self._existing(db, key), "claimed"
+            result = self._existing(db, key)
+            if result.fencing_token != new_token:
+                # Stale worker with old fencing token - reject
+                return None, "conflict"
+            return result, "claimed"
 
         run = database.WorldSimulationRun(
             run_id=run_id,
@@ -203,6 +223,7 @@ class SimulationCoordinator:
             day_index=day,
             status="running",
             lease_owner=owner,
+            fencing_token=new_token,
             steps=[],
             result={"day": day, "tick_key": key},
             started_at=datetime.now(timezone.utc),
@@ -463,14 +484,55 @@ class SimulationCoordinator:
                     day=day,
                     event_id=f"sim:{run_id}:lifecycle:step_completed:{idx}:{step.step_id}",
                 )
-            result_payload = {
-                "day": day,
-                "tick_key": key,
-                "steps": len(step_results),
-                "domains": list(domains or ()),
-                "step_statuses": {r["step"]: r.get("status") for r in step_results},
-                "duration_ms": int((_time.monotonic() - start) * 1000),
-            }
+            # Track step durations for adaptive budgeting
+            if step_results:
+                avg_duration = sum(r.get("duration_ms", 0) or 0 for r in step_results) / len(step_results)
+                self._step_durations.append(avg_duration)
+                # Compute budget factor: if steps are taking longer than expected,
+                # reduce the factor to execute fewer steps next time
+                if self._step_durations:
+                    recent_avg = sum(self._step_durations) / len(self._step_durations)
+                    # If average step duration exceeds 500ms, slow down simulation
+                    if recent_avg > 500.0:
+                        self._budget_factor = max(0.5, self._budget_factor - 0.1)
+                    # If steps are very fast, we can afford more simulation
+                    elif recent_avg < 100.0:
+                        self._budget_factor = min(1.5, self._budget_factor + 0.1)
+                # Apply budget factor to step count
+                adaptive_max = max(10, int(20 * self._budget_factor))
+                if len(step_results) > adaptive_max:
+                    # Truncate step results to adaptive max (last steps survive)
+                    step_results = step_results[-adaptive_max:]
+                    # Record that truncation happened
+                    result_payload = {
+                        "day": day,
+                        "tick_key": key,
+                        "steps": len(step_results),
+                        "domains": list(domains or ()),
+                        "step_statuses": {r["step"]: r.get("status") for r in step_results},
+                        "duration_ms": int((_time.monotonic() - start) * 1000),
+                        "budget_truncated": True,
+                    }
+                else:
+                    result_payload = {
+                        "day": day,
+                        "tick_key": key,
+                        "steps": len(step_results),
+                        "domains": list(domains or ()),
+                        "step_statuses": {r["step"]: r.get("status") for r in step_results},
+                        "duration_ms": int((_time.monotonic() - start) * 1000),
+                        "budget_truncated": False,
+                    }
+            else:
+                result_payload = {
+                    "day": day,
+                    "tick_key": key,
+                    "steps": 0,
+                    "domains": list(domains or ()),
+                    "step_statuses": {},
+                    "duration_ms": int((_time.monotonic() - start) * 1000),
+                    "budget_truncated": False,
+                }
             run.status = "completed"
             run.steps = step_results
             run.result = result_payload
@@ -777,14 +839,32 @@ class SimulationCoordinator:
             try:
                 return self.run_day(db, day, tick_key=key, stepwise=True)
             except Exception as exc:
-                # Fall through to normal run_day
+                # Fall through to normal run_day with preserved state
                 logger.warning("Stepwise recovery failed: %s", exc)
+                existing_completed: Dict[str, Any] = {}
+                for step_id, ledger_row in completed_ledger.items():
+                    if ledger_row.status == "completed":
+                        existing_completed[step_id] = ledger_row.result or {}
+                if existing_completed:
+                    try:
+                        return self.run_day(db, day, tick_key=key, stepwise=True)
+                    except Exception as exc2:
+                        logger.warning("Stepwise recovery with preserved state failed: %s", exc2)
+                # Final fallback: run from beginning
+                return self.run_day(db, day, tick_key=key, stepwise=True)
         # No viable resume path, run from beginning with fresh state
         # but preserve any previously completed step results from the ledger
+        # also check for durable events that may have been partially dispatched
         existing_completed: Dict[str, Any] = {}
         for step_id, ledger_row in completed_ledger.items():
             if ledger_row.status == "completed":
                 existing_completed[step_id] = ledger_row.result or {}
+        # Flush any pending durable events from the failed run
+        try:
+            from .durable_events import pump_domain_events
+            pump_domain_events(db, gateway_id=local_gateway_id())
+        except Exception:
+            logger.warning("Failed to flush pending durable events during recovery")
         if existing_completed:
             # Run with stepwise mode so completed steps are skipped
             try:

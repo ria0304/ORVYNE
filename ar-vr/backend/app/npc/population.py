@@ -939,6 +939,21 @@ def update_priority(distance: float) -> str:
         return "lite"
     return "lod"
 
+
+def _ageing_priority_adjustment(age_ticks: int) -> int:
+    """Increase priority weight based on how long an NPC has been deferred.
+
+    Age ticks accumulate when an NPC is skipped. After certain thresholds,
+    the effective priority is raised so deferred NPCs eventually get processed.
+    """
+    if age_ticks >= 100:
+        return 3
+    if age_ticks >= 50:
+        return 2
+    if age_ticks >= 20:
+        return 1
+    return 0
+
 # ── Region-based population batching ────────────────────────────────
 
 def batch_npcs_by_region(npcs: List[Any], db: Any = None) -> Dict[str, List[Any]]:
@@ -992,7 +1007,11 @@ def update_npcs_spatial(
     lod_updates: List[Dict[str, Any]] = []
     regions: Dict[str, int] = {}
 
-    for npc in all_npcs:
+    start_idx = int(getattr(db, "_spatial_cursor", 0) % len(all_npcs)) if all_npcs else 0
+    processed = 0
+    n = len(all_npcs)
+
+    for i, npc in enumerate(all_npcs[start_idx:] + all_npcs[:start_idx]):
         place = str(getattr(npc, "current_place", "home") or "home")
         nx, nz = _place_coordinates(place)
         rkey = region_key(nx, nz)
@@ -1002,12 +1021,17 @@ def update_npcs_spatial(
 
         runtime = dict(getattr(npc, "runtime", None) or {})
         tick = int(runtime.get("spatial_tick", 0)) + 1
+        age_ticks = int(runtime.get("spatial_age_ticks", 0))
+        age_adjust = _ageing_priority_adjustment(age_ticks)
+        effective_priority = min(3, UPDATE_PRIORITIES.index(priority) + age_adjust) if priority in UPDATE_PRIORITIES else 3
+
         runtime["spatial_tick"] = tick
         runtime["spatial_priority"] = priority
+        runtime["spatial_age_adjust"] = age_adjust
         runtime["spatial_region"] = rkey
         npc.runtime = runtime
 
-        if priority == "lod" and tick % UPDATE_FREQUENCY["lod"] != 0:
+        if effective_priority == 3 and tick % UPDATE_FREQUENCY["lod"] != 0:
             lod_updates.append({
                 "npc_id": str(npc.npc_id), "priority": "lod",
                 "reason": "lod-interval", "region": rkey,
@@ -1015,10 +1039,14 @@ def update_npcs_spatial(
             continue
 
         if tick % UPDATE_FREQUENCY[priority] != 0:
+            age_ticks += 1
             skipped.append({
                 "npc_id": str(npc.npc_id), "priority": priority,
                 "reason": "frequency-interval", "region": rkey,
+                "age_ticks": age_ticks,
             })
+            runtime["spatial_age_ticks"] = age_ticks
+            npc.runtime = runtime
             continue
 
         try:
@@ -1027,15 +1055,21 @@ def update_npcs_spatial(
                 max_steps=max_steps, daily_hook=npc_society.society_day,
             )
             npc.version = int(getattr(npc, "version", 0) or 0) + 1
+            age_ticks = 0
             updates.append({
                 "npc_id": str(npc.npc_id), "priority": priority,
                 "result": True, "region": rkey, "hours": outcome.get("hours", 0.0),
             })
         except Exception as exc:
+            age_ticks = 0
             updates.append({
                 "npc_id": str(npc.npc_id), "priority": priority,
                 "result": False, "region": rkey, "error": str(exc)[:100],
             })
+
+        processed += 1
+
+    db._spatial_cursor = (start_idx + processed) % n if n else 0
 
     try:
         db.commit()

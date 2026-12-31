@@ -34,7 +34,25 @@ def isolated_client(tmp_path, monkeypatch):
 
 def _headers(user_id: str = "nav-user") -> dict[str, str]:
     ensure_account(user_id)
-    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+    headers = {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+    # Grant admin permissions for navigation obstacle operations
+    if user_id == "nav-user":
+        db = database.get_db_session()
+        try:
+            db.query(database.Permission).filter(
+                database.Permission.grantee_user_id == user_id,
+                database.Permission.role == "administrator",
+            ).delete()
+            db.add(database.Permission(
+                grantee_user_id=user_id,
+                resource_type="navigation_obstacle",
+                resource_id="*",
+                role="administrator",
+            ))
+            db.commit()
+        finally:
+            db.close()
+    return headers
 
 
 def test_city_graph_mirrors_real_street_plan_and_site_entrances(db_session):

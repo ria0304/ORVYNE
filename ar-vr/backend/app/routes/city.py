@@ -138,8 +138,19 @@ def city_project_contribute(
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return city_development.contribute_to_city_project(db, auth_user_id, project_id, body.amount)
+        result = city_development.contribute_to_city_project(db, auth_user_id, project_id, body.amount)
+        # The service only flushes and moves credits with commit=False; the HTTP
+        # boundary owns the commit. A completed project also changes geometry, so
+        # refresh the shared navigation graph in the same transaction.
+        from ..world import navigation_graph
+
+        navigation = navigation_graph.sync_navigation_graph(db)
+        db.commit()
+        if isinstance(result, dict):
+            result["navigation_revision"] = navigation.get("revision")
+        return result
     except HTTPException:
+        db.rollback()
         raise
     except Exception:
         db.rollback()

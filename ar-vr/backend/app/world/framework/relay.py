@@ -20,6 +20,7 @@ RELAYED_EVENTS = (
     "world.environment.ticked",
     "world.economy.ticked",
     "city.day_advanced",
+    "city.building_completed",
     "npc.families.advanced",
     "npc.society.advanced",
     "npc.migration.advanced",

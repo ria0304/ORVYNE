@@ -603,6 +603,7 @@ class WorldSimulationRun(Base):
     version = Column(Integer, nullable=False, default=1, index=True)
     status = Column(String(16), nullable=False, default="completed")
     lease_owner = Column(String(120), nullable=True, index=True)
+    fencing_token = Column(String(64), nullable=True, default=None, index=True)
     steps = Column(JSON, nullable=False, default=list)
     result = Column(JSON, nullable=False, default=dict)
     started_at = Column(DateTime, nullable=False, server_default=func.now())

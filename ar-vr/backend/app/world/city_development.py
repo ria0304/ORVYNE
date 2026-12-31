@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from .. import database, mall
 from . import city_rules
+from . import construction_geometry
 from . import destinations as world_destinations
 from .living import core
 
@@ -327,6 +328,7 @@ def _complete_project(
         owner_user_id=project.initiated_by,
         metadata={"project_id": project.project_id, "auto_generated": bool(project.auto_generated)},
     )
+    geometry = construction_geometry.assign_building_geometry(db, building, district, day=day)
     project.status = "completed"
     project.current_progress = max(int(project.current_progress or 0), int(project.required_progress or 0))
     project.completed_day = int(day)
@@ -395,27 +397,36 @@ def _complete_project(
         )
     db.flush()
 
-    # Emit building completed event for frontend world streaming
+    # Emit a durable building-completed event for cross-gateway streaming.
     building_event = {
         "event_type": "city.building_completed",
         "building_id": building.building_id,
         "destination_id": district.destination_id,
+        "district_id": district.district_id,
         "building_name": building.name,
         "building_type": building.building_type,
         "level": int(building.level or 1),
-        "day": day,
+        "day": int(day),
+        "geometry": {
+            "x": geometry["x"],
+            "z": geometry["z"],
+            "rotation": geometry["rotation"],
+            "footprint": geometry["footprint"],
+            "asset_key": geometry["asset_key"],
+            "geometry_revision": geometry["geometry_revision"],
+        },
         "summary": {
             "project_id": project.project_id,
             "district_id": district.district_id,
-        }
+        },
     }
-    core.emit_durable_event(
+    from .framework import durable_events
+
+    durable_events.enqueue_domain_event(
         db,
-        core.get_event_bus(),
-        [],  # no after-commit hooks needed for streaming
         "city.building_completed",
         building_event,
-        day=day,
+        day=int(day),
         event_id=f"city:{building.building_id}:completed",
     )
 

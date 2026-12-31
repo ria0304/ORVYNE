@@ -22,7 +22,67 @@ import { buildFacade, destroyFacadeGroup } from '../district'
 /** Shared lit-glass material for dynamic facades (mirrors neighbourhood's). */
 const DYNAMIC_LIT_WINDOW_MAT = new THREE.MeshStandardMaterial({
   color: 0xffd79b, emissive: 0xffb45e, emissiveIntensity: 0.12, roughness: 0.4,
-})
+}
+
+/** Region-based streaming constants. */
+const REGION_SIZE = 48.0  // metres; matches CITY_GRID_STEP * 2
+const REGION_LOAD_RADIUS = 3  // load venues in this many regions around player
+const MAX_TOTAL_VENUES = 10  // absolute maximum venues across all regions
+const VENUE_MEMORY_BUDGET_BYTES = 100 * 1024 * 1024  // ~100MB budget for all venue geometry
+
+/** Compute a region key from venue entrance coordinates. */
+function regionKey(site: DestinationSite): string {
+  const rx = Math.floor(site.entrance.x / REGION_SIZE)
+  const rz = Math.floor(site.entrance.z / REGION_SIZE)
+  return `region:${rx},${rz}`
+}
+
+/** Compute a region key from world coordinates. */
+function regionKeyFromCoords(x: number, z: number): string {
+  const rx = Math.floor(x / REGION_SIZE)
+  const rz = Math.floor(z / REGION_SIZE)
+  return `region:${rx},${rz}`
+}
+
+/** Get all venue site IDs within a radius of regions around the player. */
+function venuesInRegionRadius(playerX: number, playerZ: number, sites: DestinationSite[]): DestinationSite[] {
+  const playerRegion = regionKeyFromCoords(playerX, playerZ)
+  const [, , px, pz] = playerRegion.split(':').map(Number)
+  const results: DestinationSite[] = []
+  for (const site of sites) {
+    const siteRegion = regionKey(site)
+    const [, , sx, sz] = siteRegion.split(':').map(Number)
+    // Check if regions are within load radius
+    const dx = Math.abs(px - sx)
+    const dz = Math.abs(pz - sz)
+    if (dx <= REGION_LOAD_RADIUS && dz <= REGION_LOAD_RADIUS) {
+      results.push(site)
+    }
+  }
+  // Also add dynamic sites
+  for (const site of dynamicSites()) {
+    const siteRegion = regionKey(site)
+    const [, , sx, sz] = siteRegion.split(':').map(Number)
+    const dx = Math.abs(px - sx)
+    const dz = Math.abs(pz - sz)
+    if (dx <= REGION_LOAD_RADIUS && dz <= REGION_LOAD_RADIUS) {
+      results.push(site)
+    }
+  }
+  return results
+}
+
+/** Estimate venue memory footprint in bytes. */
+function estimateVenueMemory(site: DestinationSite): number {
+  const blueprint = getVenueBlueprint(site.destinationId)
+  if (!blueprint) return 0
+  // Rough estimate: geometry nodes + materials + NPC agents
+  const nodeEstimate = 200  // bytes per geometry node
+  const materialEstimate = 5000  // bytes per material
+  const npcEstimate = 2000  // bytes per active NPC agent
+  const nodeCount = blueprint.size?.width ? Math.ceil(blueprint.size.width / 2) * Math.ceil(blueprint.size.depth / 2) : 20
+  return (nodeCount * nodeEstimate) + materialEstimate + npcEstimate
+}
 import {
   VenueLifeLayer, hydrateVenueAgents, snapshotVenueAgents, type VenueAgentSnapshot, type VenueNpcNear,
 } from '../venueLife'
@@ -108,6 +168,10 @@ export class WorldStreaming {
   private lodClock = 0
   /** LRU of built venues (insertion order); `activeVenue` points into it. */
   private readonly builtVenues = new Map<string, ActiveVenueState>()
+  /** Region tracking for streaming budgeting. */
+  private readonly venueRegionMap = new Map<string, string>()  // siteId -> regionKey
+  private readonly regionVenueCount = new Map<string, number>()  // regionKey -> count
+  private readonly venueMemoryBytes = new Map<string, number>()  // siteId -> estimated bytes
   /** District-built facades for dynamic (creator) lots, keyed by destination id. */
   private readonly dynamicFacades = new Map<string, {
     group: THREE.Group
@@ -115,12 +179,9 @@ export class WorldStreaming {
     sign?: THREE.Mesh
     colliders: ActiveVenueState['colliders']
     site: DestinationSite
+    region: string
   }>()
   private venueNpcSaveClock = 0
-  private pendingResume: ResumePlace | null = null
-  private pendingResumeAttempts = 0
-
-  constructor(private readonly deps: StreamingDeps) {
     const { layout } = deps
     this.colliders = layout.colliders
     // Vehicles may not drive through destination doorways: invisible blockers
@@ -134,6 +195,21 @@ export class WorldStreaming {
       }
     })
     this.vehicleColliders = layout.colliders
+    // Initialize region tracking for streaming budgeting
+    for (const site of DESTINATION_SITES) {
+      const rk = regionKey(site)
+      this.venueRegionMap.set(site.destinationId, rk)
+      this.regionVenueCount.set(rk, 0)
+      this.venueMemoryBytes.set(site.destinationId, estimateVenueMemory(site))
+    }
+    for (const site of dynamicSites()) {
+      const rk = regionKey(site)
+      if (!this.venueRegionMap.has(site.destinationId)) {
+        this.venueRegionMap.set(site.destinationId, rk)
+        this.regionVenueCount.set(rk, 0)
+        this.venueMemoryBytes.set(site.destinationId, estimateVenueMemory(site))
+      }
+    }
   }
 
   get guidedActive(): boolean { return this.guidedMove !== null }

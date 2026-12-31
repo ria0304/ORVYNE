@@ -288,6 +288,30 @@ def record_simulation_step_duration(duration_seconds: float) -> None:
     METRICS.observe("orvyne_simulation_step_duration_seconds", duration_seconds)
 
 
+def record_simulation_steps_total() -> None:
+    METRICS.inc("orvyne_simulation_steps_total")
+
+
+def record_simulation_steps_failed() -> None:
+    METRICS.inc("orvyne_simulation_steps_failed_total")
+
+
+def record_npc_processing_total() -> None:
+    METRICS.inc("orvyne_npc_processing_total")
+
+
+def record_npc_processing_failed() -> None:
+    METRICS.inc("orvyne_npc_processing_failed_total")
+
+
+def record_simulation_memory_usage(bytes: int) -> None:
+    METRICS.observe("orvyne_simulation_memory_bytes", float(bytes))
+
+
+def record_graceful_degradation(event: str, outcome: str) -> None:
+    METRICS.inc("orvyne_graceful_degradation_total", {"event": event, "outcome": outcome})
+
+
 def increment_simulation_steps() -> None:
     METRICS.inc("orvyne_simulation_steps_total")
 

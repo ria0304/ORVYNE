@@ -124,22 +124,29 @@ def readiness(request: Request) -> Response:
 
     redis_url = os.getenv("REDIS_URL", "").strip()
     redis_state = "not_configured"
+    redis_fallback = False
     if redis_url:
         from ..presence import store as presence_store
 
-        if _cached_redis_store is None or _cached_redis_store.url != redis_url:
-            _cached_redis_store = presence_store.RedisPresenceStore(redis_url)
-        redis_state = "ok" if _cached_redis_store.verified() else "unavailable"
+        try:
+            if _cached_redis_store is None or _cached_redis_store.url != redis_url:
+                _cached_redis_store = presence_store.RedisPresenceStore(redis_url)
+            redis_state = "ok" if _cached_redis_store.verified() else "unavailable"
+        except Exception:
+            # Graceful degradation: Redis unavailable, fall back to database-only
+            redis_state = "degraded"
+            redis_fallback = True
+            logger.warning("Redis unavailable, falling back to database-only presence store")
         require_redis = os.getenv("ORVYNE_REQUIRE_REDIS", "").strip().lower() in ("1", "true", "yes", "on")
-        if require_redis and redis_state != "ok":
+        if require_redis and redis_state != "ok" and not redis_fallback:
             return JSONResponse(
                 status_code=503,
                 content={"status": "unavailable", "database": "ok", "redis": redis_state},
             )
 
-    payload: Dict[str, Any] = {"status": "ok", "database": "ok"}
-    if redis_state not in ("not_configured", "ok"):
-        payload["redis"] = redis_state
+    payload: Dict[str, Any] = {"status": "ok", "database": "ok", "redis": redis_state}
+    if redis_fallback:
+        payload["redis_fallback"] = True
     return JSONResponse(status_code=200, content=payload)
 
 

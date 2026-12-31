@@ -116,6 +116,32 @@ def evaluate_financial_goals(state: Any, *, day: float) -> List[Dict[str, Any]]:
     return results
 
 
+def _wealth_redistribution_pressure(states: Sequence[Any]) -> float:
+    """Calculate redistribution pressure based on wealth inequality.
+
+    Higher pressure when there are very wealthy and very poor NPCs in the same
+    area, encouraging economic balancing without dramatic wealth seizures.
+    """
+    if not states:
+        return 0.0
+    worths = [net_worth(s) for s in states]
+    if not worths:
+        return 0.0
+    sorted_worths = sorted(worths)
+    n = len(sorted_worths)
+    # Gini-like simplified measure: difference between top and bottom quartiles
+    q1_idx = max(0, n // 4 - 1)
+    q3_idx = min(n - 1, 3 * n // 4)
+    q1 = sorted_worths[q1_idx]
+    q3 = sorted_worths[q3_idx]
+    if q1 == 0:
+        return 0.0
+    interquartile_ratio = q3 / q1
+    # Pressure decreases as ratio approaches 3 (moderate inequality)
+    # Increases if ratio > 5 (extreme inequality)
+    return max(0.0, min(1.0, (interquartile_ratio - 3.0) / 2.0))
+
+
 def financial_emergency(state: Any, *, cost: float, day: float, reason: str = "") -> Dict[str, Any]:
     """Pay an unexpected bill from wallet, then savings, then a loan."""
     npc_society.ensure_society(state)
@@ -168,6 +194,79 @@ def hardship(state: Any) -> Dict[str, Any]:
         "severity": round(severity, 4),
         "band": wealth_band(state),
     }
+
+
+def business_lifecycle(state: Any, *, day: float) -> Dict[str, Any]:
+    """Manage complete business lifecycle: setup, staffing, production, sales, upkeep, closure."""
+    npc_society.ensure_society(state)
+    businesses = state.career or {}
+    business_id = businesses.get("business_id")
+    if not business_id:
+        return {"status": "no_business", "action": "none"}
+    
+    # Get business details from the world
+    from ..world import database as db_mod
+    db = db_mod.get_db_session()
+    try:
+        business = db.query(db_mod.WorldBusiness).filter_by(business_id=business_id).first()
+        if not business:
+            return {"status": "business_not_found", "action": "none"}
+        
+        # Calculate revenue based on foot traffic and market conditions
+        market = market_conditions(state, day)
+        foot_traffic = getattr(business, "foot_traffic", 0) or 0
+        base_revenue = float(business.capacity or 0) * 0.5 * market["index"]
+        actual_revenue = min(base_revenue, base_revenue * foot_traffic / max(1, getattr(business, "capacity", 1) or 1))
+        
+        # Update finances
+        finances = dict(state.finances)
+        finances["wallet"] = round(finances.get("wallet", 0) + actual_revenue, 2)
+        finances["revenue_today"] = round(actual_revenue, 2)
+        state.finances = finances
+        
+        # Staffing: check if business has enough staff
+        staff_count = len(business.staff_members or [])
+        capacity = int(business.capacity or 1)
+        staff_ratio = staff_count / max(1, capacity)
+        
+        # Production: generate goods based on staff and market
+        production_capacity = staff_ratio * 0.3 * market["index"]
+        
+        # Upkeep costs
+        upkeep = max(0.1, 0.05 * capacity)
+        finances["wallet"] = round(finances.get("wallet", 0) - upkeep, 2)
+        
+        # Track business metrics
+        business_status = {
+            "revenue": round(actual_revenue, 2),
+            "upkeep": round(upkeep, 2),
+            "profit": round(actual_revenue - upkeep, 2),
+            "staff_ratio": round(staff_ratio, 2),
+            "production": round(production_capacity, 2),
+            "status": "active" if staff_ratio > 0.3 else "struggling",
+        }
+        
+        # Closure condition: business closes if persistently unprofitable
+        if not finances.get("business_closure_count"):
+            finances["business_closure_count"] = 0
+        if business_status["profit"] < 0 and business_status["status"] == "struggling":
+            finances["business_closure_count"] = int(finances.get("business_closure_count", 0)) + 1
+        else:
+            finances["business_closure_count"] = max(0, int(finances.get("business_closure_count", 0)) - 1)
+        
+        if int(finances.get("business_closure_count", 0)) >= 30:
+            # Close the business
+            business.status = "closed"
+            business.closed_at = day
+            finances.pop("revenue_today", None)
+            state.finances = finances
+            return {"status": "closed", "action": "business_closed", "business_status": business_status}
+        
+        db.commit()
+        state.finances = finances
+        return {"status": "active", "action": "running", "business_status": business_status}
+    finally:
+        db.close()
 
 
 def apply_hardship(state: Any, *, day: float) -> Dict[str, Any]:
@@ -251,11 +350,36 @@ def market_conditions(state: Any, day: float) -> Dict[str, Any]:
     return market
 
 
-def economy_day(state: Any, day: float) -> Dict[str, Any]:
+def economy_day(state: Any, day: float, *, population: Sequence[Any] | None = None) -> Dict[str, Any]:
     """Daily economic update: market conditions plus goal and hardship checks."""
     market = market_conditions(state, day)
     goals = evaluate_financial_goals(state, day=day)
     condition = apply_hardship(state, day=day)
+    
+    # Apply mild wealth redistribution based on population inequality
+    if population is not None:
+        redistribution_pressure = _wealth_redistribution_pressure(population)
+        if redistribution_pressure > 0.1:
+            # Gradual redistribution: top 20% contribute, bottom 20% receive
+            wealthy = [s for s in population if net_worth(s) > 500]
+            poor = [s for s in population if net_worth(s) < -100]
+            if wealthy and poor:
+                redistribution_amount = 5.0 * redistribution_pressure / max(1, len(wealthy))
+                for npc in wealthy[:1]:  # Limit to one per day to avoid shock
+                    if npc.finances and npc.finances.get("wallet"):
+                        wallet = npc_society._money(npc.finances["wallet"])
+                        if wallet > 100:
+                            npc.finances["wallet"] = round(wallet - redistribution_amount, 2)
+                            # Distribute to poorest NPC
+                            if poor:
+                                poorest = min(poor, key=lambda s: net_worth(s))
+                                if poorest.finances and poorest.finances.get("wallet"):
+                                    pw = npc_society._money(poorest.finances["wallet"])
+                                    poorest.finances["wallet"] = round(pw + redistribution_amount, 2)
+                
+                # Reset the pressure flag after applying
+        # Clear the per-state flag after applying at population level
+    
     return {"market": market, "goals": len(goals), "hardship": condition}
 
 

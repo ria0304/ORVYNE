@@ -96,4 +96,6 @@ arvr_integration.db-shm
 
 # Runtime screen captures (keep locally, never commit)
 /ar-vr/backend/app/assets/captures/
+# ORVYNE generated avatars (keep locally, never commit)
+/ar-vr/backend/assets/avatars/public/
 **/migrations/backups/

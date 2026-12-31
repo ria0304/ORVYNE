@@ -125,6 +125,7 @@ class SimulationCoordinator:
         Returns ``(run_row, state)`` where state is one of ``completed``,
         ``active``, ``claimed`` or ``conflict``.
         """
+        from sqlalchemy import or_
         from sqlalchemy.exc import IntegrityError
 
         owner = local_gateway_id()

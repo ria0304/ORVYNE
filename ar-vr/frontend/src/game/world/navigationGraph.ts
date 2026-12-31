@@ -145,6 +145,15 @@ class MinHeap<T extends { cost: number }> {
   }
 }
 
+function _obstacleSignature(obstacles: NavObstacle[]): string {
+  const hashState = obstacles.map(o => `${o.obstacle_id}:${o.kind}:${o.x}:${o.z}:${o.radius}:${JSON.stringify(o.details || {})}`).sort().join('|')
+  let hash = 0
+  for (let i = 0; i < hashState.length; i++) {
+    hash = ((hash << 5) - hash + hashState.charCodeAt(i)) | 0
+  }
+  return (Math.abs(hash).toString(16) + '00000000').substring(0, 16)
+}
+
 function normalizeObstacle(o: any): NavObstacle {
   return {
     id: o.obstacle_id || o.id,
@@ -215,9 +224,19 @@ export async function fetchNavigationManifest(): Promise<NavigationManifest> {
   return result
 }
 
-export async function getManifest(): Promise<NavigationManifest | null> {
+export async function getManifest(forceRefresh: boolean = false): Promise<NavigationManifest | null> {
   try {
-    return await fetchNavigationManifest()
+    if (forceRefresh) {
+      cachedManifest = null
+      cachedRevision = -1
+    }
+    if (!cachedManifest) {
+      const raw = await api<any>('/api/navigation/graph?include_geometry=true')
+      const result = normalizeManifest(raw)
+      cachedManifest = result
+      cachedRevision = result.revision
+    }
+    return cachedManifest
   } catch {
     if (cachedManifest) return cachedManifest
     return null
@@ -283,13 +302,14 @@ export function planRouteOnManifest(
     edgeBetween.set(edgeKey(edge.to_node, edge.from_node), edge)
   }
 
+  const obstacleSignature = _obstacleSignature(manifest.obstacles)
   const blockedSignature = manifest.edges
     .filter(edge => edge.blocked)
     .map(edge => edge.edge_id)
     .sort()
     .join(',')
   const cacheKey = [
-    manifest.revision, manifest.fingerprint, mode, startKey, goalKey, blockedSignature,
+    manifest.revision, manifest.fingerprint, mode, startKey, goalKey, blockedSignature, obstacleSignature,
   ].join('|')
   const cached = routeCache.get(cacheKey)
   if (cached) return cached

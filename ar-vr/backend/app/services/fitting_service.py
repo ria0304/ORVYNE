@@ -186,6 +186,8 @@ def fit_report(
     # Cloth ease offset the frontend applies to the garment radius (metres),
     # from the primary fit zone rather than always the bust.
     ease_metres = round(_clamp(ease[primary_zone] / 100.0 * 0.16, -0.02, 0.06), 4)
+    # Consistency check: verify avatar and garment measurements align
+    consistency = _check_measurement_consistency(body, chart, garment_explicit is not None)
     return {
         "success": True,
         "source": "local-deterministic",
@@ -214,4 +216,22 @@ def fit_report(
         },
         "sizes": list(SIZE_CHART_CM.keys()),
         "note": "Estimate: parametric fit over your shared avatar (size/ease/fabric behaviour) from the garment's own measurements when available, otherwise the size chart. The live drape is simulated on the avatar in 3D; this is not a photoreal cloth simulation or a measured fitting.",
+        "consistency": consistency,
+    }
+
+
+def _check_measurement_consistency(body: dict[str, float], garment_chart: dict[str, float], has_explicit: bool) -> dict[str, Any]:
+    """Check consistency between avatar body measurements and garment size chart."""
+    differences = {}
+    for zone in ("bust", "waist", "hip"):
+        diff = round(garment_chart[zone] - body[zone], 1)
+        differences[zone] = {
+            "diff_cm": diff,
+            "status": "ok" if diff >= 0 and diff <= 20 else "warning" if diff > 0 else "tight",
+        }
+    overall = "consistent" if all(d["status"] == "ok" for d in differences.values()) else "needs_attention"
+    return {
+        "overall": overall,
+        "differences": differences,
+        "has_explicit_measurements": has_explicit,
     }

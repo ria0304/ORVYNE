@@ -78,33 +78,138 @@ def plan_for_goal(goal: str) -> list[dict[str, Any]]:
 
     Only emits registered tool steps with conservative args. Unknown goals return
     an empty list so callers can fall back to manual planning/chat.
+    Each step carries ``depends_on`` (prior step IDs) and ``verification``
+    flags so later steps can validate earlier ones and the system never treats
+    successful tool execution as proof that the intended world state changed.
     """
     text = " ".join(str(goal or "").lower().split())
     if not text:
         return []
     if any(k in text for k in ("reconcile", "sync state", "sync jobs", "repair sync", "ownership sync")):
         return [
-            {"title": "Read reconciliation state", "tool": "reconcile_state", "args": {}},
-            {"title": "Check inventory", "tool": "get_inventory", "args": {}},
+            {
+                "tool": "reconcile_state",
+                "args": {},
+                "depends_on": [],
+                "verification": True,
+            },
+            {
+                "tool": "get_inventory",
+                "args": {},
+                "depends_on": ["step_0"],
+                "verification": True,
+            },
         ]
     if any(k in text for k in ("wardrobe", "outfit", "what am i wearing")):
-        return [{"title": "Read wardrobe", "tool": "get_wardrobe", "args": {}}]
+        return [
+            {
+                "tool": "get_wardrobe",
+                "args": {},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
     if any(k in text for k in ("shop", "catalog", "browse")):
-        return [{"title": "Read shop catalog", "tool": "get_shop", "args": {}}]
+        return [
+            {
+                "tool": "get_shop",
+                "args": {},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
     if any(k in text for k in ("home", "room", "furniture", "house")):
-        return [{"title": "Read home state", "tool": "get_home", "args": {}}]
+        return [
+            {
+                "tool": "get_home",
+                "args": {},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
     if any(k in text for k in ("memory", "remembered", "what do you remember")):
         query = text.replace("what do you remember about", "").replace("remember", "").strip() or "user preference"
-        return [{"title": "Read relevant memories", "tool": "get_memory", "args": {"query": query, "limit": 6}}]
+        return [
+            {
+                "tool": "get_memory",
+                "args": {"query": query, "limit": 6},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
     if any(k in text for k in ("buy", "purchase", "order")):
         query = text.split(maxsplit=1)[1] if len(text.split()) > 1 else ""
-        return [{"title": "Read shop catalog for purchase", "tool": "get_shop", "args": {"query": query}}]
+        return [
+            {
+                "tool": "get_shop",
+                "args": {"query": query},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
     if any(k in text for k in ("wear", "dress", "outfit")):
         query = text.split(maxsplit=1)[1] if len(text.split()) > 1 else ""
-        return [{"title": "Read wardrobe for wear", "tool": "get_wardrobe", "args": {"query": query}}]
+        return [
+            {
+                "tool": "get_wardrobe",
+                "args": {"query": query},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
     if any(k in text for k in ("place", "furniture", "arrange")):
         query = text.split(maxsplit=1)[1] if len(text.split()) > 1 else ""
-        return [{"title": "Read home state for placement", "tool": "get_home", "args": {"query": query}}]
+        return [
+            {
+                "tool": "get_home",
+                "args": {"query": query},
+                "depends_on": [],
+                "verification": True,
+            },
+        ]
+    # Multi-step sequential goals: "do X then Y then Z"
+    if "then" in text:
+        parts = [p.strip() for p in text.split("then")]
+        steps: list[dict[str, Any]] = []
+        for i, part in enumerate(parts):
+            part_lower = part.lower()
+            step_id = f"step_{i}"
+            if "outfit" in part_lower or "decorate" in part_lower:
+                steps.append({
+                    "tool": "wardrobe.select_outfit",
+                    "args": {"style_hint": part_lower},
+                    "depends_on": [step_id] if i > 0 else [],
+                    "verification": True,
+                })
+            elif "shop" in part_lower or "buy" in part_lower:
+                steps.append({
+                    "tool": "economy.choose_purchase",
+                    "args": {"options": [{"item": "generic_gift", "price": 50.0}]},
+                    "depends_on": [step_id] if i > 0 else [],
+                    "verification": True,
+                })
+            elif "travel" in part_lower or "visit" in part_lower:
+                steps.append({
+                    "tool": "multiplayer.enter",
+                    "args": {"destination_id": "plaza"},
+                    "depends_on": [step_id] if i > 0 else [],
+                    "verification": True,
+                })
+            elif "social" in part_lower or "friend" in part_lower:
+                steps.append({
+                    "tool": "npc.social_initiate",
+                    "args": {"target_npc_id": None, "intent": "friend"},
+                    "depends_on": [step_id] if i > 0 else [],
+                    "verification": True,
+                })
+            else:
+                steps.append({
+                    "tool": "npc.social_initiate",
+                    "args": {"target_npc_id": None, "intent": "friend"},
+                    "depends_on": [step_id] if i > 0 else [],
+                    "verification": True,
+                })
+        return steps
     return []
 
 

@@ -98,13 +98,13 @@ export function fabricPresetFor(fabric: string | undefined | null): FabricPreset
 // average real-world measurements across diverse body types and garment datasets.
 export const GARMENT_FIT_TARGETS: Record<GarmentKind, Partial<{ torsoRadius: number; sleeveEase: number; waistEase: number; hemFlare: number; collarGap: number }>> = {
   top: { torsoRadius: 0.21, sleeveEase: 0.006, waistEase: 0, hemFlare: 0, collarGap: 0.006 },
+  outer: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0, hemFlare: 0, collarGap: 0.015 },
+  dress: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0.006, hemFlare: 0.006, collarGap: 0 },
   bottom: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0, collarGap: 0 },
   skirt: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0.02, collarGap: 0 },
-  dress: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0.006, hemFlare: 0.006, collarGap: 0 },
-  outer: { torsoRadius: 0.21, sleeveEase: 0.012, waistEase: 0, hemFlare: 0, collarGap: 0.015 },
-  bottom: { torsoRadius: 0.21, sleeveEase: 0, waistEase: 0.01, hemFlare: 0, collarGap: 0 },
-  accessories: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
+  shoes: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
   bag: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
+  accessory: { torsoRadius: 0, sleeveEase: 0, waistEase: 0, hemFlare: 0, collarGap: 0 },
 }
 
 /** Validate garment fit against real-world measurement targets and return a quality score. */
@@ -209,7 +209,7 @@ export function motionDrapeFor(motion: {
   const speed = Math.max(0, Number(motion.speed ?? 0) || 0)
   const moving = Boolean(motion.moving)
   const turnRate = Math.abs(Number(motion.turnRate ?? 0) || 0)
-  const lean = Number.isFinite(motion.leaning) ? Math.max(-1, Math.min(1, motion.leaning)) : 0
+  const lean = Number.isFinite(motion.leaning) ? Math.max(-1, Math.min(1, Number(motion.leaning ?? 0))) : 0
   const bodyVel = motion.bodyVelocity ?? { x: 0, y: 0, z: 0 }
   const forwardSpeed = Math.hypot(bodyVel.x, bodyVel.z)
   let gait: GarmentGait = 'still'

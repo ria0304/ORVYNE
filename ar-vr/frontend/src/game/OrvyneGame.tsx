@@ -46,10 +46,6 @@ import { CraftingPanel } from './ui/CraftingPanel'
 import { StationWorkspace } from './ui/StationWorkspace'
 import PauseMenu from './ui/PauseMenu'
 import { DailyGoalsCard, useLocalGoals } from './ui/DailyGoals'
-import { WorldSimulationPanel } from './ui/WorldSimulationPanel'
-import { MultiplayerStatusPanel } from './ui/MultiplayerStatusPanel'
-import { MultiplayerInstancesPanel } from './ui/MultiplayerInstancesPanel'
-import { MultiplayerReconnectPanel } from './ui/MultiplayerReconnectPanel'
 import { ActivityPanel } from './ui/ActivityPanel'
 import * as craftingApi from './net/craftingApi'
 import {
@@ -583,10 +579,6 @@ function GameShell() {
           )}
           <CoinArc flyKey={ui.coinFlyKey} />
           <DailyGoalsCard state={localGoals} />
-          <WorldSimulationPanel />
-          <MultiplayerStatusPanel />
-          <MultiplayerInstancesPanel />
-          <MultiplayerReconnectPanel />
           <PauseMenu
             open={pauseOpen}
             isGuest={isGuest}

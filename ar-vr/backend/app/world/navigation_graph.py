@@ -277,7 +277,10 @@ def build_city_plan(db: Optional[Session] = None) -> CityPlan:
 
     seen_destinations = set(entrances)
     for identifier, point, status, details in _world_geometry(db):
-        if status in ("under_construction", "planned", "blocked", "closed", "damaged"):
+        if status in (
+            "under_construction", "planned", "blocked", "closed", "damaged",
+            "demolished", "removed",
+        ):
             continue
         if len(nodes) >= 81 + MAX_EXTRA_NODES:
             break

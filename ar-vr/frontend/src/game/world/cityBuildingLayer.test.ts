@@ -87,6 +87,11 @@ describe('normalizeCityBuilding', () => {
     expect(buildingWallColliders(damaged)).toEqual([])
   })
 
+  it('drops demolished buildings entirely', () => {
+    expect(normalizeCityBuilding(dto({ status: 'demolished' }))).toBeNull()
+    expect(normalizeCityBuilding(dto({ status: 'removed' }))).toBeNull()
+  })
+
   it('normalizes a collection and skips unpositioned rows', () => {
     const list = normalizeCityBuildings([
       dto({ building_id: 'z' }),
@@ -259,6 +264,14 @@ describe('city building layer store', () => {
     expect(fetchBuildings).not.toHaveBeenCalled()
 
     expect(layer.handleWorldEvent({ type: 'world_event', event: CITY_BUILDING_EVENT })).toBe(true)
+    await vi.waitFor(() => expect(layer.size).toBe(1))
+    expect(fetchBuildings).toHaveBeenCalledTimes(1)
+  })
+
+  it('refetches on building lifecycle notices too', async () => {
+    const fetchBuildings = vi.fn().mockResolvedValue([dto({ building_id: 'after-demolish' })])
+    const layer = createCityBuildingLayer({ fetchBuildings })
+    expect(layer.handleWorldEvent({ event: 'city.building_demolished' })).toBe(true)
     await vi.waitFor(() => expect(layer.size).toBe(1))
     expect(fetchBuildings).toHaveBeenCalledTimes(1)
   })

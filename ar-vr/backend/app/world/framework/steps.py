@@ -89,7 +89,7 @@ def step_npc_spatial(ctx):
     result = update_npcs_spatial(
         ctx.db,
         day=ctx.day,
-        player_position=None,  # would be player position from state
+        capacity_factor=getattr(ctx, "capacity_factor", None),
         stepwise=False,
     )
     ctx.publish("npc.population.spatial-updated", result)

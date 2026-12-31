@@ -25,6 +25,14 @@ import {
 
 export const CITY_BUILDING_EVENT = 'city.building_completed'
 
+/** Every relay notice that should make the city layer refetch its snapshot. */
+export const CITY_BUILDING_EVENTS: ReadonlySet<string> = new Set([
+  CITY_BUILDING_EVENT,
+  'city.building_upgraded',
+  'city.building_demolished',
+  'city.building_rebuilt',
+])
+
 /** Half-thickness (m) of the generated perimeter wall colliders. */
 export const BUILDING_WALL_HALF_THICKNESS = 0.25
 
@@ -33,14 +41,18 @@ const GEOMETRY_LIMIT = 200
 
 const TWO_PI = Math.PI * 2
 
-/** Building statuses that must not block movement (ruined / not yet built). */
-const NON_SOLID_STATUSES = new Set([
-  'closed',
-  'damaged',
+/** Statuses whose building no longer exists in the world (dropped entirely). */
+const GONE_STATUSES = new Set([
   'demolished',
   'removed',
   'planned',
   'under_construction',
+])
+
+/** Statuses that still render but must not block movement (ruined / closed). */
+const NON_SOLID_STATUSES = new Set([
+  'closed',
+  'damaged',
 ])
 
 const DEFAULT_FOOTPRINT = { width: 12, depth: 10, floors: 1, height: 3.4 }
@@ -168,6 +180,7 @@ export function normalizeCityBuilding(dto: CityBuildingDTO | null | undefined): 
   const footprint = normalizeFootprint(metadata.footprint)
   const rotation = normaliseRotation(metadata.rotation)
   const status = typeof dto.status === 'string' && dto.status ? dto.status : 'operational'
+  if (GONE_STATUSES.has(status)) return null
   const revision = finiteNumber(metadata.geometry_revision)
 
   return {
@@ -501,7 +514,8 @@ export function createCityBuildingLayer(
   }
 
   function handleWorldEvent(notice: unknown): boolean {
-    if (worldEventType(notice) !== CITY_BUILDING_EVENT) return false
+    const type = worldEventType(notice)
+    if (!type || !CITY_BUILDING_EVENTS.has(type)) return false
     if (inFlight) dirty = true
     else void refresh()
     return true

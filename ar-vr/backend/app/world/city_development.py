@@ -26,6 +26,18 @@ CITY_DAY_JOB = "world_city_development_day"
 MAX_NEW_PROJECTS_PER_DAY = 3
 MAX_ACTIVE_AUTO_PROJECTS = 30
 
+# Building lifecycle (upgrade / demolish / rebuild).
+MAX_BUILDING_LEVEL = 10
+UPGRADE_COST_PER_LEVEL = 40
+REBUILD_COST_PER_LEVEL = 40
+# Owners that denote a system/auto building anyone may collaboratively edit;
+# player-owned buildings may only be modified by their owner.
+OPEN_OWNER_IDS = {"", "city", "system"}
+
+
+class RevisionConflictError(ValueError):
+    """Optimistic-concurrency failure: the building changed under the caller."""
+
 ZONE_EFFECTS = {
     "downtown": {"growth_bonus": 0.02, "attractiveness_bonus": 0.05, "land_value_multiplier": 1.05},
     "industrial": {"growth_bonus": 0.01, "attractiveness_bonus": -0.02, "land_value_multiplier": 1.02},
@@ -779,6 +791,301 @@ def contribute_to_city_project(
     payload["contributed"] = amount
     payload["completed_building_id"] = completed_building_id
     return payload
+def _get_city_building(db: Session, building_id: str) -> database.CityBuilding:
+    building = db.query(database.CityBuilding).filter_by(building_id=building_id).first()
+    if building is None:
+        raise LookupError(f"unknown city building: {building_id}")
+    return building
+
+
+def _building_district_row(db: Session, building: database.CityBuilding) -> database.CityDistrict:
+    district = db.query(database.CityDistrict).filter_by(district_id=building.district_id).first()
+    if district is None:
+        raise LookupError(f"unknown city district: {building.district_id}")
+    return district
+
+
+def _geometry_revision(building: database.CityBuilding) -> int:
+    metadata = building.building_metadata or {}
+    try:
+        return int(metadata.get("geometry_revision") or 1)
+    except (TypeError, ValueError):
+        return 1
+
+
+def _has_placed_geometry(building: database.CityBuilding) -> bool:
+    metadata = building.building_metadata or {}
+    try:
+        float(metadata["x"])
+        float(metadata["z"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
+def _assert_can_modify_building(building: database.CityBuilding, actor_user_id: str) -> None:
+    owner = str(building.owner_user_id or "")
+    if owner in OPEN_OWNER_IDS:
+        return
+    if owner != str(actor_user_id):
+        raise PermissionError("only the building owner may modify it")
+
+
+def _check_geometry_revision(building: database.CityBuilding, expected_revision: Optional[int]) -> None:
+    if expected_revision is None:
+        return
+    current = _geometry_revision(building)
+    if int(expected_revision) != current:
+        raise RevisionConflictError(
+            f"building {building.building_id} is at geometry revision {current}, "
+            f"expected {int(expected_revision)}"
+        )
+
+
+def _geometry_view(building: database.CityBuilding) -> Dict[str, Any]:
+    metadata = building.building_metadata or {}
+    return {
+        "x": metadata.get("x"),
+        "z": metadata.get("z"),
+        "rotation": metadata.get("rotation"),
+        "footprint": metadata.get("footprint"),
+        "asset_key": metadata.get("asset_key"),
+        "geometry_revision": _geometry_revision(building),
+    }
+
+
+def _apply_level_geometry(building: database.CityBuilding, *, day: int) -> Dict[str, Any]:
+    """Recompute footprint/asset for the building's current level and bump revision."""
+    footprint = construction_geometry.footprint_for(
+        str(building.building_type or "civic"), int(building.level or 1),
+    )
+    footprint["collision_radius"] = construction_geometry.collision_radius_for(
+        footprint["width"], footprint["depth"],
+    )
+    metadata = dict(building.building_metadata or {})
+    metadata["footprint"] = footprint
+    metadata["asset_key"] = f"{building.building_type}-{footprint['floors']}f"
+    metadata["geometry_revision"] = _geometry_revision(building) + 1
+    metadata["geometry_day"] = int(day)
+    building.building_metadata = metadata
+    return _geometry_view(building)
+
+
+def _charge_actor(
+    db: Session, actor_user_id: str, amount: int, *, description: str, building_id: str,
+) -> None:
+    if amount <= 0:
+        return
+    wallet = mall.get_wallet(db, actor_user_id)
+    if int(wallet.get("credits", 0)) < amount:
+        raise ValueError("insufficient credits for city building lifecycle action")
+    mall.apply_credit_delta(
+        db,
+        actor_user_id,
+        amount=-amount,
+        kind="city_building_lifecycle",
+        description=description,
+        details={"building_id": building_id},
+        commit=False,
+    )
+
+
+def _refresh_district_population(db: Session, district: database.CityDistrict) -> None:
+    stats = _refresh_capacity_fields(db, district)
+    _allocate_residents(db, district, stats)
+
+
+def _building_state(building: database.CityBuilding, district: database.CityDistrict) -> Dict[str, Any]:
+    return {
+        "building_id": building.building_id,
+        "destination_id": district.destination_id,
+        "district_id": district.district_id,
+        "building_type": building.building_type,
+        "level": int(building.level or 1),
+        "capacity": int(building.capacity or 0),
+        "jobs": int(building.jobs or 0),
+        "status": building.status,
+        "owner_user_id": building.owner_user_id,
+    }
+
+
+def _enqueue_lifecycle_event(
+    db: Session,
+    event_type: str,
+    building: database.CityBuilding,
+    district: database.CityDistrict,
+    actor_user_id: str,
+    *,
+    day: int,
+    geometry: Dict[str, Any],
+) -> None:
+    from .framework import durable_events
+
+    payload = {
+        "event_type": event_type,
+        "building_id": building.building_id,
+        "destination_id": district.destination_id,
+        "district_id": district.district_id,
+        "building_name": building.name,
+        "building_type": building.building_type,
+        "level": int(building.level or 1),
+        "status": building.status,
+        "actor_user_id": actor_user_id,
+        "day": int(day),
+        "geometry": geometry,
+    }
+    durable_events.enqueue_domain_event(
+        db,
+        event_type,
+        payload,
+        day=int(day),
+        event_id=f"city:{building.building_id}:{event_type.split('.')[-1]}:{geometry.get('geometry_revision')}",
+    )
+
+
+def _resolved_day(db: Session, day: Optional[int]) -> int:
+    return int(day) if day is not None else _current_day(db)
+
+
+def upgrade_building(
+    db: Session,
+    actor_user_id: str,
+    building_id: str,
+    *,
+    expected_revision: Optional[int] = None,
+    day: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Raise a placed operational building by one level. Costs credits."""
+    building = _get_city_building(db, building_id)
+    district = _building_district_row(db, building)
+    if not _has_placed_geometry(building):
+        raise ValueError("only placed city buildings can be upgraded")
+    if building.status != "operational":
+        raise ValueError("only operational buildings can be upgraded")
+    _assert_can_modify_building(building, actor_user_id)
+    _check_geometry_revision(building, expected_revision)
+    current_level = max(1, int(building.level or 1))
+    if current_level >= MAX_BUILDING_LEVEL:
+        raise ValueError(f"building is already at the maximum level {MAX_BUILDING_LEVEL}")
+    new_level = current_level + 1
+    cost = UPGRADE_COST_PER_LEVEL * new_level
+    _charge_actor(
+        db, actor_user_id, cost,
+        description=f"Upgraded {building.name} to level {new_level}",
+        building_id=building.building_id,
+    )
+    resolved_day = _resolved_day(db, day)
+    building.level = new_level
+    building.capacity = city_rules.building_capacity(str(building.building_type), new_level)
+    building.jobs = city_rules.building_jobs(str(building.building_type), new_level)
+    geometry = _apply_level_geometry(building, day=resolved_day)
+    db.flush()
+    _refresh_district_population(db, district)
+    core.record_building_history(
+        db, building.building_id, actor_user_id, "upgrade",
+        _building_state(building, district),
+        description=f"Upgraded {building.name} to level {new_level}",
+    )
+    _enqueue_lifecycle_event(
+        db, "city.building_upgraded", building, district, actor_user_id,
+        day=resolved_day, geometry=geometry,
+    )
+    db.flush()
+    payload = building_payload(building)
+    payload["cost_credits"] = cost
+    return payload
+
+
+def demolish_building(
+    db: Session,
+    actor_user_id: str,
+    building_id: str,
+    *,
+    expected_revision: Optional[int] = None,
+    day: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Demolish a placed operational building: frees its lot and capacity."""
+    building = _get_city_building(db, building_id)
+    district = _building_district_row(db, building)
+    if not _has_placed_geometry(building):
+        raise ValueError("only placed city buildings can be demolished")
+    if building.status != "operational":
+        raise ValueError("only operational buildings can be demolished")
+    _assert_can_modify_building(building, actor_user_id)
+    _check_geometry_revision(building, expected_revision)
+    resolved_day = _resolved_day(db, day)
+    building.status = "demolished"
+    building.residents = 0
+    metadata = dict(building.building_metadata or {})
+    metadata["geometry_revision"] = _geometry_revision(building) + 1
+    metadata["geometry_day"] = resolved_day
+    metadata["demolished_day"] = resolved_day
+    building.building_metadata = metadata
+    geometry = _geometry_view(building)
+    db.flush()
+    _refresh_district_population(db, district)
+    core.record_building_history(
+        db, building.building_id, actor_user_id, "demolish",
+        _building_state(building, district),
+        description=f"Demolished {building.name}",
+    )
+    _enqueue_lifecycle_event(
+        db, "city.building_demolished", building, district, actor_user_id,
+        day=resolved_day, geometry=geometry,
+    )
+    db.flush()
+    return building_payload(building)
+
+
+def rebuild_building(
+    db: Session,
+    actor_user_id: str,
+    building_id: str,
+    *,
+    expected_revision: Optional[int] = None,
+    day: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Restore a demolished building to operational at its previous level. Costs credits."""
+    building = _get_city_building(db, building_id)
+    district = _building_district_row(db, building)
+    if not _has_placed_geometry(building):
+        raise ValueError("only placed city buildings can be rebuilt")
+    if building.status != "demolished":
+        raise ValueError("only demolished buildings can be rebuilt")
+    _assert_can_modify_building(building, actor_user_id)
+    _check_geometry_revision(building, expected_revision)
+    level = max(1, int(building.level or 1))
+    cost = REBUILD_COST_PER_LEVEL * level
+    _charge_actor(
+        db, actor_user_id, cost,
+        description=f"Rebuilt {building.name}",
+        building_id=building.building_id,
+    )
+    resolved_day = _resolved_day(db, day)
+    metadata = dict(building.building_metadata or {})
+    metadata.pop("demolished_day", None)
+    building.building_metadata = metadata
+    building.status = "operational"
+    building.capacity = city_rules.building_capacity(str(building.building_type), level)
+    building.jobs = city_rules.building_jobs(str(building.building_type), level)
+    geometry = _apply_level_geometry(building, day=resolved_day)
+    db.flush()
+    _refresh_district_population(db, district)
+    core.record_building_history(
+        db, building.building_id, actor_user_id, "rebuild",
+        _building_state(building, district),
+        description=f"Rebuilt {building.name}",
+    )
+    _enqueue_lifecycle_event(
+        db, "city.building_rebuilt", building, district, actor_user_id,
+        day=resolved_day, geometry=geometry,
+    )
+    db.flush()
+    payload = building_payload(building)
+    payload["cost_credits"] = cost
+    return payload
+
+
 def _find_district(db: Session, district_or_destination: str) -> Optional[database.CityDistrict]:
     row = db.query(database.CityDistrict).filter_by(district_id=district_or_destination).first()
     if row is not None:

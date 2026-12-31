@@ -25,6 +25,12 @@ class CityProjectCreateBody(BaseModel):
 class CityProjectContributeBody(BaseModel):
     amount: int
 
+
+class CityBuildingLifecycleBody(BaseModel):
+    # Optimistic concurrency: when supplied, the write only applies if the
+    # building is still at this geometry revision (else 409).
+    expected_revision: int | None = None
+
 class ZoneSettingBody(BaseModel):
     zone: str
 
@@ -159,6 +165,93 @@ def city_project_contribute(
         db.close()
 
 
+def _lifecycle_response(db, call) -> Dict[str, Any]:
+    """Run a building-lifecycle service call, sync nav, and commit atomically.
+
+    Lifecycle writes change geometry/collision, so the shared navigation graph
+    is refreshed in the same transaction. Stale revisions map to 409 and
+    ownership failures to 403; domain errors reuse the city error translator.
+    """
+    try:
+        result = call()
+        from ..world import navigation_graph
+
+        navigation = navigation_graph.sync_navigation_graph(db)
+        db.commit()
+        if isinstance(result, dict):
+            result["navigation_revision"] = navigation.get("revision")
+        return result
+    except city_development.RevisionConflictError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except PermissionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except HTTPException:
+        db.rollback()
+        raise
+    except (LookupError, ValueError) as exc:
+        db.rollback()
+        raise _translate(exc) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/api/world/city/buildings/{building_id}/upgrade", tags=["world"])
+def city_building_upgrade(
+    building_id: str,
+    body: CityBuildingLifecycleBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return _lifecycle_response(
+            db,
+            lambda: city_development.upgrade_building(
+                db, auth_user_id, building_id, expected_revision=body.expected_revision,
+            ),
+        )
+    finally:
+        db.close()
+
+
+@router.post("/api/world/city/buildings/{building_id}/demolish", tags=["world"])
+def city_building_demolish(
+    building_id: str,
+    body: CityBuildingLifecycleBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return _lifecycle_response(
+            db,
+            lambda: city_development.demolish_building(
+                db, auth_user_id, building_id, expected_revision=body.expected_revision,
+            ),
+        )
+    finally:
+        db.close()
+
+
+@router.post("/api/world/city/buildings/{building_id}/rebuild", tags=["world"])
+def city_building_rebuild(
+    building_id: str,
+    body: CityBuildingLifecycleBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return _lifecycle_response(
+            db,
+            lambda: city_development.rebuild_building(
+                db, auth_user_id, building_id, expected_revision=body.expected_revision,
+            ),
+        )
+    finally:
+        db.close()
+
+
 @router.post("/api/world/city/districts/{district_id}/zone", tags=["world"])
 def set_district_zone(district_id: str, body: ZoneSettingBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -171,7 +264,7 @@ def set_district_zone(district_id: str, body: ZoneSettingBody, auth_user_id: str
         if body.zone not in valid_zones:
             raise ValueError(f"invalid zone: {body.zone}, valid: {valid_zones}")
         district.zone_type = body.zone
-        db.flush()
+        db.commit()
         zone_effects = _zone_effects(district)
         return {
             "district_id": district.district_id,

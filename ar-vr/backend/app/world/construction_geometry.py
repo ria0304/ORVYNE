@@ -73,6 +73,11 @@ def footprint_for(building_type: str, level: int = 1) -> Dict[str, Any]:
     }
 
 
+def collision_radius_for(width: float, depth: float) -> float:
+    """Broad-phase bounding radius for a rectangular footprint (+ setback)."""
+    return round(0.5 * math.hypot(float(width), float(depth)) + LOT_GAP * 0.5, 2)
+
+
 def _within_buildable_bounds(x: float, z: float) -> bool:
     return BUILDABLE_MIN_X <= x <= BUILDABLE_MAX_X and BUILDABLE_MIN_Z <= z <= BUILDABLE_MAX_Z
 
@@ -227,9 +232,7 @@ def allocate_lot(
     """
     anchor_x, anchor_z = district_anchor(db, district)
     footprint = footprint_for(building_type, level)
-    collision_radius = round(
-        0.5 * math.hypot(footprint["width"], footprint["depth"]) + LOT_GAP * 0.5, 2,
-    )
+    collision_radius = collision_radius_for(footprint["width"], footprint["depth"])
     existing = _existing_lots(db)
     sites = _site_entrance_points()
     seed_int = _seed("lot", seed_key, building_type, level)

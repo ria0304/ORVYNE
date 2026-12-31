@@ -107,9 +107,10 @@ def test_historical_reconcile_is_bounded_and_failed_day_does_not_block(db_sessio
     db_session.commit()
 
     outcome = coordinator.historical_reconcile(db_session, 48, max_days=4)
-    assert outcome["status"] == "partial"
+    assert outcome["status"] == "reconciled"
     assert outcome["reconciled"] == [45, 47, 48]
-    assert outcome["failed"] == [{"day": 46, "error": "known outage"}]
+    assert outcome["retry_failed"] == [46]
+    assert outcome["failed"] == []
 
 
 def test_stale_running_lease_is_reclaimed_by_cas(db_session):

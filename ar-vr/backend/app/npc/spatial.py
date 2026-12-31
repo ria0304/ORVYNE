@@ -94,19 +94,34 @@ def _place_xy(place: str) -> Optional[Tuple[float, float]]:
 def place_coordinates(place: str, db: Any = None) -> Optional[Tuple[float, float, str]]:
     """Resolve a named place to world ``(x, z)`` coordinates.
 
-    The local place graph is authoritative for the neighbourhood; the persistent
-    navigation graph is used as a fallback for destination/door nodes.
+    The frontend world anchors (``population.PLACE_ALIASES`` and
+    ``navigation_graph.SITE_ENTRANCES``) are authoritative so NPC positions share
+    the player's coordinate system. Local place-graph names without a world
+    anchor fall back to the neighbour graph, then the persistent navigation
+    graph for destination/door nodes.
     """
-    xy = _place_xy(place)
-    if xy is not None:
-        return xy[0], xy[1], "place_graph"
+    from . import population as npc_population
+
+    key = str(place or "").strip().lower()
+    local = _place_xy(place)
+    if local is not None and key not in npc_population.PLACE_ALIASES:
+        try:
+            from ..world.navigation_graph import SITE_ENTRANCES
+            in_world = key in SITE_ENTRANCES
+        except Exception:  # noqa: BLE001
+            in_world = False
+        if not in_world:
+            return local[0], local[1], "place_graph"
+
+    xy = npc_population._place_coordinates(key)
+    source = "world_anchors"
     if db is not None:
         try:
             row = (
                 db.query(database.NavigationNode)
                 .filter(
-                    (database.NavigationNode.destination_id == place)
-                    | (database.NavigationNode.node_id == f"door:{place}")
+                    (database.NavigationNode.destination_id == key)
+                    | (database.NavigationNode.node_id == f"door:{key}")
                 )
                 .first()
             )
@@ -114,7 +129,7 @@ def place_coordinates(place: str, db: Any = None) -> Optional[Tuple[float, float
             row = None
         if row is not None:
             return float(row.x), float(row.z), "navigation_node"
-    return None
+    return xy[0], xy[1], source
 
 
 def journey_coordinates(npc: Any) -> Optional[Tuple[float, float]]:
@@ -586,7 +601,7 @@ def run_spatial_pass(
             "tier": entry["tier"],
             "importance": entry["importance"],
             "last_tick": pass_tick,
-            "next_due_tick": pass_tick + frequency,
+            "next_due_tick": pass_tick + frequency - 1,
             "deferred_age": 0,
             "updated_day": round(float(day), 4),
             "passes": int(stored.get("passes", 0) or 0) + 1,
@@ -602,7 +617,7 @@ def run_spatial_pass(
             "distance": entry["distance"],
             "age": age,
             "last_tick": pass_tick,
-            "next_due_tick": pass_tick + frequency,
+            "next_due_tick": pass_tick + frequency - 1,
         })
 
     for npc, entry, stored, age in due[effective_budget:]:

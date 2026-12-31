@@ -30,6 +30,7 @@ class SimulationContext:
     bus: WorldEventBus
     results: Dict[str, Any] = field(default_factory=dict)
     after_commit_hooks: List[Callable[..., Any]] = field(default_factory=list)
+    capacity_factor: Optional[float] = None
     _event_seq: int = 0
 
     def publish(self, event_type: str, payload: Dict[str, Any] | None = None) -> DomainEvent:
@@ -429,7 +430,9 @@ class SimulationCoordinator:
             current = self._existing(db, key)
             return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
 
-        context = SimulationContext(db, day, run_id, key, self.bus)
+        context = SimulationContext(
+            db, day, run_id, key, self.bus, capacity_factor=self._budget_factor,
+        )
         emit_durable_event(
             db, self.bus, context.after_commit_hooks,
             "simulation.day_started",
@@ -611,7 +614,9 @@ class SimulationCoordinator:
             current = self._existing(db, key)
             return self._payload(current, replayed=True) if current is not None else {"run_id": run_id, "tick_key": key, "day": day, "status": "conflict", "replayed": True}
 
-        context = SimulationContext(db, day, run_id, key, self.bus)
+        context = SimulationContext(
+            db, day, run_id, key, self.bus, capacity_factor=self._budget_factor,
+        )
         emit_durable_event(
             db, self.bus, context.after_commit_hooks,
             "simulation.day_started",

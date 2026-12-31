@@ -27,8 +27,9 @@ def test_region_key_and_place_coordinates_use_real_graph():
     coords = spatial.place_coordinates("cafe")
     assert coords is not None
     x, z, source = coords
-    assert source == "place_graph"
-    assert (x, z) != (0.0, 0.0)
+    assert source == "world_anchors"
+    assert (x, z) == (42.6, 2.0)
+    assert spatial.place_coordinates("hill_home") == (-90.0, 40.0, "place_graph")
 
 
 def test_journey_coordinates_interpolate_current_leg():
@@ -46,14 +47,14 @@ def test_journey_coordinates_interpolate_current_leg():
 
 def test_snapshot_assigns_distance_tier_and_region():
     near = SimpleNamespace(
-        npc_id="near", current_place="cafe", home_place="cafe",
+        npc_id="near", current_place="plaza", home_place="plaza",
         relationships={}, reputation={},
     )
     far = SimpleNamespace(
         npc_id="far", current_place="hill_home", home_place="hill_home",
         relationships={}, reputation={},
     )
-    players = [{"user_id": "p1", "x": 6.9, "z": -12.0}]
+    players = [{"user_id": "p1", "x": 0.0, "z": -48.0}]
     snapshot = spatial.build_snapshot([near, far], db=None, players=players)
     by_id = {entry["npc_id"]: entry for entry in snapshot}
     assert by_id["near"]["tier"] == "full"
@@ -65,31 +66,31 @@ def test_snapshot_assigns_distance_tier_and_region():
 
 
 def test_pass_persists_schedule_and_gates_frequency(db_session):
-    cafe = _npc(db_session, "cafe-npc", "cafe")
+    plaza = _npc(db_session, "plaza-npc", "plaza")
     far = _npc(db_session, "far-npc", "hill_home")
 
     first = spatial.run_spatial_pass(
-        db_session, day=1.0, tick=1, player_positions=[(6.9, -12.0)],
+        db_session, day=1.0, tick=1, player_positions=[(0.0, -48.0)],
     )
     assert first["total"] == 2
     assert first["updated"] == 2
-    assert cafe.runtime["spatial"]["next_due_tick"] == 2
-    # hill_home is ~110 m away -> lite tier -> 15-pass cadence.
-    assert far.runtime["spatial"]["next_due_tick"] == 16
+    assert plaza.runtime["spatial"]["next_due_tick"] == 1
+    # hill_home is ~162 m away -> lite tier -> 15-pass cadence.
+    assert far.runtime["spatial"]["next_due_tick"] == 15
 
     second = spatial.run_spatial_pass(
-        db_session, day=1.0, tick=2, player_positions=[(6.9, -12.0)],
+        db_session, day=1.0, tick=2, player_positions=[(0.0, -48.0)],
     )
     processed_ids = {detail["npc_id"] for detail in second["details"]}
     assert second["updated"] == 1
-    assert processed_ids == {"cafe-npc"}
+    assert processed_ids == {"plaza-npc"}
 
 
 def test_budget_defers_excess_due_npcs(db_session):
     for index in range(3):
-        _npc(db_session, f"budget-{index}", "cafe")
+        _npc(db_session, f"budget-{index}", "plaza")
     result = spatial.run_spatial_pass(
-        db_session, day=2.0, tick=10, player_positions=[(6.9, -12.0)], budget=1,
+        db_session, day=2.0, tick=10, player_positions=[(0.0, -48.0)], budget=1,
     )
     assert result["processed"] == 1
     assert result["deferred"] == 2

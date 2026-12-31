@@ -222,6 +222,8 @@ export function usePresence(input: {
   /** Own cruiser snapshot to publish while driving (shared vehicle state). */
   vehicle?: { driving: boolean; x: number; z: number; yaw: number } | null
   positionRef: RefObject<PresencePosition>
+  /** Fired for relay world-event notices such as city construction changes. */
+  onWorldEvent?: (notice: unknown) => void
   /** Fired once when the server closes a home socket for revoked access. */
   onRevoked?: () => void
 }): GamePresence {
@@ -239,6 +241,8 @@ export function usePresence(input: {
   selfRef.current = { displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null, vehicle: input.vehicle ?? null }
   const onRevokedRef = useRef(onRevoked)
   onRevokedRef.current = onRevoked
+  const onWorldEventRef = useRef(input.onWorldEvent)
+  onWorldEventRef.current = input.onWorldEvent
   const emoteNonceRef = useRef(0)
   const objectNonceRef = useRef(0)
 
@@ -306,6 +310,10 @@ export function usePresence(input: {
         try {
           message = JSON.parse(String(event.data)) as PresenceMessage
         } catch {
+          return
+        }
+        if (message.type === 'world_event') {
+          onWorldEventRef.current?.(message)
           return
         }
         if (message.type === 'chat' || message.type === 'emote') {

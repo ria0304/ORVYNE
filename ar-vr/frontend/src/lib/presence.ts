@@ -103,6 +103,7 @@ export type PresenceMessage =
     }
   | { type: 'activity'; event?: unknown; activity?: unknown }
   | { type: 'activity_error'; action?: unknown; error?: unknown }
+  | { type: 'world_event'; event?: unknown; day?: unknown; payload?: unknown }
   | { type: 'reconnect'; player?: unknown }
 
 const AVATAR_TYPES: readonly PresenceAvatarType[] = ['human', 'elf', 'cat', 'dog']

@@ -18,6 +18,8 @@ import {
 } from '../destinations'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../../lib/venues3d'
 import { buildFacade, destroyFacadeGroup } from '../district'
+import { createCityBuildingLayer, type CityBuildingLayer } from '../cityBuildingLayer'
+import { CityBuildingMeshLayer } from '../cityBuildingMeshes'
 
 /** Shared lit-glass material for dynamic facades (mirrors neighbourhood's). */
 const DYNAMIC_LIT_WINDOW_MAT = new THREE.MeshStandardMaterial({
@@ -185,6 +187,9 @@ export class WorldStreaming {
   private venueNpcSaveClock = 0
   private pendingResume: ResumePlace | null = null
   private pendingResumeAttempts = 0
+  readonly cityBuildings: CityBuildingLayer = createCityBuildingLayer()
+  private cityBuildingMeshes: CityBuildingMeshLayer | null = null
+  private unsubscribeCityBuildings: (() => void) | null = null
 
   constructor(private readonly deps: StreamingDeps) {
     const { layout } = deps
@@ -215,6 +220,16 @@ export class WorldStreaming {
         this.venueMemoryBytes.set(site.destinationId, estimateVenueMemory(site))
       }
     }
+    this.cityBuildingMeshes = new CityBuildingMeshLayer(deps.scene, this.cityBuildings)
+    this.unsubscribeCityBuildings = this.cityBuildings.subscribe(() => this.refreshWorldCollision())
+  }
+
+  startCityBuildings(): void {
+    void this.cityBuildings.refresh()
+  }
+
+  handleCityWorldEvent(notice: unknown): boolean {
+    return this.cityBuildings.handleWorldEvent(notice)
   }
 
   get guidedActive(): boolean { return this.guidedMove !== null }
@@ -225,9 +240,10 @@ export class WorldStreaming {
     // their perimeter colliders always union, active venue or not.
     const facadeColliders = [...this.dynamicFacades.values()]
       .flatMap(facade => facade.colliders)
+    const cityColliders = this.cityBuildings.colliders()
     this.colliders = this.activeVenue
-      ? [...layout.colliders, ...this.activeVenue.colliders, ...facadeColliders]
-      : [...layout.colliders, ...facadeColliders]
+      ? [...layout.colliders, ...this.activeVenue.colliders, ...facadeColliders, ...cityColliders]
+      : [...layout.colliders, ...facadeColliders, ...cityColliders]
     this.bounds = this.activeVenue
       ? unionBounds(CITY_BOUNDS, venueWorldBounds(this.activeVenue.site, this.activeVenue.size))
       : CITY_BOUNDS
@@ -842,6 +858,7 @@ export class WorldStreaming {
         if (wanted && sign.material !== wanted) sign.material = wanted
       }
     }
+    this.cityBuildingMeshes?.updateVisibility(playerPosition.x, playerPosition.z)
     layout.mirrorGlass.visible = Math.hypot(playerPosition.x - layout.mirror.x, playerPosition.z - layout.mirror.z) < 3.2
   }
 
@@ -856,6 +873,11 @@ export class WorldStreaming {
       destroyFacadeGroup(facade.group, new Set([DYNAMIC_LIT_WINDOW_MAT]))
     }
     this.dynamicFacades.clear()
+    this.unsubscribeCityBuildings?.()
+    this.unsubscribeCityBuildings = null
+    this.cityBuildingMeshes?.dispose()
+    this.cityBuildingMeshes = null
+    this.cityBuildings.dispose()
     this.activeVenue = null
     this.playerInsideVenue = false
     this.refreshWorldCollision()

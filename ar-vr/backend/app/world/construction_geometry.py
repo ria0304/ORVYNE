@@ -24,6 +24,20 @@ LOT_RING_RADII = (11.0, 17.0, 24.0, 32.0)
 LOT_SLOTS_PER_RING = 8
 LOT_GAP = 2.5
 
+# A new building's wall edge stays at least this far from every authored site
+# door, so construction never spawns on a facade/entrance.
+DOOR_CLEARANCE = 10.0
+
+# Centre bounds for generated lots. Mirrors the playable city extent with room
+# for a footprint half-diagonal; keeps lots off the starter backyard (z > 16)
+# and inside the navigation grid (±96).
+BUILDABLE_MIN_X, BUILDABLE_MAX_X = -70.0, 70.0
+BUILDABLE_MIN_Z, BUILDABLE_MAX_Z = -92.0, 16.0
+
+# Fine deterministic search grid used when the anchor rings are all blocked.
+GRID_SEARCH_STEP = 6.0
+GRID_SEARCH_MARGIN = 4.0
+
 # Footprint by building category: (width, depth, floors, height per floor).
 FOOTPRINT_BY_TYPE: Dict[str, Tuple[float, float, int, float]] = {
     "residential": (10.0, 9.0, 3, 3.0),
@@ -59,6 +73,66 @@ def footprint_for(building_type: str, level: int = 1) -> Dict[str, Any]:
     }
 
 
+def _within_buildable_bounds(x: float, z: float) -> bool:
+    return BUILDABLE_MIN_X <= x <= BUILDABLE_MAX_X and BUILDABLE_MIN_Z <= z <= BUILDABLE_MAX_Z
+
+
+def _site_entrance_points() -> Tuple[Tuple[float, float], ...]:
+    """Authored venue doors (x, z). Empty when nav constants are unavailable."""
+    try:
+        from .navigation_graph import SITE_ENTRANCES
+
+        return tuple((float(x), float(z)) for x, z in SITE_ENTRANCES.values())
+    except Exception:  # noqa: BLE001 - focused unit tests may stub the nav module
+        return ()
+
+
+def _min_site_distance(x: float, z: float, sites: Tuple[Tuple[float, float], ...]) -> float:
+    if not sites:
+        return float("inf")
+    return min(math.hypot(x - sx, z - sz) for sx, sz in sites)
+
+
+def _door_edge_cleared(
+    x: float, z: float, collision_radius: float, sites: Tuple[Tuple[float, float], ...],
+) -> bool:
+    """True when the building's wall edge stays DOOR_CLEARANCE from every door."""
+    needed = collision_radius + DOOR_CLEARANCE
+    return all(math.hypot(x - sx, z - sz) >= needed for sx, sz in sites)
+
+
+_SAFEST_ANCHOR_CACHE: Optional[Tuple[float, float]] = None
+
+
+def safest_development_anchor() -> Tuple[float, float]:
+    """The in-bounds grid block centre farthest from every authored door.
+
+    Block centres sit between the 24 m nav-grid lines. The result is
+    deterministic (largest clearance, then smallest coordinates) so every
+    gateway derives the same expansion anchor for site-less districts.
+    """
+    global _SAFEST_ANCHOR_CACHE
+    if _SAFEST_ANCHOR_CACHE is not None:
+        return _SAFEST_ANCHOR_CACHE
+
+    sites = _site_entrance_points()
+    ranked: List[Tuple[float, int, int]] = []
+    for gx in range(-84, 85, 24):
+        for gz in range(-84, 85, 24):
+            if not _within_buildable_bounds(float(gx), float(gz)):
+                continue
+            clearance = _min_site_distance(float(gx), float(gz), sites)
+            ranked.append((-clearance, gx, gz))
+    if ranked:
+        ranked.sort()
+        _, bx, bz = ranked[0]
+        best = (float(bx), float(bz))
+    else:
+        best = (0.0, 0.0)
+    _SAFEST_ANCHOR_CACHE = best
+    return _SAFEST_ANCHOR_CACHE
+
+
 def district_anchor(db: Any, district: Any) -> Tuple[float, float]:
     """Return the district's world anchor (its destination door when known)."""
     metadata = getattr(district, "district_metadata", None) or {}
@@ -86,20 +160,24 @@ def district_anchor(db: Any, district: Any) -> Tuple[float, float]:
     except Exception:  # noqa: BLE001 - nav constants optional in focused tests
         pass
 
-    # Stable fallback spread across the city grid for districts without a site.
-    seed = _seed("district-anchor", getattr(district, "district_id", destination_id))
-    angle = (seed % 360) * math.pi / 180.0
-    radius = 30.0 + (seed >> 8) % 40
-    return round(math.cos(angle) * radius, 2), round(math.sin(angle) * radius, 2)
+    # Districts without a real site (notably the Lane itself) anchor to the
+    # most isolated in-bounds grid block, never to a hash point that can land
+    # inside an authored venue cluster.
+    return safest_development_anchor()
 
 
-def _existing_lots(db: Any, district_id: str) -> List[Tuple[float, float, float]]:
-    """Existing (x, z, collision_radius) lots in the district."""
+def _existing_lots(db: Any) -> List[Tuple[float, float, float]]:
+    """Existing (x, z, collision_radius) lots across the whole city.
+
+    Placement is global (the fallback searches the full buildable extent), so
+    overlap avoidance must consider every already-located building, not only
+    those in the same district.
+    """
     lots: List[Tuple[float, float, float]] = []
     if db is None:
         return lots
     try:
-        rows = db.query(database.CityBuilding).filter_by(district_id=district_id).all()
+        rows = db.query(database.CityBuilding).all()
     except Exception:  # noqa: BLE001 - table optional in unit tests
         return lots
     for row in rows:
@@ -138,22 +216,71 @@ def allocate_lot(
     level: int,
     seed_key: str,
 ) -> Dict[str, Any]:
-    """Choose a non-overlapping lot and return the full geometry descriptor."""
+    """Choose a non-overlapping lot and return the full geometry descriptor.
+
+    Preference order (all deterministic from district/type/seed):
+      1. ring slots around the district anchor that are in bounds, clear of
+         every authored door, and clear of existing lots;
+      2. the most isolated hard-clear cell on a fine city grid;
+      3. ring slots relaxing only the door clearance;
+      4. an extended ring (unreachable in a normally built city).
+    """
     anchor_x, anchor_z = district_anchor(db, district)
     footprint = footprint_for(building_type, level)
     collision_radius = round(
         0.5 * math.hypot(footprint["width"], footprint["depth"]) + LOT_GAP * 0.5, 2,
     )
-    existing = _existing_lots(db, str(getattr(district, "district_id", "")))
+    existing = _existing_lots(db)
+    sites = _site_entrance_points()
     seed_int = _seed("lot", seed_key, building_type, level)
+
+    def lots_clear(x: float, z: float) -> bool:
+        return all(
+            math.hypot(x - ex, z - ez) > collision_radius + er + LOT_GAP
+            for ex, ez, er in existing
+        )
+
+    def acceptable(x: float, z: float, *, enforce_door: bool = True) -> bool:
+        if not _within_buildable_bounds(x, z):
+            return False
+        if not lots_clear(x, z):
+            return False
+        if enforce_door and not _door_edge_cleared(x, z, collision_radius, sites):
+            return False
+        return True
 
     chosen: Optional[Tuple[float, float]] = None
     for x, z, _ring in _candidate_slots(anchor_x, anchor_z, seed_int):
-        if all(math.hypot(x - ex, z - ez) > collision_radius + er + LOT_GAP for ex, ez, er in existing):
+        if acceptable(x, z):
             chosen = (x, z)
             break
+
     if chosen is None:
-        # Dense district: extend outward on a deterministic larger ring.
+        # Most isolated hard-clear cell: maximise the door-edge clearance.
+        best: Optional[Tuple[float, float]] = None
+        best_key: Optional[Tuple[float, float, float]] = None
+        gx = BUILDABLE_MIN_X + GRID_SEARCH_MARGIN
+        while gx <= BUILDABLE_MAX_X - GRID_SEARCH_MARGIN:
+            gz = BUILDABLE_MIN_Z + GRID_SEARCH_MARGIN
+            while gz <= BUILDABLE_MAX_Z - GRID_SEARCH_MARGIN:
+                if acceptable(gx, gz, enforce_door=False):
+                    edge = _min_site_distance(gx, gz, sites) - collision_radius
+                    key = (-round(edge, 3), round(gx, 2), round(gz, 2))
+                    if best_key is None or key < best_key:
+                        best_key = key
+                        best = (round(gx, 2), round(gz, 2))
+                gz += GRID_SEARCH_STEP
+            gx += GRID_SEARCH_STEP
+        chosen = best
+
+    if chosen is None:
+        for x, z, _ring in _candidate_slots(anchor_x, anchor_z, seed_int):
+            if acceptable(x, z, enforce_door=False):
+                chosen = (x, z)
+                break
+
+    if chosen is None:
+        # Fully built city: deterministic extended ring so a lot always exists.
         angle = (seed_int % 360) * math.pi / 180.0
         radius = LOT_RING_RADII[-1] + 12.0 + (seed_int >> 12) % 24
         chosen = (
@@ -207,4 +334,5 @@ __all__ = [
     "allocate_lot",
     "district_anchor",
     "footprint_for",
+    "safest_development_anchor",
 ]

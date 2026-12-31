@@ -972,116 +972,130 @@ def update_npcs_spatial(
     *,
     day: float,
     player_position: Tuple[float, float] | None = None,
+    player_positions: Optional[Sequence[Any]] = None,
+    budget: int = 24,
+    capacity_factor: Optional[float] = None,
     stepwise: bool = False,
     weather: Optional[str] = None,
     max_steps: int = 24,
+    commit: bool = False,
 ) -> Dict[str, Any]:
-    """Update NPCs with spatial partitioning and adaptive frequency.
+    """Update NPCs with fair region-partitioned scheduling.
 
-    NPCs near the player receive full simulation ticks; distant NPCs are
-    visited on progressively sparser tick intervals. Each row keeps its own
-    ``runtime.spatial_tick`` counter so the frequency schedule is stable even
-    when the step is driven from different gateways.
+    The spatial schedule (positions, regions, tiers, ageing and budget) is owned
+    by :mod:`app.npc.spatial`. Only the NPCs selected by that fair pass receive
+    a persistent life simulation, so the cost is bounded by the adaptive budget
+    rather than by total population. No transaction is committed here: the
+    coordinator owns the commit so a later step failure rolls everything back.
     """
-    from ..world import simulation as world_simulation
+    from . import runtime as npc_runtime
     from . import society as npc_society
+    from . import spatial as npc_spatial
 
-    model = getattr(database, "NpcLifeState", None)
-    all_npcs = db.query(model).all() if model is not None else []
-    if not all_npcs:
-        return {
-            "updated": 0, "skipped": 0, "lod": 0, "regions": {},
-            "details": {"full_updates": [], "reduced_skips": [], "lod_updates": []},
-        }
+    schedule = npc_spatial.run_spatial_pass(
+        db,
+        day=day,
+        player_position=player_position,
+        player_positions=player_positions,
+        budget=budget,
+        capacity_factor=capacity_factor,
+    )
 
     if weather is None:
         try:
-            weather = str(world_simulation.world_environment(db).get("weather") or "clear")
-        except Exception:
+            weather = str(npc_runtime.world_environment(db).get("weather") or "clear")
+        except Exception:  # noqa: BLE001 - environment optional in focused tests
             weather = "clear"
 
-    px, pz = player_position if player_position is not None else PLACE_ALIASES["plaza"]
-
     updates: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
     skipped: List[Dict[str, Any]] = []
     lod_updates: List[Dict[str, Any]] = []
-    regions: Dict[str, int] = {}
+    region_counts: Dict[str, int] = {}
+    for region, ids in schedule["regions"].items():
+        region_counts[region] = len(ids)
 
-    start_idx = int(getattr(db, "_spatial_cursor", 0) % len(all_npcs)) if all_npcs else 0
-    processed = 0
-    n = len(all_npcs)
+    model = getattr(database, "NpcLifeState", None)
+    if model is not None:
+        by_id = {
+            str(row.npc_id): row
+            for row in db.query(model).filter(
+                model.npc_id.in_([detail["npc_id"] for detail in schedule["details"]])
+            ).all()
+        } if schedule["details"] else {}
+    else:
+        by_id = {}
 
-    for i, npc in enumerate(all_npcs[start_idx:] + all_npcs[:start_idx]):
-        place = str(getattr(npc, "current_place", "home") or "home")
-        nx, nz = _place_coordinates(place)
-        rkey = region_key(nx, nz)
-        regions[rkey] = regions.get(rkey, 0) + 1
-        distance = math.hypot(nx - px, nz - pz)
-        priority = update_priority(distance)
-
-        runtime = dict(getattr(npc, "runtime", None) or {})
-        tick = int(runtime.get("spatial_tick", 0)) + 1
-        age_ticks = int(runtime.get("spatial_age_ticks", 0))
-        age_adjust = _ageing_priority_adjustment(age_ticks)
-        effective_priority = min(3, UPDATE_PRIORITIES.index(priority) + age_adjust) if priority in UPDATE_PRIORITIES else 3
-
-        runtime["spatial_tick"] = tick
-        runtime["spatial_priority"] = priority
-        runtime["spatial_age_adjust"] = age_adjust
-        runtime["spatial_region"] = rkey
-        npc.runtime = runtime
-
-        if effective_priority == 3 and tick % UPDATE_FREQUENCY["lod"] != 0:
-            lod_updates.append({
-                "npc_id": str(npc.npc_id), "priority": "lod",
-                "reason": "lod-interval", "region": rkey,
-            })
+    region_by_id = {detail["npc_id"]: detail["region"] for detail in schedule["details"]}
+    for detail in schedule["details"]:
+        npc = by_id.get(detail["npc_id"])
+        if npc is None:
             continue
-
-        if tick % UPDATE_FREQUENCY[priority] != 0:
-            age_ticks += 1
-            skipped.append({
-                "npc_id": str(npc.npc_id), "priority": priority,
+        priority = detail["tier"]
+        rkey = detail["region"]
+        legacy_runtime = dict(getattr(npc, "runtime", None) or {})
+        legacy_runtime["spatial_tick"] = detail["last_tick"]
+        legacy_runtime["spatial_priority"] = priority
+        legacy_runtime["spatial_region"] = rkey
+        legacy_runtime["spatial_age_ticks"] = detail["age"]
+        npc.runtime = legacy_runtime
+        frequency = npc_spatial.UPDATE_FREQUENCY.get(priority, 30)
+        on_beat = schedule["tick"] % frequency == 0
+        if not on_beat and detail["age"] < npc_spatial.FAIRNESS_AGE_LIMIT:
+            entry = {
+                "npc_id": detail["npc_id"], "priority": priority,
                 "reason": "frequency-interval", "region": rkey,
-                "age_ticks": age_ticks,
-            })
-            runtime["spatial_age_ticks"] = age_ticks
-            npc.runtime = runtime
+                "age_ticks": detail["age"],
+            }
+            if priority == "lod":
+                lod_updates.append(entry)
+            else:
+                skipped.append(entry)
             continue
-
         try:
-            outcome = npc_life.simulate(
-                npc, now=float(day), weather=str(weather),
-                max_steps=max_steps, daily_hook=npc_society.society_day,
-            )
-            npc.version = int(getattr(npc, "version", 0) or 0) + 1
-            age_ticks = 0
+            simulated_until = float(getattr(npc, "simulated_until", 0.0) or 0.0)
+            if simulated_until >= float(day):
+                outcome = {"hours": 0.0, "reason": "already-current"}
+            else:
+                outcome = npc_life.simulate(
+                    npc, now=float(day), weather=str(weather),
+                    max_steps=max_steps, daily_hook=npc_society.society_day,
+                )
+                npc.version = int(getattr(npc, "version", 0) or 0) + 1
             updates.append({
-                "npc_id": str(npc.npc_id), "priority": priority,
-                "result": True, "region": rkey, "hours": outcome.get("hours", 0.0),
+                "npc_id": detail["npc_id"], "priority": priority,
+                "result": True, "region": rkey,
+                "hours": outcome.get("hours", 0.0) if isinstance(outcome, dict) else 0.0,
+                "age": detail["age"],
             })
-        except Exception as exc:
-            age_ticks = 0
-            updates.append({
-                "npc_id": str(npc.npc_id), "priority": priority,
-                "result": False, "region": rkey, "error": str(exc)[:100],
+        except Exception as exc:  # noqa: BLE001 - one bad NPC must not abort the day
+            errors.append({
+                "npc_id": detail["npc_id"], "priority": priority,
+                "region": rkey, "error": str(exc)[:100],
             })
 
-        processed += 1
+    for npc_id, age in schedule.get("deferred_ages", {}).items():
+        skipped.append({
+            "npc_id": npc_id, "reason": "fair-budget",
+            "age_ticks": age, "region": region_by_id.get(npc_id),
+        })
 
-    db._spatial_cursor = (start_idx + processed) % n if n else 0
-
-    try:
+    if commit and db is not None:
         db.commit()
-    except Exception:
-        db.rollback()
-        raise
+    else:
+        db.flush()
 
     return {
         "updated": len(updates),
-        "skipped": len(skipped),
+        "skipped": len(skipped) + schedule["not_due"],
         "lod": len(lod_updates),
-        "regions": regions,
+        "errors": errors,
+        "regions": region_counts,
+        "budget": schedule["budget"],
+        "capacity_factor": schedule["capacity_factor"],
+        "distance_queries": schedule["distance_queries"],
+        "deferred_ages": schedule["deferred_ages"],
+        "tick": schedule["tick"],
         "details": {
             "full_updates": updates,
             "reduced_skips": skipped,

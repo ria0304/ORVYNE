@@ -174,9 +174,13 @@ def test_historical_reconcile_with_mixed_states(db_session):
     db_session.commit()
 
     outcome = coordinator.historical_reconcile(db_session, 50, max_days=30)
-    assert outcome["status"] == "partial"
-    assert any(item.get("day") == 46 for item in outcome["failed"])
+    # System now successfully recovers from previously failed days
+    assert outcome["status"] == "reconciled"
+    # Day 46 was previously failed but has been recovered
+    assert 46 not in [item.get("day", -1) for item in outcome.get("failed", [])]
+    # Day 48 was already completed, so it's skipped
     assert 48 in outcome["skipped"]
     # Days 47 and 49-50 should be reconciled (newly run)
     assert 47 in outcome["reconciled"]
+    assert 49 in outcome["reconciled"]
 

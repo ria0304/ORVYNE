@@ -5,14 +5,15 @@ This is the *location / presentation* layer. Persistent life simulation
 :mod:`app.npc.runtime`; this module only:
 
   * resolves where an NPC actually is from its place graph / journey / nav node,
-  * partitions NPCs into square world regions,
+  * partitions NPCs into square world regions and indexes positions by region,
   * collects real player positions (durable cross-gateway sessions + saved state),
+  * computes nearest-player distances only inside regions near a player,
   * decides how often each NPC's derived spatial state is refreshed
-    (full / reduced / lite / LOD),
+    (full / reduced / lite / LOD) with priority ageing so deferred NPCs are
+    never starved by nearer ones,
+  * adapts the per-pass budget to the available processing capacity,
   * persists that schedule in ``NpcLifeState.runtime["spatial"]`` so it survives
-    restarts and gateway hand-off,
-  * allocates a bounded per-pass budget to the nearest / most important /
-    active-region NPCs.
+    restarts and gateway hand-off.
 
 Nothing here advances needs, relationships or careers, so the daily framework
 step can run it without double-applying the persistent life simulation.
@@ -46,6 +47,14 @@ _TIER_RANK = {"full": 0, "reduced": 1, "lite": 2, "lod": 3}
 # Maximum NPCs that receive a persisted spatial refresh in one pass.
 DEFAULT_BUDGET = 24
 
+# Fairness: an NPC deferred this many consecutive due passes is promoted ahead
+# of the ordinary distance ranking even if it is far from every player.
+FAIRNESS_AGE_LIMIT = 12
+AGE_DISTANCE_CREDIT = 18.0
+MAX_AGE_CREDIT = 360.0
+MIN_CAPACITY_FACTOR = 0.25
+MAX_CAPACITY_FACTOR = 2.0
+
 
 # ── Regions ─────────────────────────────────────────────────────────────
 
@@ -53,6 +62,21 @@ def region_key(x: float, z: float, size: float = REGION_SIZE) -> str:
     gx = int(math.floor(float(x) / size))
     gz = int(math.floor(float(z) / size))
     return f"region:{gx},{gz}"
+
+
+def _region_cell(region: str) -> Optional[Tuple[int, int]]:
+    body = str(region or "")
+    if not body.startswith("region:"):
+        return None
+    parts = body[len("region:"):].split(",")
+    if len(parts) != 2:
+        parts = body[len("region:"):].split(":")
+    if len(parts) != 2:
+        return None
+    try:
+        return int(parts[0]), int(parts[1])
+    except ValueError:
+        return None
 
 
 # ── Coordinate resolution ───────────────────────────────────────────────
@@ -279,33 +303,111 @@ def importance_score(npc: Any) -> float:
     return clamp(0.5 + 0.03 * tie_count + 0.2 * standing)
 
 
-# ── Snapshot / partition ────────────────────────────────────────────────
+# ── Region index ────────────────────────────────────────────────────────
+
+class NpcSpatialIndex:
+    """Region-partitioned index of NPC and player positions.
+
+    Nearest-player distance is evaluated only for NPCs whose region rectangle
+    lies within ``LITE_RADIUS`` of a player. Everything else is immediately
+    classed as ``lod`` without a per-NPC distance loop.
+    """
+
+    def __init__(
+        self,
+        npcs: Sequence[Any],
+        db: Any = None,
+        players: Optional[Sequence[Dict[str, Any]]] = None,
+        player_position: Optional[Tuple[float, float]] = None,
+    ) -> None:
+        self.players = normalize_player_positions(players, player_position, db)
+        self.player_regions = {region_key(p["x"], p["z"]) for p in self.players}
+        self.active_regions = set(self.player_regions)
+        self.entries: List[Dict[str, Any]] = []
+        self.rows_by_id: Dict[str, Any] = {}
+        self.by_region: Dict[str, List[Dict[str, Any]]] = {}
+        self.region_bounds: Dict[str, Tuple[float, float, float, float]] = {}
+        self.distance_queries = 0
+
+        for npc in npcs:
+            npc_id = str(getattr(npc, "npc_id", "") or "")
+            position = resolve_position(npc, db)
+            entry = {
+                "npc_id": npc_id,
+                "x": position["x"],
+                "z": position["z"],
+                "region": position["region"],
+                "place": position["place"],
+                "source": position["source"],
+                "moving": position["moving"],
+                "distance": None,
+                "nearest_player": None,
+                "tier": "lod",
+                "importance": round(importance_score(npc), 4),
+            }
+            self.entries.append(entry)
+            self.rows_by_id[npc_id] = npc
+            self.by_region.setdefault(entry["region"], []).append(entry)
+            if entry["region"] not in self.region_bounds:
+                cell = _region_cell(entry["region"])
+                if cell is not None:
+                    gx, gz = cell
+                    self.region_bounds[entry["region"]] = (
+                        gx * REGION_SIZE, gz * REGION_SIZE,
+                        (gx + 1) * REGION_SIZE, (gz + 1) * REGION_SIZE,
+                    )
+
+        self._assign_distances()
+
+    def _assign_distances(self) -> None:
+        for player in self.players:
+            px, pz = float(player["x"]), float(player["z"])
+            player_id = str(player.get("user_id") or "player")
+            for region, entries in self.by_region.items():
+                bounds = self.region_bounds.get(region)
+                if bounds is None:
+                    lower = 0.0
+                else:
+                    min_x, min_z, max_x, max_z = bounds
+                    dx = min(max(px - min_x, 0.0), max_x - px) if min_x <= px <= max_x else min(abs(px - min_x), abs(px - max_x))
+                    dz = min(max(pz - min_z, 0.0), max_z - pz) if min_z <= pz <= max_z else min(abs(pz - min_z), abs(pz - max_z))
+                    lower = math.hypot(dx, dz)
+                if lower > LITE_RADIUS:
+                    continue
+                for entry in entries:
+                    self.distance_queries += 1
+                    distance = math.hypot(entry["x"] - px, entry["z"] - pz)
+                    if entry["distance"] is None or distance < entry["distance"]:
+                        entry["distance"] = distance
+                        entry["nearest_player"] = player_id
+        for entry in self.entries:
+            distance = entry["distance"]
+            entry["distance"] = round(distance, 2) if distance is not None else None
+            entry["tier"] = tier_for_distance(distance)
+
+    def query_region(self, region: str) -> List[Dict[str, Any]]:
+        return list(self.by_region.get(region, ()))
+
+    def query_radius(self, x: float, z: float, radius: float) -> List[Dict[str, Any]]:
+        min_gx = int(math.floor((x - radius) / REGION_SIZE))
+        max_gx = int(math.floor((x + radius) / REGION_SIZE))
+        min_gz = int(math.floor((z - radius) / REGION_SIZE))
+        max_gz = int(math.floor((z + radius) / REGION_SIZE))
+        found: List[Dict[str, Any]] = []
+        for gx in range(min_gx, max_gx + 1):
+            for gz in range(min_gz, max_gz + 1):
+                for entry in self.by_region.get(f"region:{gx},{gz}", ()):
+                    if math.hypot(entry["x"] - x, entry["z"] - z) <= radius:
+                        found.append(entry)
+        return found
+
 
 def build_snapshot(
     npcs: Sequence[Any],
     db: Any = None,
     players: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    players = list(players or [])
-    snapshot: List[Dict[str, Any]] = []
-    for npc in npcs:
-        position = resolve_position(npc, db)
-        distance, nearest_id = nearest_player(position["x"], position["z"], players)
-        tier = tier_for_distance(distance)
-        snapshot.append({
-            "npc_id": str(getattr(npc, "npc_id", "") or ""),
-            "x": position["x"],
-            "z": position["z"],
-            "region": position["region"],
-            "place": position["place"],
-            "source": position["source"],
-            "moving": position["moving"],
-            "distance": round(distance, 2) if distance is not None else None,
-            "nearest_player": nearest_id,
-            "tier": tier,
-            "importance": round(importance_score(npc), 4),
-        })
-    return snapshot
+    return NpcSpatialIndex(npcs, db=db, players=players).entries
 
 
 def partition_by_region(snapshot: Sequence[Dict[str, Any]]) -> Dict[str, List[str]]:
@@ -323,7 +425,13 @@ def _stored_spatial(npc: Any) -> Dict[str, Any]:
     return dict(spatial) if isinstance(spatial, dict) else {}
 
 
-def is_due(entry: Dict[str, Any], stored: Dict[str, Any], tick: int) -> bool:
+def _write_spatial(npc: Any, spatial: Dict[str, Any]) -> None:
+    runtime = dict(getattr(npc, "runtime", None) or {})
+    runtime["spatial"] = spatial
+    npc.runtime = runtime
+
+
+def is_due(entry: Dict[str, Any], stored: Dict[str, Any], tick: int, *, age: int = 0) -> bool:
     last_tick = stored.get("last_tick")
     next_due = stored.get("next_due_tick")
     if last_tick is None or next_due is None:
@@ -339,15 +447,73 @@ def is_due(entry: Dict[str, Any], stored: Dict[str, Any], tick: int) -> bool:
     if stored_tier in _TIER_RANK and current_tier in _TIER_RANK:
         if _TIER_RANK[current_tier] < _TIER_RANK[stored_tier]:
             return True
-    return False
+    return age >= FAIRNESS_AGE_LIMIT
 
 
-def _priority(entry: Dict[str, Any], active_regions: set) -> Tuple[int, float, float]:
-    return (
-        0 if entry["region"] in active_regions else 1,
-        float(entry["distance"]) if entry["distance"] is not None else 1e9,
-        -float(entry["importance"]),
+def _priority(entry: Dict[str, Any], active_regions: set, stored: Dict[str, Any]) -> Tuple[Any, ...]:
+    try:
+        age = max(0, int(stored.get("deferred_age", 0) or 0))
+    except (TypeError, ValueError):
+        age = 0
+    distance = entry["distance"]
+    credit = min(MAX_AGE_CREDIT, age * AGE_DISTANCE_CREDIT)
+    effective_distance = (
+        float(distance) - credit
+        if distance is not None
+        else LITE_RADIUS + REGION_SIZE - credit
     )
+    active = entry["region"] in active_regions or age >= FAIRNESS_AGE_LIMIT
+    try:
+        last_tick = int(stored.get("last_tick", 0) or 0)
+    except (TypeError, ValueError):
+        last_tick = 0
+    return (
+        0 if active else 1,
+        effective_distance,
+        -float(entry["importance"]),
+        last_tick,
+        entry["npc_id"],
+    )
+
+
+def adaptive_budget(
+    base_budget: int,
+    *,
+    capacity_factor: Optional[float] = None,
+    due_count: int = 0,
+) -> int:
+    """Scale a pass budget to the available processing capacity.
+
+    ``capacity_factor`` below 1 tightens the budget when workers are overloaded;
+    above 1 allows extra NPCs to catch up when there is spare capacity. At the
+    neutral value 1.0 the configured budget is preserved.
+    """
+    base = max(1, int(base_budget))
+    if capacity_factor is None:
+        return base
+    factor = clamp(float(capacity_factor), MIN_CAPACITY_FACTOR, MAX_CAPACITY_FACTOR)
+    ceiling = max(base, int(base * MAX_CAPACITY_FACTOR))
+    return max(1, min(ceiling, int(round(base * factor))))
+
+
+def _next_pass_tick(db: Any, tick: Optional[int]) -> int:
+    if tick is not None:
+        return int(tick)
+    state = getattr(database, "NpcSpatialPassState", None)
+    if state is None or db is None:
+        return 1
+    try:
+        row = db.query(state).filter_by(id=1).first()
+    except Exception:  # noqa: BLE001 - table optional in focused unit tests
+        return 1
+    if row is None:
+        row = state(id=1, pass_tick=1)
+        db.add(row)
+        db.flush()
+        return 1
+    row.pass_tick = int(row.pass_tick or 0) + 1
+    db.flush()
+    return int(row.pass_tick)
 
 
 # ── Main pass ───────────────────────────────────────────────────────────
@@ -360,54 +526,53 @@ def run_spatial_pass(
     player_positions: Optional[Sequence[Any]] = None,
     player_position: Optional[Tuple[float, float]] = None,
     budget: int = DEFAULT_BUDGET,
+    capacity_factor: Optional[float] = None,
+    commit: bool = False,
 ) -> Dict[str, Any]:
-    """Partition NPCs, apply tiered scheduling and persist due spatial state.
+    """Partition NPCs, apply fair tiered scheduling and persist due state.
 
     The pass is idempotent for a given ``tick``: once an NPC is processed its
-    ``next_due_tick`` advances, so a replay at the same tick skips it.
+    ``next_due_tick`` advances, so a replay at the same tick skips it. Deferred
+    NPCs accrue ``deferred_age`` so they gain priority on later passes instead
+    of being starved by nearer NPCs. Flushes only; the caller owns the commit.
     """
-    if tick is None:
-        tick = int(math.floor(float(day)))
-    tick = int(tick)
+    pass_tick = _next_pass_tick(db, tick)
 
     try:
         rows = db.query(database.NpcLifeState).all()
     except Exception:  # noqa: BLE001 - no table/session: nothing to do
         rows = []
 
-    players = normalize_player_positions(player_positions, player_position, db)
-    snapshot = build_snapshot(rows, db, players)
+    index = NpcSpatialIndex(rows, db=db, players=player_positions, player_position=player_position)
+    snapshot = index.entries
     regions = partition_by_region(snapshot)
-
-    player_regions = {region_key(p["x"], p["z"]) for p in players}
-    active_regions = set(player_regions)
 
     tiers = {"full": 0, "reduced": 0, "lite": 0, "lod": 0}
     for entry in snapshot:
         tiers[entry["tier"]] = tiers.get(entry["tier"], 0) + 1
 
-    due: List[Tuple[Any, Dict[str, Any], Dict[str, Any]]] = []
+    due: List[Tuple[Any, Dict[str, Any], Dict[str, Any], int]] = []
     not_due = 0
-    rows_by_id = {str(getattr(row, "npc_id", "") or ""): row for row in rows}
     for entry in snapshot:
-        npc = rows_by_id.get(entry["npc_id"])
+        npc = index.rows_by_id.get(entry["npc_id"])
         if npc is None:
             continue
         stored = _stored_spatial(npc)
-        if is_due(entry, stored, tick):
-            due.append((npc, entry, stored))
+        age = int(stored.get("deferred_age", 0) or 0)
+        if is_due(entry, stored, pass_tick, age=age):
+            due.append((npc, entry, stored, age))
         else:
             not_due += 1
 
-    due.sort(key=lambda item: _priority(item[1], active_regions))
-    effective_budget = max(1, int(budget))
+    due.sort(key=lambda item: _priority(item[1], index.active_regions, item[2]))
+    effective_budget = adaptive_budget(budget, capacity_factor=capacity_factor, due_count=len(due))
     selected = due[:effective_budget]
     deferred = len(due) - len(selected)
 
     details: List[Dict[str, Any]] = []
-    for npc, entry, stored in selected:
+    deferred_ages: Dict[str, int] = {}
+    for npc, entry, stored, age in selected:
         frequency = UPDATE_FREQUENCY.get(entry["tier"], UPDATE_FREQUENCY["lod"])
-        runtime = dict(getattr(npc, "runtime", None) or {})
         spatial = dict(stored)
         spatial.update({
             "x": entry["x"],
@@ -420,13 +585,13 @@ def run_spatial_pass(
             "nearest_player": entry["nearest_player"],
             "tier": entry["tier"],
             "importance": entry["importance"],
-            "last_tick": tick,
-            "next_due_tick": tick + frequency,
+            "last_tick": pass_tick,
+            "next_due_tick": pass_tick + frequency,
+            "deferred_age": 0,
             "updated_day": round(float(day), 4),
             "passes": int(stored.get("passes", 0) or 0) + 1,
         })
-        runtime["spatial"] = spatial
-        npc.runtime = runtime
+        _write_spatial(npc, spatial)
         details.append({
             "npc_id": entry["npc_id"],
             "tier": entry["tier"],
@@ -435,33 +600,61 @@ def run_spatial_pass(
             "x": entry["x"],
             "z": entry["z"],
             "distance": entry["distance"],
-            "next_due_tick": tick + frequency,
+            "age": age,
+            "last_tick": pass_tick,
+            "next_due_tick": pass_tick + frequency,
         })
+
+    for npc, entry, stored, age in due[effective_budget:]:
+        next_age = age + 1
+        spatial = dict(stored)
+        spatial.update({
+            "region": entry["region"],
+            "tier": entry["tier"],
+            "distance": entry["distance"],
+            "deferred_age": next_age,
+            "last_seen_tick": pass_tick,
+        })
+        _write_spatial(npc, spatial)
+        deferred_ages[entry["npc_id"]] = next_age
+
+    if db is not None:
+        db.flush()
+        if commit:
+            db.commit()
 
     return {
         "day": round(float(day), 4),
-        "tick": tick,
+        "tick": pass_tick,
         "total": len(snapshot),
         "updated": len(selected),
         "processed": len(selected),
         "skipped": not_due + deferred,
         "not_due": not_due,
         "deferred": deferred,
+        "deferred_ages": deferred_ages,
         "lod": tiers.get("lod", 0),
         "tiers": tiers,
         "regions": regions,
         "region_count": len(regions),
-        "active_regions": sorted(active_regions),
-        "player_count": len(players),
+        "active_regions": sorted(index.active_regions),
+        "player_count": len(index.players),
+        "distance_queries": index.distance_queries,
         "budget": effective_budget,
+        "capacity_factor": capacity_factor,
         "details": details,
     }
 
 
 __all__ = [
+    "AGE_DISTANCE_CREDIT",
     "DEFAULT_BUDGET",
+    "FAIRNESS_AGE_LIMIT",
+    "MAX_AGE_CREDIT",
+    "NpcSpatialIndex",
     "REGION_SIZE",
     "UPDATE_FREQUENCY",
+    "adaptive_budget",
     "build_snapshot",
     "collect_player_positions",
     "is_due",

@@ -24,6 +24,8 @@ import math
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from sqlalchemy.exc import IntegrityError
+
 from .. import database
 from .primitives import clamp
 
@@ -132,7 +134,7 @@ def place_coordinates(place: str, db: Any = None) -> Optional[Tuple[float, float
     return xy[0], xy[1], source
 
 
-def journey_coordinates(npc: Any) -> Optional[Tuple[float, float]]:
+def journey_coordinates(npc: Any, db: Any = None) -> Optional[Tuple[float, float]]:
     """Interpolate an NPC along the current journey's legs (read-only)."""
     movement = getattr(npc, "movement", None) or {}
     journey = movement.get("journey") if isinstance(movement, dict) else None
@@ -146,8 +148,10 @@ def journey_coordinates(npc: Any) -> Optional[Tuple[float, float]]:
     for leg in legs:
         minutes = float(leg.get("minutes", 0.0) or 0.0)
         if minutes > 0.0 and elapsed < covered + minutes:
-            start = _place_xy(str(leg.get("from") or ""))
-            end = _place_xy(str(leg.get("to") or ""))
+            # Same authoritative coordinate system as stationary NPCs and players.
+            origin, target = str(leg.get("from") or ""), str(leg.get("to") or "")
+            start = place_coordinates(origin, db) if origin else None
+            end = place_coordinates(target, db) if target else None
             if start and end:
                 local = clamp((elapsed - covered) / minutes)
                 return (
@@ -161,7 +165,7 @@ def journey_coordinates(npc: Any) -> Optional[Tuple[float, float]]:
 def resolve_position(npc: Any, db: Any = None) -> Dict[str, Any]:
     """Return the best known real position/region for one NPC."""
     place = str(getattr(npc, "current_place", None) or getattr(npc, "home_place", None) or "lane")
-    journey = journey_coordinates(npc)
+    journey = journey_coordinates(npc, db)
     moving = journey is not None
     if journey is not None:
         x, z = journey
@@ -517,18 +521,72 @@ def _next_pass_tick(db: Any, tick: Optional[int]) -> int:
     state = getattr(database, "NpcSpatialPassState", None)
     if state is None or db is None:
         return 1
-    try:
-        row = db.query(state).filter_by(id=1).first()
-    except Exception:  # noqa: BLE001 - table optional in focused unit tests
-        return 1
-    if row is None:
-        row = state(id=1, pass_tick=1)
-        db.add(row)
-        db.flush()
-        return 1
-    row.pass_tick = int(row.pass_tick or 0) + 1
+    # Increment inside the database: the row lock held until commit stops two
+    # gateways from claiming the same pass number.
+    bump = {state.pass_tick: state.pass_tick + 1}
+    if not db.query(state).filter(state.id == 1).update(bump, synchronize_session=False):
+        try:
+            with db.begin_nested():
+                db.add(state(id=1, pass_tick=1))
+            return 1
+        except IntegrityError:  # another gateway created the row first
+            db.query(state).filter(state.id == 1).update(bump, synchronize_session=False)
+    return int(db.query(state.pass_tick).filter(state.id == 1).scalar())
+
+
+# ── Indexed schedule ───────────────────────────────────────────────────
+
+SYNC_BATCH = 500
+MIN_CANDIDATES = 200
+
+
+def _regions_near(players: Sequence[Dict[str, Any]]) -> List[str]:
+    keys: set = set()
+    reach = int(math.ceil(LITE_RADIUS / REGION_SIZE))
+    for player in players:
+        gx = int(math.floor(float(player["x"]) / REGION_SIZE))
+        gz = int(math.floor(float(player["z"]) / REGION_SIZE))
+        for dx in range(-reach, reach + 1):
+            for dz in range(-reach, reach + 1):
+                keys.add(f"region:{gx + dx},{gz + dz}")
+    return sorted(keys)
+
+
+def _sync_slots(db: Any) -> None:
+    """Create slots for NPCs that do not have one yet (bounded per pass)."""
+    npc, slot = database.NpcLifeState, database.NpcSpatialSlot
+    missing = (
+        db.query(npc)
+        .outerjoin(slot, slot.npc_id == npc.npc_id)
+        .filter(slot.npc_id.is_(None))
+        .limit(SYNC_BATCH)
+        .all()
+    )
+    seen: set = set()
+    for row in missing:
+        if row.npc_id in seen:
+            continue
+        seen.add(row.npc_id)
+        position = resolve_position(row, db)
+        db.add(slot(npc_id=row.npc_id, region=position["region"], tier="lod",
+                    next_due_tick=0, deferred_age=0))
     db.flush()
-    return int(row.pass_tick)
+
+
+def _load_candidates(db: Any, tick: int, players: Sequence[Dict[str, Any]], budget: int) -> List[Any]:
+    """Load only due NPCs plus NPCs a player may just have approached."""
+    slot = database.NpcSpatialSlot
+    limit = max(MIN_CANDIDATES, int(budget) * 10)
+    order = (slot.deferred_age.desc(), slot.next_due_tick, slot.npc_id)
+    ids = [r[0] for r in db.query(slot.npc_id).filter(slot.next_due_tick <= tick).order_by(*order).limit(limit)]
+    near = _regions_near(players)
+    if near:
+        ids += [r[0] for r in db.query(slot.npc_id).filter(
+            slot.region.in_(near), slot.tier != "full", slot.next_due_tick > tick,
+        ).order_by(*order).limit(limit)]
+    if not ids:
+        return []
+    return db.query(database.NpcLifeState).filter(database.NpcLifeState.npc_id.in_(ids)).all()
 
 
 # ── Main pass ───────────────────────────────────────────────────────────
@@ -552,13 +610,19 @@ def run_spatial_pass(
     of being starved by nearer NPCs. Flushes only; the caller owns the commit.
     """
     pass_tick = _next_pass_tick(db, tick)
+    players = normalize_player_positions(player_positions, player_position, db)
+    requested = adaptive_budget(budget, capacity_factor=capacity_factor)
 
-    try:
-        rows = db.query(database.NpcLifeState).all()
-    except Exception:  # noqa: BLE001 - no table/session: nothing to do
-        rows = []
+    rows: List[Any] = []
+    total = backlog = 0
+    if db is not None:
+        _sync_slots(db)
+        slot_model = database.NpcSpatialSlot
+        total = db.query(database.NpcLifeState).count()
+        backlog = db.query(slot_model).filter(slot_model.next_due_tick <= pass_tick).count()
+        rows = _load_candidates(db, pass_tick, players, requested)
 
-    index = NpcSpatialIndex(rows, db=db, players=player_positions, player_position=player_position)
+    index = NpcSpatialIndex(rows, db=db, players=players)
     snapshot = index.entries
     regions = partition_by_region(snapshot)
 
@@ -567,7 +631,6 @@ def run_spatial_pass(
         tiers[entry["tier"]] = tiers.get(entry["tier"], 0) + 1
 
     due: List[Tuple[Any, Dict[str, Any], Dict[str, Any], int]] = []
-    not_due = 0
     for entry in snapshot:
         npc = index.rows_by_id.get(entry["npc_id"])
         if npc is None:
@@ -576,13 +639,12 @@ def run_spatial_pass(
         age = int(stored.get("deferred_age", 0) or 0)
         if is_due(entry, stored, pass_tick, age=age):
             due.append((npc, entry, stored, age))
-        else:
-            not_due += 1
 
     due.sort(key=lambda item: _priority(item[1], index.active_regions, item[2]))
     effective_budget = adaptive_budget(budget, capacity_factor=capacity_factor, due_count=len(due))
     selected = due[:effective_budget]
-    deferred = len(due) - len(selected)
+    deferred = max(len(due), backlog) - len(selected)
+    not_due = max(0, total - len(selected) - deferred)
 
     details: List[Dict[str, Any]] = []
     deferred_ages: Dict[str, int] = {}
@@ -634,6 +696,15 @@ def run_spatial_pass(
         deferred_ages[entry["npc_id"]] = next_age
 
     if db is not None:
+        slot_model = database.NpcSpatialSlot
+        ids = [entry["npc_id"] for entry in snapshot]
+        slots = {s.npc_id: s for s in db.query(slot_model).filter(slot_model.npc_id.in_(ids))} if ids else {}
+        for npc_id, slot_row in slots.items():
+            stored = _stored_spatial(index.rows_by_id[npc_id])
+            slot_row.region = str(stored.get("region") or slot_row.region)
+            slot_row.tier = str(stored.get("tier") or slot_row.tier)
+            slot_row.next_due_tick = int(stored.get("next_due_tick", slot_row.next_due_tick) or 0)
+            slot_row.deferred_age = int(stored.get("deferred_age", 0) or 0)
         db.flush()
         if commit:
             db.commit()
@@ -641,10 +712,11 @@ def run_spatial_pass(
     return {
         "day": round(float(day), 4),
         "tick": pass_tick,
-        "total": len(snapshot),
+        "total": total,
         "updated": len(selected),
         "processed": len(selected),
         "skipped": not_due + deferred,
+        "loaded": len(snapshot),
         "not_due": not_due,
         "deferred": deferred,
         "deferred_ages": deferred_ages,

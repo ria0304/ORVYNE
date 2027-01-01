@@ -36,13 +36,14 @@ def test_journey_coordinates_interpolate_current_leg():
     npc = SimpleNamespace(movement={
         "journey": {
             "elapsed": 5.0,
-            "legs": [{"from": "home", "to": "lane", "minutes": 10.0}],
+            "legs": [{"from": "home", "to": "plaza", "minutes": 10.0}],
         },
     })
     point = spatial.journey_coordinates(npc)
     assert point is not None
-    assert abs(point[0] - (-4.6)) < 0.01
-    assert abs(point[1] - (-3.0)) < 0.01
+    # Halfway between the world anchors home (0, 0) and plaza (0, -48).
+    assert abs(point[0] - 0.0) < 0.01
+    assert abs(point[1] - (-24.0)) < 0.01
 
 
 def test_snapshot_assigns_distance_tier_and_region():

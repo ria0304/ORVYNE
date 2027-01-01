@@ -515,6 +515,7 @@ def _start_auto_projects(db: Session, day: int) -> List[str]:
             population=int(district.population or 0),
             development_level=int(district.development_level or 1),
             stats=stats,
+            zone_type=district.zone_type,
         ):
             if demand["score"] < 0.45:
                 continue
@@ -542,27 +543,30 @@ def _start_auto_projects(db: Session, day: int) -> List[str]:
     return created
 
 
-def _npc_job_density(db: Session, district_id: str) -> float:
-    """Compute effective jobs-per-resident ratio from NPC society earnings.
-    Higher density → faster district growth (more employment = more demand)."""
-    from ..npc.society import ensure_society, wallet_balance
+def _district_for_place(place: str) -> str:
+    """Destination homes map to their district; neighbourhood places are Orvyne Lane."""
+    key = str(place or "").strip().lower()
+    return _district_id(key if key in world_destinations.DESTINATIONS else "orvyne-lane")
 
-    total_earnings = 0.0
-    total_npcs = 0
-    # Count NPC life states with salaries in this district
-    npc_ids = [str(row.npc_id) for row in db.query(database.NpcLifeState).filter(
-        database.NpcLifeState.home_place.like(f"%{district_id}%")
-    ).all()]
-    for npc_id in npc_ids:
-        state = db.query(database.NpcLifeState).filter_by(npc_id=npc_id).first()
-        if state is not None:
-            ensure_society(state)
-            total_earnings += wallet_balance(state)
-            total_npcs += 1
-    if total_npcs == 0:
-        return 1.0
-    avg_earning = total_earnings / total_npcs
-    return avg_earning / 100.0 + 1.0  # scale factor
+
+def _npc_economy_pressure(db: Session) -> Dict[str, float]:
+    """Growth multiplier (0.9-1.2) per district from NPC employment and savings.
+
+    One query for the whole population; districts without NPCs are omitted.
+    """
+    totals: Dict[str, List[float]] = {}  # district -> [npcs, employed, wallet]
+    npc = database.NpcLifeState
+    for place, career, finances in db.query(npc.home_place, npc.career, npc.finances).yield_per(500):
+        entry = totals.setdefault(_district_for_place(place), [0, 0, 0.0])
+        entry[0] += 1
+        entry[1] += 1 if (career or {}).get("status") == "employed" else 0
+        entry[2] += max(0.0, float((finances or {}).get("wallet") or 0.0))
+    return {
+        district: city_rules.clamp(
+            0.9 + 0.2 * employed / count + min(0.1, wallet / count / 5000.0), 0.9, 1.2,
+        )
+        for district, (count, employed, wallet) in totals.items()
+    }
 
 
 def advance_city(db: Session, day: int) -> Dict[str, Any]:
@@ -591,6 +595,7 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
 
     population_total = 0
     districts_grown = 0
+    economy = _npc_economy_pressure(db)
     for district in districts:
         stats = _refresh_capacity_fields(db, district)
         counts = stats["counts"]
@@ -600,7 +605,7 @@ def advance_city(db: Session, day: int) -> Dict[str, Any]:
             0.25 + min(0.45, service_count * 0.09) + min(0.2, level * 0.025)
         )
         zone_effects = _zone_effects(district)
-        economy_pressure = _npc_job_density(db, district.district_id)
+        economy_pressure = economy.get(district.district_id, 1.0)
         attractiveness = city_rules.clamp(
             0.25 + infrastructure * 0.45 + min(0.2, int(district.land_value or 0) / 50000.0)
         ) * (1.0 + zone_effects["attractiveness_bonus"] * 0.01)

@@ -8,8 +8,6 @@ BUILDING_TYPES = ("residential", "commercial", "civic", "cultural", "recreationa
 
 ZONE_TYPES = ("downtown", "industrial", "cultural", "residential_suburb", "waterfront", "garden", "mixed_zone")
 
-ZONE_TYPES = ("downtown", "industrial", "cultural", "residential_suburb", "waterfront", "garden", "mixed_zone")
-
 BUILDING_PROFILES: Dict[str, Dict[str, Any]] = {
     "residential": {"capacity": 180, "jobs": 14, "progress": 120, "credits": 180},
     "commercial": {"capacity": 80, "jobs": 60, "progress": 100, "credits": 160},
@@ -54,6 +52,17 @@ TYPE_SUFFIX = {
     "cultural": "Hall",
     "recreational": "Park",
     "mixed": "Commons",
+}
+
+
+ZONE_DEMAND_MODIFIERS = {
+    "downtown": {"residential": 1.1, "commercial": 1.2, "cultural": 1.3, "recreational": 1.15, "industrial": 0.8, "residential_suburb": 0.9, "waterfront": 1.15, "mixed_zone": 1.05},
+    "industrial": {"industrial": 1.3, "commercial": 1.1, "residential": 0.8, "cultural": 0.7, "recreational": 0.6, "residential_suburb": 0.5, "waterfront": 0.9, "mixed_zone": 0.95},
+    "cultural": {"cultural": 1.3, "recreational": 1.2, "civic": 1.1, "residential": 1.05, "commercial": 1.0, "industrial": 0.7, "residential_suburb": 0.8, "waterfront": 1.1, "mixed_zone": 1.05},
+    "residential_suburb": {"residential": 1.2, "commercial": 0.9, "civic": 1.0, "cultural": 0.8, "recreational": 0.7, "industrial": 0.5, "waterfront": 1.0, "mixed_zone": 1.0},
+    "waterfront": {"residential": 1.2, "commercial": 1.15, "cultural": 1.1, "recreational": 1.3, "industrial": 0.6, "residential_suburb": 0.9, "waterfront": 1.0, "mixed_zone": 1.1},
+    "garden": {"recreational": 1.2, "cultural": 1.15, "residential": 1.1, "civic": 1.0, "commercial": 0.9, "industrial": 0.5, "residential_suburb": 0.8, "waterfront": 1.1, "mixed_zone": 1.05},
+    "mixed_zone": {"mixed": 1.15, "residential": 1.1, "commercial": 1.1, "civic": 1.0, "cultural": 1.05, "recreational": 1.0, "industrial": 0.8, "residential_suburb": 0.9, "waterfront": 1.05},
 }
 
 
@@ -136,6 +145,7 @@ def district_demands(
     population: int,
     development_level: int,
     stats: Dict[str, Any],
+    zone_type: str | None = None,
 ) -> List[Dict[str, Any]]:
     """Rank new construction needs for one district (highest first)."""
     population = max(0, int(population))
@@ -173,36 +183,10 @@ def district_demands(
         "recreational": 0.8,
         "mixed": 0.7,
     }.get(district_type, 1.0)
-    # Apply zone-based score modifiers
-    zone_modifiers = {
-        "downtown": {"residential": 1.1, "commercial": 1.2, "cultural": 1.3, "recreational": 1.15, "industrial": 0.8, "residential_suburb": 0.9, "waterfront": 1.15, "mixed_zone": 1.05},
-        "industrial": {"industrial": 1.3, "commercial": 1.1, "residential": 0.8, "cultural": 0.7, "recreational": 0.6, "residential_suburb": 0.5, "waterfront": 0.9, "mixed_zone": 0.95},
-        "cultural": {"cultural": 1.3, "recreational": 1.2, "civic": 1.1, "residential": 1.05, "commercial": 1.0, "industrial": 0.7, "residential_suburb": 0.8, "waterfront": 1.1, "mixed_zone": 1.05},
-        "residential_suburb": {"residential": 1.2, "commercial": 0.9, "civic": 1.0, "cultural": 0.8, "recreational": 0.7, "industrial": 0.5, "waterfront": 1.0, "mixed_zone": 1.0},
-        "waterfront": {"residential": 1.2, "commercial": 1.15, "cultural": 1.1, "recreational": 1.3, "industrial": 0.6, "residential_suburb": 0.9, "waterfront": 1.0, "mixed_zone": 1.1},
-        "garden": {"recreational": 1.2, "cultural": 1.15, "residential": 1.1, "civic": 1.0, "commercial": 0.9, "industrial": 0.5, "residential_suburb": 0.8, "waterfront": 1.1, "mixed_zone": 1.05},
-        "mixed_zone": {"mixed": 1.15, "residential": 1.1, "commercial": 1.1, "civic": 1.0, "cultural": 1.05, "recreational": 1.0, "industrial": 0.8, "residential_suburb": 0.9, "waterfront": 1.05},
-    }
-    zone = district_type or "mixed_zone"
-    zone_effect = zone_modifiers.get(zone, {})
+    # Zone modifiers apply once, and only for a zone explicitly set on the district.
+    zone_effect = ZONE_DEMAND_MODIFIERS.get(str(zone_type or ""), {})
     for demand in demands:
-        t = demand["type"]
-        multiplier = zone_effect.get(t, 1.0)
-        demand["score"] = round(demand["score"] * preference * multiplier, 3)
-    zone_modifiers = {
-        "downtown": {"residential": 1.1, "commercial": 1.2, "cultural": 1.3, "recreational": 1.15, "industrial": 0.8, "residential_suburb": 0.9, "waterfront": 1.15, "mixed_zone": 1.05},
-        "industrial": {"industrial": 1.3, "commercial": 1.1, "residential": 0.8, "cultural": 0.7, "recreational": 0.6, "residential_suburb": 0.5, "waterfront": 0.9, "mixed_zone": 0.95},
-        "cultural": {"cultural": 1.3, "recreational": 1.2, "civic": 1.1, "residential": 1.05, "commercial": 1.0, "industrial": 0.7, "residential_suburb": 0.8, "waterfront": 1.1, "mixed_zone": 1.05},
-        "residential_suburb": {"residential": 1.2, "commercial": 0.9, "civic": 1.0, "cultural": 0.8, "recreational": 0.7, "industrial": 0.5, "waterfront": 1.0, "mixed_zone": 1.0},
-        "waterfront": {"residential": 1.2, "commercial": 1.15, "cultural": 1.1, "recreational": 1.3, "industrial": 0.6, "residential_suburb": 0.9, "waterfront": 1.0, "mixed_zone": 1.1},
-        "garden": {"recreational": 1.2, "cultural": 1.15, "residential": 1.1, "civic": 1.0, "commercial": 0.9, "industrial": 0.5, "residential_suburb": 0.8, "waterfront": 1.1, "mixed_zone": 1.05},
-        "mixed_zone": {"mixed": 1.15, "residential": 1.1, "commercial": 1.1, "civic": 1.0, "cultural": 1.05, "recreational": 1.0, "industrial": 0.8, "residential_suburb": 0.9, "waterfront": 1.05},
-    }
-    zone = district_type or "mixed_zone"
-    zone_effect = zone_modifiers.get(zone, {})
-    for demand in demands:
-        t = demand["type"]
-        multiplier = zone_effect.get(t, 1.0)
+        multiplier = preference * zone_effect.get(demand["type"], 1.0)
         demand["score"] = round(demand["score"] * multiplier, 3)
     return sorted(demands, key=lambda item: (-item["score"], item["type"]))
 

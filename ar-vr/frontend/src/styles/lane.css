@@ -1,0 +1,634 @@
+/* Pack 1 (living Lane) styles. Kept separate from game.css, which is
+   already over the ~500-line budget and is split debt (see HANDOFF.md). */
+
+/* HUD clock line under the objective */
+.ory-objective .ory-clock {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ory-gold);
+}
+
+/* Settings: sound toggle row */
+.ory-sound-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.35rem 0 0.15rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.ory-sound-toggle input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--ory-gold);
+  cursor: pointer;
+}
+
+/* Settings rows: quality select + Luna voice sliders (Pack 2) */
+.ory-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.45rem 0;
+  font-size: 0.9rem;
+  color: var(--ory-text);
+}
+
+.ory-settings-row select {
+  max-width: 55%;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line);
+  background: var(--ory-elevated);
+  color: var(--ory-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.ory-settings-row input[type="range"] {
+  width: 45%;
+  accent-color: var(--ory-luna);
+}
+
+/* Pack 2 living screens: translucent overlays over the always-mounted world.
+   (lane.css imports last, so these win over game.css screen backgrounds.) */
+.ory-title {
+  background:
+    radial-gradient(ellipse at 72% 26%, rgba(216, 185, 138, 0.14), transparent 48%),
+    linear-gradient(90deg, rgba(6, 7, 10, 0.88) 0%, rgba(6, 7, 10, 0.55) 52%, rgba(6, 7, 10, 0.12) 100%);
+}
+
+.ory-avatar-create {
+  background: linear-gradient(90deg, rgba(6, 7, 10, 0) 0%, rgba(6, 7, 10, 0.35) 42%, rgba(8, 9, 14, 0.92) 62%);
+}
+
+.ory-avatar-preview {
+  background: transparent;
+  pointer-events: none;
+  justify-content: flex-end;
+  padding-bottom: 8vh;
+}
+
+.ory-avatar-preview small {
+  color: var(--ory-ivory);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9);
+  font-size: var(--ory-text-sm);
+  letter-spacing: 0.06em;
+}
+
+.ory-arrival {
+  background:
+    radial-gradient(circle at 50% 36%, rgba(216, 185, 138, 0.12), transparent 46%),
+    linear-gradient(170deg, rgba(8, 9, 14, 0.45), rgba(6, 7, 10, 0.72));
+}
+
+/* Loading overlay (Pack 2, F2.6): staged steps + rotating style tips */
+.ory-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(6, 7, 10, 0.72);
+  backdrop-filter: blur(6px);
+  text-align: center;
+  padding: 24px;
+}
+
+.ory-loading-bar {
+  width: min(320px, 70vw);
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(216, 185, 138, 0.18);
+  overflow: hidden;
+}
+
+.ory-loading-bar span {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 999px;
+  background: var(--ory-gold);
+  animation: ory-loading-slide 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes ory-loading-slide {
+  from { transform: translateX(-30%); }
+  to { transform: translateX(180%); }
+}
+
+.ory-loading-step {
+  color: var(--ory-muted);
+  font-size: var(--ory-text-sm);
+  letter-spacing: 0.08em;
+}
+
+.ory-loading-tip {
+  color: var(--ory-gold-bright);
+  font-family: var(--ory-font-display);
+  font-style: italic;
+  font-size: var(--ory-text-md);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ory-loading-bar span { animation: none; width: 100%; }
+}
+
+/* Pack 3 rating reveal: stars pop in with a gold sweep (F3.3) */
+.ory-stars--reveal {
+  font-size: 2.6rem;
+  letter-spacing: 0.18em;
+  line-height: 1.1;
+}
+
+.ory-star-pop {
+  display: inline-block;
+  color: var(--ory-dim);
+  transform: scale(0.6);
+  opacity: 0.35;
+}
+
+.ory-star-pop--on {
+  color: var(--ory-gold-bright);
+  text-shadow: 0 0 18px var(--ory-gold-glow);
+  animation: ory-star-pop 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+@keyframes ory-star-pop {
+  0% { transform: scale(0.3) rotate(-14deg); opacity: 0; }
+  60% { transform: scale(1.25) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.ory-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ory-hint-good { color: var(--ory-success); }
+.ory-hint-bad { color: var(--ory-warn); }
+
+/* Pack 3 Codex + friendships */
+.ory-mission-season {
+  margin: 18px 0 8px;
+  font-family: var(--ory-font-display);
+  color: var(--ory-gold-bright);
+  font-size: var(--ory-text-lg);
+}
+
+.ory-mission-card--locked { opacity: 0.72; }
+
+.ory-codex-item {
+  display: flex;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--ory-radius-md);
+  opacity: 0.62;
+}
+
+.ory-codex-item--unlocked {
+  opacity: 1;
+  border-color: var(--ory-line-strong);
+  background: var(--ory-gold-soft);
+}
+
+.ory-codex-item > span { color: var(--ory-gold); font-size: 1.2rem; }
+.ory-codex-item p { margin: 2px 0; color: var(--ory-muted); font-size: var(--ory-text-sm); }
+.ory-codex-item small { color: var(--ory-gold-bright); }
+
+.ory-friend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  margin: 6px 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--ory-radius-md);
+}
+
+.ory-friend-row span { color: var(--ory-luna); letter-spacing: 0.12em; }
+.ory-friend-row small { color: var(--ory-muted); flex-basis: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ory-star-pop--on { animation-duration: 0.01s; }
+}
+
+/* Pack 4 emote wheel + photo bar */
+.ory-emote-btn {
+  pointer-events: auto;
+  position: fixed;
+  right: 24px;
+  bottom: 108px;
+  z-index: 45;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--ory-line-strong);
+  background: var(--ory-panel);
+  color: var(--ory-gold-bright);
+  font-size: 1.15rem;
+  cursor: pointer;
+  backdrop-filter: blur(var(--ory-blur));
+  transition: transform var(--ory-dur-fast) var(--ory-ease), background var(--ory-dur-fast);
+}
+.ory-emote-btn:hover, .ory-emote-btn--open { transform: scale(1.08); background: var(--ory-gold-soft); }
+
+.ory-emote-wheel {
+  pointer-events: none;
+  position: fixed;
+  right: 46px;
+  bottom: 130px;
+  z-index: 45;
+  width: 0;
+  height: 0;
+}
+.ory-emote-item {
+  pointer-events: auto;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px solid var(--ory-line-strong);
+  background: var(--ory-panel);
+  color: var(--ory-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  backdrop-filter: blur(var(--ory-blur));
+  animation: ory-emote-in var(--ory-dur-base) var(--ory-ease-out) both;
+}
+.ory-emote-item span { font-size: 1.05rem; line-height: 1; }
+.ory-emote-item small { font-size: 0.6rem; letter-spacing: 0.04em; color: var(--ory-muted); }
+@keyframes ory-emote-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ory-photo-bar {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: min(92vw, 760px);
+  padding: 10px 16px;
+  border-radius: var(--ory-radius-pill);
+  border: 1px solid var(--ory-line);
+  background: var(--ory-panel);
+  backdrop-filter: blur(var(--ory-blur));
+  color: var(--ory-text);
+  font-size: var(--ory-text-sm);
+}
+.ory-photo-bar label { display: flex; align-items: center; gap: 8px; }
+.ory-photo-bar input[type="range"] { width: 130px; accent-color: var(--ory-gold); }
+
+.ory-cam-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 6px 14px;
+  border-radius: var(--ory-radius-pill);
+  background: var(--ory-panel);
+  color: var(--ory-muted);
+  font-size: var(--ory-text-xs);
+  letter-spacing: 0.06em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ory-emote-item { animation: none; }
+}
+
+/* Pack 4 reward juice: flying coins + screen-edge glow */
+.ory-coin-arc {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ory-coin-fly {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  color: var(--ory-gold-bright);
+  font-size: 1.3rem;
+  text-shadow: 0 0 12px var(--ory-gold-glow);
+}
+.ory-edge-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  pointer-events: none;
+  box-shadow: inset 0 0 90px 18px rgba(216, 185, 138, 0.55);
+  animation: ory-edge-fade 1s ease-out forwards;
+}
+@keyframes ory-edge-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ory-edge-glow { animation-duration: 0.01s; }
+  .ory-coin-fly { display: none; }
+}
+
+/* Pack 5 smart mirror */
+.ory-mirror-wheel {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+.ory-mirror-wheel-meta { display: flex; flex-direction: column; gap: 2px; }
+.ory-mirror-wheel-meta strong { font-family: var(--ory-font-display); font-size: 1.6rem; color: var(--ory-gold-bright); }
+.ory-mirror-wheel-meta small { color: var(--ory-muted); }
+.ory-mirror-score { margin: 10px 0; }
+
+/* Pack 5 jewellery workshop viewer */
+.ory-jewellery-viewer {
+  height: 240px;
+  margin: 12px 0;
+  border-radius: var(--ory-radius-md);
+  border: 1px solid var(--ory-line);
+  overflow: hidden;
+  background: #14111c;
+}
+.ory-jewellery-viewer canvas { display: block; width: 100%; height: 100%; }
+
+/* Pack 5 style evolution timeline */
+.ory-evolution-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-left: 2px solid var(--ory-gold);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 0 var(--ory-radius-md) var(--ory-radius-md) 0;
+}
+.ory-evolution-swatches { display: flex; gap: 3px; padding-top: 3px; }
+.ory-evolution-swatches i {
+  width: 16px; height: 16px; border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25); display: inline-block;
+}
+.ory-evolution-row p { margin: 2px 0 0; color: var(--ory-muted); font-size: var(--ory-text-sm); }
+.ory-evolution-row small { color: var(--ory-gold-bright); }
+.ory-mirror-score strong { display: block; }
+.ory-mirror-score > span { display: block; margin-bottom: 8px; }
+
+/* Pack 6 build panel */
+.ory-plan-svg {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ory-line);
+  border-radius: var(--ory-radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: crosshair;
+  margin: 10px 0;
+}
+.ory-swatch-dot {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.4); display: inline-block;
+  vertical-align: -2px;
+}
+.ory-paint-swatch {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid transparent; cursor: pointer;
+}
+.ory-paint-swatch.active { border-color: var(--ory-gold-bright); }
+.ory-moodboard-proposal {
+  border: 1px solid var(--ory-line-strong);
+  border-radius: var(--ory-radius-md);
+  padding: 10px 12px;
+  margin: 10px 0;
+  background: var(--ory-gold-soft);
+}
+
+/* Pack 7 events */
+.ory-event-card {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--ory-radius-md);
+  padding: 10px 12px;
+  margin: 8px 0;
+  background: rgba(255, 255, 255, 0.03);
+}
+.ory-runway-stage { margin: 10px 0; }
+.ory-runway-cue {
+  font-family: var(--ory-font-display);
+  font-size: 1.4rem;
+  color: var(--ory-gold-bright);
+  letter-spacing: 0.08em;
+}
+.ory-chip-btn { min-width: 92px; }
+.ory-album {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+.ory-album img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line);
+}
+.ory-photo-bar select {
+  padding: 4px 8px; border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line); background: var(--ory-elevated);
+  color: var(--ory-text); font: inherit; font-size: 0.82rem;
+}
+
+/* Pack 10 mini-games, stories, pets */
+.ory-latte-track {
+  position: relative;
+  height: 44px;
+  margin: 8px 0;
+  border-radius: var(--ory-radius-pill);
+  background: linear-gradient(90deg, #6b4a3a, #e9dcc6 50%, #6b4a3a);
+  overflow: hidden;
+}
+.ory-latte-track span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #fff7e8;
+  font-size: 1.3rem;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.5);
+}
+.ory-sparkle-stage {
+  position: relative;
+  width: 100%;
+  height: 120px;
+  margin-top: 8px;
+  border-radius: var(--ory-radius-md);
+  border: 1px solid var(--ory-line);
+  background: radial-gradient(circle at 50% 40%, #241d2e, #14111c);
+  color: var(--ory-text);
+  cursor: pointer;
+  font: inherit;
+}
+.ory-sparkle-gem {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: var(--ory-gold-bright);
+  font-size: 1.8rem;
+  text-shadow: 0 0 16px var(--ory-gold-glow);
+}
+.ory-story-hero {
+  height: 110px;
+  border-radius: var(--ory-radius-md);
+  display: grid;
+  place-items: center;
+  font-size: 2.6rem;
+  margin-bottom: 10px;
+}
+.ory-chapter summary { cursor: pointer; padding: 8px 2px; font-family: var(--ory-font-display); }
+.ory-chapter summary small { color: var(--ory-muted); font-family: var(--ory-font-body); }
+.ory-page-turn {
+  border: 1px solid var(--ory-line-strong);
+  border-radius: var(--ory-radius-md);
+  background: var(--ory-gold-soft);
+  padding: 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+  animation: ory-page-flip 0.7s var(--ory-ease-out) both;
+  cursor: pointer;
+}
+@keyframes ory-page-flip {
+  from { transform: perspective(700px) rotateY(-72deg); opacity: 0; }
+  to { transform: perspective(700px) rotateY(0deg); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ory-page-turn { animation-duration: 0.01s; }
+}
+
+/* Pack 11 debug overlay + subtitles off */
+.ory-debug-overlay {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 55;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: var(--ory-radius-pill);
+  background: rgba(6, 7, 10, 0.88);
+  border: 1px solid var(--ory-line-strong);
+  color: var(--ory-gold-bright);
+  font-family: var(--ory-font-mono);
+  font-size: 0.72rem;
+}
+.ory-game--no-subtitles .ory-luna-speech { display: none; }
+
+/* Bonus accessibility suite */
+.ory-game--dyslexia { font-family: Verdana, 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.02em; word-spacing: 0.06em; }
+.ory-game--highcontrast {
+  --ory-line: rgba(240, 217, 181, 0.6);
+  --ory-line-strong: rgba(240, 217, 181, 0.85);
+  --ory-muted: #e3e3ea;
+  --ory-dim: #c9c9d4;
+  --ory-panel-solid: #05060a;
+  --ory-glass-strong: rgba(5, 6, 10, 0.94);
+}
+.ory-game--one-handed .ory-touch-move {
+  left: auto !important;
+  right: 10px;
+}
+.ory-game--one-handed .ory-touch-move button { width: 52px; height: 52px; font-size: 1.15rem; }
+
+/* Bonus intro/season cards + phone + daily muse */
+.ory-intro-card {
+  position: fixed;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  transform: none;
+  z-index: 48;
+  width: min(380px, calc(100vw - 32px));
+  text-align: left;
+  padding: 18px 24px;
+  border-radius: var(--ory-radius-xl);
+  border: 1px solid var(--ory-line-strong);
+  background: rgba(10, 11, 16, 0.92);
+  backdrop-filter: blur(var(--ory-blur));
+  box-shadow: var(--ory-shadow-lg);
+  animation: ory-page-flip 0.55s var(--ory-ease-out) both;
+}
+.ory-intro-icon { font-size: 2.4rem; color: var(--ory-gold-bright); }
+.ory-intro-card h2 { font-family: var(--ory-font-display); margin: 8px 0; }
+.ory-intro-card p { color: var(--ory-muted); line-height: 1.6; }
+.ory-intro-card small { display: block; margin-top: 10px; color: var(--ory-dim); }
+.ory-season-card {
+  position: fixed;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  z-index: 47;
+  text-align: center;
+  padding: 18px 34px;
+  border-radius: var(--ory-radius-xl);
+  border: 1px solid var(--ory-line-strong);
+  background: rgba(10, 11, 16, 0.85);
+  backdrop-filter: blur(var(--ory-blur));
+  animation: ory-page-flip 0.6s var(--ory-ease-out) both;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ory-season-card span { font-size: 1.8rem; }
+.ory-season-card strong { font-family: var(--ory-font-display); font-size: 1.5rem; color: var(--ory-gold-bright); }
+.ory-season-card small { color: var(--ory-muted); }
+.ory-phone-widget {
+  border: 1px solid var(--ory-line);
+  border-radius: var(--ory-radius-md);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--ory-gold-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ory-intro-card, .ory-season-card { animation-duration: 0.01s; }
+}
+.ory-intro-card { pointer-events: none; }
+.ory-intro-card button { pointer-events: auto; }
+@media (max-width: 720px) {
+  .ory-intro-card {
+    right: 12px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    width: min(320px, calc(100vw - 24px));
+    padding: 14px 16px;
+  }
+}

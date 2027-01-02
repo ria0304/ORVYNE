@@ -1,0 +1,5 @@
+# Runtime-generated avatar assets (created by avatar_store.py)
+public/*.glb
+private/*
+!public/.gitkeep
+!private/.gitkeep
